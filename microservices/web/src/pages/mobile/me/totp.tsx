@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { disableTotp, enableTotp, generateTotpSetup, regenerateTotpRecoveryCodes } from '@/api/auth'
+import { generateTotpSetup, regenerateTotpRecoveryCodes } from '@/api/auth'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
-import { fetchCurrentUser } from '@/store/slices/authSlice'
+import { changeTotpStatus } from '@/store/slices/authSlice'
 import { copyToClipboard } from '@/utils/clipboard'
 import { message } from '@/utils/feedback'
 
@@ -56,11 +56,11 @@ export default function MobileTotpPage() {
     }
     setSubmitting(true)
     try {
-      const res = await enableTotp({ code, current_password: password }) as { recovery_codes?: string[] } | null
+      const result = await dispatch(changeTotpStatus(true, { code, current_password: password }))
+      if (!result) return
       message.success(t('TOTP 已启用'))
       resetForm()
-      if (res?.recovery_codes?.length) setRecoveryCodes(res.recovery_codes)
-      void dispatch(fetchCurrentUser())
+      if (result.recoveryCodes.length) setRecoveryCodes(result.recoveryCodes)
     } catch {
       message.error(t('验证失败'))
     } finally {
@@ -76,10 +76,10 @@ export default function MobileTotpPage() {
     }
     setSubmitting(true)
     try {
-      await disableTotp({ code, current_password: password })
+      const result = await dispatch(changeTotpStatus(false, { code, current_password: password }))
+      if (!result) return
       message.success(t('TOTP 已禁用'))
       resetForm()
-      void dispatch(fetchCurrentUser())
     } catch {
       message.error(t('操作失败'))
     } finally {

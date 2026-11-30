@@ -1,5 +1,9 @@
 import { createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit'
-import { login as loginAPI, getCurrentUser, getUserMenus, logout as logoutAPI } from '@/api/auth'
+import {
+  login as loginAPI, getCurrentUser, getUserMenus, logout as logoutAPI,
+  enableTotp, disableTotp, type TotpVerification,
+} from '@/api/auth'
+import type { AppDispatch, RootState } from '@/store'
 import { getRefreshToken, getToken, setTokens, clearTokens } from '@/utils/request'
 import type { LoginRequest, UserInfo, MenuItem } from '@/types'
 
@@ -70,6 +74,12 @@ const authSlice = createSlice({
       // 改密前的资料请求可能仍在等待菜单，不能让旧快照恢复强制改密标记。
       state.userRevision++
     },
+    totpStatusChanged(state, action: PayloadAction<boolean>) {
+      if (!state.userInfo) return
+      state.userInfo.totp_enabled = action.payload
+      // 切换前读取的资料可能还在等待菜单，不能让它覆盖刚确认的状态。
+      state.userRevision++
+    },
     clearAuth(state) {
       state.userRevision++
       state.token = null
@@ -120,6 +130,17 @@ const authSlice = createSlice({
       })
   },
 })
+
+export const changeTotpStatus = (enabled: boolean, verification: TotpVerification) =>
+  async (dispatch: AppDispatch, getState: () => RootState) => {
+    const { userRevision } = getState().auth
+    const result = enabled ? await enableTotp(verification) : await disableTotp(verification)
+    // 账号在提交期间已切换时，旧账号的状态与恢复码都不应进入当前页面。
+    if (getState().auth.userRevision !== userRevision) return null
+    dispatch(authSlice.actions.totpStatusChanged(enabled))
+    void dispatch(fetchCurrentUser())
+    return { recoveryCodes: result?.recovery_codes ?? [] }
+  }
 
 export const { setTokenPair, clearAuth, requiredPasswordChanged } = authSlice.actions
 export default authSlice.reducer

@@ -47,13 +47,18 @@ export const refreshToken = (data: { refresh_token: string }) =>
 export const generateTotpSetup = (data: { current_password: string }) =>
   request.post('/api/v1/user/2fa/setup', data)
 
-export const enableTotp = (data: { code: string; current_password: string }) =>
-  request.post('/api/v1/user/2fa/enable', data)
+export interface TotpVerification {
+  code: string
+  current_password: string
+}
 
-export const disableTotp = (data: { code: string; current_password: string }) =>
-  request.post('/api/v1/user/2fa/disable', data)
+export const enableTotp = (data: TotpVerification) =>
+  request.post<unknown, { recovery_codes: string[] }>('/api/v1/user/2fa/enable', data)
 
-export const regenerateTotpRecoveryCodes = (data: { code: string; current_password: string }) =>
+export const disableTotp = (data: TotpVerification) =>
+  request.post<unknown, null>('/api/v1/user/2fa/disable', data)
+
+export const regenerateTotpRecoveryCodes = (data: TotpVerification) =>
   request.post('/api/v1/user/2fa/recovery-codes', data)
 
 export interface CaptchaData {

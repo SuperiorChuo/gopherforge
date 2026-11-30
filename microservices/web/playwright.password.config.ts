@@ -1,11 +1,11 @@
 import { defineConfig } from '@playwright/test'
 
-// Serve the local application and run HTTP-fixtured password tests without a backend account.
+// Run account security tests against the local application with HTTP fixtures.
 const baseURL = 'http://127.0.0.1:14283'
 
 export default defineConfig({
-  testDir: './e2e',
-  testMatch: 'forced-password.spec.ts',
+  testDir: '.',
+  testMatch: ['**/e2e/forced-password.spec.ts', '**/component-e2e/profile-totp-status.spec.ts'],
   use: { baseURL, serviceWorkers: 'block' },
   workers: 3,
   fullyParallel: true,

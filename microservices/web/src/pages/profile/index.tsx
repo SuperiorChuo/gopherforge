@@ -17,10 +17,10 @@ import { useAppSelector } from '@/hooks/store'
 import { usePermission } from '@/hooks/usePermission'
 import {
   updateProfile, changePassword,
-  generateTotpSetup, enableTotp, disableTotp, regenerateTotpRecoveryCodes,
+  generateTotpSetup, regenerateTotpRecoveryCodes,
 } from '@/api/auth'
 import { useAppDispatch } from '@/hooks/store'
-import { fetchCurrentUser } from '@/store/slices/authSlice'
+import { changeTotpStatus, fetchCurrentUser } from '@/store/slices/authSlice'
 import { getMyLoginLogs } from '@/api/system/log'
 import type { LoginLog } from '@/types'
 import { formatDateTime } from '@/utils/format'
@@ -178,14 +178,12 @@ export default function ProfilePage() {
     if (!values) return
     setEnableLoading(true)
     try {
-      const res = await enableTotp({ code: values.code, current_password: setupPassword }) as unknown as { recovery_codes?: string[] } | null
+      const result = await dispatch(changeTotpStatus(true, { code: values.code, current_password: setupPassword }))
+      if (!result) return
       message.success(t('TOTP 已启用'))
       setEnableTotpOpen(false)
       // 恢复码只在此刻返回一次，必须立即展示给用户保存
-      if (res?.recovery_codes?.length) {
-        setRecoveryCodes(res.recovery_codes)
-      }
-      dispatch(fetchCurrentUser())
+      if (result.recoveryCodes.length) setRecoveryCodes(result.recoveryCodes)
     } catch {
       message.error(t('验证失败'))
     } finally {
@@ -225,10 +223,10 @@ export default function ProfilePage() {
     if (!values) return
     setDisableLoading(true)
     try {
-      await disableTotp(values)
+      const result = await dispatch(changeTotpStatus(false, values))
+      if (!result) return
       message.success(t('TOTP 已禁用'))
       setDisableTotpOpen(false)
-      dispatch(fetchCurrentUser())
     } catch {
       message.error(t('操作失败'))
     } finally {

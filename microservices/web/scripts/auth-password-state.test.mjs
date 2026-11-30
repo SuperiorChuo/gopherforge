@@ -10,6 +10,10 @@ const transport = new URL('data:text/javascript,' + encodeURIComponent(`
   export function setAccount(value, menuResult = []) { user = value; menus = menuResult }
   export async function getCurrentUser() { return user }
   export async function getUserMenus() { return menus }
+  let totpResult
+  export function setTotpResult(value) { totpResult = value }
+  export async function enableTotp() { return totpResult }
+  export async function disableTotp() { return totpResult }
   export function login() {}
   export function logout() {}
   export function getToken() { return null }
@@ -26,8 +30,8 @@ const hooks = registerHooks({
   },
 })
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
-const { default: auth, login, fetchCurrentUser, requiredPasswordChanged } = await import('../src/store/slices/authSlice.ts')
-const { setAccount } = await import(transport)
+const { default: auth, login, fetchCurrentUser, requiredPasswordChanged, changeTotpStatus } = await import('../src/store/slices/authSlice.ts')
+const { setAccount, setTotpResult } = await import(transport)
 hooks.deregister()
 
 const user = { id: 19, username: 'fixture', tenant_id: 1, must_change_password: true }
@@ -61,5 +65,24 @@ test('旧会话的改密结果不能解除同账号重新登录或其他账号�
     store.dispatch(requiredPasswordChanged(revision))
     assert.equal(store.getState().auth.userInfo.id, account.id)
     assert.equal(store.getState().auth.userInfo.must_change_password, true)
+  }
+})
+
+test('旧会话的两步验证结果不会更新新会话或返回旧恢复码', async () => {
+  const store = newStore()
+  const verification = { current_password: 'FixturePassword12', code: '123456' }
+  for (const account of [user, { ...user, id: 20, username: 'another' }]) {
+    for (const enabled of [true, false]) {
+      const response = Promise.withResolvers()
+      setTotpResult(response.promise)
+      store.dispatch(loggedIn({ ...user, totp_enabled: !enabled }, 'first'))
+      const change = store.dispatch(changeTotpStatus(enabled, verification))
+      const nextUser = { ...account, totp_enabled: !enabled }
+      store.dispatch(loggedIn(nextUser, 'next'))
+      const before = store.getState().auth
+      response.resolve(enabled ? { recovery_codes: ['fixture-code'] } : null)
+      assert.equal(await change, null)
+      assert.equal(store.getState().auth, before)
+    }
   }
 })
