@@ -152,7 +152,7 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   const prom = container('prometheus', app.services.prometheus.image, ['go-admin-kit-prometheus'], ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=1h'], {}, [mount('prometheus', '/prometheus')], optionalPublish(prometheusPort, 9090));
   prom.copy = { file: 'prometheus.json', target: '/etc/prometheus/prometheus.yml' };
   // No developer certificates, geolocation database or Docker Desktop socket is copied.
-  container('init', 'alpine:3.20', [], ['sh', '-ec', 'mkdir -p /edgecert/traefik-dynamic; chown -R 10001:10001 /edgecert; chown -R 100:101 /gateway-policy /uploads /im-uploads'], {},
+  container('init', 'alpine:3.20', [], ['sh', '-ec', 'mkdir -p /edgecert/traefik-dynamic/gateway; chown -R 10001:10001 /edgecert; chown -R 100:101 /gateway-policy /uploads /im-uploads'], {},
     [mount('edgecert', '/edgecert'), mount('gateway-policy', '/gateway-policy'), mount('uploads', '/uploads'), mount('im-uploads', '/im-uploads')]);
   const gateway = app.services.gateway;
   check(Array.isArray(gateway?.command) && gateway.labels?.['traefik.http.middlewares.auth-chain.chain.middlewares'], 'Gateway Docker middleware configuration is required');

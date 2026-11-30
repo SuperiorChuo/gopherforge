@@ -183,7 +183,9 @@ test('full 17-image plan keeps routing, aliases and schema paths with isolated m
   assert.equal(Object.keys(plan.bake.target).length, 17); assert.equal(Object.keys(plan.stack.services).length, 17);
   assert.equal(plan.stack.services['system-service'].environment.DB_SEARCH_PATH, 'owner_svc,public');
   assert.equal(plan.bake.target['system-service'].context, '/fixture/microservices');
-  assert.match(plan.containers.find(c => c.key === 'init').command.at(-1), /chown -R 10001:10001 \/edgecert/);
+  const init = plan.containers.find(c => c.key === 'init').command.at(-1);
+  assert.match(init, /mkdir -p \/edgecert\/traefik-dynamic\/gateway(?:;|\s)/, 'nested gateway mountpoint must exist before its parent volume is mounted read-only');
+  assert.match(init, /chown -R 10001:10001 \/edgecert/);
   assert.match(readFileSync(new URL('../services/system/Dockerfile', import.meta.url), 'utf8'), /adduser.*-u 10001/);
   for (const service of Object.values(plan.stack.services)) {
     assert.equal(service.ports, undefined); assert.equal(service.deploy.labels[OWNER], 'ci-test');
