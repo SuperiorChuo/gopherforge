@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { holdExpiredRequests } from './fixtures/session-refresh'
 import { STORAGE_STATE } from './global-setup'
 
 const AUTH_REFRESH_LOCK_KEY = 'go-admin-kit-auth-refresh-lock'
@@ -242,8 +243,13 @@ test.describe('authentication refresh lock regressions', () => {
     const context = page.context()
     await installRejectingWebLocks(context)
     const peer = await context.newPage()
+    const expiry = holdExpiredRequests()
     let refreshCalls = 0
 
+    await context.route('**/api/v1/user/menus', async (route) => {
+      if (route.request().headers().authorization !== 'Bearer test-locks-access') return unauthorized(route)
+      await route.fulfill({ json: { code: 200, message: 'ok', data: [] } })
+    })
     await context.route('**/api/v1/user/me', async (route) => {
       if (route.request().headers().authorization === 'Bearer test-locks-access') {
         await route.fulfill({
@@ -253,6 +259,7 @@ test.describe('authentication refresh lock regressions', () => {
         })
         return
       }
+      await expiry.hold(route)
       await unauthorized(route)
     })
     await context.route('**/api/v1/refresh', async (route) => {
@@ -273,11 +280,17 @@ test.describe('authentication refresh lock regressions', () => {
     })
 
     try {
-      const pageSuccess = waitForUserMeSuccess(page, 'test-locks-access')
-      const peerSuccess = waitForUserMeSuccess(peer, 'test-locks-access')
-      await Promise.all([page.goto('/system/user'), peer.goto('/system/user')])
-      await assertUserMeSuccess(await pageSuccess, 'test-locks-access')
-      await assertUserMeSuccess(await peerSuccess, 'test-locks-access')
+      await Promise.all([
+        page.goto('/system/user', { waitUntil: 'domcontentloaded' }),
+        peer.goto('/system/user', { waitUntil: 'domcontentloaded' }),
+        expiry.bothRequested,
+      ])
+      const responses = Promise.all([
+        waitForUserMeSuccess(page, 'test-locks-access'),
+        waitForUserMeSuccess(peer, 'test-locks-access'),
+      ])
+      expiry.release()
+      for (const response of await responses) await assertUserMeSuccess(response, 'test-locks-access')
       await expect.poll(() => refreshCalls, { timeout: 5_000 }).toBe(1)
       await expect
         .poll(() => page.evaluate(() => localStorage.getItem('refresh_token')), { timeout: 5_000 })

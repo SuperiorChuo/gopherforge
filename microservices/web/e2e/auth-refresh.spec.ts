@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { holdExpiredRequests } from './fixtures/session-refresh'
 import { STORAGE_STATE } from './global-setup'
 
 test.use({ storageState: STORAGE_STATE })
@@ -33,7 +34,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function installRefreshFixture(
   context: BrowserContext,
-  options: { disableWebLocks?: boolean; refreshBehavior?: 'rotate' | 'timeout' } = {},
+  options: { expiry?: ReturnType<typeof holdExpiredRequests>; disableWebLocks?: boolean; refreshBehavior?: 'rotate' | 'timeout' } = {},
 ): Promise<RefreshFixture> {
   if (options.disableWebLocks) {
     await context.addInitScript(() => {
@@ -62,6 +63,7 @@ async function installRefreshFixture(
       const authorization = route.request().headers().authorization
       if (authorization === `Bearer ${OLD_ACCESS_TOKEN}`) {
         fixture.userMeAttempts.push({ authorization, status: 401 })
+        await options.expiry?.hold(route)
         await route.fulfill({
           status: 401,
           contentType: 'application/json',
@@ -138,10 +140,10 @@ async function installRefreshFixture(
   return fixture
 }
 
-function waitForUserMeResponse(page: Page, status: number) {
+function waitForUserMeResponse(page: Page, status: number, timeout = 8_000) {
   return page.waitForResponse(
     (response) => new URL(response.url()).pathname === USER_ME_PATH && response.status() === status,
-    { timeout: 8_000 },
+    { timeout },
   )
 }
 
@@ -162,6 +164,21 @@ async function assertUserMeResponse(
       data: { username: userMeSuccess.username },
     })
   }
+}
+
+async function expectBothPagesToRefresh(page: Page, peer: Page, expiry: ReturnType<typeof holdExpiredRequests>) {
+  await Promise.all([
+    page.goto('/403', { waitUntil: 'domcontentloaded' }),
+    peer.goto('/403', { waitUntil: 'domcontentloaded' }),
+    expiry.bothRequested,
+  ])
+  const responses = Promise.all([page, peer].map(async tab => {
+    const [expired, refreshed] = await Promise.all([waitForUserMeResponse(tab, 401), waitForUserMeResponse(tab, 200)])
+    await assertUserMeResponse(expired, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
+    await assertUserMeResponse(refreshed, 200, `Bearer ${NEW_ACCESS_TOKEN}`)
+  }))
+  expiry.release()
+  await responses
 }
 
 function assertRotatedUserMeAttempts(fixture: RefreshFixture, expectedSuccesses: number) {
@@ -198,29 +215,15 @@ function expectTokenPair(page: Page, access: string, refresh: string) {
 test.describe('登录态刷新', () => {
   test('两个页面同时失效时只刷新一次，并用新 token 重试 user/me 成功', async ({ page }) => {
     const context = page.context()
-    const fixture = await installRefreshFixture(context)
+    const expiry = holdExpiredRequests()
+    const fixture = await installRefreshFixture(context, { expiry })
     const peer = await context.newPage()
 
     try {
-      const pageExpiredUserMe = waitForUserMeResponse(page, 401)
-      const peerExpiredUserMe = waitForUserMeResponse(peer, 401)
-      const pageSuccessfulUserMe = waitForUserMeResponse(page, 200)
-      const peerSuccessfulUserMe = waitForUserMeResponse(peer, 200)
-      await Promise.all([page.goto('/403'), peer.goto('/403')])
-
-      const [pageExpiredResponse, peerExpiredResponse, pageResponse, peerResponse] = await Promise.all([
-        pageExpiredUserMe,
-        peerExpiredUserMe,
-        pageSuccessfulUserMe,
-        peerSuccessfulUserMe,
-      ])
-      await assertUserMeResponse(pageExpiredResponse, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
-      await assertUserMeResponse(peerExpiredResponse, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
-      await assertUserMeResponse(pageResponse, 200, `Bearer ${NEW_ACCESS_TOKEN}`)
-      await assertUserMeResponse(peerResponse, 200, `Bearer ${NEW_ACCESS_TOKEN}`)
+      await expectBothPagesToRefresh(page, peer, expiry)
 
       expect(fixture.refreshCalls).toBe(1)
-      assertRotatedUserMeAttempts(fixture, 1)
+      assertRotatedUserMeAttempts(fixture, 2)
       await expectTokenPair(page, NEW_ACCESS_TOKEN, NEW_REFRESH_TOKEN)
       await expectTokenPair(peer, NEW_ACCESS_TOKEN, NEW_REFRESH_TOKEN)
     } finally {
@@ -230,30 +233,16 @@ test.describe('登录态刷新', () => {
 
   test('无 Web Locks 时使用 IndexedDB 租约协调刷新，并用新 token 重试 user/me 成功', async ({ page }) => {
     const context = page.context()
-    const fixture = await installRefreshFixture(context, { disableWebLocks: true })
+    const expiry = holdExpiredRequests()
+    const fixture = await installRefreshFixture(context, { expiry, disableWebLocks: true })
     const peer = await context.newPage()
 
     try {
-      const pageExpiredUserMe = waitForUserMeResponse(page, 401)
-      const peerExpiredUserMe = waitForUserMeResponse(peer, 401)
-      const pageSuccessfulUserMe = waitForUserMeResponse(page, 200)
-      const peerSuccessfulUserMe = waitForUserMeResponse(peer, 200)
-      await Promise.all([page.goto('/403'), peer.goto('/403')])
-
-      const [pageExpiredResponse, peerExpiredResponse, pageResponse, peerResponse] = await Promise.all([
-        pageExpiredUserMe,
-        peerExpiredUserMe,
-        pageSuccessfulUserMe,
-        peerSuccessfulUserMe,
-      ])
+      await expectBothPagesToRefresh(page, peer, expiry)
       await expect.poll(() => page.evaluate(() => navigator.locks === undefined)).toBe(true)
-      await assertUserMeResponse(pageExpiredResponse, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
-      await assertUserMeResponse(peerExpiredResponse, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
-      await assertUserMeResponse(pageResponse, 200, `Bearer ${NEW_ACCESS_TOKEN}`)
-      await assertUserMeResponse(peerResponse, 200, `Bearer ${NEW_ACCESS_TOKEN}`)
 
       expect(fixture.refreshCalls).toBe(1)
-      assertRotatedUserMeAttempts(fixture, 1)
+      assertRotatedUserMeAttempts(fixture, 2)
       await expect
         .poll(
           () =>
@@ -273,11 +262,15 @@ test.describe('登录态刷新', () => {
 
   test('refresh 请求卡住时在有限时间内最终跳转登录，而不是无限等待', async ({ page }) => {
     const fixture = await installRefreshFixture(page.context(), { refreshBehavior: 'timeout' })
-    const expiredUserMe = waitForUserMeResponse(page, 401)
-
-    await page.goto('/403', { waitUntil: 'domcontentloaded' })
-    await expect(page).toHaveURL(/\/login/, { timeout: 18_000 })
-    await assertUserMeResponse(await expiredUserMe, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
+    // Measure the client timeout from the refresh request, after the app has loaded.
+    const redirect = page.waitForRequest(request => new URL(request.url()).pathname === REFRESH_PATH)
+      .then(() => expect(page).toHaveURL(/\/login/, { timeout: 18_000 }))
+    const [expiredUserMe] = await Promise.all([
+      waitForUserMeResponse(page, 401, test.info().timeout),
+      redirect,
+      page.goto('/403', { waitUntil: 'domcontentloaded' }),
+    ])
+    await assertUserMeResponse(expiredUserMe, 401, `Bearer ${OLD_ACCESS_TOKEN}`)
     expect(fixture.refreshCalls).toBe(1)
     expect(fixture.userMeAttempts.length).toBeGreaterThanOrEqual(1)
     expect(fixture.userMeAttempts.every((attempt) => (
