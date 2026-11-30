@@ -117,9 +117,27 @@ SELECT setval(pg_get_serial_sequence('monitor_svc.ops_task_runs','id'),230000,tr
 INSERT INTO monitor_svc.ops_task_runs(run_id,task_key,service,status,started_at)
 VALUES ('v080-deleted-task','release.v080','monitor','succeeded',NOW());
 DELETE FROM monitor_svc.ops_task_runs WHERE run_id='v080-deleted-task';
-SELECT setval(pg_get_serial_sequence('monitor_svc.monitor_metric_samples','id'),220000,true);
-INSERT INTO monitor_svc.monitor_metric_samples(category,metric,value) VALUES ('test','v080-deleted-metric',1);
-DELETE FROM monitor_svc.monitor_metric_samples WHERE metric='v080-deleted-metric';
+-- The published LIKE copy shares the public sequence without owning it.
+-- Resolve the live default dependency; pg_get_serial_sequence on the copy is NULL.
+DO $$ DECLARE sequence_oid REGCLASS; consumed_id BIGINT; BEGIN
+  SELECT seq.oid::regclass INTO STRICT sequence_oid
+  FROM pg_attrdef def
+  JOIN pg_attribute col ON col.attrelid=def.adrelid AND col.attnum=def.adnum
+  JOIN pg_depend dep ON dep.classid='pg_attrdef'::regclass AND dep.objid=def.oid
+                    AND dep.refclassid='pg_class'::regclass
+  JOIN pg_class seq ON seq.oid=dep.refobjid AND seq.relkind='S'
+  WHERE def.adrelid='monitor_svc.monitor_metric_samples'::regclass AND col.attname='id';
+  IF sequence_oid IS DISTINCT FROM pg_get_serial_sequence('public.monitor_metric_samples','id')::regclass THEN
+    RAISE EXCEPTION 'v080 metric fixture must use the preserved shared public sequence';
+  END IF;
+  PERFORM setval(sequence_oid,220000,true);
+  INSERT INTO monitor_svc.monitor_metric_samples(category,metric,value)
+  VALUES ('test','v080-deleted-metric',1) RETURNING id INTO consumed_id;
+  IF consumed_id<>220001 THEN
+    RAISE EXCEPTION 'v080 metric fixture did not consume the intended high-water ID';
+  END IF;
+  DELETE FROM monitor_svc.monitor_metric_samples WHERE id=consumed_id;
+END $$;
 CREATE SCHEMA release_probe;
 CREATE TABLE release_probe.v080_menu_links(menu_id BIGINT REFERENCES public.menus(id));
 INSERT INTO release_probe.v080_menu_links VALUES (99001);
