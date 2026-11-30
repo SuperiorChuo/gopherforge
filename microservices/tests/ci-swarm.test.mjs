@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -254,6 +254,17 @@ test('plan renders only explicit example config, does not mutate Docker and refu
   const other = harness(t); other.fake.add('service', 'development-app');
   await assert.rejects(other.runtime.planRun(), /already contains services/);
   assert.equal(other.fake.calls.some(c => c.args[0] === 'compose'), false);
+});
+
+test('the Prometheus process can read its copied scrape config under a private umask', async t => {
+  const { runtime } = harness(t);
+  const previous = process.umask(0o077);
+  try { await runtime.planRun(); } finally { process.umask(previous); }
+  const mode = file => statSync(resolve(runtime.dir, file)).mode & 0o777;
+  const config = runtime.plan.containers.find(c => c.key === 'prometheus').copy.file;
+  assert.equal(mode(config), 0o644);
+  assert.equal(mode('.'), 0o700);
+  for (const file of ['manifest.json', 'stack.json', 'bake.json', 'client.env']) assert.equal(mode(file), 0o600, file);
 });
 
 test('full lifecycle proves healthy exact images and cleans only this run', async t => {

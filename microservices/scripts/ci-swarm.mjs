@@ -5,7 +5,7 @@
 // Initialize the dedicated Swarm first. Never point this at a development daemon.
 import { spawnSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { resolve, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -227,7 +227,10 @@ export class Runtime {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     save(resolve(this.dir, 'stack.json'), this.plan.stack); save(resolve(this.dir, 'bake.json'), this.plan.bake);
     this.docker(['stack', 'config', '--compose-file', resolve(this.dir, 'stack.json')], { env: dockerEnvironment() });
-    save(resolve(this.dir, 'prometheus.json'), this.plan.prometheus);
+    const scrapeConfig = resolve(this.dir, 'prometheus.json');
+    save(scrapeConfig, this.plan.prometheus);
+    // docker cp keeps the mode and makes root the owner. Prometheus runs as nobody.
+    chmodSync(scrapeConfig, 0o644);
     const clientEnv = { DB_HOST: '127.0.0.1', DB_PORT: String(this.plan.bindings.postgres), DB_USER: env.POSTGRES_USER,
       DB_PASSWORD: env.POSTGRES_PASSWORD, DB_NAME: env.POSTGRES_DB, DB_SSLMODE: 'disable',
       API_BASE_URL: `${this.plan.origin}/api/v1`, E2E_BASE_URL: this.plan.origin,
