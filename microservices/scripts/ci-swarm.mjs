@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const APP_SERVICES = ['monitor', 'auth', 'identity', 'system', 'audit', 'file', 'ai', 'im', 'cc', 'crm', 'visibility', 'mp', 'ticket', 'notify', 'pay', 'bpm'].map(x => `${x}-service`).concat('frontend');
 export const OWNER = 'io.go-admin-kit.ci.run';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const POLICY_SUBDIRECTORY = 'traefik-dynamic/gateway';
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const sha = value => createHash('sha256').update(value).digest('hex');
 const lines = value => value.trim().split(/\r?\n/).filter(Boolean);
@@ -69,10 +70,11 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   check(JSON.stringify(Object.keys(stack.services).sort()) === JSON.stringify([...APP_SERVICES].sort()), 'Stack must contain exactly 16 backends and frontend');
   const labels = { [OWNER]: runId };
   const resources = [];
-  const add = (kind, suffix) => { const name = `${runId}-${suffix}`; resources.push({ kind, name }); return name; };
+  const add = (kind, suffix, attributes = {}) => { const name = `${runId}-${suffix}`; resources.push({ kind, name, ...attributes }); return name; };
   const network = add('network', 'net');
   const volumes = {};
-  for (const name of ['postgres', 'redis', 'nats', 'minio', 'consul', 'prometheus', 'uploads', 'im-uploads', 'data', 'edgecert', 'gateway-policy']) volumes[name] = add('volume', name);
+  for (const name of ['postgres', 'redis', 'nats', 'minio', 'consul', 'prometheus', 'uploads', 'im-uploads', 'data', 'edgecert']) volumes[name] = add('volume', name);
+  volumes['gateway-policy'] = add('volume', 'gateway-policy', { parentVolume: volumes.edgecert, subpath: POLICY_SUBDIRECTORY });
   const secretValues = { webhook_encryption_key: randomBytes(32).toString('base64'), edge_cert_encryption_key: randomBytes(32).toString('base64') };
   const secrets = Object.fromEntries(Object.keys(secretValues).map(name => [name, { external: true, name: add('secret', name.replaceAll('_', '-')) }]));
   const services = {}, targets = {};
@@ -158,13 +160,14 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   const prom = container('prometheus', app.services.prometheus.image, ['go-admin-kit-prometheus'], ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=1h'], {}, [mount('prometheus', '/prometheus')], optionalPublish(prometheusPort, 9090));
   prom.copy = { file: 'prometheus.json', target: '/etc/prometheus/prometheus.yml' };
   // No developer certificates, geolocation database or Docker Desktop socket is copied.
-  container('init', 'alpine:3.20', [], ['sh', '-ec', 'mkdir -p /edgecert/traefik-dynamic/gateway; chown -R 10001:10001 /edgecert; chown -R 100:101 /gateway-policy /uploads /im-uploads'], {},
-    [mount('edgecert', '/edgecert'), mount('gateway-policy', '/gateway-policy'), mount('uploads', '/uploads'), mount('im-uploads', '/im-uploads')]);
+  const policyDir = `/edgecert/${POLICY_SUBDIRECTORY}`;
+  container('init', 'alpine:3.20', [], ['sh', '-ec', `mkdir -p ${policyDir}; chown -R 10001:10001 /edgecert; chown 100:101 ${policyDir}; chmod 0700 ${policyDir}; chown -R 100:101 /uploads /im-uploads`], {},
+    [mount('edgecert', '/edgecert'), mount('uploads', '/uploads'), mount('im-uploads', '/im-uploads')]);
   const gateway = app.services.gateway;
   check(Array.isArray(gateway?.command) && gateway.labels?.['traefik.http.middlewares.auth-chain.chain.middlewares'], 'Gateway Docker middleware configuration is required');
   const gatewayCommand = gateway.command.map(arg => arg.replace(/^(--providers\.(?:docker|swarm)\.network)=.*$/, `$1=${network}`));
   const gw = container('gateway', gateway.image, ['go-admin-kit-gateway'], gatewayCommand, {},
-    [mount('edgecert', '/var/lib/go-admin-kit/edgecert', true), mount('gateway-policy', '/var/lib/go-admin-kit/edgecert/traefik-dynamic/gateway', true)], [`${bindAddress}:${port}:80`]);
+    [mount('edgecert', '/var/lib/go-admin-kit/edgecert', true)], [`${bindAddress}:${port}:80`]);
   gw.labels = { ...gateway.labels, ...labels, 'traefik.docker.network': network };
   gw.socket = '/var/run/docker.sock'; // This path belongs to the explicitly confirmed daemon.
   container('migrate', services['monitor-service'].image, [], ['./migrate', '-config', './configs/config.yaml', '-dir', './migrations', 'up'],
@@ -298,7 +301,24 @@ export class Runtime {
     check(sha(readFileSync(resolve(this.dir, 'stack.json'))) === sha(json(this.plan.stack)), 'stack.json differs from the reviewed manifest');
     this.plan.phase = 'starting'; this.persist();
     const label = `${OWNER}=${this.plan.runId}`;
-    for (const resource of this.plan.resources.filter(r => r.kind === 'volume')) this.remember('volume', resource.name, this.docker(['volume', 'create', '--label', label, resource.name]));
+    for (const resource of this.plan.resources.filter(r => r.kind === 'volume')) {
+      const args = ['volume', 'create', '--label', label];
+      if (resource.parentVolume) {
+        // Swarm v3 drops volume.subpath. Bind the policy alias to a child of this run's
+        // own local volume so Traefik's parent watcher sees monitor's directory updates.
+        const volumes = this.plan.stack.volumes;
+        check(resource.name === volumes['gateway-policy'].name && resource.parentVolume === volumes.edgecert.name
+          && resource.subpath === POLICY_SUBDIRECTORY, 'Unexpected policy volume layout');
+        const parent = this.resource('volume', resource.parentVolume);
+        check(parent?.id, 'Policy parent volume has not been created');
+        const [volume] = this.inspect('volume', [parent.id]);
+        assertOwned(volume, parent, this.plan.runId);
+        check(volume.Driver === 'local' && volume.Scope === 'local' && !Object.keys(volume.Options || {}).length
+          && typeof volume.Mountpoint === 'string' && isAbsolute(volume.Mountpoint), 'Policy parent must be a plain local volume');
+        args.push('--driver', 'local', '--opt', 'type=none', '--opt', 'o=bind', '--opt', `device=${resolve(volume.Mountpoint, POLICY_SUBDIRECTORY)}`);
+      }
+      this.remember('volume', resource.name, this.docker([...args, resource.name]));
+    }
     this.remember('network', this.plan.network, this.docker(['network', 'create', '--driver', 'overlay', '--attachable', '--label', label, this.plan.network]));
     for (const [key, value] of Object.entries(this.plan.secretValues)) {
       const name = this.plan.stack.secrets[key].name;
@@ -377,7 +397,10 @@ export class Runtime {
     // Swarm removal is asynchronous; do not prune or remove resources by a generic prefix.
     await this.waitFor('owned task containers to stop', () => this.inventory('container', `label=${OWNER}=${this.plan.runId}`).every(c => !c.State?.Running), 90000);
     for (const kind of ['secret', 'network', 'volume']) {
-      for (const resource of resources.filter(r => r.kind === kind)) {
+      const group = resources.filter(r => r.kind === kind);
+      // Release subdirectory aliases before deleting their backing volume.
+      group.sort((a, b) => Number(Boolean(b.parentVolume)) - Number(Boolean(a.parentVolume)));
+      for (const resource of group) {
         await this.waitFor(`removal of ${resource.name}`, () => {
           const [item] = this.inspect(kind, [resource.id]); assertOwned(item, resource, this.plan.runId);
           this.docker([kind, 'rm', resource.id]); return true;

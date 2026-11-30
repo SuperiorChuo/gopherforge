@@ -77,7 +77,9 @@ class FakeDocker {
     if (command === 'create') {
       const labelEntries = args.flatMap((arg, i) => arg === '--label' ? [args[i + 1].split(/=(.*)/s).slice(0, 2)] : []);
       const name = kind === 'container' ? args[args.indexOf('--name') + 1] : kind === 'secret' ? args.at(-2) : args.at(-1);
-      return this.add(kind, name, this.volumeRace && kind === 'volume' ? {} : Object.fromEntries(labelEntries));
+      const extra = kind === 'volume' ? { Driver: 'local', Scope: 'local', Mountpoint: `/isolated-volumes/${name}`, Options: null } : {};
+      if (this.foreignParentMount && name === 'ci-test-edgecert') extra.Options = { type: 'none', o: 'bind', device: '/foreign' };
+      return this.add(kind, name, this.volumeRace && kind === 'volume' ? {} : Object.fromEntries(labelEntries), extra);
     }
     if (kind === 'container' && command === 'start') {
       const item = this.objects.get(args.at(-1)).item;
@@ -214,6 +216,34 @@ test('full 17-image plan keeps routing, aliases and schema paths with isolated m
   assert.equal(gateway.socket, '/var/run/docker.sock');
   assert.equal(plan.prometheus.scrape_configs.filter(c => c.dns_sd_configs).length, 16);
   assert.equal(plan.prometheus.scrape_configs[0].dns_sd_configs[0].names[0], 'tasks.ci-test_monitor-service');
+});
+
+test('monitor writes the actual subdirectory watched by the gateway with no access to its parent volume', async t => {
+  const { runtime, fake } = harness(t);
+  fake.config.stack.services['monitor-service'].volumes = [{ type: 'bind', source: '/product/certs/traefik-dynamic/gateway', target: '/var/lib/go-admin-kit/gateway' }];
+  await runtime.planRun();
+  const plan = runtime.plan;
+  assert.deepEqual(plan.stack.services['monitor-service'].volumes, [{ type: 'volume', source: 'gateway-policy', target: '/var/lib/go-admin-kit/gateway', read_only: false }]);
+  const gateway = plan.containers.find(c => c.key === 'gateway');
+  assert.deepEqual(gateway.mounts, [{ source: 'ci-test-edgecert', target: '/var/lib/go-admin-kit/edgecert', readOnly: true }]);
+  const init = plan.containers.find(c => c.key === 'init');
+  assert.ok(!init.mounts.some(mount => mount.source === 'ci-test-gateway-policy'));
+  assert.match(init.command.at(-1), /chown 100:101 \/edgecert\/traefik-dynamic\/gateway/);
+  assert.match(init.command.at(-1), /chmod 0700 \/edgecert\/traefik-dynamic\/gateway/);
+  await runtime.up();
+  const child = fake.calls.find(call => call.args[0] === 'volume' && call.args[1] === 'create' && call.args.at(-1) === 'ci-test-gateway-policy');
+  for (const option of ['type=none', 'o=bind', 'device=/isolated-volumes/ci-test-edgecert/traefik-dynamic/gateway']) assert.ok(child.args.includes(option), option);
+  await runtime.down();
+  const removed = fake.calls.filter(c => c.args[0] === 'volume' && c.args[1] === 'rm').map(c => c.args.at(-1));
+  assert.ok(removed.indexOf('ci-test-gateway-policy') < removed.indexOf('ci-test-edgecert'));
+});
+
+test('policy directory cannot be derived from a volume backed by an external path', async t => {
+  const { runtime, fake } = harness(t);
+  fake.foreignParentMount = true;
+  await runtime.planRun();
+  await assert.rejects(runtime.up(), /local volume/);
+  assert.equal(fake.calls.some(c => c.args[0] === 'volume' && c.args[1] === 'create' && c.args.at(-1) === 'ci-test-gateway-policy'), false);
 });
 
 test('Prometheus scrapes each backend on its published metrics path', () => {
