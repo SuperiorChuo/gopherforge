@@ -176,7 +176,7 @@ class WorkflowTests(unittest.TestCase):
         for job in ["integration", "e2e"]:
             with self.subTest(job=job):
                 block = re.search(r"(?ms)^  " + job + r":.*?(?=^  [\w-]+:|\Z)", workflow).group()
-                setup = block.split("- uses: docker/setup-buildx-action@v3", 1)[1].split("- name: Build compose images", 1)[0]
+                setup = block.split("- uses: docker/setup-buildx-action@v3", 1)[1].split("- name: Build all 16 backend images and frontend", 1)[0]
                 self.assertIn("buildkitd-config-inline: |", setup)
                 self.assertRegex(setup, r"\[worker\.oci\]\s+max-parallelism = 2")
                 self.assertNotIn("continue-on-error", block)
@@ -190,13 +190,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("path: microservices/web/test-results/", artifact)
         integration = workflow.split("  integration:", 1)[1].split("  e2e:", 1)[0]
         job_limit = int(re.search(r"^    timeout-minutes: (\d+)$", integration, re.M).group(1))
-        build = integration.split("name: Build compose images", 1)[1].split("name: Start postgres", 1)[0]
+        build = integration.split("name: Build all 16 backend images and frontend", 1)[1].split("name: Start isolated dependencies, migrate, and deploy all Swarm services", 1)[0]
         build_limit = int(re.search(r"timeout-minutes: (\d+)", build).group(1))
         self.assertGreater(build_limit, 0)
         self.assertGreaterEqual(job_limit - build_limit, 5)
         self.assertNotIn("continue-on-error", integration)
-        self.assertIn("name: Dump compose state and logs\n        if: failure()", integration)
-        self.assertIn("name: Tear down the stack\n        if: always()", integration)
+        self.assertIn("name: Collect only this run's Swarm diagnostics\n        if: always()", integration)
+        self.assertIn("name: Remove only this run's resources\n        if: always()", integration)
+        self.assertIn("ci-swarm.mjs diagnostics --state", integration)
+        self.assertIn("ci-swarm.mjs down --state", integration)
+        self.assertIn("name: Preserve Swarm plan, image identities and diagnostics\n        if: always()", integration)
+        self.assertIn("files: ${{ runner.temp }}/ci-swarm/bake.json", build)
+        self.assertIn("targets: default", build)
+        self.assertNotIn("docker compose --profile compose-fallback up", integration)
 
     def test_product_entrypoint_standalone_and_rejects_unknown_targets(self):
         # 没有任何本地治理目录的干净目录也能展示用法和拒绝错拼目标。
