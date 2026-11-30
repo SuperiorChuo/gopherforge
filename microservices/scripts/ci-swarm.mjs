@@ -152,7 +152,8 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   check(app.services.prometheus?.image, 'Missing Prometheus image');
   // Generate task DNS from this run's stack name, including every backend replica.
   const prometheus = { global: { scrape_interval: '5s' }, scrape_configs: APP_SERVICES.filter(n => n !== 'frontend').map(name => ({
-    job_name: name, metrics_path: '/metrics', dns_sd_configs: [{ names: [`tasks.${runId}_${name}`], type: 'A', port: Number(services[name].environment.APP_PORT) }],
+    job_name: name, metrics_path: name === 'monitor-service' ? '/api/v1/metrics' : '/metrics',
+    dns_sd_configs: [{ names: [`tasks.${runId}_${name}`], type: 'A', port: Number(services[name].environment.APP_PORT) }],
   })).concat({ job_name: 'gateway', static_configs: [{ targets: ['go-admin-kit-gateway:8080'] }] }) };
   const prom = container('prometheus', app.services.prometheus.image, ['go-admin-kit-prometheus'], ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=1h'], {}, [mount('prometheus', '/prometheus')], optionalPublish(prometheusPort, 9090));
   prom.copy = { file: 'prometheus.json', target: '/etc/prometheus/prometheus.yml' };
@@ -318,7 +319,17 @@ export class Runtime {
     this.docker(['stack', 'deploy', '--resolve-image', 'never', '--compose-file', resolve(this.dir, 'stack.json'), this.plan.runId], { env: dockerEnvironment() });
     await this.waitFor('all 17 Swarm services and healthy tasks', () => this.healthy());
     await this.waitFor('gateway', () => { exec('gateway', ['traefik', 'healthcheck', '--ping']); return true; });
-    await this.waitFor('Prometheus', () => { exec('prometheus', ['wget', '-qO-', 'http://127.0.0.1:9090/-/ready']); return true; });
+    await this.waitFor('Prometheus scrape targets', () => {
+      const response = JSON.parse(exec('prometheus', ['wget', '-qO-', 'http://127.0.0.1:9090/api/v1/targets?state=active']));
+      check(response.status === 'success' && Array.isArray(response.data?.activeTargets), 'Invalid Prometheus targets response');
+      for (const { job_name: job } of this.plan.prometheus.scrape_configs) {
+        const expected = job === 'gateway' ? 1 : this.plan.stack.services[job].deploy.replicas;
+        const targets = response.data.activeTargets.filter(target => target.labels.job === job);
+        check(targets.length === expected, `${job}: expected ${expected} scrape targets, found ${targets.length}`);
+        for (const target of targets) check(target.health === 'up', `${job}: ${target.lastError || target.health}`);
+      }
+      return true;
+    });
     this.plan.phase = 'ready'; this.plan.readyAt = new Date().toISOString(); this.persist();
     console.log(`Ready: ${APP_SERVICES.length} Swarm services; gateway ${this.plan.origin}; daemon ${this.plan.daemonId}`);
   }

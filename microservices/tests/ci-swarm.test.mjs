@@ -91,6 +91,15 @@ class FakeDocker {
       }
       if (args.includes('redis-cli')) return 'PONG';
       if (args.some(x => x.includes('/v1/status/leader'))) return '"172.1.1.2:8300"';
+      if (args.at(-1).endsWith('/api/v1/targets?state=active')) {
+        const targets = [{ labels: { job: 'gateway' }, health: 'up' }];
+        for (const [job, spec] of Object.entries(this.config.stack.services)) {
+          if (job === 'frontend') continue;
+          for (let i = 0; i < spec.deploy.replicas; i++) targets.push({ labels: { job }, health: 'up' });
+        }
+        this.changeTargets?.(targets);
+        return JSON.stringify({ status: 'success', data: { activeTargets: targets } });
+      }
       return '{}';
     }
     if (command === 'logs') return 'fixture logs';
@@ -205,6 +214,32 @@ test('full 17-image plan keeps routing, aliases and schema paths with isolated m
   assert.equal(gateway.socket, '/var/run/docker.sock');
   assert.equal(plan.prometheus.scrape_configs.filter(c => c.dns_sd_configs).length, 16);
   assert.equal(plan.prometheus.scrape_configs[0].dns_sd_configs[0].names[0], 'tasks.ci-test_monitor-service');
+});
+
+test('Prometheus scrapes each backend on its published metrics path', () => {
+  const jobs = makePlan(fixture()).prometheus.scrape_configs;
+  assert.equal(jobs.find(job => job.job_name === 'monitor-service').metrics_path, '/api/v1/metrics');
+  for (const job of jobs.filter(job => job.dns_sd_configs && job.job_name !== 'monitor-service')) {
+    assert.equal(job.metrics_path, '/metrics', job.job_name);
+  }
+});
+
+test('readiness requires a successful scrape of every planned replica and the gateway', async t => {
+  for (const [label, changeTargets, expected] of [
+    ['monitor returns 404', targets => Object.assign(targets.find(t => t.labels.job === 'monitor-service'), { health: 'down', lastError: 'HTTP 404' }), /monitor-service.*HTTP 404/],
+    ['one of two AI replicas is missing', targets => targets.splice(targets.findIndex(t => t.labels.job === 'ai-service'), 1), /ai-service.*2.*1/],
+    ['gateway has not been discovered', targets => targets.splice(targets.findIndex(t => t.labels.job === 'gateway'), 1), /gateway.*1.*0/],
+  ]) {
+    await t.test(label, async t => {
+      const { runtime, fake } = harness(t);
+      fake.config.stack.services['ai-service'].deploy.replicas = 2;
+      fake.changeTargets = changeTargets;
+      runtime.waitFor = async (_label, check) => assert.ok(await check());
+      await runtime.planRun();
+      await assert.rejects(runtime.up(), expected);
+      assert.equal(runtime.plan.phase, 'starting');
+    });
+  }
 });
 
 test('Compose numeric CPU quotas remain equivalent strings for the Swarm schema', () => {
