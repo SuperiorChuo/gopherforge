@@ -259,6 +259,7 @@ export default function LoginPage() {
 
       {!totpStep ? (
         <Form
+          key="login"
           form={form}
           name="login"
           initialValues={initialFormValues}
@@ -365,6 +366,7 @@ export default function LoginPage() {
         </Form>
       ) : (
         <Form
+          key="totp"
           form={totpForm}
           name="totp"
           onFinish={onTotpFinish}

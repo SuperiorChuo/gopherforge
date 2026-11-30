@@ -30,25 +30,22 @@ for (const challenge of [false, true]) {
     await page.getByPlaceholder('密码', { exact: true }).fill('FixturePassword123')
     await captcha.fill('1234')
     const originalDocument = await page.evaluate(() => performance.timeOrigin)
+    const submit = page.locator('form button[type="submit"]')
+    const code = page.getByRole('textbox', { name: '6 位动态验证码' })
+    if (challenge) {
+      await submit.press('Enter')
+      await expect(code).toBeFocused()
+    }
     await test.step('表单提交收到 401', async () => {
-      const submit = async () => {
-        await page.locator('form button[type="submit"]').press('Enter')
-        if (challenge) {
-          const code = page.getByRole('textbox', { name: '6 位动态验证码' })
-          await expect(code).toBeFocused()
-          await code.fill('123456')
-          await page.locator('form button[type="submit"]').press('Enter')
-        }
-      }
       await Promise.all([
         page.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === rejected && res.status() === 401),
-        submit(),
+        challenge ? code.fill('123456') : submit.press('Enter'),
       ])
     })
 
-    await expect(page.locator('.login-error[role="alert"]')).toHaveText(/\S/)
-    if (challenge) await expect(page.getByRole('textbox', { name: '6 位动态验证码' })).toBeVisible()
-    else await expect(page.getByPlaceholder('用户名')).toHaveValue('fixture-user')
+    await expect(page.locator('.login-error[role="alert"]')).toHaveText(challenge ? /验证码不正确/ : /用户名或密码错误|登录验证失败/)
+    if (challenge) await expect(code).toHaveValue('')
+    else await expect(username).toHaveValue('fixture-user')
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(originalDocument)
     expect(refreshCalls).toBe(0)
   })
