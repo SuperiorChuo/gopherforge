@@ -100,9 +100,15 @@ test('远端割接脚本显式启用 compose-fallback profile', () => {
   }
 })
 
+test('CI 使用隔离 Swarm 入口规划、启动、诊断和清理', () => {
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')
+  for (const command of ['plan', 'up', 'diagnostics', 'down']) {
+    assert.match(ci, new RegExp(`node microservices/scripts/ci-swarm\\.mjs ${command}\\b`))
+  }
+})
+
 test('独立 infra 栈入口先创建 external 共享网络', () => {
   const entrypoints = [
-    '../../.github/workflows/ci.yml',
     '../../LOCAL_SETUP.md',
     '../../docs/deployment.md',
     '../../microservices/services/monitor/README.md',

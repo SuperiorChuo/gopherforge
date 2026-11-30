@@ -124,6 +124,60 @@ test('business environment and Compose overrides cannot leak into config parsing
   assert.notEqual(a.JWT_SECRET, b.JWT_SECRET); assert.notEqual(a.POSTGRES_PASSWORD, b.POSTGRES_PASSWORD); assert.equal(a.ENCRYPTION_KEY.length, 32);
 });
 
+const monitorAlertSettings = {
+  NOTIFY_INTERNAL_BASE_URL: '${NOTIFY_INTERNAL_BASE_URL:-http://go-admin-kit-notify:8095}',
+  NOTIFY_INTERNAL_TOKEN: '${NOTIFY_INTERNAL_TOKEN:-}',
+  ALERT_WEBHOOK_URL: '${ALERT_WEBHOOK_URL:-}',
+  ALERT_WECOM_WEBHOOK_URL: '${ALERT_WECOM_WEBHOOK_URL:-}',
+};
+
+for (const file of ['docker-compose.yml', 'docker-stack.yml']) {
+  test(`monitor alert wiring in ${file} forwards product settings`, () => {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const service = source.split(/^  monitor-service:\r?\n/m)[1]?.split(/^(?:  [\w-]+:|\S)/m)[0];
+    assert.ok(service, `${file} must declare monitor-service`);
+    const environment = service.split(/^    environment:\r?\n/m)[1]?.split(/^    \S/m)[0];
+    assert.ok(environment, `${file} monitor-service must declare environment`);
+    for (const [key, expression] of Object.entries(monitorAlertSettings)) {
+      const declarations = [...environment.matchAll(new RegExp(`^      ${key}: (.*)$`, 'gm'))];
+      assert.equal(declarations.length, 1, `${file} monitor-service must wire ${key} exactly once`);
+      assert.equal(declarations[0][1].trim(), expression, `${file} must forward ${key} with its product default`);
+    }
+  });
+}
+
+test('monitor alert example settings remain empty placeholders', () => {
+  const example = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+  for (const key of Object.keys(monitorAlertSettings)) {
+    const declarations = [...example.matchAll(new RegExp(`^${key}=(.*)$`, 'gm'))];
+    assert.equal(declarations.length, 1, `.env.example must declare ${key} exactly once`);
+    assert.equal(declarations[0][1].trim(), '', `${key} example must not contain credentials or a real destination`);
+  }
+});
+
+test('monitor alert configuration from parsed stack survives CI planning', () => {
+  const config = fixture();
+  const supplied = {
+    NOTIFY_INTERNAL_BASE_URL: 'http://custom-notify:18095/internal',
+    NOTIFY_INTERNAL_TOKEN: 'parsed-stack-test-token',
+    ALERT_WEBHOOK_URL: 'https://alerts.example.test/webhook',
+    ALERT_WECOM_WEBHOOK_URL: 'https://wecom.example.test/webhook',
+  };
+  Object.assign(config.stack.services['monitor-service'].environment, supplied);
+  assert.notEqual(config.env.NOTIFY_INTERNAL_TOKEN, supplied.NOTIFY_INTERNAL_TOKEN);
+  const environment = makePlan(config).stack.services['monitor-service'].environment;
+  for (const [key, value] of Object.entries(supplied)) assert.equal(environment[key], value, `CI must preserve parsed ${key}`);
+  assert.match(environment.GATEWAY_POLICY_TRUSTED_PROXIES, /(?:^|,)10\.0\.0\.0\/8(?:,|$)/);
+});
+
+test('monitor alert empty settings are not synthesized by CI planning', () => {
+  const config = fixture();
+  const empty = Object.fromEntries(Object.keys(monitorAlertSettings).map(key => [key, '']));
+  Object.assign(config.stack.services['monitor-service'].environment, empty);
+  const environment = makePlan(config).stack.services['monitor-service'].environment;
+  for (const key of Object.keys(empty)) assert.equal(environment[key], '', `CI must not hide empty ${key}`);
+});
+
 test('full 17-image plan keeps routing, aliases and schema paths with isolated mounts/secrets', () => {
   const plan = makePlan(fixture());
   assert.equal(Object.keys(plan.bake.target).length, 17); assert.equal(Object.keys(plan.stack.services).length, 17);

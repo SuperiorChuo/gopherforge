@@ -95,8 +95,8 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
       // Preserve alias-based gRPC discovery; never read a workstation Consul.
       CONSUL_ADDR: 'go-admin-kit-consul:8500', CONSUL_HTTP_ADDR: 'go-admin-kit-consul:8500',
     });
-    // Acceptance-only wiring: this does not prove the product stack supplies notify settings.
-    if (name === 'monitor-service') Object.assign(serviceEnv, { NOTIFY_INTERNAL_BASE_URL: 'http://go-admin-kit-notify:8095', NOTIFY_INTERNAL_TOKEN: env.NOTIFY_INTERNAL_TOKEN, GATEWAY_POLICY_TRUSTED_PROXIES: '127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16' });
+    // The isolated CI overlay subnet may differ from the product deployment network.
+    if (name === 'monitor-service') serviceEnv.GATEWAY_POLICY_TRUSTED_PROXIES = '127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16';
     if (name === 'pay-service') serviceEnv.PAY_DEMO_MODE = 'true';
     const aliases = Object.values(old.networks || {}).flatMap(n => n?.aliases || []);
     const spec = {
