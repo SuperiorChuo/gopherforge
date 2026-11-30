@@ -99,11 +99,16 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
     if (name === 'monitor-service') serviceEnv.GATEWAY_POLICY_TRUSTED_PROXIES = '127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16';
     if (name === 'pay-service') serviceEnv.PAY_DEMO_MODE = 'true';
     const aliases = Object.values(old.networks || {}).flatMap(n => n?.aliases || []);
+    const deploy = structuredClone(old.deploy || {});
+    // Compose renders CPU quotas as numbers; the Swarm v3 schema requires strings.
+    for (const quota of [deploy.resources?.limits, deploy.resources?.reservations]) {
+      if (quota?.cpus !== undefined) quota.cpus = String(quota.cpus);
+    }
     const spec = {
       image, environment: serviceEnv, networks: { ci: { aliases } },
       healthcheck: { ...old.healthcheck, interval: '5s', timeout: '3s', retries: 24, start_period: '30s' },
       logging: old.logging,
-      deploy: { ...old.deploy, labels: { ...old.deploy?.labels, ...labels, 'traefik.swarm.network': network } },
+      deploy: { ...deploy, labels: { ...deploy.labels, ...labels, 'traefik.swarm.network': network } },
       labels,
     };
     check(Number.isInteger(spec.deploy.replicas) && spec.deploy.replicas > 0, `Invalid replica count: ${name}`);
@@ -221,6 +226,7 @@ export class Runtime {
     }
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     save(resolve(this.dir, 'stack.json'), this.plan.stack); save(resolve(this.dir, 'bake.json'), this.plan.bake);
+    this.docker(['stack', 'config', '--compose-file', resolve(this.dir, 'stack.json')], { env: dockerEnvironment() });
     save(resolve(this.dir, 'prometheus.json'), this.plan.prometheus);
     const clientEnv = { DB_HOST: '127.0.0.1', DB_PORT: String(this.plan.bindings.postgres), DB_USER: env.POSTGRES_USER,
       DB_PASSWORD: env.POSTGRES_PASSWORD, DB_NAME: env.POSTGRES_DB, DB_SSLMODE: 'disable',

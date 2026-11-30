@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -56,6 +56,10 @@ class FakeDocker {
       const entry = this.objects.get(id); assert.ok(entry, `Missing ${kind} ${id}`); assert.equal(entry.kind, kind); return entry.item;
     }));
     if (kind === 'inspect' && command === '--type') return JSON.stringify(rest.slice(1).map(id => ({ Status: { State: 'running', ContainerStatus: { ContainerID: `container-${id}` } } })));
+    if (kind === 'stack' && command === 'config') {
+      if (this.stackConfigError) throw new Error(this.stackConfigError);
+      return readFileSync(args[args.indexOf('--compose-file') + 1], 'utf8');
+    }
     if (kind === 'stack' && command === 'deploy') {
       const stack = JSON.parse(readFileSync(args[args.indexOf('--compose-file') + 1], 'utf8')); const runId = args.at(-1);
       for (const [name, spec] of Object.entries(stack.services)) {
@@ -203,6 +207,29 @@ test('full 17-image plan keeps routing, aliases and schema paths with isolated m
   assert.equal(plan.prometheus.scrape_configs[0].dns_sd_configs[0].names[0], 'tasks.ci-test_monitor-service');
 });
 
+test('Compose numeric CPU quotas remain equivalent strings for the Swarm schema', () => {
+  const config = fixture();
+  const resources = { limits: { cpus: 0.5, memory: 268435456 }, reservations: { cpus: 0.1, memory: 67108864 } };
+  config.stack.services['monitor-service'].deploy.resources = resources;
+  config.stack.services.frontend.deploy.resources = { limits: { cpus: '1.25' } };
+  const planned = makePlan(config).stack.services;
+  assert.deepEqual(planned['monitor-service'].deploy.resources, {
+    limits: { cpus: '0.5', memory: 268435456 }, reservations: { cpus: '0.1', memory: 67108864 },
+  });
+  assert.equal(planned.frontend.deploy.resources.limits.cpus, '1.25');
+  assert.equal(resources.limits.cpus, 0.5, 'planning must not mutate the parsed product config');
+  assert.equal(planned['auth-service'].deploy.resources, undefined);
+});
+
+test('invalid Swarm config is rejected before persisting a usable plan or creating resources', async t => {
+  const { runtime, fake, root } = harness(t);
+  fake.stackConfigError = 'injected Swarm schema rejection';
+  await assert.rejects(runtime.planRun(), /Swarm schema rejection/);
+  assert.equal(existsSync(resolve(root, 'state/manifest.json')), false);
+  assert.equal(fake.objects.size, 0);
+  assert.equal(fake.calls.some(c => c.args[1] === 'create' || c.args[1] === 'deploy'), false);
+});
+
 test('rejects incomplete apps, unknown mounts and escaped build contexts', () => {
   const missing = fixture(); delete missing.stack.services['ai-service']; assert.throws(() => makePlan(missing), /exactly 16/);
   const mount = fixture(); mount.stack.services['auth-service'].volumes = [{ target: '/private/config' }]; assert.throws(() => makePlan(mount), /Unmapped application mount/);
@@ -244,7 +271,7 @@ test('full lifecycle proves healthy exact images and cleans only this run', asyn
 test('migration failure propagates, diagnostics survive and owned partial resources can be removed', async t => {
   const { runtime, fake } = harness(t); fake.migrationExit = 17;
   await runtime.planRun(); await assert.rejects(runtime.up(), /migrate exited 17/);
-  assert.equal(fake.calls.some(c => c.args[0] === 'stack'), false);
+  assert.equal(fake.calls.some(c => c.args[0] === 'stack' && c.args[1] === 'deploy'), false);
   await runtime.diagnostics(); await runtime.down(); assert.equal(fake.objects.size, 0);
 });
 
