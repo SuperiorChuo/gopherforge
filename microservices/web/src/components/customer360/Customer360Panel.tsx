@@ -24,7 +24,8 @@ import {
   type ImVisitorCard,
 } from '@/api/im'
 import { createTicket, listTickets, STATUS_META, PRIORITY_META, type Ticket } from '@/api/ticket'
-import TicketDetailDrawer, { isTicketOverdue } from '@/components/ticket/TicketDetailDrawer'
+import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
+import { isTicketOverdue } from '@/components/ticket/ticketMeta'
 import { message } from '@/utils/feedback'
 import { formatDateTime } from '@/utils/format'
 
@@ -259,16 +260,27 @@ export default function Customer360Panel({
     })
   }, [t])
 
+  const [prevMode, setPrevMode] = useState(mode)
+  if (prevMode !== mode) {
+    setPrevMode(mode)
+    if (mode === 'empty') {
+      setState(emptyState())
+    }
+  }
+
   useEffect(() => {
-    if (mode === 'im' && conversation?.public_id) {
-      void loadIm(conversation.public_id)
-      return
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      if (mode === 'im' && conversation?.public_id) {
+        void loadIm(conversation.public_id)
+      } else if (mode === 'phone' && phone) {
+        void loadPhone(phone, displayName)
+      }
+    })
+    return () => {
+      active = false
     }
-    if (mode === 'phone' && phone) {
-      void loadPhone(phone, displayName)
-      return
-    }
-    setState(emptyState())
   }, [mode, conversation?.public_id, phone, displayName, refreshToken, loadIm, loadPhone])
 
   function reload() {

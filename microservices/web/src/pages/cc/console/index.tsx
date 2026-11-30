@@ -90,8 +90,20 @@ export default function CcConsolePage() {
   }, [t])
 
   useEffect(() => {
-    getCcFsStatus().then(setFs).catch(() => setFs({ configured: false }))
-    fetchChannels()
+    let active = true
+    getCcFsStatus()
+      .then((res) => {
+        if (active) setFs(res)
+      })
+      .catch(() => {
+        if (active) setFs({ configured: false })
+      })
+    void Promise.resolve().then(() => {
+      if (active) void fetchChannels()
+    })
+    return () => {
+      active = false
+    }
   }, [fetchChannels])
 
   // 10s 轮询兜底（事件驱动为主）；后台标签页暂停，回前台立即补一次。

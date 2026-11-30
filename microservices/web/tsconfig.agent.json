@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "incremental": true,
+    "tsBuildInfoFile": "./.agent-components/types.tsbuildinfo"
+  },
+  "include": [
+    "playwright.agent.config.ts",
+    "vite.agent.config.ts",
+    "component-e2e/agent-detail-race.spec.ts",
+    "e2e/agent-events.component.spec.ts",
+    "e2e/agent-components.reporter.ts",
+    "e2e/fixtures/agent-component.ts",
+    "e2e/fixtures/agent-mount.tsx"
+  ]
+}

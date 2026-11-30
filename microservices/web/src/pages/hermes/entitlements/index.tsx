@@ -54,7 +54,13 @@ export default function HermesEntitlementsPage() {
   }, [])
 
   useEffect(() => {
-    void loadStats()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadStats()
+    })
+    return () => {
+      active = false
+    }
   }, [loadStats])
 
   // 辅助选择器：策略按页追加；用户远程搜索 + 按页追加（域外契约独立处理）

@@ -6,6 +6,8 @@ const baseURL = `http://127.0.0.1:${port}`
 // Real React components with explicit network fixtures; not backend acceptance.
 export default defineConfig({
   testDir: './component-e2e',
+  // The enhanced detail scenarios run once in the strict Agent desktop/mobile lane.
+  testIgnore: ['agent-detail-race.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 10_000 },
   retries: 0,

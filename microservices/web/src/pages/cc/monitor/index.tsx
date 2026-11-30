@@ -104,7 +104,13 @@ export default function CcMonitorPage() {
   }, [])
 
   useEffect(() => {
-    fetchMonitor()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void fetchMonitor()
+    })
+    return () => {
+      active = false
+    }
   }, [fetchMonitor])
 
   // 10s 轮询兜底（事件驱动为主）；后台标签页暂停，回前台立即补一次。

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -240,7 +241,11 @@ func (s *Server) TestSendTemplate(c *gin.Context) {
 		Channels:     channel.ParseChannels(tpl.Channels),
 	})
 	if err != nil {
-		fail(c, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if errors.Is(err, store.ErrIdentityUnavailable) || errors.Is(err, store.ErrStoreUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		fail(c, status, err.Error())
 		return
 	}
 	// external fan-out
@@ -249,7 +254,10 @@ func (s *Server) TestSendTemplate(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 		defer cancel()
 		contact := s.Store.GetUserContact(c.Request.Context(), u.TenantID, u.UserID)
-		payload := channel.Payload{Title: res.Title, Content: res.Content, Link: res.Link}
+		payload := channel.Payload{
+			TenantID: u.TenantID, TemplateCode: res.Code, Params: vars,
+			Title: res.Title, Content: res.Content, Link: res.Link,
+		}
 		var msgID uint64
 		if res.Message != nil {
 			msgID = res.Message.ID
@@ -397,7 +405,11 @@ func (s *Server) InternalSend(c *gin.Context) {
 		Channels:     req.Channels,
 	})
 	if err != nil {
-		fail(c, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if errors.Is(err, store.ErrIdentityUnavailable) || errors.Is(err, store.ErrStoreUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		fail(c, status, err.Error())
 		return
 	}
 	for _, uid := range res.RejectedUserIDs {
@@ -405,35 +417,9 @@ func (s *Server) InternalSend(c *gin.Context) {
 			uid, req.TenantID, req.RefType, req.RefID)
 	}
 
-	// 外部渠道（email/sms）异步投递：阻塞的 SMTP / 短信外呼移出请求路径，
-	// 站内信已落库故接口可以先返回。queued = 已入队的收件人数，
-	// dropped = 队列满被丢弃（有日志与计数，不静默）。
-	queued, dropped := 0, 0
-	external := channel.Has(res.Rendered.Channels, "email") || channel.Has(res.Rendered.Channels, "sms")
-	if external && s.Outbox != nil {
-		payload := channel.Payload{
-			TenantID: req.TenantID, TemplateCode: res.Rendered.Code, Params: req.Vars,
-			Title: res.Rendered.Title, Content: res.Rendered.Content, Link: res.Rendered.Link,
-		}
-		for _, rec := range res.Recipients {
-			okQ := s.Outbox.Enqueue(outboxJob{
-				tenantID:  req.TenantID,
-				userID:    rec.UserID,
-				messageID: rec.MessageID,
-				code:      res.Rendered.Code,
-				refType:   req.RefType,
-				refID:     req.RefID,
-				channels:  res.Rendered.Channels,
-				contact:   rec.Contact,
-				payload:   payload,
-			})
-			if okQ {
-				queued++
-			} else {
-				dropped++
-			}
-		}
-	}
+	// 外部渠道（email/sms/voice）经持久化 Outbox 异步投递：站内信已落库故
+	// 接口可立即返回，HTTP 与 gRPC 路径共享同一入队实现。
+	queued, dropped := s.enqueueExternalDeliveries(req.TenantID, req.RefType, req.RefID, req.Vars, res)
 
 	// 返回体向后兼容：created / skipped / rejected 语义不变；delivered 在
 	// 异步化后不再于返回时可知，保留为空数组（调用方只读计数，见各服务
@@ -446,4 +432,37 @@ func (s *Server) InternalSend(c *gin.Context) {
 		"queued":    queued,
 		"dropped":   dropped,
 	})
+}
+
+func (s *Server) enqueueExternalDeliveries(tenantID uint64, refType, refID string, vars map[string]string, res *store.BatchSendResult) (queued int, dropped int) {
+	if res == nil || len(res.Recipients) == 0 {
+		return 0, 0
+	}
+	extChannels := filterExternalChannels(res.Rendered.Channels)
+	if len(extChannels) == 0 {
+		return 0, 0
+	}
+	payload := channel.Payload{
+		TenantID:     tenantID,
+		TemplateCode: res.Rendered.Code,
+		Params:       vars,
+		Title:        res.Rendered.Title,
+		Content:      res.Rendered.Content,
+		Link:         res.Rendered.Link,
+	}
+	jobs := make([]outboxJob, 0, len(res.Recipients))
+	for _, rec := range res.Recipients {
+		jobs = append(jobs, outboxJob{
+			tenantID:  tenantID,
+			userID:    rec.UserID,
+			messageID: rec.MessageID,
+			code:      res.Rendered.Code,
+			refType:   refType,
+			refID:     refID,
+			channels:  extChannels,
+			contact:   rec.Contact,
+			payload:   payload,
+		})
+	}
+	return s.Outbox.EnqueueBatch(jobs)
 }

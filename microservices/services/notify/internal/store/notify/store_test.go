@@ -15,16 +15,27 @@ import (
 
 // newTestStore 建内存库 + identity owner API mock（Phase 2C 后不再直查共享 users 表）。
 // mock 预置两个租户各一个用户：user 10 → tenant 1，user 20 → tenant 2。
-func newTestStore(t *testing.T) *Store {
+func newTestStore(t *testing.T, databasePath ...string) *Store {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	dsn := ":memory:"
+	if len(databasePath) > 0 {
+		dsn = databasePath[0]
+	}
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	st, err := NewWithDB(db, "inbox")
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
+	st.identityResolver = nil // unit tests use the HTTP owner mock, not discovery
 	// identity /internal/users/contacts mock：与生产语义一致（租户过滤）。
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -86,8 +97,8 @@ func TestSendRejectsUnknownUser(t *testing.T) {
 	}
 }
 
-func TestSendSoftPassWithoutUsersTable(t *testing.T) {
-	// 测试库/边缘环境无 users 表时沿用软读惯例放行（alerts_test 等依赖此行为）。
+func TestSendFailsClosedWithoutIdentity(t *testing.T) {
+	// No configured owner is not evidence of recipient membership.
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -96,8 +107,14 @@ func TestSendSoftPassWithoutUsersTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
-	if _, err := st.Send(context.Background(), SendInput{TenantID: 1, UserID: 1, Title: "t"}); err != nil {
-		t.Fatalf("soft-pass send: %v", err)
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	st.identityResolver = nil
+	if _, err := st.Send(context.Background(), SendInput{TenantID: 1, UserID: 1, Title: "t"}); !errors.Is(err, ErrIdentityUnavailable) {
+		t.Fatalf("unverified recipient accepted: %v", err)
 	}
 }
 

@@ -61,7 +61,13 @@ export default function HermesSkillsPage() {
   }, [])
 
   useEffect(() => {
-    void loadData()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadData()
+    })
+    return () => {
+      active = false
+    }
   }, [loadData])
 
   const filtered = useMemo(() => {

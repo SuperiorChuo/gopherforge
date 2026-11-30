@@ -67,6 +67,7 @@ interface RulesTabProps {
   onEdit: (rule: MonitorAlertRule) => void
   onDelete: (rule: MonitorAlertRule) => Promise<void>
   onEvaluate: (rule: MonitorAlertRule) => Promise<void>
+  onEvents: (rule: MonitorAlertRule) => void
 }
 
 export default function RulesTab({
@@ -88,6 +89,7 @@ export default function RulesTab({
   onEdit,
   onDelete,
   onEvaluate,
+  onEvents,
 }: RulesTabProps) {
   const { t } = useTranslation()
   const { hasPerm } = usePermission()
@@ -105,6 +107,7 @@ export default function RulesTab({
   }
 
   const compactRuleActions = (rule: MonitorAlertRule): MenuProps['items'] => [
+    { key: 'events', label: t('告警事件') },
     hasPerm('system:alert:evaluate') ? {
       key: 'evaluate',
       icon: <ThunderboltOutlined />,
@@ -125,6 +128,7 @@ export default function RulesTab({
   ].filter((item): item is NonNullable<typeof item> => item !== null)
 
   const runCompactRuleAction = (key: string, rule: MonitorAlertRule) => {
+    if (key === 'events') onEvents(rule)
     if (key === 'evaluate') void onEvaluate(rule)
     if (key === 'edit') onEdit(rule)
     if (key === 'delete') confirmRemoveRule(rule)
@@ -138,7 +142,8 @@ export default function RulesTab({
       ellipsis: { showTitle: false },
       render: (name: string, rule) => (
         <div className="alert-rule-name">
-          <Tooltip title={name} placement="topLeft"><span>{name}</span></Tooltip>
+          <Tooltip title={name} placement="topLeft"><Button type="link" onClick={() => onEvents(rule)}>{name}</Button></Tooltip>
+          {rule.target && <span className="cell-mono">{rule.target}</span>}
           {!rule.enabled && <Tag>{t('停用')}</Tag>}
         </div>
       ),

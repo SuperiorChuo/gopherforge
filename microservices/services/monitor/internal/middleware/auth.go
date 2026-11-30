@@ -29,6 +29,18 @@ const platformAdminContextKey ctxKey = "platform_admin"
 
 var errAuthUserStoreMissing = errors.New("auth: user store is not configured")
 
+// PlatformAdminMiddleware restricts global gateway configuration to platform operators.
+func PlatformAdminMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if value, ok := c.Get("platform_admin"); !ok || value != true {
+			response.Forbidden(c, "platform administrator required")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // AuthMiddleware validates an access token and stores the actor in the request context.
 // When routed behind gateway ForwardAuth, it consumes the verified X-Auth-* headers
 // directly without repeating JWT, Redis, or database session checks.

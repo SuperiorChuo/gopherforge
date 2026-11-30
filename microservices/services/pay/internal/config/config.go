@@ -3,8 +3,8 @@
 package config
 
 import (
-	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"fmt"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"log"
 	"os"
 	"strconv"
@@ -174,8 +174,8 @@ func demoModeEnabled(key, appEnv string) bool {
 
 // 凭证校验函数已迁移至 shared/pkg/secretstrength，此处保留薄包装以兼容调用方。
 var (
-	isProductionEnv       = secretstrength.IsProductionEnv
-	isStrongSecret        = secretstrength.IsStrongSecret
+	isProductionEnv    = secretstrength.IsProductionEnv
+	isStrongSecret     = secretstrength.IsStrongSecret
 	isWeakCredential   = secretstrength.IsWeakCredential
 	isPlaceholderValue = secretstrength.IsPlaceholderValue
 )

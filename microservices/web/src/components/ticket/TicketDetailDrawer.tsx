@@ -36,17 +36,11 @@ import {
   type TicketEvent,
 } from '@/api/ticket'
 import { formatDateTime } from '@/utils/format'
-import dayjs from 'dayjs'
+import { isTicketOverdue } from './ticketMeta'
 
 const { Text, Paragraph } = Typography
 
 const PRIORITY_OPTIONS = Object.entries(PRIORITY_META).map(([value, m]) => ({ value, label: m.label }))
-
-export function isTicketOverdue(t: Pick<Ticket, 'due_at' | 'status'>) {
-  if (!t.due_at) return false
-  if (t.status !== 'open' && t.status !== 'in_progress') return false
-  return dayjs(t.due_at).isBefore(dayjs())
-}
 
 function nextActions(status: string): { status: string; label: string; danger?: boolean; icon: React.ReactNode }[] {
   switch (status) {

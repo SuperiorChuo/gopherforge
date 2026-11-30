@@ -312,13 +312,25 @@ func (a *UserAPI) RefreshToken(c *gin.Context) {
 		return
 	}
 
+	claims, err := jwt.ParseRefreshClaimsContext(c.Request.Context(), req.RefreshToken)
+	if err != nil {
+		writeJWTUnauthorizedError(c, err)
+		return
+	}
+
+	// Read the current account from the database before minting or rotating
+	// tokens; a valid JWT alone must not revive a deleted or disabled user.
+	user, err := a.userService.GetUserWithRolesContext(c.Request.Context(), claims.UserID)
+	if err != nil || user == nil || user.Status != 1 {
+		response.UnauthorizedWithCode(c, response.ErrorCodeAuthTokenInvalid, "user is unavailable")
+		return
+	}
+
 	// Reject refresh for a suspended tenant: disabled tenants lose access
 	// within one access-token TTL, no global session store needed.
-	if claims, perr := jwt.ParseRefreshClaimsContext(c.Request.Context(), req.RefreshToken); perr == nil {
-		if terr := a.userService.EnsureTenantActiveContext(c.Request.Context(), jwt.NormalizeTenantID(claims.TenantID)); terr != nil {
-			response.UnauthorizedWithCode(c, response.ErrorCodeAuthTokenInvalid, "tenant is disabled")
-			return
-		}
+	if err := a.userService.EnsureTenantActiveContext(c.Request.Context(), jwt.NormalizeTenantID(claims.TenantID)); err != nil {
+		response.UnauthorizedWithCode(c, response.ErrorCodeAuthTokenInvalid, "tenant is disabled")
+		return
 	}
 
 	// Refresh the access token and rotate the refresh token.

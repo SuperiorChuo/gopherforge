@@ -31,6 +31,7 @@ export const STATE_META: Record<AlertRuleState, { label: string; tone: StatusTon
   pending: { label: '等待确认', tone: 'warning' },
   firing: { label: '告警中', tone: 'danger' },
   error: { label: '采集异常', tone: 'danger' },
+  no_data: { label: '样本不足', tone: 'warning' },
 }
 
 export const SEVERITY_META: Record<AlertSeverity, { label: string; color: string }> = {
@@ -44,6 +45,16 @@ export const NOTIFY_META: Record<string, { label: string; color?: string }> = {
   sent: { label: '已发送', color: 'green' },
   skipped: { label: '已跳过' },
   failed: { label: '发送失败', color: 'red' },
+}
+
+export function gatewayMetricDefaults(metric: string) {
+  switch (metric) {
+    case 'gateway.service.unavailable': return { threshold: 0, duration_seconds: 60, min_requests: 0 }
+    case 'gateway.service.error_percent': return { threshold: 5, duration_seconds: 120, min_requests: 20 }
+    case 'gateway.service.p99_ms': return { threshold: 1000, duration_seconds: 120, min_requests: 20 }
+    case 'gateway.policy.failed': return { threshold: 0, duration_seconds: 0, min_requests: 0 }
+    default: return { threshold: 80, duration_seconds: 60, min_requests: 0 }
+  }
 }
 
 export const defaultRuleParams: AlertRuleListParams = { page: 1, page_size: 10 }

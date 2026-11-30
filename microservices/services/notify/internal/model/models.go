@@ -60,3 +60,29 @@ type DeliveryLog struct {
 }
 
 func (DeliveryLog) TableName() string { return "notify_delivery_logs" }
+
+// OutboxJob persists external channel deliveries (email / sms / voice) so burst
+// traffic, transient provider errors, or process restarts do not drop messages.
+type OutboxJob struct {
+	ID           uint64    `gorm:"primaryKey" json:"id"`
+	TenantID     uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	UserID       uint64    `gorm:"not null;index" json:"user_id"`
+	MessageID    uint64    `gorm:"not null;default:0;index" json:"message_id"`
+	TemplateCode string    `gorm:"size:64" json:"template_code"`
+	RefType      string    `gorm:"size:32" json:"ref_type,omitempty"`
+	RefID        string    `gorm:"size:64" json:"ref_id,omitempty"`
+	Channels     string    `gorm:"size:64;not null" json:"channels"`
+	ContactEmail string    `gorm:"size:256" json:"contact_email,omitempty"`
+	ContactPhone string    `gorm:"size:64" json:"contact_phone,omitempty"`
+	PayloadJSON  string    `gorm:"type:text;not null" json:"payload_json"`
+	// Status: pending | dead
+	Status      string    `gorm:"size:16;not null;default:'pending';index" json:"status"`
+	Attempts    int       `gorm:"not null;default:0" json:"attempts"`
+	MaxAttempts int       `gorm:"not null;default:5" json:"max_attempts"`
+	NextAt      time.Time `gorm:"not null;index" json:"next_at"`
+	LastError   string    `gorm:"size:512" json:"last_error,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (OutboxJob) TableName() string { return "notify_outbox_jobs" }

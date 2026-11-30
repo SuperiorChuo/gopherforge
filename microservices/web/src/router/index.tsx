@@ -151,6 +151,7 @@ const routes: RouteObject[] = [
       { path: 'system/ai-quotas', element: lazyLoad(() => import('@/pages/system/ai-quotas'), [routeStyles.systemAI]) },
 
       // Monitor
+      { path: 'monitor/gateway', element: lazyLoad(() => import('@/pages/monitor/gateway')) },
       { path: 'monitor/server', element: lazyLoad(() => import('@/pages/monitor/server'), [routeStyles.monitor]) },
       { path: 'monitor/mysql', element: lazyLoad(() => import('@/pages/monitor/mysql'), [routeStyles.monitor]) },
       { path: 'monitor/redis', element: lazyLoad(() => import('@/pages/monitor/redis'), [routeStyles.monitor]) },

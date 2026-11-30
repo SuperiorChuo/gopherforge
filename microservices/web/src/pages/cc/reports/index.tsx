@@ -50,7 +50,15 @@ export default function CcReportsPage() {
     }
   }, [t])
 
-  useEffect(() => { fetchReport(range) }, [fetchReport, range])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void fetchReport(range)
+    })
+    return () => {
+      active = false
+    }
+  }, [fetchReport, range])
 
   // 24 小时柱条的最高值（呼入量），用于算相对宽度百分比
   const hourMax = Math.max(1, ...(data?.hour_buckets ?? []).map((b) => b.inbound))

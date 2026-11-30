@@ -5,6 +5,7 @@ import (
 
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
@@ -144,24 +145,8 @@ func runNotificationOutbox(ctx context.Context, st *store.Store, notify *notifyc
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
-		jobs, err := st.ClaimNotificationJobs(50, time.Minute)
-		if err != nil {
-			log.Printf("ticket notify outbox claim: %v", err)
-		}
-		for i := range jobs {
-			job := &jobs[i]
-			var vars map[string]string
-			if err := json.Unmarshal(job.VarsJSON, &vars); err != nil {
-				_ = st.RetryNotificationJob(job.ID, job.Attempts+1, 8, "decode vars: "+err.Error())
-				continue
-			}
-			_, err := notify.Send(ctx, notifyclient.SendInput{TenantID: job.TenantID, UserID: job.UserID,
-				TemplateCode: job.TemplateCode, Type: "ticket", RefType: job.RefType, RefID: job.RefID, Vars: vars})
-			if err == nil {
-				_ = st.FinishNotificationJob(job.ID)
-			} else {
-				_ = st.RetryNotificationJob(job.ID, job.Attempts+1, 8, err.Error())
-			}
+		if err := processNotificationOutboxOnce(ctx, st, notify); err != nil && ctx.Err() == nil {
+			log.Printf("ticket notify outbox: %v", err)
 		}
 		select {
 		case <-ticker.C:
@@ -169,6 +154,46 @@ func runNotificationOutbox(ctx context.Context, st *store.Store, notify *notifyc
 			return
 		}
 	}
+}
+
+type notificationSender interface {
+	Send(context.Context, notifyclient.SendInput) (*notifyclient.SendResult, error)
+}
+
+func processNotificationOutboxOnce(ctx context.Context, st *store.Store, notify notificationSender) error {
+	for i := 0; i < 50; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Do not lease 50 rows up front: serial sends can outlive the last
+		// rows' leases. Claim only the next delivery and bound its network time.
+		jobs, err := st.ClaimNotificationJobs(1, time.Minute)
+		if err != nil {
+			return err
+		}
+		if len(jobs) == 0 {
+			return nil
+		}
+		job := jobs[0]
+		var vars map[string]string
+		if err = json.Unmarshal(job.VarsJSON, &vars); err != nil {
+			err = fmt.Errorf("decode vars: %w", err)
+		} else {
+			deliveryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			_, err = notify.Send(deliveryCtx, notifyclient.SendInput{TenantID: job.TenantID, UserID: job.UserID,
+				TemplateCode: job.TemplateCode, Type: "ticket", RefType: job.RefType, RefID: job.RefID, Vars: vars})
+			cancel()
+		}
+		if err == nil {
+			err = st.FinishNotificationJob(job)
+		} else {
+			err = st.RetryNotificationJob(job, 8, err.Error())
+		}
+		if err != nil {
+			return fmt.Errorf("notification job %d: %w", job.ID, err)
+		}
+	}
+	return nil
 }
 
 func ticketNotifyUser(t *model.Ticket) uint64 {

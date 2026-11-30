@@ -54,7 +54,15 @@ function AccountTab() {
     }
   }, [t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const handleRecharge = async (values: { amount_yuan: number; remark?: string }) => {
     try {
@@ -147,7 +155,15 @@ function TxnsTab() {
     }
   }, [page, pageSize, t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const columns: ColumnsType<CcAccountTxn> = [
     { title: t('时间'), dataIndex: 'created_at', width: 180, className: 'cell-time', render: formatDateTime },
@@ -231,7 +247,15 @@ function BillsTab({ isPlatform }: { isPlatform: boolean }) {
     }
   }, [period, t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const handleGenerate = async () => {
     const p = (period ?? dayjs().subtract(1, 'month')).format('YYYY-MM')
@@ -334,7 +358,15 @@ function OverviewTab() {
     }
   }, [t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const handleAdminRecharge = async (values: { amount_yuan: number; remark?: string }) => {
     if (!rechargeRow) return
@@ -486,7 +518,15 @@ function RatesTab() {
     }
   }, [t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const openCreate = () => {
     setEditing(null)
@@ -669,7 +709,15 @@ function ChargesTab() {
     }
   }, [page, pageSize, range, t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const columns: ColumnsType<CcCallCharge> = [
     { title: t('时间'), dataIndex: 'created_at', width: 180, className: 'cell-time', render: formatDateTime },

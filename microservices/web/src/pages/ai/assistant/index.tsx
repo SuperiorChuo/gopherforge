@@ -69,7 +69,13 @@ export default function AiAssistantPage() {
   }, [])
 
   useEffect(() => {
-    fetchConversations()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void fetchConversations()
+    })
+    return () => {
+      active = false
+    }
   }, [fetchConversations])
 
   // 组件卸载时停掉进行中的流

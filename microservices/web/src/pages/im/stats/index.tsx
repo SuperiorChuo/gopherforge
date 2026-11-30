@@ -27,11 +27,24 @@ export default function ImStatsPage() {
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    setLoading(true)
-    getImStats(days)
-      .then((res) => setStats(res.stats))
-      .catch(() => message.error(t('获取统计失败')))
-      .finally(() => setLoading(false))
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      setLoading(true)
+      getImStats(days)
+        .then((res) => {
+          if (active) setStats(res.stats)
+        })
+        .catch(() => {
+          if (active) message.error(t('获取统计失败'))
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    })
+    return () => {
+      active = false
+    }
   }, [days, t])
 
   const ratedTotal = stats ? Object.values(stats.score_dist || {}).reduce((a, b) => a + b, 0) : 0

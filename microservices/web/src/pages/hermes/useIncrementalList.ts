@@ -66,7 +66,13 @@ export function useIncrementalList<T>(fetcher: HermesIncrementalFetcher<T>, page
   }, [fetcher, pageSize, items.length, total])
 
   useEffect(() => {
-    void reload()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void reload()
+    })
+    return () => {
+      active = false
+    }
   }, [reload])
 
   return { items, total, loading, reload, loadMore }

@@ -64,7 +64,7 @@ DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD=true
 
 这些是脚手架**当前没有实现**的部分，二次开发时请自行评估补齐，不要默认已被覆盖：
 
-- **未实现 CSRF 防护**。前端是 SPA，令牌走 `Authorization: Bearer`（存于前端，不依赖 cookie 自动携带），因此当前形态下浏览器不会跨站自动附带凭据，CSRF 面天然收窄。但**如果你在二次开发中改用 cookie（尤其是 `SameSite=None`）承载 token 或 session，必须自行补齐 CSRF token / Origin 校验**——仓库里没有这层。
+- **尚无通用 CSRF token / 请求 Origin 校验层**。SPA 请求携带 `Authorization: Bearer`，console 认证同时支持浏览器自动携带的会话 cookie；该 cookie 设置 `HttpOnly`、`SameSite=Lax`，生产环境或启用 HSTS 时设置 `Secure`。这些属性可降低部分风险，但不等于完备 CSRF 防御；当前 console 审计会记录 `Origin` / `Referer`，这不是请求来源校验。使用 cookie 认证的写操作仍需按部署场景补齐 CSRF token / Origin 校验，尤其不要把 CORS 或改为 `SameSite=None` 当作安全替代。
 - 权限的最终边界在 API 侧；前端按钮级权限只做体验层隐藏。
 - 更多默认已启用能力与建议补强项见 `docs/SECURITY.md`。
 

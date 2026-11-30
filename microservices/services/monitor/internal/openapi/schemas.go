@@ -14,11 +14,13 @@ func coreSchemas() map[string]Schema {
 	schemas := map[string]Schema{
 		"EmptyResponse": objectSchema(map[string]Schema{}, nil),
 		"AlertMetricDefinition": objectSchema(map[string]Schema{
-			"key":         stringSchema(),
-			"title":       stringSchema(),
-			"unit":        stringSchema(),
-			"description": stringSchema(),
-			"operators":   arraySchema(stringSchema()),
+			"key":              stringSchema(),
+			"title":            stringSchema(),
+			"unit":             stringSchema(),
+			"description":      stringSchema(),
+			"operators":        arraySchema(stringSchema()),
+			"requires_target":  booleanSchema(),
+			"requires_samples": booleanSchema(),
 		}, []string{"key", "title", "unit", "description", "operators"}),
 		"AlertMetricList": objectSchema(map[string]Schema{
 			"list": arraySchema(refSchema("AlertMetricDefinition")),
@@ -28,6 +30,7 @@ func coreSchemas() map[string]Schema {
 			"enabled":    integerSchema(),
 			"firing":     integerSchema(),
 			"pending":    integerSchema(),
+			"no_data":    integerSchema(),
 			"error":      integerSchema(),
 			"checked_at": dateTimeSchema(),
 		}, []string{"total", "enabled", "firing", "pending", "error", "checked_at"}),
@@ -35,6 +38,10 @@ func coreSchemas() map[string]Schema {
 			"id":                integerSchema(),
 			"name":              stringSchema(),
 			"metric":            stringSchema(),
+			"target":            stringSchema(),
+			"min_requests":      integerSchema(),
+			"notify_channels":   arraySchema(stringSchema()),
+			"silence_until":     dateTimeSchema(),
 			"operator":          stringSchema(),
 			"threshold":         numberSchema(),
 			"duration_seconds":  integerSchema(),
@@ -53,6 +60,10 @@ func coreSchemas() map[string]Schema {
 		"SaveAlertRuleRequest": objectSchema(map[string]Schema{
 			"name":              stringSchema(),
 			"metric":            stringSchema(),
+			"target":            stringSchema(),
+			"min_requests":      integerSchema(),
+			"notify_channels":   arraySchema(stringSchema()),
+			"silence_until":     dateTimeSchema(),
 			"operator":          stringSchema(),
 			"threshold":         numberSchema(),
 			"duration_seconds":  integerSchema(),
@@ -62,19 +73,24 @@ func coreSchemas() map[string]Schema {
 		}, []string{"name", "metric", "operator", "threshold"}),
 		"AlertRuleListResponse": pageSchema(refSchema("MonitorAlertRule")),
 		"MonitorAlertEvent": objectSchema(map[string]Schema{
-			"id":            integerSchema(),
-			"rule_id":       integerSchema(),
-			"rule_name":     stringSchema(),
-			"metric":        stringSchema(),
-			"severity":      stringSchema(),
-			"status":        stringSchema(),
-			"value":         numberSchema(),
-			"threshold":     numberSchema(),
-			"message":       stringSchema(),
-			"notify_status": stringSchema(),
-			"notify_error":  stringSchema(),
-			"notified_at":   dateTimeSchema(),
-			"created_at":    dateTimeSchema(),
+			"id":                 integerSchema(),
+			"rule_id":            integerSchema(),
+			"rule_name":          stringSchema(),
+			"metric":             stringSchema(),
+			"severity":           stringSchema(),
+			"status":             stringSchema(),
+			"value":              numberSchema(),
+			"threshold":          numberSchema(),
+			"message":            stringSchema(),
+			"notify_status":      stringSchema(),
+			"notify_error":       stringSchema(),
+			"target":             stringSchema(),
+			"notify_channels":    arraySchema(stringSchema()),
+			"delivered_channels": arraySchema(stringSchema()),
+			"notify_attempts":    integerSchema(),
+			"next_notify_at":     dateTimeSchema(),
+			"notified_at":        dateTimeSchema(),
+			"created_at":         dateTimeSchema(),
 		}, []string{"id", "rule_name", "metric", "severity", "status", "value", "threshold", "message", "notify_status", "created_at"}),
 		"AlertEventListResponse": pageSchema(refSchema("MonitorAlertEvent")),
 		"AlertEvaluationResult": objectSchema(map[string]Schema{
@@ -380,10 +396,16 @@ func coreSchemas() map[string]Schema {
 		schemas[envelopeName] = envelopeFor(refSchema(schemaName))
 	}
 
+	for name, schema := range gatewaySchemas() {
+		schemas[name] = schema
+	}
 	return schemas
 }
 
 func contractFor(method, path string) (routeContract, bool) {
+	if contract, ok := gatewayContract(method, path); ok {
+		return contract, true
+	}
 	contracts := map[string]routeContract{
 		"GET /api/v1/monitor/server":                     {ResponseSchema: "ServerInfoEnvelope"},
 		"GET /api/v1/monitor/mysql":                      {ResponseSchema: "MySQLInfoEnvelope", UnavailableResponse: true},

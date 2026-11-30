@@ -49,6 +49,48 @@ export interface paths {
   "/api/v1/monitor/alert-summary": {
     get: operations["getApiV1MonitorAlertSummary"];
   };
+  "/api/v1/monitor/gateway": {
+    get: operations["getApiV1MonitorGateway"];
+  };
+  "/api/v1/monitor/gateway/alert-events": {
+    get: operations["getApiV1MonitorGatewayAlertEvents"];
+  };
+  "/api/v1/monitor/gateway/alert-events/{id}/replay": {
+    get: operations["getApiV1MonitorGatewayAlertEventsIdReplay"];
+  };
+  "/api/v1/monitor/gateway/alert-events/{id}/retry": {
+    post: operations["postApiV1MonitorGatewayAlertEventsIdRetry"];
+  };
+  "/api/v1/monitor/gateway/alert-metrics": {
+    get: operations["getApiV1MonitorGatewayAlertMetrics"];
+  };
+  "/api/v1/monitor/gateway/alert-rules": {
+    get: operations["getApiV1MonitorGatewayAlertRules"];
+    post: operations["postApiV1MonitorGatewayAlertRules"];
+  };
+  "/api/v1/monitor/gateway/alert-rules/{id}": {
+    delete: operations["deleteApiV1MonitorGatewayAlertRulesId"];
+    put: operations["putApiV1MonitorGatewayAlertRulesId"];
+  };
+  "/api/v1/monitor/gateway/alert-rules/{id}/evaluate": {
+    post: operations["postApiV1MonitorGatewayAlertRulesIdEvaluate"];
+  };
+  "/api/v1/monitor/gateway/alert-summary": {
+    get: operations["getApiV1MonitorGatewayAlertSummary"];
+  };
+  "/api/v1/monitor/gateway/alert-targets": {
+    get: operations["getApiV1MonitorGatewayAlertTargets"];
+  };
+  "/api/v1/monitor/gateway/diagnose": {
+    post: operations["postApiV1MonitorGatewayDiagnose"];
+  };
+  "/api/v1/monitor/gateway/revisions": {
+    get: operations["getApiV1MonitorGatewayRevisions"];
+    post: operations["postApiV1MonitorGatewayRevisions"];
+  };
+  "/api/v1/monitor/gateway/trends": {
+    get: operations["getApiV1MonitorGatewayTrends"];
+  };
   "/api/v1/monitor/job-logs": {
     get: operations["getApiV1MonitorJobLogs"];
   };
@@ -606,6 +648,563 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AlertSummaryEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGateway": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayOverviewEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayAlertEvents": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        rule_id?: number;
+        rule_name?: string;
+        status?: string;
+        severity?: string;
+        notify_status?: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertEventListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayAlertEventsIdReplay": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayAlertReplayEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayAlertEventsIdRetry": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayAlertEventEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayAlertMetrics": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertMetricListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayAlertRules": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        name?: string;
+        metric?: string;
+        state?: string;
+        enabled?: boolean;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertRuleListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayAlertRules": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveAlertRuleRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertRuleEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1MonitorGatewayAlertRulesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["EmptyEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1MonitorGatewayAlertRulesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveAlertRuleRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertRuleEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayAlertRulesIdEvaluate": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertEvaluationEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayAlertSummary": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AlertSummaryEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayAlertTargets": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayAlertTargetsEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayDiagnose": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GatewayDiagnosticRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayDiagnosticEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayRevisions": {
+    parameters: {
+      query: {
+        before?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayHistoryEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayRevisions": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GatewayPublication"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayRevisionEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorGatewayTrends": {
+    parameters: {
+      query: {
+        service?: string;
+        range?: "1h" | "6h" | "24h";
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayTrendsEnvelope"];
         };
       };
       "400": {
@@ -1438,6 +2037,8 @@ export interface components {
       description: string;
       key: string;
       operators: string[];
+      requires_samples?: boolean;
+      requires_target?: boolean;
       title: string;
       unit: string;
     };
@@ -1482,6 +2083,140 @@ export interface components {
       message: string;
     };
     EmptyResponse: Record<string, never>;
+    GatewayAlertEventEnvelope: {
+      code: number;
+      data: components["schemas"]["MonitorAlertEvent"];
+      message: string;
+    };
+    GatewayAlertReplay: {
+      firing: components["schemas"]["GatewayReplayMarker"] | null;
+      metric: "gateway.service.error_percent" | "gateway.service.p99_ms";
+      resolved: components["schemas"]["GatewayReplayMarker"] | null;
+      target: string;
+      trends: components["schemas"]["GatewayTrends"] | null;
+    };
+    GatewayAlertReplayEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayAlertReplay"];
+      message: string;
+    };
+    GatewayAlertTargets: {
+      list: { label: string; value: string; }[];
+    };
+    GatewayAlertTargetsEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayAlertTargets"];
+      message: string;
+    };
+    GatewayDiagnostic: {
+      ambiguous?: boolean;
+      matches?: components["schemas"]["GatewayRoute"][];
+      unsupported?: string[];
+    };
+    GatewayDiagnosticEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayDiagnostic"];
+      message: string;
+    };
+    GatewayDiagnosticRequest: {
+      method?: string;
+      url: string;
+    };
+    GatewayHistory: {
+      list: components["schemas"]["GatewayRevision"][];
+    };
+    GatewayHistoryEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayHistory"];
+      message: string;
+    };
+    GatewayOverview: {
+      checked_at?: string;
+      metrics?: Record<string, Record<string, number>>;
+      policies?: components["schemas"]["GatewayPolicy"][];
+      routes?: components["schemas"]["GatewayRoute"][];
+      state?: components["schemas"]["GatewayState"];
+      warnings?: string[];
+      writable?: boolean;
+    };
+    GatewayOverviewEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayOverview"];
+      message: string;
+    };
+    GatewayPolicy: {
+      allow_cidrs: string[];
+      burst: number;
+      deny_cidrs: string[];
+      enabled: boolean;
+      maintenance: boolean;
+      requests_per_second: number;
+      router: string;
+    };
+    GatewayPublication: {
+      expected_version: number;
+      policies?: components["schemas"]["GatewayPolicy"][];
+      reason: string;
+      rollback_version?: number;
+    };
+    GatewayReplayMarker: {
+      created_at: string;
+      id: number;
+      threshold: number;
+      value: number;
+    };
+    GatewayRevision: {
+      actor_id?: number;
+      created_at?: string;
+      error?: string;
+      id?: number;
+      reason?: string;
+      status?: string;
+    };
+    GatewayRevisionEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayRevision"];
+      message: string;
+    };
+    GatewayRoute: {
+      entrypoints?: string[];
+      healthy_instances?: number;
+      instances?: number;
+      managed?: boolean;
+      middlewares?: string[];
+      priority?: number;
+      protected?: boolean;
+      router?: string;
+      rule?: string;
+      service?: string;
+      status?: string;
+    };
+    GatewayState: {
+      applied_version?: number;
+      desired_version?: number;
+      error?: string;
+      status?: string;
+      updated_at?: string;
+    };
+    GatewayTrendPoint: {
+      error_percent: number | null;
+      p99_ms: number | null;
+      qps: number | null;
+      timestamp: number;
+    };
+    GatewayTrends: {
+      end: number;
+      points: components["schemas"]["GatewayTrendPoint"][];
+      range: "1h" | "6h" | "24h";
+      service: string;
+      start: number;
+      step_seconds: number;
+    };
+    GatewayTrendsEnvelope: {
+      code: number;
+      data: components["schemas"]["GatewayTrends"];
+      message: string;
+    };
     JobAbnormalStatus: {
       group_name?: string;
       id: number;
@@ -1564,16 +2299,21 @@ export interface components {
     };
     MonitorAlertEvent: {
       created_at: string;
+      delivered_channels?: string[];
       id: number;
       message: string;
       metric: string;
+      next_notify_at?: string;
       notified_at?: string;
+      notify_attempts?: number;
+      notify_channels?: string[];
       notify_error?: string;
       notify_status: string;
       rule_id?: number;
       rule_name: string;
       severity: string;
       status: string;
+      target?: string;
       threshold: number;
       value: number;
     };
@@ -1587,12 +2327,16 @@ export interface components {
       last_evaluated_at?: string;
       last_value?: number;
       metric: string;
+      min_requests?: number;
       name: string;
+      notify_channels?: string[];
       notify_on_resolve: boolean;
       operator: string;
       pending_since?: string;
       severity: string;
+      silence_until?: string;
       state: string;
+      target?: string;
       threshold: number;
       updated_at: string;
     };
@@ -1601,6 +2345,7 @@ export interface components {
       enabled: number;
       error: number;
       firing: number;
+      no_data?: number;
       pending: number;
       total: number;
     };
@@ -1745,10 +2490,14 @@ export interface components {
       duration_seconds?: number;
       enabled?: boolean;
       metric: string;
+      min_requests?: number;
       name: string;
+      notify_channels?: string[];
       notify_on_resolve?: boolean;
       operator: string;
       severity?: string;
+      silence_until?: string;
+      target?: string;
       threshold: number;
     };
     SaveJobRequest: {

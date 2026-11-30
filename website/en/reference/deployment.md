@@ -1,6 +1,6 @@
 # Deploy the complete product
 
-The v0.8.0 candidate includes 16 API services, an AI worker and the React application. Start the media stack and Hermes client separately. [Releases](https://github.com/SuperiorChuo/gopherforge/releases) defines published versions and image availability; a candidate branch is not a release.
+The v0.9.0 candidate includes 16 API services, an AI worker and the React application. Start the media stack and Hermes client separately. **This candidate is not yet published**; the current stable release is [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0). Validate the candidate by building a pinned public commit SHA; the image example below is for use only after publication.
 
 ## Prerequisites
 
@@ -27,12 +27,12 @@ This creates the shared network, starts the separate infrastructure stack, and u
 
 The release workflow derives its matrix from Compose: 17 unique main-application images (16 APIs and frontend). The worker and migrate job reuse API images. Media and client delivery are separate. Dual-architecture releases started with **v0.3.0**, but always verify the actual manifests and public commit SHA for each release.
 
-Use this only after v0.8.0 images are published:
+Use this only after v0.9.0 images are published:
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0
+export IMAGE_TAG=v0.9.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -50,7 +50,7 @@ The [complete deployment guide](https://github.com/SuperiorChuo/gopherforge/blob
 ## Upgrade and recover
 
 - Pin the version and full public commit SHA; back up and rehearse on an isolated copy.
-- Preserve published SQL paths and bytes. Complete-product upgrades append forward-only migrations; never run production `down/reset`.
+- For 0.8.0 → 0.9.0, freeze all **84 published monitor SQL files, with highest version `000113`**, at their existing paths and bytes. Append only gateway governance, alerting and replay migrations `000114`–`000116`. These migrations are forward-only and explicitly reject `Down`; never run `goose down/reset`.
 - Application rollback is not schema rollback. Restore the tested, matching database and application versions rather than simply selecting an old image.
 - Health checks do not replace API, worker, UI, live-monitoring and required external-provider acceptance.
 - Same-host isolation requires independent networks, volumes, container names, ports and credentials. Never reuse production data.

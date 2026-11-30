@@ -73,7 +73,13 @@ export default function HermesOverviewPage() {
   }, [])
 
   useEffect(() => {
-    void loadData()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadData()
+    })
+    return () => {
+      active = false
+    }
   }, [loadData])
 
   const live = useMemo(() => devices.filter((d) => !d.revoked_at), [devices])

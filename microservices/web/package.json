@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "test:demo": "playwright test --config playwright.demo.config.ts",
     "test:components": "playwright test --config playwright.components.config.ts",
+    "test:agent-components": "tsc -p tsconfig.agent.json && playwright test --config playwright.agent.config.ts",
     "test:e2e:install": "playwright install --with-deps chromium"
   },
   "dependencies": {

@@ -14,10 +14,13 @@ import (
 
 func storeErrStatus(err error) (int, string) {
 	switch {
-	case errors.Is(err, store.ErrOrderNotFound):
+	case errors.Is(err, store.ErrOrderNotFound),
+		errors.Is(err, store.ErrChannelNotFound),
+		errors.Is(err, store.ErrCallbackJobNotFound):
 		return http.StatusNotFound, err.Error()
 	case errors.Is(err, store.ErrOrderTerminal), errors.Is(err, store.ErrOrderNotPaid),
-		errors.Is(err, store.ErrRefundExceeds), errors.Is(err, store.ErrAmountInvalid),
+		errors.Is(err, store.ErrRefundExceeds), errors.Is(err, store.ErrRefundTerminal),
+		errors.Is(err, store.ErrAmountInvalid), errors.Is(err, store.ErrAmountMismatch),
 		errors.Is(err, store.ErrChannelExists), errors.Is(err, store.ErrChannelDisabled),
 		errors.Is(err, store.ErrTokenExpired):
 		return http.StatusBadRequest, err.Error()
@@ -69,6 +72,27 @@ type channelReq struct {
 	Remark     string `json:"remark"`
 }
 
+type updateChannelReq struct {
+	Code       string `json:"code"`
+	Name       string `json:"name" binding:"required"`
+	Status     int8   `json:"status"`
+	FeeRateBps int    `json:"fee_rate_bps"`
+	Remark     string `json:"remark"`
+}
+
+func validateChannelFields(status *int8, feeRateBps int) string {
+	if *status == 0 {
+		*status = 1
+	}
+	if *status != 1 && *status != 2 {
+		return "渠道状态无效（仅支持 1=启用 2=停用）"
+	}
+	if feeRateBps < 0 || feeRateBps > 10000 {
+		return "渠道费率须在 0~10000 万分位之间"
+	}
+	return ""
+}
+
 func (s *Server) CreateChannel(c *gin.Context) {
 	claims, okk := s.requireUser(c)
 	if !okk {
@@ -83,8 +107,9 @@ func (s *Server) CreateChannel(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "未知渠道类型")
 		return
 	}
-	if req.Status == 0 {
-		req.Status = 1
+	if msg := validateChannelFields(&req.Status, req.FeeRateBps); msg != "" {
+		fail(c, http.StatusBadRequest, msg)
+		return
 	}
 	ch := &model.Channel{
 		TenantID: claims.TenantID, Code: req.Code, Name: req.Name,
@@ -103,17 +128,23 @@ func (s *Server) UpdateChannel(c *gin.Context) {
 	if !okk {
 		return
 	}
-	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
-	var req channelReq
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, http.StatusBadRequest, "渠道 ID 无效")
+		return
+	}
+	var req updateChannelReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "参数错误")
 		return
 	}
-	if req.Status == 0 {
-		req.Status = 1
+	if msg := validateChannelFields(&req.Status, req.FeeRateBps); msg != "" {
+		fail(c, http.StatusBadRequest, msg)
+		return
 	}
 	if err := s.Store.UpdateChannel(c.Request.Context(), claims.TenantID, id, req.Name, req.Remark, req.Status, req.FeeRateBps); err != nil {
-		fail(c, http.StatusInternalServerError, "更新失败")
+		st, msg := storeErrStatus(err)
+		fail(c, st, msg)
 		return
 	}
 	ok(c, gin.H{"id": id})
@@ -124,9 +155,14 @@ func (s *Server) DeleteChannel(c *gin.Context) {
 	if !okk {
 		return
 	}
-	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, http.StatusBadRequest, "渠道 ID 无效")
+		return
+	}
 	if err := s.Store.DeleteChannel(c.Request.Context(), claims.TenantID, id); err != nil {
-		fail(c, http.StatusInternalServerError, "删除失败")
+		st, msg := storeErrStatus(err)
+		fail(c, st, msg)
 		return
 	}
 	ok(c, gin.H{"id": id})
@@ -266,9 +302,14 @@ func (s *Server) ReplayCallbackJob(c *gin.Context) {
 	if !okk {
 		return
 	}
-	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, http.StatusBadRequest, "任务 ID 无效")
+		return
+	}
 	if err := s.Store.ReviveCallbackJob(claims.TenantID, id); err != nil {
-		fail(c, http.StatusInternalServerError, "重推失败")
+		st, msg := storeErrStatus(err)
+		fail(c, st, msg)
 		return
 	}
 	ok(c, gin.H{"id": id})
@@ -362,11 +403,17 @@ func (s *Server) InternalOrderByBiz(c *gin.Context) {
 	if !s.requireInternal(c) {
 		return
 	}
+	bizType := c.Query("biz_type")
+	bizID := c.Query("biz_id")
+	if bizType == "" || bizID == "" {
+		fail(c, http.StatusBadRequest, "缺少 biz_type 或 biz_id")
+		return
+	}
 	tenantID, _ := strconv.ParseUint(c.DefaultQuery("tenant_id", "1"), 10, 64)
 	if tenantID == 0 {
 		tenantID = 1
 	}
-	o, err := s.Store.OrderByBiz(tenantID, c.Query("biz_type"), c.Query("biz_id"))
+	o, err := s.Store.OrderByBiz(tenantID, bizType, bizID)
 	if err != nil {
 		st, msg := storeErrStatus(err)
 		fail(c, st, msg)

@@ -13,6 +13,7 @@ import (
 )
 
 type AlertRuleFilter struct {
+	Scope   string
 	Name    string
 	Metric  string
 	State   string
@@ -20,6 +21,7 @@ type AlertRuleFilter struct {
 }
 
 type AlertEventFilter struct {
+	Scope        string
 	RuleID       uint
 	RuleName     string
 	Status       string
@@ -61,7 +63,7 @@ func (d *AlertDAO) GetRuleByIDContext(ctx context.Context, id uint) (*localmodel
 func (d *AlertDAO) ListRulesContext(ctx context.Context, req pagination.PageRequest, filter AlertRuleFilter) ([]localmodel.MonitorAlertRule, int64, error) {
 	var rules []localmodel.MonitorAlertRule
 	var total int64
-	query := d.dbWithContext(ctx).Model(&localmodel.MonitorAlertRule{})
+	query := alertScope(d.dbWithContext(ctx).Model(&localmodel.MonitorAlertRule{}), filter.Scope)
 	if filter.Name != "" {
 		query = query.Where("name ILIKE ?", "%"+filter.Name+"%")
 	}
@@ -91,20 +93,47 @@ func (d *AlertDAO) ListEnabledRuleIDsContext(ctx context.Context) ([]uint, error
 }
 
 func (d *AlertDAO) GetRuleSummaryContext(ctx context.Context) (localmodel.MonitorAlertSummary, error) {
+	return d.GetScopedRuleSummaryContext(ctx, "")
+}
+
+func alertScope(query *gorm.DB, scope string) *gorm.DB {
+	switch scope {
+	case "gateway":
+		return query.Where("metric LIKE ?", "gateway.%")
+	case "legacy":
+		return query.Where("metric NOT LIKE ?", "gateway.%")
+	case "":
+		return query
+	default:
+		return query.Where("1 = 0")
+	}
+}
+
+func (d *AlertDAO) GetScopedRuleSummaryContext(ctx context.Context, scope string) (localmodel.MonitorAlertSummary, error) {
 	var summary localmodel.MonitorAlertSummary
-	err := d.dbWithContext(ctx).Model(&localmodel.MonitorAlertRule{}).
+	err := alertScope(d.dbWithContext(ctx).Model(&localmodel.MonitorAlertRule{}), scope).
 		Select(`
 			COUNT(*) AS total,
 			COALESCE(SUM(CASE WHEN enabled THEN 1 ELSE 0 END), 0) AS enabled,
 			COALESCE(SUM(CASE WHEN firing_since IS NOT NULL THEN 1 ELSE 0 END), 0) AS firing,
 			COALESCE(SUM(CASE WHEN state = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+			COALESCE(SUM(CASE WHEN state = 'no_data' THEN 1 ELSE 0 END), 0) AS no_data,
 			COALESCE(SUM(CASE WHEN state = 'error' THEN 1 ELSE 0 END), 0) AS error
 		`).Scan(&summary).Error
 	return summary, err
 }
 
 func (d *AlertDAO) CreateRuleContext(ctx context.Context, rule *localmodel.MonitorAlertRule) error {
-	return d.dbWithContext(ctx).Create(rule).Error
+	// GORM's default:true overwrites explicit false bools on Create. Preserve
+	// disabled drafts and the user's recovery-notification choice atomically.
+	enabled, resolve := rule.Enabled, rule.NotifyOnResolve
+	return d.dbWithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(rule).Error; err != nil {
+			return err
+		}
+		rule.Enabled, rule.NotifyOnResolve = enabled, resolve
+		return tx.Model(rule).Updates(map[string]any{"enabled": enabled, "notify_on_resolve": resolve}).Error
+	})
 }
 
 func (d *AlertDAO) UpdateRuleContext(ctx context.Context, id uint, update AlertRuleUpdate) (*localmodel.MonitorAlertRule, error) {
@@ -220,7 +249,7 @@ func markAlertEvaluationError(rule *localmodel.MonitorAlertRule, expectedMetric 
 func (d *AlertDAO) ListEventsContext(ctx context.Context, req pagination.PageRequest, filter AlertEventFilter) ([]localmodel.MonitorAlertEvent, int64, error) {
 	var events []localmodel.MonitorAlertEvent
 	var total int64
-	query := d.dbWithContext(ctx).Model(&localmodel.MonitorAlertEvent{})
+	query := alertScope(d.dbWithContext(ctx).Model(&localmodel.MonitorAlertEvent{}), filter.Scope)
 	if filter.RuleID > 0 {
 		query = query.Where("rule_id = ?", filter.RuleID)
 	}

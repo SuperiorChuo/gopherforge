@@ -8,13 +8,15 @@
 
 ## 通用升级步骤
 
-**镜像部署（v0.2.0 起）**：
+当前目标为 **v0.9.0 候选，尚未发布**；当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选使用固定公开 commit SHA 从源码构建验收。
+
+**镜像部署（v0.2.0 起；以下 v0.9.0 示例仅供正式发布后使用）**：
 
 ```bash
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0            # 仅在目标正式版镜像已发布后使用
+export IMAGE_TAG=v0.9.0            # 候选尚未发布；仅在目标正式版镜像已发布后使用
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -23,6 +25,14 @@ docker compose --profile compose-fallback ps
 应用回退不等于数据库回退。先验证 schema 兼容性；不兼容时按演练方案恢复匹配的数据库备份与应用，不能仅切旧镜像。
 
 **源码构建**：`git pull` 到目标 tag → `make compose-up`。
+
+## 0.8.0 → 0.9.0 候选注意事项
+
+- **历史冻结**：monitor 已发布的 84 份 SQL，最高编号为 `000113`，保持原路径、原字节；其他已发布 SQL 同样不得覆盖。编号有历史间隔，84 是文件数量，不是最高迁移编号。
+- **仅追加三份网关迁移**：`000114_gateway_governance.sql` 添加网关策略版本、状态、菜单和权限；`000115_gateway_alerting.sql` 添加服务目标、最小样本数、样本不足状态及通知投递重试字段；`000116_gateway_alert_replay.sql` 保留删除规则后的事件关联并建立回放索引。monitor 迁移合计 87 份，最高编号 `000116`。
+- **禁止数据库 down/reset**：三份新增迁移的 `Down` 会明确报错。升级前备份数据库、上传、配置和密钥，在隔离副本演练 0.8.0 带数据升级及恢复；失败时恢复升级前备份和匹配的应用版本，不能只切旧镜像继续使用新 schema。
+- **验收网关与会话链路**：核对网关菜单/权限、策略发布、服务目标与告警历史、通知失败重试、事件回放，以及公开 cookie、WS ticket 和请求刷新行为；健康检查不替代这些验收。
+- **发行状态分开核对**：v0.9.0 仍为未发布候选，文档和源码准备完成不表示 Release、镜像或 Pages 已发布。
 
 ## 0.7.0 → 0.8.0 候选注意事项
 

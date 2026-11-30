@@ -87,7 +87,7 @@ func main() {
 		outbox.EnableTransactional()
 		log.Printf("crm audit trail: transactional outbox enabled")
 	} else {
-		log.Printf("crm audit trail: outbox table not ready（跑 000072 迁移后生效），沿用直发 NATS/直写")
+		log.Printf("crm audit trail: outbox table not ready（跑 000109 迁移后生效），沿用直发 NATS/直写")
 	}
 
 	// 数据变更审计：GORM 插件（与 auth/identity/system 共用 audit_logs）。只对

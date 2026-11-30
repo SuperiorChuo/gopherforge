@@ -87,8 +87,15 @@ func (r *Runner) submitSerpSync(tenantID uint64) (*model.SerpTask, bool, error) 
 		return nil, false, err
 	}
 	if existing != nil {
-		r.mu.Unlock()
-		return existing, true, nil
+		recovered, recErr := r.recoverStaleSerpTaskLocked(tenantID, existing)
+		if recErr != nil {
+			r.mu.Unlock()
+			return nil, false, recErr
+		}
+		if !recovered {
+			r.mu.Unlock()
+			return existing, true, nil
+		}
 	}
 	keywords, err := r.store.ListTrackingKeywords(tenantID, 0)
 	if err != nil || len(keywords) == 0 {

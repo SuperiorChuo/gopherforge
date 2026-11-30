@@ -408,17 +408,20 @@ function DeliveryLogsPanel() {
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
-    listAllNotifyDeliveries(filter)
-      .then((res) => {
-        if (!alive) return
-        setList(res?.list ?? [])
-        setTotal(res?.total ?? 0)
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
+    void Promise.resolve().then(() => {
+      if (!alive) return
+      setLoading(true)
+      listAllNotifyDeliveries(filter)
+        .then((res) => {
+          if (!alive) return
+          setList(res?.list ?? [])
+          setTotal(res?.total ?? 0)
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (alive) setLoading(false)
+        })
+    })
     return () => {
       alive = false
     }

@@ -193,7 +193,7 @@ func deliverCallbacksOnce(ctx context.Context, st *store.Store, cfg config.Confi
 
 func deliverOne(ctx context.Context, st *store.Store, cfg config.Config, client *http.Client, job *model.CallbackJob) {
 	var o model.Order
-	if err := st.DB().First(&o, job.OrderID).Error; err != nil {
+	if err := st.DB().Where("tenant_id = ? AND id = ?", job.TenantID, job.OrderID).First(&o).Error; err != nil {
 		_ = st.RetryCallbackJob(job.ID, job.Attempts+1, cfg.CallbackMaxAttempts, "order load: "+err.Error())
 		return
 	}
@@ -217,11 +217,13 @@ func deliverOne(ctx context.Context, st *store.Store, cfg config.Config, client 
 	}
 	if job.Kind == "refund" && job.RefundID > 0 {
 		var rf model.Refund
-		if err := st.DB().First(&rf, job.RefundID).Error; err == nil {
-			payload["refund_no"] = rf.RefundNo
-			payload["refund_status"] = rf.Status
-			payload["refund_amount_cents"] = rf.AmountCents
+		if err := st.DB().Where("tenant_id = ? AND id = ?", job.TenantID, job.RefundID).First(&rf).Error; err != nil {
+			_ = st.RetryCallbackJob(job.ID, job.Attempts+1, cfg.CallbackMaxAttempts, "refund load: "+err.Error())
+			return
 		}
+		payload["refund_no"] = rf.RefundNo
+		payload["refund_status"] = rf.Status
+		payload["refund_amount_cents"] = rf.AmountCents
 	}
 	body, _ := json.Marshal(payload)
 

@@ -115,7 +115,7 @@ func (s *Server) processAlerts(ctx context.Context, payload amWebhook, userID ui
 			}
 			return created, skipped, err
 		}
-		if s.Outbox != nil && (channel.Has(result.Channels, "email") || channel.Has(result.Channels, "sms")) {
+		if external := filterExternalChannels(result.Channels); s.Outbox != nil && len(external) > 0 {
 			messageID := uint64(0)
 			if result.Message != nil {
 				messageID = uint64(result.Message.ID)
@@ -124,7 +124,7 @@ func (s *Server) processAlerts(ctx context.Context, payload amWebhook, userID ui
 				tenantID: 1, userID: userID, messageID: messageID,
 				code: result.Code, refType: "prom_alert",
 				refID:    fmt.Sprintf("%s-%s-%s", a.Fingerprint, a.Status, a.StartsAt),
-				channels: result.Channels, contact: s.Store.GetUserContact(ctx, 1, userID),
+				channels: external, contact: s.Store.GetUserContact(ctx, 1, userID),
 				payload: channel.Payload{
 					TenantID: 1, TemplateCode: result.Code, Params: vars,
 					Title: result.Title, Content: result.Content, Link: result.Link,

@@ -1,6 +1,6 @@
 # 部署完整产品
 
-v0.8.0 候选包括 16 个 API 服务、AI worker 和 React 前端；媒体和 Hermes 客户端单独启动。当前正式版及可用镜像以 [Releases](https://github.com/SuperiorChuo/gopherforge/releases) 为准，候选分支不代表已经发布。
+v0.9.0 候选包括 16 个 API 服务、AI worker 和 React 前端；媒体和 Hermes 客户端单独启动。**本候选尚未发布**，当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选验收需固定公开 commit SHA 并从源码构建；下方镜像示例仅供正式发布后使用。
 
 ## 准备
 
@@ -27,12 +27,12 @@ make compose-up
 
 发布工作流按 Compose 动态构造镜像矩阵。完整主应用为 17 个唯一镜像：16 API + frontend；worker 和 migrate 复用 API 镜像。媒体与客户端另行交付。历史上自 **v0.3.0** 起提供双架构，但每次仍须核对实际镜像及公开 SHA。
 
-以下仅在 v0.8.0 镜像正式发布后使用：
+以下仅在 v0.9.0 镜像正式发布后使用：
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0
+export IMAGE_TAG=v0.9.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -52,7 +52,7 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml --profile stora
 ## 升级与恢复
 
 - 固定版本和完整公开 SHA，先备份，在隔离副本演练。
-- 公开历史 SQL 保持原路径、原字节；完整产品仅追加 forward-only 迁移，禁止生产 `down/reset`。
+- 0.8.0 → 0.9.0 冻结 monitor 已发布的 **84 份 SQL，最高编号 `000113`**；原路径、原字节不变，仅追加网关治理、告警与回放迁移 `000114`–`000116`。升级只前进，新增迁移的 `Down` 明确拒绝执行，禁止 `goose down/reset`。
 - 应用回退不等于 schema 回退。需要恢复时使用演练过的匹配数据库备份和应用版本，不能只切旧镜像。
 - 健康检查不是完整验收：还需 API、worker、UI、实时监控与所需供应商链路。
 - 同机隔离环境必须独立网络、卷、容器名、端口与凭据，不可复用生产数据。

@@ -14,6 +14,66 @@ env:
   GO_VERSION: '1.27.4'
 
 jobs:
+  ancillary-discover:
+    name: Ancillary Go Coverage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.modules.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Require an assignment for every tracked Go module
+        id: modules
+        run: |
+          matrix="$(python -B scripts/verify-ancillary-go.py --matrix)"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  ancillary-go:
+    name: Ancillary Go (${{ matrix.module }} / ${{ matrix.os }})
+    needs: ancillary-discover
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.ancillary-discover.outputs.matrix) }}
+    env:
+      GOWORK: 'off'
+      CGO_ENABLED: '1'
+      GAK_HERMES_E2E: '0'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: ${{ matrix.module }}/go.*
+      - name: Build, vet and verify ordinary race results
+        shell: bash
+        env:
+          GO_MODULE: ${{ matrix.module }}
+          GO_VALIDATION_OUTPUT_DIR: ${{ runner.temp }}/ancillary-go-results
+        run: python -B scripts/verify-ancillary-go.py --module "$GO_MODULE"
+      - name: Preserve module logs and raw Go results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ancillary-go-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/ancillary-go-results/
+          if-no-files-found: warn
+
   # 全业务公开不再禁服务名/schema；内部资料、密钥和公开 SQL 历史身份仍须逐项拒绝。
   hygiene:
     name: Repo Hygiene
@@ -96,6 +156,133 @@ jobs:
           PROTO_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/check-proto-breaking.sh "$PROTO_BASE_SHA"
 
+  object-storage-integration:
+    name: Object Storage (${{ matrix.provider }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [minio, s3]
+    env:
+      BLACK8_OBJECT_STORAGE_SMOKE: '1'
+      BLACK8_OBJECT_STORAGE_PROVIDER: ${{ matrix.provider }}
+      BLACK8_OBJECT_STORAGE_ENDPOINT: http://127.0.0.1:9000
+      BLACK8_OBJECT_STORAGE_BUCKET: storage-regression
+      BLACK8_OBJECT_STORAGE_REGION: us-east-1
+      BLACK8_OBJECT_STORAGE_ACCESS_KEY: storage-regression
+      BLACK8_OBJECT_STORAGE_SECRET_KEY: integration-only-password
+      BLACK8_OBJECT_STORAGE_USE_SSL: 'false'
+      MC_HOST_fixture: http://storage-regression:integration-only-password@127.0.0.1:9000
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: microservices/services/go.sum
+      - name: Start disposable object storage
+        run: |
+          docker run --detach --name object-storage --publish 127.0.0.1:9000:9000 \
+            --memory 768m --cpus 1 --tmpfs /data:rw,size=128m \
+            --env MINIO_ROOT_USER="$BLACK8_OBJECT_STORAGE_ACCESS_KEY" \
+            --env MINIO_ROOT_PASSWORD="$BLACK8_OBJECT_STORAGE_SECRET_KEY" \
+            minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e \
+            server /data --console-address 127.0.0.1:9001
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          docker run --rm --network container:object-storage --env MC_HOST_fixture \
+            minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727 \
+            mb fixture/storage-regression
+      - name: Require complete object storage results
+        env:
+          GO_TEST_JSON_OUTPUT: ${{ runner.temp }}/object-storage.jsonl
+        run: bash scripts/verify-product.sh object-storage
+      - name: Verify the test bucket is empty
+        run: |
+          objects="$(docker run --rm --network container:object-storage --env MC_HOST_fixture \
+            minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727 \
+            ls --recursive --json fixture/storage-regression)"
+          test -z "$objects"
+      - name: Preserve object storage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: object-storage-${{ matrix.provider }}-results
+          path: ${{ runner.temp }}/object-storage.jsonl
+          if-no-files-found: warn
+      - name: Stop disposable object storage
+        if: always()
+        run: docker rm -f object-storage
+
+  go-integration:
+    name: Go PostgreSQL and JetStream Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_USER: regression
+          POSTGRES_PASSWORD: integration-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U regression -d postgres"
+          --health-interval 2s --health-timeout 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: microservices/services/go.sum
+      - name: Create disposable regression databases
+        run: |
+          docker exec -i '${{ job.services.postgres.id }}' psql -v ON_ERROR_STOP=1 -U regression -d postgres <<'SQL'
+          CREATE DATABASE notify_regression_ci;
+          CREATE DATABASE ticket_regression_ci;
+          CREATE DATABASE visibility_regression_ci;
+          SQL
+      - name: Start isolated JetStream
+        run: |
+          docker run --detach --name integration-nats \
+            --publish 127.0.0.1:4222:4222 --publish 127.0.0.1:8222:8222 \
+            nats:2.12-alpine -js -m 8222
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent 'http://127.0.0.1:8222/healthz?js-enabled-only=true'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+      - name: Require complete Go integration results
+        env:
+          NATS_TEST_URL: nats://127.0.0.1:4222
+          NOTIFY_TEST_POSTGRES_DSN: postgresql://regression:integration-only@127.0.0.1:5432/notify_regression_ci?sslmode=disable
+          TICKET_TEST_POSTGRES_DSN: postgresql://regression:integration-only@127.0.0.1:5432/ticket_regression_ci?sslmode=disable
+          VISIBILITY_TEST_POSTGRES_DSN: postgresql://regression:integration-only@127.0.0.1:5432/visibility_regression_ci?sslmode=disable
+          GO_TEST_JSON_OUTPUT: ${{ runner.temp }}/go-integration.jsonl
+        run: bash scripts/verify-product.sh integration
+      - name: Preserve Go integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-integration-results
+          path: ${{ runner.temp }}/go-integration.jsonl
+          if-no-files-found: warn
+      - name: Stop isolated JetStream
+        if: always()
+        run: docker rm -f integration-nats || true
+
   # shared 是 16 个服务共用的公共库（metrics/logger/response/jobbeat/mask/iploc），必须单独门禁
   shared-module:
     needs: go-mod-cache
@@ -158,6 +345,18 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: go vet ./...
       - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - name: Require registration and login API acceptance
+        working-directory: .
+        env:
+          GO_TEST_JSON_OUTPUT: ${{ runner.temp }}/auth-api.jsonl
+        run: bash scripts/verify-product.sh auth-api
+      - name: Preserve authentication API evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auth-api-results
+          path: ${{ runner.temp }}/auth-api.jsonl
+          if-no-files-found: warn
 
   identity-service:
     needs: go-mod-cache
@@ -405,6 +604,37 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: go vet ./...
       - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+
+  agent-components:
+    name: Agent Browser Components
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: microservices/web
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: microservices/web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:agent-components
+      - name: Preserve component results and failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-components
+          include-hidden-files: true
+          if-no-files-found: warn
+          path: |
+            microservices/web/.agent-components/runs/
 
   micro-frontend:
     name: Micro Frontend

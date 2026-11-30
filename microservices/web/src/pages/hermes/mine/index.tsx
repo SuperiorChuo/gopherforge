@@ -116,12 +116,25 @@ export default function MyHermesPage() {
   }, [usageDays])
 
   useEffect(() => {
-    void loadData()
-    void loadCatalog()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      void loadData()
+      void loadCatalog()
+    })
+    return () => {
+      active = false
+    }
   }, [loadData, loadCatalog])
 
   useEffect(() => {
-    void loadUsage()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadUsage()
+    })
+    return () => {
+      active = false
+    }
   }, [loadUsage])
 
   const installSkill = async (item: HermesSkillCatalogItem) => {

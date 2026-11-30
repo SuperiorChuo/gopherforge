@@ -95,6 +95,7 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
   '/monitor/redis': 'system:monitor:redis',
   '/monitor/job': 'system:job:list',
   '/monitor/alerts': 'system:alert:list',
+  '/monitor/gateway': 'system:gateway:list',
   // 审批流：只有流程定义（设计器入口）要权限，我的待办/发起等不拦
   '/bpm/definitions': 'bpm:definition:list',
   // 支付中心：种子里是「/pay 容器 + /pay/index 单子项」，MainLayout 会把这种

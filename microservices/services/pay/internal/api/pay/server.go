@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,13 +95,14 @@ func (s *Server) requireUser(c *gin.Context) (*authjwt.AgentClaims, bool) {
 	return claims, true
 }
 
-// requireInternal internal 端点鉴权：X-Internal-Token 恒等比较；未配置=禁用。
+// requireInternal internal 端点鉴权：X-Internal-Token 恒时比较；未配置=禁用。
 func (s *Server) requireInternal(c *gin.Context) bool {
 	if s.InternalToken == "" {
 		fail(c, http.StatusForbidden, "internal endpoints disabled")
 		return false
 	}
-	if c.GetHeader("X-Internal-Token") != s.InternalToken {
+	got := c.GetHeader("X-Internal-Token")
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.InternalToken)) != 1 {
 		fail(c, http.StatusUnauthorized, "bad internal token")
 		return false
 	}

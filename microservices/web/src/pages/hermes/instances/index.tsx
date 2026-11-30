@@ -69,7 +69,13 @@ export default function HermesInstancesPage() {
   }, [])
 
   useEffect(() => {
-    void loadStats()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadStats()
+    })
+    return () => {
+      active = false
+    }
   }, [loadStats])
 
   // 辅助选择器：设备/策略/集群按页追加；用户远程搜索 + 按页追加（域外契约独立处理）

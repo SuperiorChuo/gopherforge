@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -55,8 +56,7 @@ type BatchSendResult struct {
 //
 // 与单条 Send 的语义对齐：
 //   - 模板只解析一次（含 fallback 到 tenant 1 平台模板），不再 per-user 重复 SELECT；
-//   - 收件人租户归属用一条 `id IN (?) AND tenant_id = ?` 批量校验，
-//     users 表不可读时沿用软读惯例放行（与 userInTenant 一致）；
+//   - 收件人租户归属通过 identity owner API 批量校验，失败拒绝整批；
 //   - ref 去重用一条查询取回"已存在"的 user_id 集合；
 //   - 同一批里重复出现的同一 user 只受理一次，多出的计入 Skipped。
 func (s *Store) SendBatch(ctx context.Context, in BatchSendInput) (*BatchSendResult, error) {
@@ -82,7 +82,7 @@ func (s *Store) SendBatch(ctx context.Context, in BatchSendInput) (*BatchSendRes
 	}
 
 	// 模板解析一次（循环外）：渲染结果与渠道对整批收件人相同。
-	r := s.resolveTemplate(SendInput{
+	r, err := s.resolveTemplate(ctx, SendInput{
 		TenantID:     in.TenantID,
 		TemplateCode: in.TemplateCode,
 		Type:         in.Type,
@@ -92,16 +92,25 @@ func (s *Store) SendBatch(ctx context.Context, in BatchSendInput) (*BatchSendRes
 		Link:         in.Link,
 		Channels:     in.Channels,
 	})
+	if err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(r.Title) == "" {
 		return nil, errors.New("title required")
 	}
 
 	out := &BatchSendResult{Rendered: r, Skipped: dupes}
 
-	allowed, contacts := s.filterTenantUsers(ctx, in.TenantID, ids)
+	allowed, contacts, err := s.filterTenantUsers(ctx, in.TenantID, ids)
+	if err != nil {
+		return nil, err
+	}
 	var duplicated map[uint64]bool
 	if in.RefID != "" && in.RefType != "" {
-		duplicated = s.existingRefUsers(in.TenantID, ids, in.RefType, in.RefID, r.Code)
+		duplicated, err = s.existingRefUsers(ctx, in.TenantID, ids, in.RefType, in.RefID, r.Code)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	targets := make([]uint64, 0, len(ids))
@@ -137,8 +146,8 @@ func (s *Store) SendBatch(ctx context.Context, in BatchSendInput) (*BatchSendRes
 				RefID:        in.RefID,
 			})
 		}
-		if err := s.db.CreateInBatches(&msgs, createBatchSize).Error; err != nil {
-			return nil, err
+		if err := s.db.WithContext(ctx).CreateInBatches(&msgs, createBatchSize).Error; err != nil {
+			return nil, fmt.Errorf("%w: create messages: %w", ErrStoreUnavailable, errors.Join(err, ctx.Err()))
 		}
 	}
 
@@ -156,21 +165,20 @@ func (s *Store) SendBatch(ctx context.Context, in BatchSendInput) (*BatchSendRes
 }
 
 // filterTenantUsers 批量取"租户归属校验 + 联系方式"，Phase 2C 改走 identity owner API
-// （userContacts），不再直查共享 users 表。identity 不可达沿用软读降级。
-func (s *Store) filterTenantUsers(ctx context.Context, tenantID uint64, ids []uint64) (map[uint64]bool, map[uint64]channel.Contact) {
+// （userContacts），不再直查共享 users 表；查询失败不授予收件人权限。
+func (s *Store) filterTenantUsers(ctx context.Context, tenantID uint64, ids []uint64) (map[uint64]bool, map[uint64]channel.Contact, error) {
 	return s.userContacts(ctx, tenantID, ids)
 }
 
 // existingRefUsers 一条查询取回 24h 内已收到同 (ref_type, ref_id[, template_code])
-// 消息的 user_id 集合，替代 per-user 的 COUNT。查询失败时返回空集（不抑制），
-// 与原 `_ = q.Count(&n)` 忽略错误的口径一致。
-func (s *Store) existingRefUsers(tenantID uint64, ids []uint64, refType, refID, code string) map[uint64]bool {
+// 消息的 user_id 集合，替代 per-user 的 COUNT。查询失败不能视作没有重复。
+func (s *Store) existingRefUsers(ctx context.Context, tenantID uint64, ids []uint64, refType, refID, code string) (map[uint64]bool, error) {
 	out := make(map[uint64]bool, len(ids))
 	if len(ids) == 0 {
-		return out
+		return out, nil
 	}
 	since := time.Now().Add(-24 * time.Hour)
-	q := s.db.Model(&model.Message{}).
+	q := s.db.WithContext(ctx).Model(&model.Message{}).
 		Where("tenant_id = ? AND user_id IN ? AND ref_type = ? AND ref_id = ? AND created_at > ?",
 			tenantID, ids, refType, refID, since)
 	if code != "" {
@@ -178,13 +186,12 @@ func (s *Store) existingRefUsers(tenantID uint64, ids []uint64, refType, refID, 
 	}
 	var found []uint64
 	if err := q.Pluck("user_id", &found).Error; err != nil {
-		log.Printf("notify: batch dedupe lookup failed (tenant=%d ref=%s/%s): %v", tenantID, refType, refID, err)
-		return out
+		return nil, fmt.Errorf("%w: dedupe lookup: %w", ErrStoreUnavailable, err)
 	}
 	for _, id := range found {
 		out[id] = true
 	}
-	return out
+	return out, nil
 }
 
 // SaveDeliveryLogsBatch 一条 INSERT 写多行投递日志（原实现逐条 Create）。

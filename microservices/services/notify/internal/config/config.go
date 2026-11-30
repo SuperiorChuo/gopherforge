@@ -190,8 +190,8 @@ func demoModeEnabled(key, appEnv string) bool {
 	return !isProductionEnv(appEnv)
 } // 凭证校验函数已迁移至 shared/pkg/secretstrength，此处保留薄包装以兼容调用方。
 var (
-	isProductionEnv       = secretstrength.IsProductionEnv
-	isStrongSecret        = secretstrength.IsStrongSecret
+	isProductionEnv    = secretstrength.IsProductionEnv
+	isStrongSecret     = secretstrength.IsStrongSecret
 	isWeakCredential   = secretstrength.IsWeakCredential
 	isPlaceholderValue = secretstrength.IsPlaceholderValue
 )

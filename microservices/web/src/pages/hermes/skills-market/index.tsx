@@ -76,7 +76,13 @@ export default function HermesSkillsMarketPage() {
   }, [])
 
   useEffect(() => {
-    void loadData(params)
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadData(params)
+    })
+    return () => {
+      active = false
+    }
   }, [loadData, params])
 
   // 待审批聚合：全量统计（逐页真实拉取，不放大 page_size 伪装全量）
@@ -92,7 +98,13 @@ export default function HermesSkillsMarketPage() {
   }, [])
 
   useEffect(() => {
-    void loadStats()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadStats()
+    })
+    return () => {
+      active = false
+    }
   }, [loadStats])
 
   // 集群下拉：按页追加加载
@@ -170,7 +182,14 @@ export default function HermesSkillsMarketPage() {
   }, [])
 
   useEffect(() => {
-    if (selectedCluster) void loadClusterSkills(selectedCluster)
+    if (!selectedCluster) return
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadClusterSkills(selectedCluster)
+    })
+    return () => {
+      active = false
+    }
   }, [selectedCluster, loadClusterSkills])
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {

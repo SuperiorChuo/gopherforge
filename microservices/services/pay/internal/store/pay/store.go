@@ -25,17 +25,19 @@ import (
 const maxChannelsPerTenant = 50
 
 var (
-	ErrChannelExists    = errors.New("同类型渠道已存在")
-	ErrChannelDisabled  = errors.New("渠道未启用")
-	ErrOrderNotFound    = errors.New("订单不存在")
-	ErrOrderTerminal    = errors.New("订单已终态")
-	ErrOrderNotPaid     = errors.New("订单未支付")
-	ErrAmountInvalid    = errors.New("金额必须为正整数（分）")
-	ErrRefundExceeds    = errors.New("退款累计超出实收金额")
-	ErrRefundTerminal   = errors.New("退款单已终态")
-	ErrAmountMismatch   = errors.New("回调金额与订单不符")
-	ErrTokenExpired     = errors.New("收银台链接已失效")
-	ErrDuplicateApplied = errors.New("重复通知（已处理）")
+	ErrChannelExists       = errors.New("同类型渠道已存在")
+	ErrChannelNotFound     = errors.New("渠道不存在")
+	ErrChannelDisabled     = errors.New("渠道未启用")
+	ErrOrderNotFound       = errors.New("订单不存在")
+	ErrOrderTerminal       = errors.New("订单已终态")
+	ErrOrderNotPaid        = errors.New("订单未支付")
+	ErrAmountInvalid       = errors.New("金额必须为正整数（分）")
+	ErrRefundExceeds       = errors.New("退款累计超出实收金额")
+	ErrRefundTerminal      = errors.New("退款单已终态")
+	ErrAmountMismatch      = errors.New("回调金额与订单不符")
+	ErrTokenExpired        = errors.New("收银台链接已失效")
+	ErrDuplicateApplied    = errors.New("重复通知（已处理）")
+	ErrCallbackJobNotFound = errors.New("回调任务不存在或非死信状态")
 )
 
 type Store struct {
@@ -117,15 +119,29 @@ func (s *Store) CreateChannel(ctx context.Context, ch *model.Channel) error {
 
 func (s *Store) UpdateChannel(ctx context.Context, tenantID, id uint64, name, remark string, status int8, feeRateBps int) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return tx.Model(&model.Channel{}).
+		res := tx.Model(&model.Channel{}).
 			Where("tenant_id = ? AND id = ?", tenantID, id).
-			Updates(map[string]any{"name": name, "remark": remark, "status": status, "fee_rate_bps": feeRateBps}).Error
+			Updates(map[string]any{"name": name, "remark": remark, "status": status, "fee_rate_bps": feeRateBps})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrChannelNotFound
+		}
+		return nil
 	})
 }
 
 func (s *Store) DeleteChannel(ctx context.Context, tenantID, id uint64) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return tx.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&model.Channel{}).Error
+		res := tx.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&model.Channel{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrChannelNotFound
+		}
+		return nil
 	})
 }
 
@@ -229,6 +245,9 @@ func (s *Store) ApplyPaid(ctx context.Context, tenantID uint64, orderNo, channel
 			return err
 		}
 		if o.Status == model.OrderPaid {
+			if amountCents != o.AmountCents {
+				return ErrAmountMismatch
+			}
 			out = o
 			return ErrDuplicateApplied
 		}
@@ -478,16 +497,30 @@ func (s *Store) RetryCallbackJob(id uint64, attempts int, maxAttempts int, lastE
 		return s.db.Model(&model.CallbackJob{}).Where("id = ?", id).
 			Updates(map[string]any{"status": "dead", "attempts": attempts, "last_error": lastErr}).Error
 	}
-	backoff := time.Duration(1<<uint(attempts)) * 30 * time.Second // 30s 60s 120s ...
+	shift := attempts
+	if shift < 0 {
+		shift = 0
+	}
+	if shift > 10 {
+		shift = 10
+	}
+	backoff := time.Duration(1<<uint(shift)) * 30 * time.Second // 30s 60s 120s ... (capped)
 	return s.db.Model(&model.CallbackJob{}).Where("id = ?", id).
 		Updates(map[string]any{"attempts": attempts, "next_at": time.Now().Add(backoff), "last_error": lastErr}).Error
 }
 
 // ReviveCallbackJob 管理面手工重推 dead 任务。
 func (s *Store) ReviveCallbackJob(tenantID, id uint64) error {
-	return s.db.Model(&model.CallbackJob{}).
+	res := s.db.Model(&model.CallbackJob{}).
 		Where("tenant_id = ? AND id = ? AND status = 'dead'", tenantID, id).
-		Updates(map[string]any{"status": "pending", "attempts": 0, "next_at": time.Now()}).Error
+		Updates(map[string]any{"status": "pending", "attempts": 0, "next_at": time.Now()})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrCallbackJobNotFound
+	}
+	return nil
 }
 
 func (s *Store) ListCallbackJobs(tenantID uint64, status string, limit int) ([]model.CallbackJob, error) {

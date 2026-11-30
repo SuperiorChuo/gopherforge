@@ -185,20 +185,23 @@ export default function MpFansPage() {
 
   useEffect(() => {
     let cancelled = false
-    setAccountsLoading(true)
-    listMpAccounts({ page: 1, page_size: 100 })
-      .then((res) => {
-        if (!cancelled) setAccounts(res.list ?? [])
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAccounts([])
-          message.error(t('获取公众号账号失败'))
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setAccountsLoading(false)
-      })
+    void Promise.resolve().then(() => {
+      if (cancelled) return
+      setAccountsLoading(true)
+      listMpAccounts({ page: 1, page_size: 100 })
+        .then((res) => {
+          if (!cancelled) setAccounts(res.list ?? [])
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setAccounts([])
+            message.error(t('获取公众号账号失败'))
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setAccountsLoading(false)
+        })
+    })
     return () => {
       cancelled = true
     }
@@ -211,24 +214,27 @@ export default function MpFansPage() {
 
   useEffect(() => {
     const accountID = params.account_id
-    if (!accountID || listedSelectedAccount || accountsLoading) {
-      setAccountDetail(null)
-      setAccountDetailLoading(false)
-      return
-    }
     let cancelled = false
-    setAccountDetail(null)
-    setAccountDetailLoading(true)
-    getMpAccount(accountID, { silent: true })
-      .then((result) => {
-        if (!cancelled && result.id === accountID) setAccountDetail(result)
-      })
-      .catch(() => {
-        if (!cancelled) setAccountDetail(null)
-      })
-      .finally(() => {
-        if (!cancelled) setAccountDetailLoading(false)
-      })
+    void Promise.resolve().then(() => {
+      if (cancelled) return
+      if (!accountID || listedSelectedAccount || accountsLoading) {
+        setAccountDetail(null)
+        setAccountDetailLoading(false)
+        return
+      }
+      setAccountDetail(null)
+      setAccountDetailLoading(true)
+      getMpAccount(accountID, { silent: true })
+        .then((result) => {
+          if (!cancelled && result.id === accountID) setAccountDetail(result)
+        })
+        .catch(() => {
+          if (!cancelled) setAccountDetail(null)
+        })
+        .finally(() => {
+          if (!cancelled) setAccountDetailLoading(false)
+        })
+    })
     return () => {
       cancelled = true
     }
@@ -304,19 +310,24 @@ export default function MpFansPage() {
 
   useEffect(() => {
     const accountID = params.account_id
+    let active = true
     syncRequestSequence.current += 1
     lastObservedJob.current = null
-    setSyncJob(null)
-    setSyncCheckedAccountID(undefined)
-    setSyncRefreshError('')
-    setSyncRefreshRetryable(false)
-    setSyncStarting(false)
-    if (!accountID) {
-      setSyncLoading(false)
-      return
-    }
-    void fetchSyncJob(accountID, true)
+    void Promise.resolve().then(() => {
+      if (!active) return
+      setSyncJob(null)
+      setSyncCheckedAccountID(undefined)
+      setSyncRefreshError('')
+      setSyncRefreshRetryable(false)
+      setSyncStarting(false)
+      if (!accountID) {
+        setSyncLoading(false)
+        return
+      }
+      void fetchSyncJob(accountID, true)
+    })
     return () => {
+      active = false
       syncRequestSequence.current += 1
     }
   }, [fetchSyncJob, params.account_id])

@@ -1,0 +1,86 @@
+package store
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/go-admin-kit/services/notify/internal/model"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// CreateOutboxJobs 批量落库持久化外发任务。
+func (s *Store) CreateOutboxJobs(ctx context.Context, jobs []model.OutboxJob) error {
+	if len(jobs) == 0 {
+		return nil
+	}
+	return s.db.WithContext(ctx).CreateInBatches(jobs, 100).Error
+}
+
+// ClaimOutboxJobs 抢占到期外发任务（PG 下 SKIP LOCKED 多副本安全；抢到即悲观续租）。
+func (s *Store) ClaimOutboxJobs(limit int, lease time.Duration) ([]model.OutboxJob, error) {
+	if limit <= 0 {
+		limit = 1
+	}
+	if lease <= 0 {
+		lease = time.Minute
+	}
+	var claimed []model.OutboxJob
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+		q := tx.Where("status = ? AND next_at <= ?", "pending", now).Order("id").Limit(limit)
+		if tx.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		}
+		if err := q.Find(&claimed).Error; err != nil {
+			return err
+		}
+		if len(claimed) == 0 {
+			return nil
+		}
+		ids := make([]uint64, len(claimed))
+		for i := range claimed {
+			ids[i] = claimed[i].ID
+		}
+		return tx.Model(&model.OutboxJob{}).Where("id IN ?", ids).
+			Update("next_at", now.Add(lease)).Error
+	})
+	return claimed, err
+}
+
+// FinishOutboxJob 投递成功后清理已完成的 outbox 任务（投递明细已留档 notify_delivery_logs）。
+func (s *Store) FinishOutboxJob(id uint64) error {
+	return s.db.Delete(&model.OutboxJob{}, id).Error
+}
+
+// RetryOutboxJob 投递失败时更新重试退避与仅剩失败渠道，达到上限转 dead。
+func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChannels []string, lastErr string) error {
+	if len(lastErr) > 480 {
+		lastErr = lastErr[:480]
+	}
+	updates := map[string]any{
+		"attempts":   attempts,
+		"last_error": lastErr,
+	}
+	if len(failedChannels) > 0 {
+		updates["channels"] = strings.Join(failedChannels, ",")
+	}
+	if maxAttempts <= 0 {
+		maxAttempts = 5
+	}
+	if attempts >= maxAttempts {
+		updates["status"] = "dead"
+		return s.db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
+	}
+	shift := attempts
+	if shift < 0 {
+		shift = 0
+	}
+	if shift > 10 {
+		shift = 10
+	}
+	backoff := time.Duration(1<<uint(shift)) * 30 * time.Second
+	updates["next_at"] = time.Now().Add(backoff)
+	return s.db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
+}

@@ -59,7 +59,15 @@ export default function OutboundPolicyTab() {
     }
   }, [form, t])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
 
   const handleSave = async (values: PolicyForm) => {
     setSaving(true)

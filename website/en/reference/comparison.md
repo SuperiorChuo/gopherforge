@@ -1,6 +1,6 @@
 # Choosing a platform
 
-The GopherForge v0.8.0 candidate delivers complete business source code, not an empty infrastructure scaffold: 16 Go API services, an AI worker, the React application, and separately deployed media and client products.
+The GopherForge v0.9.0 candidate continues to deliver complete business source code: 16 Go API services, an AI worker, the React application, and separately deployed media and client products. This candidate is not yet published; the current stable release is [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0).
 
 It suits Go + React teams seeking RBAC, tenancy, audit and monitoring alongside AI, CRM, messaging, payment and ticket implementations. You remain responsible for multi-service operations, provider configuration, upgrade rehearsals and production capacity.
 

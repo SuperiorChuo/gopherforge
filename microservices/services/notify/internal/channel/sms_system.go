@@ -60,6 +60,7 @@ func (s *SystemSMS) Send(ctx context.Context, phone string, p Payload) error {
 		return fmt.Errorf("read system sms response: %w", err)
 	}
 	var envelope struct {
+		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Data    struct {
 			Status string `json:"status"`
@@ -71,6 +72,9 @@ func (s *SystemSMS) Send(ctx context.Context, phone string, p Payload) error {
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("system sms returned %d: %s", resp.StatusCode, envelope.Message)
+	}
+	if envelope.Code != http.StatusOK {
+		return fmt.Errorf("system sms business error %d: %s", envelope.Code, envelope.Message)
 	}
 	if envelope.Data.Status != "success" {
 		return fmt.Errorf("system sms delivery failed: %s", envelope.Data.Error)

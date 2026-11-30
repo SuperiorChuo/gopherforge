@@ -18,11 +18,14 @@ import (
 
 type AlertAPI struct {
 	service *monitorsvc.AlertService
+	scope   string
 }
 
 type saveAlertRuleRequest struct {
 	Name            string     `json:"name"`
 	Metric          string     `json:"metric"`
+	Target          string     `json:"target"`
+	MinRequests     int        `json:"min_requests"`
 	Operator        string     `json:"operator"`
 	Threshold       *float64   `json:"threshold"`
 	DurationSeconds *int64     `json:"duration_seconds"`
@@ -34,16 +37,23 @@ type saveAlertRuleRequest struct {
 }
 
 func NewAlertAPIWithService(service *monitorsvc.AlertService) *AlertAPI {
-	return &AlertAPI{service: service}
+	return &AlertAPI{service: service, scope: "legacy"}
 }
 
 func (a *AlertAPI) GetMetrics(c *gin.Context) {
-	response.Success(c, gin.H{"list": monitorsvc.ListAlertMetrics()})
+	metrics := make([]monitorsvc.AlertMetricDefinition, 0)
+	for _, metric := range monitorsvc.ListAlertMetrics() {
+		if a.matchesScope(metric.Key) {
+			metrics = append(metrics, metric)
+		}
+	}
+	response.Success(c, gin.H{"list": metrics})
 }
 
 func (a *AlertAPI) GetRules(c *gin.Context) {
 	req := pagination.GetPageRequest(c)
 	filter := monitordao.AlertRuleFilter{
+		Scope:  a.scope,
 		Name:   strings.TrimSpace(c.Query("name")),
 		Metric: strings.TrimSpace(c.Query("metric")),
 		State:  strings.ToLower(strings.TrimSpace(c.Query("state"))),
@@ -69,7 +79,7 @@ func (a *AlertAPI) GetRules(c *gin.Context) {
 }
 
 func (a *AlertAPI) GetSummary(c *gin.Context) {
-	summary, err := a.service.GetRuleSummaryContext(c.Request.Context())
+	summary, err := a.service.GetRuleSummaryContext(c.Request.Context(), a.scope)
 	if err != nil {
 		a.handleError(c, err)
 		return
@@ -82,6 +92,10 @@ func (a *AlertAPI) CreateRule(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if !a.matchesScope(request.Metric) {
+		response.BadRequest(c, "metric is outside this alert scope")
+		return
+	}
 	rule, err := a.service.CreateRuleContext(c.Request.Context(), request)
 	if err != nil {
 		a.handleError(c, err)
@@ -92,11 +106,15 @@ func (a *AlertAPI) CreateRule(c *gin.Context) {
 
 func (a *AlertAPI) UpdateRule(c *gin.Context) {
 	id, ok := parseAlertRuleID(c)
-	if !ok {
+	if !ok || !a.checkRuleScope(c, id) {
 		return
 	}
 	request, ok := bindAlertRuleRequest(c)
 	if !ok {
+		return
+	}
+	if !a.matchesScope(request.Metric) {
+		response.BadRequest(c, "metric is outside this alert scope")
 		return
 	}
 	rule, err := a.service.UpdateRuleContext(c.Request.Context(), id, request)
@@ -109,7 +127,7 @@ func (a *AlertAPI) UpdateRule(c *gin.Context) {
 
 func (a *AlertAPI) DeleteRule(c *gin.Context) {
 	id, ok := parseAlertRuleID(c)
-	if !ok {
+	if !ok || !a.checkRuleScope(c, id) {
 		return
 	}
 	if err := a.service.DeleteRuleContext(c.Request.Context(), id); err != nil {
@@ -121,7 +139,7 @@ func (a *AlertAPI) DeleteRule(c *gin.Context) {
 
 func (a *AlertAPI) EvaluateRule(c *gin.Context) {
 	id, ok := parseAlertRuleID(c)
-	if !ok {
+	if !ok || !a.checkRuleScope(c, id) {
 		return
 	}
 	rule, event, err := a.service.EvaluateRuleContext(c.Request.Context(), id)
@@ -135,6 +153,7 @@ func (a *AlertAPI) EvaluateRule(c *gin.Context) {
 func (a *AlertAPI) GetEvents(c *gin.Context) {
 	req := pagination.GetPageRequest(c)
 	filter := monitordao.AlertEventFilter{
+		Scope:        a.scope,
 		RuleName:     strings.TrimSpace(c.Query("rule_name")),
 		Status:       strings.ToLower(strings.TrimSpace(c.Query("status"))),
 		Severity:     strings.ToLower(strings.TrimSpace(c.Query("severity"))),
@@ -191,6 +210,8 @@ func bindAlertRuleRequest(c *gin.Context) (monitorsvc.AlertRuleInput, bool) {
 	return monitorsvc.AlertRuleInput{
 		Name:            request.Name,
 		Metric:          request.Metric,
+		Target:          request.Target,
+		MinRequests:     request.MinRequests,
 		Operator:        request.Operator,
 		Threshold:       *request.Threshold,
 		DurationSeconds: duration,
@@ -211,9 +232,51 @@ func parseAlertRuleID(c *gin.Context) (uint, bool) {
 	return uint(id), true
 }
 
+func (a *AlertAPI) matchesScope(metric string) bool {
+	return strings.HasPrefix(strings.TrimSpace(metric), "gateway.") == (a.scope == "gateway")
+}
+
+func (a *AlertAPI) checkRuleScope(c *gin.Context, id uint) bool {
+	rule, err := a.service.GetRuleContext(c.Request.Context(), id)
+	if err == nil && !a.matchesScope(rule.Metric) {
+		err = gorm.ErrRecordNotFound
+	}
+	if err != nil {
+		a.handleError(c, err)
+		return false
+	}
+	return true
+}
+
+func (a *AlertAPI) GetTargets(c *gin.Context) {
+	targets, err := a.service.GatewayTargetsContext(c.Request.Context())
+	if err != nil {
+		response.Error(c, http.StatusServiceUnavailable, "gateway targets unavailable")
+		return
+	}
+	response.Success(c, gin.H{"list": targets})
+}
+
+func (a *AlertAPI) RetryEvent(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		response.BadRequest(c, "invalid alert event id")
+		return
+	}
+	event, err := a.service.RetryEventContext(c.Request.Context(), id, a.scope)
+	if err != nil {
+		a.handleError(c, err)
+		return
+	}
+	response.Success(c, event)
+}
+
 func (a *AlertAPI) handleError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, monitorsvc.ErrInvalidAlertRuleName),
+	case errors.Is(err, monitordao.ErrAlertDeliveryConflict):
+		response.Error(c, http.StatusConflict, "notification is not retryable or delivery is in progress")
+	case errors.Is(err, monitorsvc.ErrInvalidAlertNotifyStatus),
+		errors.Is(err, monitorsvc.ErrInvalidAlertRuleName),
 		errors.Is(err, monitorsvc.ErrInvalidAlertMetric),
 		errors.Is(err, monitorsvc.ErrInvalidAlertOperator),
 		errors.Is(err, monitorsvc.ErrInvalidAlertThreshold),

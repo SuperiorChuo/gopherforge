@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/go-admin-kit/services/shared/pkg/logger"
@@ -20,23 +21,23 @@ const (
 )
 
 type ConsumerConfig struct {
-	StreamName    string
-	Subject       string
-	ConsumerName  string
-	Durable       bool
-	MaxDeliver    int
-	AckWait       time.Duration
-	DLQ           bool
-	DLQSubject    string
-	BatchSize     int
-	ProcessFunc   func(ctx context.Context, data []byte, meta *MsgMeta) error
+	StreamName   string
+	Subject      string
+	ConsumerName string
+	Durable      bool
+	MaxDeliver   int
+	AckWait      time.Duration
+	DLQ          bool
+	DLQSubject   string
+	BatchSize    int
+	ProcessFunc  func(ctx context.Context, data []byte, meta *MsgMeta) error
 }
 
 type MsgMeta struct {
-	Subject    string
-	Sequence   uint64
-	Delivered  int
-	Timestamp  time.Time
+	Subject   string
+	Sequence  uint64
+	Delivered int
+	Timestamp time.Time
 }
 
 func StartConsumer(ctx context.Context, natsURL string, cfg ConsumerConfig) (func(), error) {
@@ -107,10 +108,20 @@ func StartConsumer(ctx context.Context, natsURL string, cfg ConsumerConfig) (fun
 		zap.Int("max_deliver", cfg.MaxDeliver),
 		zap.Bool("dlq", cfg.DLQ),
 	)
-	go runConsumerLoop(ctx, sub, cfg, js)
+	loopCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runConsumerLoop(loopCtx, sub, cfg, js)
+	}()
+	var stop sync.Once
 	return func() {
-		_ = sub.Unsubscribe()
-		nc.Close()
+		stop.Do(func() {
+			cancel()
+			_ = sub.Unsubscribe()
+			nc.Close()
+		})
+		<-done
 	}, nil
 }
 
@@ -123,12 +134,18 @@ func runConsumerLoop(ctx context.Context, sub *nats.Subscription, cfg ConsumerCo
 		}
 		msgs, err := sub.Fetch(cfg.BatchSize, nats.MaxWait(2*time.Second))
 		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, nats.ErrBadSubscription) || errors.Is(err, nats.ErrConnectionClosed) {
+				return
+			}
 			if err != nats.ErrTimeout {
 				logger.Warn("natsx: fetch error", logger.Err(err))
 			}
 			continue
 		}
 		for _, msg := range msgs {
+			if ctx.Err() != nil {
+				return
+			}
 			processMsg(ctx, msg, cfg, js)
 		}
 	}
@@ -147,7 +164,9 @@ func processMsg(ctx context.Context, msg *nats.Msg, cfg ConsumerConfig, js nats.
 		Delivered: int(meta.NumDelivered),
 		Timestamp: meta.Timestamp,
 	}
-	processCtx, cancel := context.WithTimeout(ctx, cfg.AckWait-2*time.Second)
+	// Keep acknowledgement headroom without expiring short windows immediately.
+	headroom := min(2*time.Second, cfg.AckWait/2)
+	processCtx, cancel := context.WithTimeout(ctx, cfg.AckWait-headroom)
 	defer cancel()
 	err = cfg.ProcessFunc(processCtx, msg.Data, m)
 	if err == nil {
@@ -156,15 +175,22 @@ func processMsg(ctx context.Context, msg *nats.Msg, cfg ConsumerConfig, js nats.
 		}
 		return
 	}
-	if meta.NumDelivered > uint64(cfg.MaxDeliver) {
-		logger.Error("natsx: max deliver exceeded, sending to DLQ",
+	if ctx.Err() != nil {
+		// Shutdown must not turn a cancelled handler into a permanent failure.
+		return
+	}
+	if meta.NumDelivered >= uint64(cfg.MaxDeliver) {
+		logger.Error("natsx: delivery limit reached",
 			zap.String("subject", msg.Subject),
 			zap.Uint64("sequence", meta.Sequence.Stream),
 			zap.Uint64("delivered", meta.NumDelivered),
 			logger.Err(err),
 		)
 		if cfg.DLQ {
-			forwardToDLQ(js, msg, cfg)
+			if err := forwardToDLQ(js, msg, cfg); err != nil {
+				// Leave the source delivery unacknowledged for recovery.
+				return
+			}
 		}
 		_ = msg.Term()
 		return
@@ -178,7 +204,7 @@ func processMsg(ctx context.Context, msg *nats.Msg, cfg ConsumerConfig, js nats.
 	_ = msg.Nak()
 }
 
-func forwardToDLQ(js nats.JetStreamContext, msg *nats.Msg, cfg ConsumerConfig) {
+func forwardToDLQ(js nats.JetStreamContext, msg *nats.Msg, cfg ConsumerConfig) error {
 	_, err := js.Publish(cfg.DLQSubject, msg.Data)
 	if err != nil {
 		logger.Error("natsx: DLQ forward failed",
@@ -186,6 +212,7 @@ func forwardToDLQ(js nats.JetStreamContext, msg *nats.Msg, cfg ConsumerConfig) {
 			logger.Err(err),
 		)
 	}
+	return err
 }
 
 func ensureStream(ctx context.Context, js nats.JetStreamContext, cfg ConsumerConfig) error {

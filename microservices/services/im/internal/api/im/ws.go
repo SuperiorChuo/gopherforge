@@ -63,7 +63,8 @@ func (s *Server) WebSocket(c *gin.Context) {
 			return
 		}
 		agentID = claims.UserID
-		agentTenant = resolveAgentTenantID(c, claims.TenantID)
+		// The signed ticket fixes the tenant; request headers cannot override it.
+		agentTenant = authjwt.NormalizeTenantID(claims.TenantID)
 	} else {
 		token := c.Query("token")
 		if token == "" {

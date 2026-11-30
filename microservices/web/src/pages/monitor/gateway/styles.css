@@ -1,0 +1,21 @@
+.gateway-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.gateway-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.gateway-heading h3 { margin: 0 0 6px; }
+.gateway-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--border-color, rgba(128,128,128,.2)); border-radius: 12px; background: var(--card-bg); overflow: hidden; }
+.gateway-summary > div { display: flex; flex-direction: column; gap: 8px; padding: 18px 22px; min-width: 0; }
+.gateway-summary strong { font-size: 28px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.gateway-summary .gateway-timestamp { font-size: 22px; }
+.gateway-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.gateway-form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.gateway-diagnostic-form { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+.gateway-diagnostic-form > button { margin-top: 30px; }
+.gateway-rule { white-space: normal; overflow-wrap: anywhere; }
+.gateway-page .ant-card { min-width: 0; }
+@media (max-width: 640px) {
+ .gateway-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .gateway-summary > div { padding: 14px 16px; }
+ .gateway-heading { align-items: flex-start; }
+ .gateway-form-pair, .gateway-diagnostic-form { grid-template-columns: minmax(0, 1fr); }
+ .gateway-diagnostic-form > button { margin-top: 0; margin-bottom: 16px; }
+ .gateway-page .ant-card-body { padding: 16px; }
+}

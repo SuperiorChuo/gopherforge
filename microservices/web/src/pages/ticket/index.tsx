@@ -31,8 +31,8 @@ import {
   type TicketSLAPolicy,
   type TicketStats,
 } from '@/api/ticket'
-import TicketDetailDrawer, { isTicketOverdue } from '@/components/ticket/TicketDetailDrawer'
-import { notifyTicketStatsRefresh } from '@/components/ticket/TicketMineBadge'
+import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
+import { isTicketOverdue, notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'

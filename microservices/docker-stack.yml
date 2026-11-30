@@ -60,7 +60,7 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-auth
     healthcheck:
@@ -129,7 +129,7 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-identity
     healthcheck:
@@ -212,7 +212,7 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-file
     volumes:
@@ -299,7 +299,7 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-ai
     healthcheck:
@@ -370,7 +370,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_DB: ${REDIS_DB:-0}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-mp
     healthcheck:
@@ -448,7 +448,7 @@ services:
       NOTIFY_SMS_MODE: ${NOTIFY_SMS_MODE:-}
       NOTIFY_DEFAULT_CHANNELS: ${NOTIFY_DEFAULT_CHANNELS:-inbox}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-notify
     healthcheck:
@@ -515,7 +515,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-im
       IM_RETENTION_DAYS: ${IM_RETENTION_DAYS:-180}
@@ -638,6 +638,8 @@ services:
         traefik.http.services.frontend.loadbalancer.server.port: '80'
   monitor-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-monitor-service:${IMAGE_TAG:-latest}
+    volumes:
+      - ${EDGE_CERT_HOST_DIR:-./certs}/traefik-dynamic/gateway:/var/lib/go-admin-kit/gateway
     logging:
       driver: json-file
       options:
@@ -648,6 +650,11 @@ services:
       GOMEMLIMIT: "230MiB"
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8081
+      GATEWAY_TRAEFIK_URL: http://go-admin-kit-gateway:8080
+      GATEWAY_PROMETHEUS_URL: http://go-admin-kit-prometheus:9090
+      GATEWAY_POLICY_DYNAMIC_DIR: /var/lib/go-admin-kit/gateway
+      GATEWAY_POLICY_CHECK_URL: http://go-admin-kit-monitor:8081
+      GATEWAY_POLICY_TRUSTED_PROXIES: ${GATEWAY_POLICY_TRUSTED_PROXIES:-127.0.0.1/32,::1/128,172.22.0.1/32,172.28.0.0/16}
       DB_HOST: go-admin-kit-postgres
       DB_PORT: 5432
       DB_USER: ${POSTGRES_USER:-postgres}
@@ -695,7 +702,7 @@ services:
       DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD: ${DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD:-false}
       DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_SERVICE_NAME: go-admin-kit-monitor
       TRACING_ENVIRONMENT: ${TRACING_ENVIRONMENT:-development}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
@@ -787,7 +794,7 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-system
     volumes:
@@ -879,7 +886,7 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-audit
     volumes:
@@ -966,7 +973,7 @@ services:
       CC_AUTO_FREEZE: ${CC_AUTO_FREEZE:-false}
       CC_WEBHOOK_LOG_KEEP_DAYS: ${CC_WEBHOOK_LOG_KEEP_DAYS:-30}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-cc
     healthcheck:
@@ -1042,7 +1049,7 @@ services:
       BPM_CONTRACT_FLOW_KEY: ${BPM_CONTRACT_FLOW_KEY:-crm_contract_approval}
       BPM_PAYMENT_FLOW_KEY: ${BPM_PAYMENT_FLOW_KEY:-crm_payment_approval}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-crm
     healthcheck:
@@ -1116,7 +1123,7 @@ services:
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-visibility
     healthcheck:
@@ -1183,7 +1190,7 @@ services:
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-ticket
     healthcheck:
@@ -1252,7 +1259,7 @@ services:
       PAY_CALLBACK_TOKEN: ${PAY_CALLBACK_TOKEN:-}
       PAY_ORDER_TTL_MINUTES: ${PAY_ORDER_TTL_MINUTES:-30}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-pay
     healthcheck:
@@ -1328,7 +1335,7 @@ services:
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       BPM_TIMEOUT_SCAN_INTERVAL: ${BPM_TIMEOUT_SCAN_INTERVAL:-5m}
       TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-bpm
     healthcheck:

@@ -196,6 +196,7 @@ export const MENU_DEFS: MenuDef[] = [
       { label: '实时看板', key: '/monitor/grafana', icon: <DashboardOutlined /> },
       { label: '定时任务', key: '/monitor/job', icon: <ScheduleOutlined /> },
       { label: '告警规则', key: '/monitor/alerts', icon: <BellOutlined /> },
+      { label: '网关管理', key: '/monitor/gateway', icon: <ApiOutlined />, perm: 'system:gateway:list' },
       { label: '链路追踪', key: '/monitor/jaeger', icon: <ScheduleOutlined /> },
     ],
   },
@@ -366,6 +367,7 @@ export const MENU_DEFS: MenuDef[] = [
 ]
 
 export const pathBreadcrumbMap: Record<string, string> = {
+  '/monitor/gateway': '网关管理',
   '/dashboard': '仪表盘',
   '/profile': '个人中心',
   '/hermes': 'Hermes 集群',

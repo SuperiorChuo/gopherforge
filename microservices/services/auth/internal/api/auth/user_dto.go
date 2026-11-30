@@ -9,6 +9,7 @@ import (
 // UserInfoResponse is the user profile response DTO.
 type UserInfoResponse struct {
 	ID                 uint       `json:"id"`
+	IsPlatformAdmin    bool       `json:"is_platform_admin"`
 	Username           string     `json:"username"`
 	Email              string     `json:"email" mask:"email"`
 	Phone              string     `json:"phone" mask:"phone"`
@@ -45,6 +46,7 @@ type RoleDTO struct {
 func ConvertUserToResponse(user *model.User, permissions []string) *UserInfoResponse {
 	return &UserInfoResponse{
 		ID:                 user.ID,
+		IsPlatformAdmin:    user.IsPlatformAdmin,
 		Username:           user.Username,
 		Email:              user.Email,
 		Phone:              user.Phone,

@@ -20,6 +20,7 @@ const (
 	AlertStatePending = "pending"
 	AlertStateFiring  = "firing"
 	AlertStateError   = "error"
+	AlertStateNoData  = "no_data"
 
 	AlertEventFiring   = "firing"
 	AlertEventResolved = "resolved"
@@ -51,6 +52,8 @@ var (
 type AlertRuleInput struct {
 	Name            string
 	Metric          string
+	Target          string
+	MinRequests     int
 	Operator        string
 	Threshold       float64
 	DurationSeconds int64
@@ -76,9 +79,10 @@ type AlertStore interface {
 }
 
 type AlertNotification struct {
-	Status     string
-	Error      string
-	NotifiedAt time.Time
+	Status            string
+	Error             string
+	NotifiedAt        time.Time
+	DeliveredChannels []string
 }
 
 type AlertNotifier interface {
@@ -125,11 +129,23 @@ func (s *AlertService) ListEventsContext(ctx context.Context, req pagination.Pag
 	return s.store.ListEventsContext(ctx, req, filter)
 }
 
-func (s *AlertService) GetRuleSummaryContext(ctx context.Context) (localmodel.MonitorAlertSummary, error) {
+func (s *AlertService) GetRuleSummaryContext(ctx context.Context, scopes ...string) (localmodel.MonitorAlertSummary, error) {
 	if err := s.ready(); err != nil {
 		return localmodel.MonitorAlertSummary{}, err
 	}
-	summary, err := s.store.GetRuleSummaryContext(ctx)
+	var summary localmodel.MonitorAlertSummary
+	var err error
+	if len(scopes) > 0 && scopes[0] != "" {
+		store, ok := s.store.(interface {
+			GetScopedRuleSummaryContext(context.Context, string) (localmodel.MonitorAlertSummary, error)
+		})
+		if !ok {
+			return summary, ErrAlertStoreUnavailable
+		}
+		summary, err = store.GetScopedRuleSummaryContext(ctx, scopes[0])
+	} else {
+		summary, err = s.store.GetRuleSummaryContext(ctx)
+	}
 	if err != nil {
 		return localmodel.MonitorAlertSummary{}, err
 	}
@@ -155,6 +171,8 @@ func (s *AlertService) CreateRuleContext(ctx context.Context, input AlertRuleInp
 	rule := &localmodel.MonitorAlertRule{
 		Name:            input.Name,
 		Metric:          input.Metric,
+		Target:          input.Target,
+		MinRequests:     input.MinRequests,
 		Operator:        input.Operator,
 		Threshold:       input.Threshold,
 		DurationSeconds: input.DurationSeconds,
@@ -180,6 +198,10 @@ func (s *AlertService) UpdateRuleContext(ctx context.Context, id uint, input Ale
 		return nil, err
 	}
 	return s.store.UpdateRuleContext(ctx, id, func(rule *localmodel.MonitorAlertRule) error {
+		// Scope is immutable, so the legacy API cannot race a scope change.
+		if strings.HasPrefix(rule.Metric, "gateway.") != strings.HasPrefix(input.Metric, "gateway.") {
+			return ErrInvalidAlertMetric
+		}
 		applyAlertRuleInput(rule, input)
 		return nil
 	})
@@ -209,25 +231,37 @@ func (s *AlertService) EvaluateRuleContext(ctx context.Context, id uint) (*local
 	if rule.SilenceUntil != nil && evaluatedAt.Before(*rule.SilenceUntil) {
 		return rule, nil, nil
 	}
-	value, err := s.collector.CollectContext(ctx, rule.Metric)
-	if err != nil {
-		message := truncateAlertText(err.Error())
-		_, persistErr := s.store.RecordEvaluationErrorContext(ctx, id, rule.Metric, evaluatedAt, message)
-		if errors.Is(persistErr, monitordao.ErrAlertRuleChanged) {
-			current, currentErr := s.store.GetRuleByIDContext(ctx, id)
-			return current, nil, currentErr
-		}
-		if persistErr != nil {
-			return nil, nil, errors.Join(fmt.Errorf("%w: %v", ErrAlertMetricUnavailable, err), persistErr)
-		}
-		return nil, nil, fmt.Errorf("%w: %v", ErrAlertMetricUnavailable, err)
+	var value float64
+	var collectErr error
+	if targeted, ok := s.collector.(interface {
+		CollectTargetContext(context.Context, string, string, int) (float64, error)
+	}); ok {
+		value, collectErr = targeted.CollectTargetContext(ctx, rule.Metric, rule.Target, rule.MinRequests)
+	} else {
+		value, collectErr = s.collector.CollectContext(ctx, rule.Metric)
+	}
+	if collectErr == nil && (math.IsNaN(value) || math.IsInf(value, 0)) {
+		collectErr = ErrGatewayMetricNoData
 	}
 	updated, event, err := s.store.ApplyTransitionContext(ctx, id, func(locked *localmodel.MonitorAlertRule) (*localmodel.MonitorAlertEvent, error) {
 		if !locked.Enabled {
 			return nil, ErrAlertRuleDisabled
 		}
-		if locked.Metric != rule.Metric {
+		if !sameAlertEvaluation(rule, locked, evaluatedAt) {
 			return nil, monitordao.ErrAlertRuleChanged
+		}
+		if collectErr != nil {
+			locked.State = AlertStateError
+			if errors.Is(collectErr, ErrGatewayMetricNoData) {
+				locked.State = AlertStateNoData
+			}
+			// Missing observations interrupt pending duration but never resolve
+			// an already firing incident.
+			locked.PendingSince = nil
+			locked.LastValue = nil
+			locked.LastEvaluatedAt = timePointer(evaluatedAt)
+			locked.LastError = truncateAlertText(collectErr.Error())
+			return nil, nil
 		}
 		return transitionAlertRule(locked, value, evaluatedAt)
 	})
@@ -238,8 +272,18 @@ func (s *AlertService) EvaluateRuleContext(ctx context.Context, id uint) (*local
 		}
 		return nil, nil, err
 	}
+	if collectErr != nil && !errors.Is(collectErr, ErrGatewayMetricNoData) {
+		return updated, nil, fmt.Errorf("%w: %v", ErrAlertMetricUnavailable, collectErr)
+	}
 	if event == nil {
 		return updated, nil, nil
+	}
+	if _, durable := s.store.(alertDeliveryStore); durable {
+		delivered, err := s.deliverEventContext(ctx, event.ID)
+		if delivered != nil {
+			event = delivered
+		}
+		return updated, event, err
 	}
 	notification := AlertNotification{Status: AlertNotifySkipped, NotifiedAt: s.now().UTC()}
 	if event.Status != AlertEventResolved || updated.NotifyOnResolve {
@@ -280,6 +324,9 @@ func (s *AlertService) EvaluateAllContext(ctx context.Context) (int, int, error)
 		}
 		succeeded++
 	}
+	if err := s.DeliverPendingContext(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	return succeeded, failed, errors.Join(errs...)
 }
 
@@ -293,6 +340,10 @@ func (s *AlertService) ready() error {
 func normalizeAlertRuleInput(input AlertRuleInput) AlertRuleInput {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Metric = strings.TrimSpace(input.Metric)
+	input.Target = strings.TrimSpace(input.Target)
+	if (input.Metric == "gateway.service.error_percent" || input.Metric == "gateway.service.p99_ms") && input.MinRequests == 0 {
+		input.MinRequests = 20
+	}
 	input.Operator = strings.ToLower(strings.TrimSpace(input.Operator))
 	input.Severity = strings.ToLower(strings.TrimSpace(input.Severity))
 	if input.Severity == "" {
@@ -310,6 +361,39 @@ func validateAlertRuleInput(input AlertRuleInput) error {
 	}
 	if !isAlertOperator(input.Operator) {
 		return ErrInvalidAlertOperator
+	}
+	for _, metric := range alertMetricDefinitions {
+		if metric.Key != input.Metric {
+			continue
+		}
+		allowed := false
+		for _, operator := range metric.Operators {
+			allowed = allowed || operator == input.Operator
+		}
+		if !allowed {
+			return ErrInvalidAlertOperator
+		}
+		if metric.RequiresTarget {
+			if len(input.Target) > 160 || !gatewayAlertServiceTarget(input.Target) || strings.ContainsAny(input.Target, " \t\r\n/\\\"'") {
+				return ErrInvalidAlertMetric
+			}
+		} else if input.Target != "" {
+			return ErrInvalidAlertMetric
+		}
+		if metric.RequiresSamples {
+			if input.MinRequests < 1 || input.MinRequests > 1000000 {
+				return ErrInvalidAlertMetric
+			}
+		} else if input.MinRequests != 0 {
+			return ErrInvalidAlertMetric
+		}
+	}
+	for _, channel := range input.NotifyChannels {
+		switch channel {
+		case "email", "station", "wecom", "webhook":
+		default:
+			return ErrInvalidAlertNotifyStatus
+		}
 	}
 	if math.IsNaN(input.Threshold) || math.IsInf(input.Threshold, 0) {
 		return ErrInvalidAlertThreshold
@@ -332,9 +416,12 @@ func validateAlertRuleInput(input AlertRuleInput) error {
 
 func applyAlertRuleInput(rule *localmodel.MonitorAlertRule, input AlertRuleInput) {
 	conditionChanged := rule.Metric != input.Metric || rule.Operator != input.Operator ||
+		rule.Target != input.Target || rule.MinRequests != input.MinRequests ||
 		rule.Threshold != input.Threshold || rule.DurationSeconds != input.DurationSeconds
 	rule.Name = input.Name
 	rule.Metric = input.Metric
+	rule.Target = input.Target
+	rule.MinRequests = input.MinRequests
 	rule.Operator = input.Operator
 	rule.Threshold = input.Threshold
 	rule.DurationSeconds = input.DurationSeconds
@@ -349,7 +436,7 @@ func applyAlertRuleInput(rule *localmodel.MonitorAlertRule, input AlertRuleInput
 }
 
 func ValidateAlertState(value string) error {
-	if value == "" || value == AlertStateOK || value == AlertStatePending || value == AlertStateFiring || value == AlertStateError {
+	if value == "" || value == AlertStateOK || value == AlertStatePending || value == AlertStateFiring || value == AlertStateError || value == AlertStateNoData {
 		return nil
 	}
 	return ErrInvalidAlertState
@@ -412,24 +499,56 @@ func transitionAlertRule(rule *localmodel.MonitorAlertRule, value float64, evalu
 }
 
 func newAlertEvent(rule *localmodel.MonitorAlertRule, status string, value float64, createdAt time.Time) *localmodel.MonitorAlertEvent {
+	notifyStatus := AlertNotifyPending
+	nextNotifyAt := timePointer(createdAt)
+	if status == AlertEventResolved && !rule.NotifyOnResolve {
+		notifyStatus, nextNotifyAt = AlertNotifySkipped, nil
+	}
 	return &localmodel.MonitorAlertEvent{
-		RuleName:     rule.Name,
-		Metric:       rule.Metric,
-		Severity:     rule.Severity,
-		Status:       status,
-		Value:        value,
-		Threshold:    rule.Threshold,
-		Message:      truncateAlertText(alertEventMessage(rule, status, value)),
-		NotifyStatus: AlertNotifyPending,
-		CreatedAt:    createdAt,
+		RuleName:       rule.Name,
+		Metric:         rule.Metric,
+		Target:         rule.Target,
+		NotifyChannels: append(localmodel.NotifyChannelList(nil), rule.NotifyChannels...),
+		NextNotifyAt:   nextNotifyAt,
+		Severity:       rule.Severity,
+		Status:         status,
+		Value:          value,
+		Threshold:      rule.Threshold,
+		Message:        truncateAlertText(alertEventMessage(rule, status, value)),
+		NotifyStatus:   notifyStatus,
+		CreatedAt:      createdAt,
 	}
 }
 
 func alertEventMessage(rule *localmodel.MonitorAlertRule, status string, value float64) string {
-	if status == AlertEventResolved {
-		return fmt.Sprintf("Alert %q resolved: %s is %.4f, threshold %s %.4f", rule.Name, rule.Metric, value, rule.Operator, rule.Threshold)
+	metric := rule.Metric
+	if rule.Target != "" {
+		metric += " [" + rule.Target + "]"
 	}
-	return fmt.Sprintf("Alert %q firing: %s is %.4f, threshold %s %.4f", rule.Name, rule.Metric, value, rule.Operator, rule.Threshold)
+	return fmt.Sprintf("Alert %q %s: %s is %.4f, threshold %s %.4f", rule.Name, status, metric, value, rule.Operator, rule.Threshold)
+}
+
+// Ignore a completed sample when an edit or a newer evaluation won the row lock.
+func sameAlertEvaluation(before, current *localmodel.MonitorAlertRule, at time.Time) bool {
+	return before.UpdatedAt.Equal(current.UpdatedAt) &&
+		before.Metric == current.Metric && before.Target == current.Target &&
+		before.MinRequests == current.MinRequests && before.Operator == current.Operator &&
+		before.Threshold == current.Threshold && before.DurationSeconds == current.DurationSeconds &&
+		(current.SilenceUntil == nil || !at.Before(*current.SilenceUntil)) &&
+		(current.LastEvaluatedAt == nil || !current.LastEvaluatedAt.After(at))
+}
+
+func (s *AlertService) GatewayTargetsContext(ctx context.Context) ([]GatewayAlertTarget, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	collector, ok := s.collector.(interface {
+		TargetsContext(context.Context) ([]GatewayAlertTarget, error)
+	})
+	if !ok {
+		return nil, ErrAlertMetricUnavailable
+	}
+	return collector.TargetsContext(ctx)
 }
 
 func resetAlertRuleState(rule *localmodel.MonitorAlertRule) {

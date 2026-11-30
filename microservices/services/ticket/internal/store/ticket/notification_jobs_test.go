@@ -35,7 +35,7 @@ func TestNotificationJobsAreDeduplicatedAndRetried(t *testing.T) {
 	if err != nil || len(jobs) != 1 {
 		t.Fatalf("claim jobs=%d err=%v", len(jobs), err)
 	}
-	if err := st.RetryNotificationJob(jobs[0].ID, 1, 8, "notify unavailable"); err != nil {
+	if err := st.RetryNotificationJob(jobs[0], 8, "notify unavailable"); err != nil {
 		t.Fatal(err)
 	}
 	var got model.NotificationJob

@@ -401,7 +401,7 @@ func (s *HermesService) pendingTaskForInstance(ctx context.Context, instanceID u
 
 // HermesDeviceActions 是控制面允许下发的全部动作。文档 §3.3：控制面不能发送
 // shell 字符串、脚本正文或任意可执行参数，manager 只把状态收敛到预定义动作。
-// 这里与迁移 000035 的 CHECK 约束必须保持一致。
+// 这里与迁移 000088 的 CHECK 约束必须保持一致。
 var HermesDeviceActions = []string{"retry_update", "apply_policy", "restart"}
 
 // 动作与 manager 回执事件类型的对应关系，用于收到事件后清除待办动作。

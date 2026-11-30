@@ -15,6 +15,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/resilience"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Store struct {
@@ -30,6 +31,9 @@ type Store struct {
 // ErrUserNotInTenant 表示收件人不属于请求声明的租户（跨租户投递被拒）。
 // InternalSend 批量 fan-out 场景据此跳过单个错误用户而不中断整批。
 var ErrUserNotInTenant = errors.New("user not in tenant")
+
+// ErrStoreUnavailable distinguishes persistence failures from invalid send input.
+var ErrStoreUnavailable = errors.New("notification store unavailable")
 
 // SetIdentity 设置 identity owner API 配置（Phase 2C）。
 func (s *Store) SetIdentity(apiBase, internalToken string) {
@@ -50,7 +54,7 @@ func NewWithDB(db *gorm.DB, defaultChannels string) (*Store, error) {
 	return NewWithDBAndIdentity(db, defaultChannels, "", "")
 }
 
-// NewWithDBAndIdentity 构造 store，identity 配置供 Phase 2C owner API 调用（空则软读降级）。
+// NewWithDBAndIdentity 构造 store；发送前必须通过 identity owner API 校验收件人。
 func NewWithDBAndIdentity(db *gorm.DB, defaultChannels, identityAPIBase, identityInternalToken string) (*Store, error) {
 	if strings.TrimSpace(defaultChannels) == "" {
 		defaultChannels = "inbox"
@@ -67,7 +71,7 @@ func NewWithDBAndIdentity(db *gorm.DB, defaultChannels, identityAPIBase, identit
 		identityPool:     grpcx.NewConnPool(resolver, "identity-service"),
 		identityBreaker:  resilience.NewBreaker(5, 10*time.Second),
 	}
-	if err := db.AutoMigrate(&model.Template{}, &model.Message{}, &model.DeliveryLog{}); err != nil {
+	if err := db.AutoMigrate(&model.Template{}, &model.Message{}, &model.DeliveryLog{}, &model.OutboxJob{}); err != nil {
 		return nil, err
 	}
 	if err := s.ensureIndexes(); err != nil {
@@ -98,6 +102,8 @@ func (s *Store) ensureIndexes() error {
 		`CREATE INDEX IF NOT EXISTS idx_notify_messages_created_at ON notify_messages (created_at)`,
 		// 站内信列表 / 未读数：tenant+user 过滤 + id DESC 排序分页。
 		`CREATE INDEX IF NOT EXISTS idx_notify_messages_list ON notify_messages (tenant_id, user_id, id DESC)`,
+		// 持久化外发 outbox 抢单扫描：status + next_at + id。
+		`CREATE INDEX IF NOT EXISTS idx_notify_outbox_jobs_claim ON notify_outbox_jobs (status, next_at, id)`,
 		// 被上面组合索引取代的旧单列索引。
 		`DROP INDEX IF EXISTS idx_notify_messages_tenant_id`,
 		`DROP INDEX IF EXISTS idx_notify_messages_user_id`,
@@ -268,18 +274,26 @@ type Rendered struct {
 	Channels []string
 }
 
-func (s *Store) resolveTemplate(in SendInput) Rendered {
+func (s *Store) resolveTemplate(ctx context.Context, in SendInput) (Rendered, error) {
 	title, content, link := in.Title, in.Content, in.Link
 	code := strings.TrimSpace(in.TemplateCode)
 	chs := in.Channels
 	msgType := in.Type
 	if code != "" {
 		var tpl model.Template
-		err := s.db.Where("tenant_id = ? AND code = ? AND enabled = ?", in.TenantID, code, true).First(&tpl).Error
-		if err != nil {
-			err = s.db.Where("tenant_id = 1 AND code = ? AND enabled = ?", code, true).First(&tpl).Error
+		err := s.db.WithContext(ctx).Where("tenant_id = ? AND code = ?", in.TenantID, code).First(&tpl).Error
+		// Only an absent tenant template permits platform fallback. Disabled
+		// templates and database failures must not silently enable delivery.
+		if errors.Is(err, gorm.ErrRecordNotFound) && in.TenantID != 1 {
+			err = s.db.WithContext(ctx).Where("tenant_id = 1 AND code = ?", code).First(&tpl).Error
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return Rendered{}, fmt.Errorf("%w: template lookup: %w", ErrStoreUnavailable, err)
 		}
 		if err == nil {
+			if !tpl.Enabled {
+				return Rendered{}, errors.New("template disabled")
+			}
 			vars := in.Vars
 			if vars == nil {
 				vars = map[string]string{}
@@ -307,15 +321,13 @@ func (s *Store) resolveTemplate(in SendInput) Rendered {
 	if msgType == "" {
 		msgType = "notice"
 	}
-	return Rendered{Title: title, Content: content, Link: link, Type: msgType, Code: code, Channels: chs}
+	return Rendered{Title: title, Content: content, Link: link, Type: msgType, Code: code, Channels: chs}, nil
 }
 
-// userInTenant 校验用户属于该租户（共享 users 表，identity 所有，只读）。
-// Phase 2C：改走 identity owner API（userContacts），不再直查共享 users 表。
-// identity 不可达沿用软读惯例放行；查不到匹配 → false（跨租户投递被拒）。
-func (s *Store) userInTenant(ctx context.Context, tenantID, userID uint64) bool {
-	allowed, _ := s.userContacts(ctx, tenantID, []uint64{userID})
-	return allowed[userID]
+// userInTenant distinguishes an authoritative rejection from identity failure.
+func (s *Store) userInTenant(ctx context.Context, tenantID, userID uint64) (bool, error) {
+	allowed, _, err := s.userContacts(ctx, tenantID, []uint64{userID})
+	return allowed[userID], err
 }
 
 // Send creates inbox (if channel includes inbox) and returns rendered payload for fan-out.
@@ -328,10 +340,17 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 	if in.TenantID == 0 {
 		in.TenantID = 1
 	}
-	if !s.userInTenant(ctx, in.TenantID, in.UserID) {
+	allowed, err := s.userInTenant(ctx, in.TenantID, in.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
 		return nil, ErrUserNotInTenant
 	}
-	r := s.resolveTemplate(in)
+	r, err := s.resolveTemplate(ctx, in)
+	if err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(r.Title) == "" {
 		return nil, errors.New("title required")
 	}
@@ -341,14 +360,16 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 	// 否则 Alertmanager repeat_interval / 小时级扫描会刷屏。
 	if in.RefID != "" && in.RefType != "" {
 		since := time.Now().Add(-24 * time.Hour)
-		q := s.db.Model(&model.Message{}).
+		q := s.db.WithContext(ctx).Model(&model.Message{}).
 			Where("tenant_id = ? AND user_id = ? AND ref_type = ? AND ref_id = ? AND created_at > ?",
 				in.TenantID, in.UserID, in.RefType, in.RefID, since)
 		if r.Code != "" {
 			q = q.Where("template_code = ?", r.Code)
 		}
 		var n int64
-		_ = q.Count(&n)
+		if err := q.Count(&n).Error; err != nil {
+			return nil, fmt.Errorf("%w: dedupe lookup: %w", ErrStoreUnavailable, err)
+		}
 		if n > 0 {
 			return &SendResult{
 				Skipped: true, Channels: r.Channels,
@@ -373,8 +394,9 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 			RefType:      in.RefType,
 			RefID:        in.RefID,
 		}
-		if err := s.db.Create(m).Error; err != nil {
-			return nil, err
+		if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
+			// GORM's rollback error may otherwise hide the cancellation cause.
+			return nil, fmt.Errorf("%w: create message: %w", ErrStoreUnavailable, errors.Join(err, ctx.Err()))
 		}
 		out.Message = m
 	}
@@ -391,7 +413,10 @@ func (s *Store) GetUserContact(ctx context.Context, tenantID, userID uint64) cha
 	if tenantID == 0 {
 		tenantID = 1
 	}
-	_, contacts := s.userContacts(ctx, tenantID, []uint64{userID})
+	_, contacts, err := s.userContacts(ctx, tenantID, []uint64{userID})
+	if err != nil {
+		return c
+	}
 	if ct, ok := contacts[userID]; ok {
 		return ct
 	}
@@ -404,10 +429,11 @@ func (s *Store) SaveDeliveryLogs(tenantID, userID, messageID uint64, code, refTy
 }
 
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	runes := []rune(s)
+	if len(runes) <= n {
 		return s
 	}
-	return s[:n]
+	return string(runes[:n])
 }
 
 type ListFilter struct {
@@ -465,6 +491,9 @@ func (s *Store) MarkAllRead(tenantID, userID uint64) (int64, error) {
 	return res.RowsAffected, res.Error
 }
 
+// ListTemplates returns the complete visible set for the template editor.
+//
+//nolint:unbounded-find // Complete-set contract, not a paginated inbox query.
 func (s *Store) ListTemplates(tenantID uint64) ([]model.Template, error) {
 	if tenantID == 0 {
 		tenantID = 1
@@ -495,60 +524,58 @@ type TemplateUpdate struct {
 }
 
 func (s *Store) UpdateTemplate(ctx context.Context, id, tenantID uint64, in TemplateUpdate) (*model.Template, error) {
-	t, err := s.GetTemplate(id, tenantID)
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	var t model.Template
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Shared defaults are readable, not writable by other tenants. Lock
+		// the owned row before applying a partial edit to avoid stale Save.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND tenant_id = ?", id, tenantID).First(&t).Error; err != nil {
+			return err
+		}
+		if in.TitleTpl != nil {
+			v := strings.TrimSpace(*in.TitleTpl)
+			if v == "" {
+				return errors.New("title_tpl required")
+			}
+			t.TitleTpl = truncate(v, 256)
+		}
+		if in.BodyTpl != nil {
+			v := strings.TrimSpace(*in.BodyTpl)
+			if v == "" {
+				return errors.New("body_tpl required")
+			}
+			t.BodyTpl = v
+		}
+		if in.LinkTpl != nil {
+			t.LinkTpl = truncate(strings.TrimSpace(*in.LinkTpl), 512)
+		}
+		if in.Channels != nil {
+			chs := channel.ParseChannels(*in.Channels)
+			allowed := map[string]bool{"inbox": true, "email": true, "sms": true, "voice": true}
+			clean := make([]string, 0, len(chs))
+			for _, c := range chs {
+				if allowed[c] {
+					clean = append(clean, c)
+				}
+			}
+			if len(clean) == 0 {
+				clean = []string{"inbox"}
+			}
+			t.Channels = strings.Join(clean, ",")
+			t.Channel = clean[0]
+		}
+		if in.Enabled != nil {
+			t.Enabled = *in.Enabled
+		}
+		return tx.Save(&t).Error
+	})
 	if err != nil {
 		return nil, err
 	}
-	// only allow editing same-tenant or system defaults (tenant 1)
-	if t.TenantID != tenantID && t.TenantID != 1 {
-		return nil, errors.New("template not found")
-	}
-	if in.TitleTpl != nil {
-		v := strings.TrimSpace(*in.TitleTpl)
-		if v == "" {
-			return nil, errors.New("title_tpl required")
-		}
-		if len(v) > 256 {
-			v = v[:256]
-		}
-		t.TitleTpl = v
-	}
-	if in.BodyTpl != nil {
-		v := strings.TrimSpace(*in.BodyTpl)
-		if v == "" {
-			return nil, errors.New("body_tpl required")
-		}
-		t.BodyTpl = v
-	}
-	if in.LinkTpl != nil {
-		t.LinkTpl = strings.TrimSpace(*in.LinkTpl)
-		if len(t.LinkTpl) > 512 {
-			t.LinkTpl = t.LinkTpl[:512]
-		}
-	}
-	if in.Channels != nil {
-		chs := channel.ParseChannels(*in.Channels)
-		// only allow known channels
-		allowed := map[string]bool{"inbox": true, "email": true, "sms": true, "voice": true}
-		clean := make([]string, 0, len(chs))
-		for _, c := range chs {
-			if allowed[c] {
-				clean = append(clean, c)
-			}
-		}
-		if len(clean) == 0 {
-			clean = []string{"inbox"}
-		}
-		t.Channels = strings.Join(clean, ",")
-		t.Channel = clean[0]
-	}
-	if in.Enabled != nil {
-		t.Enabled = *in.Enabled
-	}
-	if err := s.db.WithContext(ctx).Save(t).Error; err != nil {
-		return nil, err
-	}
-	return t, nil
+	return &t, nil
 }
 
 // PreviewTemplate renders title/body/link with vars (no send).

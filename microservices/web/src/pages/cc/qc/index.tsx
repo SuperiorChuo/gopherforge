@@ -52,7 +52,15 @@ function QcResultsTab() {
     }
   }, [t])
 
-  useEffect(() => { fetchList(page, pageSize) }, [fetchList, page, pageSize])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void fetchList(page, pageSize)
+    })
+    return () => {
+      active = false
+    }
+  }, [fetchList, page, pageSize])
 
   const handleViewText = async (row: QcResult) => {
     setLoadingText(true)
@@ -208,7 +216,15 @@ function QcKeywordsTab() {
     }
   }, [t])
 
-  useEffect(() => { fetchList() }, [fetchList])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void fetchList()
+    })
+    return () => {
+      active = false
+    }
+  }, [fetchList])
 
   const openCreate = () => {
     form.resetFields()

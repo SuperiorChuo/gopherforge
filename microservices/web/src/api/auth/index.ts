@@ -28,8 +28,8 @@ export const getCurrentUser = () =>
 export const getUserMenus = () =>
   request.get<unknown, MenuItem[]>('/api/v1/user/menus', { silent: true })
 
-export const changePassword = (data: ChangePasswordRequest) =>
-  request.put('/api/v1/user/password', data)
+export const changePassword = (data: ChangePasswordRequest, options?: { silent: boolean }) =>
+  request.put('/api/v1/user/password', data, options)
 
 // 忘记密码：请求发送重置邮件；服务端对未知邮箱也返回成功（防枚举）。
 export const forgotPassword = (data: { email: string }) =>

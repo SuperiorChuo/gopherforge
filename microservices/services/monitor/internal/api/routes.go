@@ -5,6 +5,7 @@ import (
 	"github.com/go-admin-kit/services/monitor/internal/api/common"
 	"github.com/go-admin-kit/services/monitor/internal/api/monitor"
 	"github.com/go-admin-kit/services/monitor/internal/config"
+	"github.com/go-admin-kit/services/monitor/internal/gateway"
 	"github.com/go-admin-kit/services/monitor/internal/middleware"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
@@ -20,6 +21,11 @@ func SetupRoutes(router *gin.Engine) {
 
 // SetupRoutesWithDeps mounts the API with injected infrastructure handles.
 func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
+	SetupRoutesWithGateway(router, deps, nil)
+}
+
+// SetupRoutesWithGateway shares the publisher and enforcement service with the runtime worker.
+func SetupRoutesWithGateway(router *gin.Engine, deps sharedapi.Dependencies, gatewayService *gateway.Service) {
 	configureRuntimeJWT(deps)
 	api := router.Group("/api/v1")
 
@@ -28,7 +34,7 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 	protected := api.Group("/")
 	protected.Use(middleware.AuthMiddleware(), middleware.OperationLogger())
 	{
-		monitor.RegisterProtectedRoutesWithDeps(protected, deps)
+		monitor.RegisterProtectedRoutesWithDeps(protected, deps, gatewayService)
 	}
 }
 

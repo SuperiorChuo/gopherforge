@@ -11,8 +11,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_PATH = "microservices/services/monitor/migrations"
-# 固定公共提交而非可移动 tag：包含 v0.7.0 的 51 份 SQL，以及随后公开的 000081。
-PUBLIC_BASELINE = "26118eae783e12a3d9f5f24bcae9908a5eaaedcc"
+# 固定公共提交而非可移动 tag：冻结 v0.8.0 已发布的全部 84 份 SQL，最高 000113。
+PUBLIC_BASELINE = "c25fcf7c39ccbbc06a941b79ee6fb9c8810ce500"
 SQL_NAME = re.compile(r"([0-9]{6})_[a-z0-9_]+\.sql\Z")
 
 

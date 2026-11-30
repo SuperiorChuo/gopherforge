@@ -67,7 +67,15 @@ export default function CcExtensionsPage() {
     }
   }, [])
 
-  useEffect(() => { void loadRegs() }, [loadRegs])
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadRegs()
+    })
+    return () => {
+      active = false
+    }
+  }, [loadRegs])
 
   const handleCreate = async (values: ExtFormValues) => {
     setCreating(true)

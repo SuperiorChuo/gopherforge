@@ -4,15 +4,25 @@ SemVer applies; during **0.x** APIs and schemas may change — breaking changes 
 
 ## General procedure (image-based, v0.2.0+)
 
+The current target is the **v0.9.0 candidate, which is not yet published**. The current stable release is [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0). Validate the candidate from a pinned public commit SHA. Use the following v0.9.0 image example only after publication.
+
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0            # only after target images are published
+export IMAGE_TAG=v0.9.0            # candidate not yet published; only after target images are published
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## 0.8.0 → 0.9.0 candidate notes
+
+- **Freeze history**: preserve the paths and bytes of all 84 published monitor SQL files, whose highest version is `000113`, and all other published SQL. Historical numbering has gaps: 84 is the file count, not the highest migration number.
+- **Append only three gateway migrations**: `000114_gateway_governance.sql` adds gateway policy revisions, state, menus and permissions; `000115_gateway_alerting.sql` adds service targets, minimum samples, the no-data state and notification retry fields; `000116_gateway_alert_replay.sql` preserves event associations after rule deletion and adds the replay index. This brings monitor to 87 SQL files with highest version `000116`.
+- **Do not run database down/reset**: all three new migrations explicitly reject `Down`. Back up the database, uploads, configuration and secrets first. Rehearse a populated 0.8.0 upgrade and recovery on an isolated copy; recover using the pre-upgrade backup and matching application version, rather than running an old image against the new schema.
+- **Verify gateway and session flows**: check gateway menus/permissions, policy publication, service targets and alert history, failed-notification retries, event replay, and existing cookie, WS-ticket and request-refresh behavior. Health checks do not replace this acceptance work.
+- **Check publication separately**: v0.9.0 remains an unpublished candidate. Prepared source and documentation do not mean that the Release, images or Pages have been published.
 
 ## 0.7.0 → 0.8.0 candidate notes
 

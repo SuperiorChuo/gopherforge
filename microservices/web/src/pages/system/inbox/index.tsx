@@ -79,7 +79,13 @@ export default function InboxPage() {
   const { list, total, loading, reload } = useTableQuery({ params, fetcher: fetchInbox, onError: onLoadError })
 
   useEffect(() => {
-    void loadMeta()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadMeta()
+    })
+    return () => {
+      active = false
+    }
   }, [loadMeta])
 
   const openItem = async (row: NotifyMessage) => {

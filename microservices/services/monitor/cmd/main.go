@@ -23,6 +23,7 @@ import (
 	authDAO "github.com/go-admin-kit/services/monitor/internal/dao/auth"
 	monitordao "github.com/go-admin-kit/services/monitor/internal/dao/monitor"
 	systemDAO "github.com/go-admin-kit/services/monitor/internal/dao/system"
+	"github.com/go-admin-kit/services/monitor/internal/gateway"
 	"github.com/go-admin-kit/services/monitor/internal/middleware"
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
 	"github.com/go-admin-kit/services/monitor/internal/pkg/runtimeconfig"
@@ -435,6 +436,14 @@ func run(ctx context.Context) error {
 	router.Use(sharedmw.SecurityHeaders(config.Cfg.Security.Headers.Enabled, config.Cfg.Security.Headers.HSTS))
 	router.Use(sharedmw.Recovery())
 
+	gatewayService := gateway.NewService(database.DB, redis.Client, gateway.ConfigFromEnv())
+	// Internal enforcement must not consume the console's global request quota.
+	router.GET("/internal/gateway/check/:version/:key", gatewayService.Check)
+	gatewayCtx, cancelGateway := context.WithCancel(lifecycleCtx)
+	gatewayDone := make(chan struct{})
+	go func() { defer close(gatewayDone); gatewayService.Run(gatewayCtx) }()
+	defer func() { cancelGateway(); <-gatewayDone }()
+
 	router.Use(middleware.DynamicRateLimit(runtimeconfig.DefaultSecurityPolicyReader()))
 
 	router.Use(sharedmw.RequestLogger())
@@ -449,7 +458,7 @@ func run(ctx context.Context) error {
 		monitordao.NewMetricSampleDAO(database.DB),
 		monitorSvc.DefaultSamplingInterval,
 	)
-	api.SetupRoutesWithDeps(router, sharedapi.Dependencies{DB: database.DB, Redis: redis.Client})
+	api.SetupRoutesWithGateway(router, sharedapi.Dependencies{DB: database.DB, Redis: redis.Client}, gatewayService)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

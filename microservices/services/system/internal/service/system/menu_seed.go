@@ -30,9 +30,9 @@ var defaultMenuSeed = []model.Menu{
 	{ID: 1, Name: "dashboard", Title: "仪表盘", Icon: "dashboard", Path: "/dashboard", Component: "Layout", ParentID: 0, Sort: 0, Status: 1, Hidden: 0},
 	{ID: 2, Name: "dashboard-index", Title: "系统概览", Icon: "dashboard", Path: "/dashboard/index", Component: "dashboard/index", ParentID: 1, Sort: 1, Status: 1, Hidden: 0, Permission: "dashboard.view"},
 
-	// ============ 系统管理拆组（2026-07-29，迁移 000036 同步线上库） ============
-	// 原 24 个子菜单全堆在 /system 下，拆为 4 个一级分组：系统管理（组织+权限）/
-	// 消息中心 / 日志审计 / 系统工具，AI 运营三件套挪入「AI 智能」。
+	// ============ 系统管理拆组（公开迁移 000030；000089 补齐 AI 运营归组） ============
+	// 000030 完成系统管理（组织+权限）/消息中心/日志审计/系统工具拆组；
+	// 000089 仅将 AI 运营三件套移入「AI 智能」，不重复执行历史拆组。
 	// 子菜单 path/component/ID 全部不变（保住权限关联与书签），只动 ParentID 与 Sort。
 	// 分组容器 ID 用 134-136（种子已占到 133，自增序列在 904+，两头不撞）。
 	{ID: 10, Name: "system", Title: "系统管理", Icon: "setting", Path: "/system", Component: "Layout", ParentID: 0, Sort: 1, Status: 1, Hidden: 0},
@@ -79,7 +79,7 @@ var defaultMenuSeed = []model.Menu{
 	// /system/oauth2 由 goose 迁移创建并安排父节点；保留存量菜单身份。
 	// 本表中的 ID 仅用于描述种子父子关系，持久化时按 name/path 解析现有 ID。
 
-	// 顶级 Sort=7 预留给 /hermes（迁移 000034 插入，不在本 seed）
+	// /hermes 顶级菜单由公开迁移 000087 创建，其排序不在本 seed 中定义。
 	{ID: 30, Name: "monitor", Title: "系统监控", Icon: "chart-analytics", Path: "/monitor", Component: "Layout", ParentID: 0, Sort: 5, Status: 1, Hidden: 0},
 	{ID: 31, Name: "monitor-job", Title: "任务中心", Icon: "time", Path: "/monitor/job", Component: "monitor/job/index", ParentID: 30, Sort: 1, Status: 1, Hidden: 0, Permission: "system:job:list"},
 	{ID: 32, Name: "monitor-server", Title: "服务器监控", Icon: "server", Path: "/monitor/server", Component: "monitor/server/index", ParentID: 30, Sort: 2, Status: 1, Hidden: 0, Permission: "system:monitor:server"},

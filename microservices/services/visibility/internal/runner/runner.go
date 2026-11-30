@@ -45,6 +45,8 @@ type AIConfig struct {
 	Model   string
 }
 
+const defaultStaleTaskAfter = 2 * time.Hour
+
 type Runner struct {
 	store      Store
 	ai         AIConfig
@@ -58,6 +60,9 @@ type Runner struct {
 
 	// fetchText 抓取单页正文（默认 engine.FetchSiteText），测试可注入 fake 避免联网。
 	fetchText func(ctx context.Context, url string, maxRunes int) (string, error)
+	// staleAfter / now 用于提交时识别并自动回收僵死 running 任务（默认 2h）。
+	staleAfter time.Duration
+	now        func() time.Time
 
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -67,9 +72,11 @@ type Runner struct {
 	shutdownOnce sync.Once
 	shutdownDone chan struct{}
 
-	mu         sync.Mutex
-	geoActive  map[uint64]uint64 // tenantID -> runID
-	serpActive map[uint64]uint64 // tenantID -> taskID
+	mu              sync.Mutex
+	geoActive       map[uint64]uint64 // tenantID -> runID
+	serpActive      map[uint64]uint64 // tenantID -> taskID
+	unpersistedGeo  map[uint64]string // runID -> reason when terminal fail write failed
+	unpersistedSerp map[uint64]string // taskID -> reason when terminal fail write failed
 }
 
 func New(st Store, ai AIConfig, collectors []serp.Collector, maxPages int, notify *notifyclient.Client) *Runner {
@@ -78,18 +85,30 @@ func New(st Store, ai AIConfig, collectors []serp.Collector, maxPages int, notif
 		maxPages = 5
 	}
 	return &Runner{
-		store:        st,
-		ai:           ai,
-		notify:       notify,
-		collectors:   collectors,
-		maxPages:     maxPages,
-		fetchText:    engine.FetchSiteText,
-		ctx:          ctx,
-		cancel:       cancel,
-		shutdownDone: make(chan struct{}),
-		geoActive:    map[uint64]uint64{},
-		serpActive:   map[uint64]uint64{},
+		store:           st,
+		ai:              ai,
+		notify:          notify,
+		collectors:      collectors,
+		maxPages:        maxPages,
+		fetchText:       engine.FetchSiteText,
+		staleAfter:      defaultStaleTaskAfter,
+		now:             time.Now,
+		ctx:             ctx,
+		cancel:          cancel,
+		shutdownDone:    make(chan struct{}),
+		geoActive:       map[uint64]uint64{},
+		serpActive:      map[uint64]uint64{},
+		unpersistedGeo:  map[uint64]string{},
+		unpersistedSerp: map[uint64]string{},
 	}
+}
+
+// SetStaleAfter configures the age threshold after which an orphaned DB running
+// task (absent from in-memory active maps) is auto-recovered to failed on submit.
+func (r *Runner) SetStaleAfter(d time.Duration) {
+	r.mu.Lock()
+	r.staleAfter = d
+	r.mu.Unlock()
 }
 
 // Shutdown 取消所有任务 goroutine 并最多等 5 秒；被打断的任务会尽力标记 failed，

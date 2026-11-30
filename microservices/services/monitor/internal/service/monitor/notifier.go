@@ -36,40 +36,59 @@ func NewMultiChannelNotifier() *MultiChannelNotifier {
 }
 
 func (m *MultiChannelNotifier) NotifyContext(ctx context.Context, rule *localmodel.MonitorAlertRule, event *localmodel.MonitorAlertEvent) AlertNotification {
-	if m == nil {
-		return AlertNotification{Status: AlertNotifySkipped, NotifiedAt: time.Now().UTC()}
+	result := AlertNotification{Status: AlertNotifySkipped, NotifiedAt: time.Now().UTC()}
+	if m == nil || event == nil {
+		return result
 	}
-	names := rule.NotifyChannels
-	if len(names) == 0 {
+	var names []string
+	if rule != nil {
+		names = rule.NotifyChannels
+	}
+	explicit := len(names) > 0
+	if !explicit {
 		names = []string{"email", "station", "wecom", "webhook"}
 	}
-	sent, failed := false, false
-	errs := make([]string, 0, 2)
+	delivered := make(map[string]bool)
+	for _, name := range event.DeliveredChannels {
+		if !delivered[name] {
+			delivered[name] = true
+			result.DeliveredChannels = append(result.DeliveredChannels, name)
+		}
+	}
+	seen := make(map[string]bool)
+	var errs []string
 	for _, name := range names {
-		notifier := m.channels[name]
-		if notifier == nil {
+		if seen[name] || delivered[name] {
 			continue
 		}
-		result := notifier.NotifyContext(ctx, rule, event)
-		switch result.Status {
-		case AlertNotifySent:
-			sent = true
-		case AlertNotifyFailed:
-			failed = true
-			if result.Error != "" {
-				errs = append(errs, fmt.Sprintf("%s: %s", name, result.Error))
-			}
+		seen[name] = true
+		channelResult := AlertNotification{Status: AlertNotifySkipped}
+		if notifier := m.channels[name]; notifier != nil {
+			channelResult = notifier.NotifyContext(ctx, rule, event)
 		}
+		if channelResult.Status == AlertNotifySent {
+			delivered[name] = true
+			result.DeliveredChannels = append(result.DeliveredChannels, name)
+			continue
+		}
+		if channelResult.Status == AlertNotifySkipped && !explicit {
+			continue
+		}
+		message := channelResult.Error
+		if message == "" {
+			message = "delivery failed or channel is not configured"
+		}
+		errs = append(errs, fmt.Sprintf("%s: %s", name, message))
 	}
-	now := time.Now().UTC()
 	switch {
-	case sent:
-		return AlertNotification{Status: AlertNotifySent, NotifiedAt: now}
-	case failed:
-		return AlertNotification{Status: AlertNotifyFailed, Error: strings.Join(errs, "; "), NotifiedAt: now}
+	case len(errs) > 0:
+		result.Status, result.Error = AlertNotifyFailed, strings.Join(errs, "; ")
+	case len(result.DeliveredChannels) > 0:
+		result.Status = AlertNotifySent
 	default:
-		return AlertNotification{Status: AlertNotifySkipped, NotifiedAt: now}
+		result.Error = "notification channels are not configured"
 	}
+	return result
 }
 
 // StationNotifier delivers to the 站内信 inbox via notify-service's internal

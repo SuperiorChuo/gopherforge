@@ -196,6 +196,13 @@ func (m *Manager) stopForMissingModelToken(ctx context.Context) (string, string)
 	return actualState, modelTokenRefreshFailed
 }
 
+func sameUpdate(config *state.Config, desired *protocol.DesiredState) bool {
+	return config.UpdateInProgressArtifactID > 0 &&
+		config.UpdateInProgressArtifactID == desired.Hermes.ID &&
+		config.UpdateInProgressPolicyRevision == desired.Revision &&
+		config.UpdateInProgressVersion == desired.Hermes.Version
+}
+
 func sameFailedUpdate(config *state.Config, desired *protocol.DesiredState) bool {
 	return config.FailedUpdateArtifactID > 0 &&
 		config.FailedUpdateArtifactID == desired.Hermes.ID &&
@@ -207,22 +214,39 @@ func sameFailedUpdate(config *state.Config, desired *protocol.DesiredState) bool
 // manager 若在 Install 的停旧、切指针、应用配置或启动确认之间退出，下一轮可
 // 识别并继续该事务；后续任何失败仍走同一条自动回滚路径。
 func (m *Manager) checkpointUpdate(config *state.Config, desired *protocol.DesiredState) error {
-	if desired.DesiredState != "active" || desired.Hermes.ID == 0 ||
-		(sameFailedUpdate(config, desired) && desired.PendingAction != "retry_update") {
+	if desired.DesiredState != "active" {
+		return nil
+	}
+	if config.UpdateInProgressArtifactID > 0 {
+		// Migrate old checkpoints before a failed round can replace HermesVersion.
+		// Never infer the rollback baseline from the unverified target itself.
+		if config.UpdatePreviousVersion == "" {
+			if config.HermesVersion == "" || config.HermesVersion == config.UpdateInProgressVersion {
+				return adapter.Coded(adapter.ErrCodeRollbackFailed, errors.New("update checkpoint has no trustworthy previous version"))
+			}
+			config.UpdatePreviousVersion = config.HermesVersion
+		}
+		if !sameUpdate(config, desired) {
+			config.UpdateRollbackRequired = true
+			if config.UpdateRollbackErrorCode == "" {
+				config.UpdateRollbackErrorCode = "UPDATE_SUPERSEDED"
+			}
+		}
+		return m.store.SaveConfig(config)
+	}
+	if desired.Hermes.ID == 0 || (sameFailedUpdate(config, desired) && desired.PendingAction != "retry_update") {
 		return nil
 	}
 	installedVersion, err := m.adapter.InstalledVersion()
 	if err != nil || installedVersion == "" || installedVersion == desired.Hermes.Version {
 		return nil
 	}
-	if config.UpdateInProgressArtifactID == desired.Hermes.ID &&
-		config.UpdateInProgressPolicyRevision == desired.Revision &&
-		config.UpdateInProgressVersion == desired.Hermes.Version {
-		return nil
-	}
 	config.UpdateInProgressArtifactID = desired.Hermes.ID
 	config.UpdateInProgressPolicyRevision = desired.Revision
 	config.UpdateInProgressVersion = desired.Hermes.Version
+	config.UpdatePreviousVersion = installedVersion
+	config.UpdateRollbackRequired = false
+	config.UpdateRollbackErrorCode = ""
 	return m.store.SaveConfig(config)
 }
 
@@ -295,6 +319,17 @@ func (m *Manager) Sync(ctx context.Context) (*protocol.DesiredState, error) {
 	if err := m.checkpointUpdate(config, desired); err != nil {
 		return desired, err
 	}
+	// A new active target cannot replace an unfinished update's backup baseline.
+	// This local identity is used only for rollback and its event/quarantine IDs;
+	// the signed incoming policy remains the cached and returned desired state.
+	reconcileDesired := desired
+	recoveringPrevious := desired.DesiredState == "active" && config.UpdateInProgressArtifactID > 0 && !sameUpdate(config, desired)
+	if recoveringPrevious {
+		recovery := *desired
+		recovery.Revision = config.UpdateInProgressPolicyRevision
+		recovery.Hermes = protocol.DesiredStateArtifact{ID: config.UpdateInProgressArtifactID, Version: config.UpdateInProgressVersion}
+		reconcileDesired = &recovery
+	}
 
 	// active 且策略走企业代理时按需换模型 token。
 	//
@@ -353,16 +388,20 @@ func (m *Manager) Sync(ctx context.Context) (*protocol.DesiredState, error) {
 			return desired, err
 		}
 	}
-	outcome := reconcile(ctx, m.adapter, config, desired, modelToken, tokenRotated, func(eventType, result, errorCode string, appliedRevision uint64) {
+	outcome := reconcile(ctx, m.adapter, config, reconcileDesired, modelToken, tokenRotated, func(eventType, result, errorCode string, appliedRevision uint64) {
 		// 事件上报失败不影响收敛；服务端靠心跳兜底可观测。
 		_ = client.SendEvent(ctx, identity, protocol.DeviceEvent{
 			EventType:             eventType,
 			Result:                result,
 			ErrorCode:             errorCode,
-			DesiredPolicyRevision: desired.Revision,
+			DesiredPolicyRevision: reconcileDesired.Revision,
 			AppliedPolicyRevision: appliedRevision,
 			OccurredAt:            m.now().UTC(),
 		})
+	}, func(originalCode string) error {
+		config.UpdateRollbackRequired = true
+		config.UpdateRollbackErrorCode = originalCode
+		return m.store.SaveConfig(config)
 	})
 	if tokenRotated && !outcome.ModelTokenApplied {
 		// 服务端签发新 token 时已吊销旧值。新值没能写入 .env 时，继续运行
@@ -374,7 +413,8 @@ func (m *Manager) Sync(ctx context.Context) (*protocol.DesiredState, error) {
 			outcome.LastErrorCode = stopErrorCode
 		}
 	}
-	applyOutcome(config, desired, outcome, m.now())
+	applyOutcome(config, reconcileDesired, outcome, m.now())
+	config.DesiredPolicyRevision = desired.Revision
 	if outcome.ModelTokenApplied && outcome.ActualState == "active" {
 		config.ModelTokenExpiresAt = modelTokenExpiry
 	}
@@ -386,6 +426,11 @@ func (m *Manager) Sync(ctx context.Context) (*protocol.DesiredState, error) {
 	}
 	if err := m.store.SaveConfig(config); err != nil {
 		return desired, err
+	}
+	if recoveringPrevious {
+		// Do not apply the incoming target's skills, MCP, gateway or tasks while
+		// recovering an older transaction. The next Sync can accept that target.
+		return desired, convergenceError(desired, config)
 	}
 	// 三期：任务下发。收敛（设备 healthy）后，把 desired-state 携带的任务意图
 	// 推给本地 Hermes API server，成功后回传结果。失败不失败收敛（设备保持

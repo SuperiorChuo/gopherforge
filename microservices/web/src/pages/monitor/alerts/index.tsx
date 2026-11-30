@@ -3,12 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { Form, Grid, Segmented } from 'antd'
 import { BellOutlined, HistoryOutlined } from '@ant-design/icons'
 import {
-  deleteAlertRule,
-  evaluateAlertRule,
-  getAlertEvents,
-  getAlertMetrics,
-  getAlertRules,
-  getAlertSummary,
+  legacyAlertClient,
+  type AlertClient,
+  type AlertTarget,
   type AlertEventListParams,
   type AlertMetricDefinition,
   type AlertRuleListParams,
@@ -17,7 +14,7 @@ import {
   type MonitorAlertSummary,
 } from '@/api/monitor'
 import { message } from '@/utils/feedback'
-import EventsTab from './EventsTab'
+import EventsTab, { type RenderEventAction } from './EventsTab'
 import {
   defaultEventParams,
   defaultRuleParams,
@@ -30,9 +27,19 @@ import RuleFormModal from './RuleFormModal'
 import RulesTab from './RulesTab'
 import './style.css'
 
-export default function AlertRulesPage() {
+interface Props {
+  client?: AlertClient
+  ruleID?: number
+  initialView?: ViewMode
+  renderEventAction?: RenderEventAction
+}
+
+export default function AlertRulesPage({ client = legacyAlertClient, ruleID, initialView, renderEventAction }: Props) {
   const { t } = useTranslation()
-  const [view, setView] = useState<ViewMode>('rules')
+  const [targets, setTargets] = useState<AlertTarget[]>([])
+  const [targetsFailed, setTargetsFailed] = useState(false)
+  const [retryingID, setRetryingID] = useState<number | null>(null)
+  const [view, setView] = useState<ViewMode>(ruleID ? 'events' : initialView ?? 'rules')
   const [metrics, setMetrics] = useState<AlertMetricDefinition[]>([])
   const [rules, setRules] = useState<MonitorAlertRule[]>([])
   const [summary, setSummary] = useState<MonitorAlertSummary | null>(null)
@@ -45,7 +52,7 @@ export default function AlertRulesPage() {
   const [ruleFailed, setRuleFailed] = useState(false)
   const [events, setEvents] = useState<MonitorAlertEvent[]>([])
   const [eventTotal, setEventTotal] = useState(0)
-  const [eventParams, setEventParams] = useState<AlertEventListParams>(defaultEventParams)
+  const [eventParams, setEventParams] = useState<AlertEventListParams>({ ...defaultEventParams, rule_id: ruleID })
   const [eventLoading, setEventLoading] = useState(false)
   const [eventLoaded, setEventLoaded] = useState(false)
   const [eventFailed, setEventFailed] = useState(false)
@@ -55,7 +62,7 @@ export default function AlertRulesPage() {
   const [ruleFilterForm] = Form.useForm<AlertRuleFilterValues>()
   const [eventFilterForm] = Form.useForm<AlertEventFilterValues>()
   const ruleRequestRef = useRef(false)
-  const eventRequestRef = useRef(false)
+  const eventRequestRef = useRef<Promise<unknown> | null>(null)
   const summaryRequestRef = useRef(false)
   const screens = Grid.useBreakpoint()
   const compactTable = !screens.md
@@ -70,7 +77,7 @@ export default function AlertRulesPage() {
     ruleRequestRef.current = true
     if (!quiet) setRuleLoading(true)
     try {
-      const result = await getAlertRules(params)
+      const result = await client.getRules(params)
       setRules(result.list ?? [])
       setRuleTotal(result.total ?? 0)
       setRuleLoaded(true)
@@ -82,33 +89,38 @@ export default function AlertRulesPage() {
       ruleRequestRef.current = false
       if (!quiet) setRuleLoading(false)
     }
-  }, [t])
+  }, [client, t])
 
   const fetchEvents = useCallback(async (params: AlertEventListParams, quiet = false) => {
-    if (eventRequestRef.current) return
-    eventRequestRef.current = true
+    if (quiet && eventRequestRef.current) return
+    const request = client.getEvents(params)
+    eventRequestRef.current = request
     if (!quiet) setEventLoading(true)
     try {
-      const result = await getAlertEvents(params)
+      const result = await request
+      if (eventRequestRef.current !== request) return
       setEvents(result.list ?? [])
       setEventTotal(result.total ?? 0)
       setEventLoaded(true)
       setEventFailed(false)
     } catch {
+      if (eventRequestRef.current !== request) return
       setEventFailed(true)
       if (!quiet) message.error(t('获取告警事件失败'))
     } finally {
-      eventRequestRef.current = false
-      if (!quiet) setEventLoading(false)
+      if (eventRequestRef.current === request) {
+        eventRequestRef.current = null
+        if (!quiet) setEventLoading(false)
+      }
     }
-  }, [t])
+  }, [client, t])
 
   const fetchSummary = useCallback(async (quiet = false) => {
     if (summaryRequestRef.current) return
     summaryRequestRef.current = true
     if (!quiet) setSummaryLoading(true)
     try {
-      const result = await getAlertSummary()
+      const result = await client.getSummary()
       setSummary(result)
       setSummaryFailed(false)
     } catch {
@@ -118,11 +130,11 @@ export default function AlertRulesPage() {
       summaryRequestRef.current = false
       if (!quiet) setSummaryLoading(false)
     }
-  }, [t])
+  }, [client, t])
 
   useEffect(() => {
     let active = true
-    getAlertMetrics()
+    client.getMetrics()
       .then((result) => {
         if (active) setMetrics(result.list ?? [])
       })
@@ -132,7 +144,7 @@ export default function AlertRulesPage() {
     return () => {
       active = false
     }
-  }, [t])
+  }, [client, t])
 
   useEffect(() => {
     let active = true
@@ -173,14 +185,36 @@ export default function AlertRulesPage() {
     return () => window.clearInterval(timer)
   }, [eventParams, fetchEvents, fetchRules, fetchSummary, ruleParams, view])
 
+  const fetchTargets = useCallback(async () => {
+    if (!client.getTargets) return
+    try {
+      const result = await client.getTargets()
+      setTargets(result.list ?? [])
+      setTargetsFailed(false)
+    } catch { setTargetsFailed(true) }
+  }, [client])
+
+  const retryEvent = async (event: MonitorAlertEvent) => {
+    if (!client.retryEvent) return
+    setRetryingID(event.id)
+    try {
+      await client.retryEvent(event.id)
+      message.success(t('通知已加入重试队列'))
+      await fetchEvents(eventParams, true)
+    } catch { message.error(t('重试通知失败')) }
+    finally { setRetryingID(null) }
+  }
+
   const openCreate = () => {
     setEditingRule(null)
     setModalOpen(true)
+    void fetchTargets()
   }
 
   const openEdit = (rule: MonitorAlertRule) => {
     setEditingRule(rule)
     setModalOpen(true)
+    void fetchTargets()
   }
 
   const handleRuleSaved = async () => {
@@ -190,7 +224,7 @@ export default function AlertRulesPage() {
 
   const removeRule = async (rule: MonitorAlertRule) => {
     try {
-      await deleteAlertRule(rule.id)
+      await client.deleteRule(rule.id)
       message.success(t('告警规则已删除'))
       const nextPage = rules.length === 1 && ruleParams.page > 1 ? ruleParams.page - 1 : ruleParams.page
       setRuleParams({ ...ruleParams, page: nextPage })
@@ -203,7 +237,7 @@ export default function AlertRulesPage() {
   const evaluateRule = async (rule: MonitorAlertRule) => {
     setEvaluatingID(rule.id)
     try {
-      const result = await evaluateAlertRule(rule.id)
+      const result = await client.evaluateRule(rule.id)
       if (result.event?.status === 'firing') {
         message.warning(t('评估完成，规则进入告警状态'))
       } else if (result.event?.status === 'resolved') {
@@ -260,6 +294,7 @@ export default function AlertRulesPage() {
           onEdit={openEdit}
           onDelete={removeRule}
           onEvaluate={evaluateRule}
+          onEvents={(rule) => { setEventParams({ ...defaultEventParams, rule_id: rule.id }); setView('events') }}
         />
       ) : (
         <EventsTab
@@ -272,12 +307,19 @@ export default function AlertRulesPage() {
           failed={eventFailed}
           metricMap={metricMap}
           compactTable={compactTable}
+          onRetry={client.retryEvent ? retryEvent : undefined}
+          renderEventAction={renderEventAction}
+          retryingID={retryingID}
           onParamsChange={setEventParams}
           onRefresh={() => { void fetchEvents(eventParams) }}
         />
       )}
 
       <RuleFormModal
+        client={client}
+        targets={targets}
+        targetsFailed={targetsFailed}
+        onReloadTargets={() => { void fetchTargets() }}
         open={modalOpen}
         editingRule={editingRule}
         metrics={metrics}

@@ -44,9 +44,15 @@ export default function DefinitionEditor({ id, canWrite, onClose, onSaved }: Def
   }, [form, id])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
     // 关闭或切换定义后，迟到响应不得污染下一次编辑。
-    return () => { requestID.current += 1 }
+    return () => {
+      active = false
+      requestID.current += 1
+    }
   }, [load])
 
   const submit = async () => {

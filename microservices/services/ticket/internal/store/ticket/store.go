@@ -19,11 +19,12 @@ import (
 )
 
 var (
-	ErrInvalidStatus   = errors.New("非法状态")
-	ErrInvalidPriority = errors.New("非法优先级")
-	ErrInvalidSource   = errors.New("非法来源")
-	ErrBadTransition   = errors.New("不允许的状态流转")
-	ErrEmptyTitle      = errors.New("标题不能为空")
+	ErrInvalidStatus         = errors.New("非法状态")
+	ErrInvalidPriority       = errors.New("非法优先级")
+	ErrInvalidSource         = errors.New("非法来源")
+	ErrBadTransition         = errors.New("不允许的状态流转")
+	ErrEmptyTitle            = errors.New("标题不能为空")
+	ErrNotificationLeaseLost = errors.New("notification lease lost")
 )
 
 type Store struct {
@@ -65,7 +66,12 @@ func (s *Store) ClaimNotificationJobs(limit int, lease time.Duration) ([]model.N
 		limit = 50
 	}
 	var jobs []model.NotificationJob
-	now := time.Now()
+	if lease <= 0 {
+		lease = time.Minute
+	}
+	// PostgreSQL timestamps have microsecond precision. The persisted deadline
+	// doubles as a fencing token, so return exactly the value written to DB.
+	now := time.Now().Truncate(time.Microsecond)
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		q := tx.Where("status = ? AND next_at <= ?", "pending", now).Order("id").Limit(limit)
 		if tx.Name() == "postgres" {
@@ -77,19 +83,35 @@ func (s *Store) ClaimNotificationJobs(limit int, lease time.Duration) ([]model.N
 		ids := make([]uint64, len(jobs))
 		for i := range jobs {
 			ids[i] = jobs[i].ID
+			jobs[i].NextAt = now.Add(lease).Truncate(time.Microsecond)
 		}
-		return tx.Model(&model.NotificationJob{}).Where("id IN ?", ids).Update("next_at", now.Add(lease)).Error
+		return tx.Model(&model.NotificationJob{}).Where("id IN ?", ids).Update("next_at", jobs[0].NextAt).Error
 	})
-	return jobs, err
+	if err != nil {
+		return nil, err
+	}
+	return jobs, nil
 }
 
-func (s *Store) FinishNotificationJob(id uint64) error {
-	return s.db.Delete(&model.NotificationJob{}, id).Error
+func notificationResult(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrNotificationLeaseLost
+	}
+	return nil
 }
 
-func (s *Store) RetryNotificationJob(id uint64, attempts, maxAttempts int, lastErr string) error {
-	if len(lastErr) > 480 {
-		lastErr = lastErr[:480]
+func (s *Store) FinishNotificationJob(job model.NotificationJob) error {
+	return notificationResult(s.db.Where("id = ? AND status = ? AND next_at = ?", job.ID, "pending", job.NextAt).
+		Delete(&model.NotificationJob{}))
+}
+
+func (s *Store) RetryNotificationJob(job model.NotificationJob, maxAttempts int, lastErr string) error {
+	attempts := job.Attempts + 1
+	if runes := []rune(lastErr); len(runes) > 480 {
+		lastErr = string(runes[:480])
 	}
 	updates := map[string]any{"attempts": attempts, "last_error": lastErr}
 	if attempts >= maxAttempts {
@@ -104,7 +126,8 @@ func (s *Store) RetryNotificationJob(id uint64, attempts, maxAttempts int, lastE
 		}
 		updates["next_at"] = time.Now().Add(time.Duration(1<<uint(shift)) * time.Minute)
 	}
-	return s.db.Model(&model.NotificationJob{}).Where("id = ?", id).Updates(updates).Error
+	return notificationResult(s.db.Model(&model.NotificationJob{}).
+		Where("id = ? AND status = ? AND next_at = ?", job.ID, "pending", job.NextAt).Updates(updates))
 }
 
 func (s *Store) DB() *gorm.DB { return s.db }
@@ -353,7 +376,10 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 			ToStatus: t.Status,
 			ByUserID: in.CreatorUserID,
 		}
-		return tx.Create(&ev).Error
+		if err := tx.Create(&ev).Error; err != nil {
+			return err
+		}
+		return enqueueTicketNotification(tx, t, &ev)
 	})
 	if err != nil {
 		return nil, err
@@ -372,71 +398,77 @@ type UpdateTicketInput struct {
 	ByUserID     uint64
 }
 
-func (s *Store) UpdateTicket(ctx context.Context, id, tenantID uint64, in UpdateTicketInput) (*model.Ticket, error) {
-	t, err := s.GetTicket(id, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	changed := []string{}
-	if in.Title != nil {
-		title := strings.TrimSpace(*in.Title)
-		if title == "" {
-			return nil, ErrEmptyTitle
-		}
-		if title != t.Title {
-			t.Title = title
-			changed = append(changed, "标题")
-		}
-	}
-	if in.Description != nil {
-		t.Description = strings.TrimSpace(*in.Description)
-		changed = append(changed, "描述")
-	}
-	if in.Priority != nil {
-		p, err := NormalizePriority(*in.Priority)
-		if err != nil {
-			return nil, err
-		}
-		if p != t.Priority {
-			t.Priority = p
-			changed = append(changed, "优先级→"+p)
-		}
-	}
-	if in.CustomerID != nil {
-		t.CustomerID = *in.CustomerID
-		changed = append(changed, "客户")
-	}
-	if in.ContactName != nil {
-		t.ContactName = strings.TrimSpace(*in.ContactName)
-		changed = append(changed, "联系人")
-	}
-	if in.ContactPhone != nil {
-		t.ContactPhone = strings.TrimSpace(*in.ContactPhone)
-		changed = append(changed, "电话")
-	}
-	if in.DueAt != nil {
-		t.DueAt = *in.DueAt
-		changed = append(changed, "截止时间")
-	}
-	if len(changed) == 0 {
-		return t, nil
-	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(t).Error; err != nil {
+// withLockedTicket keeps the read, transition validation, write and events in
+// one transaction. Reading before BEGIN lets a stale Save overwrite another
+// editor's status/assignment. PostgreSQL serializes writers on this tenant row.
+func (s *Store) withLockedTicket(ctx context.Context, id, tenantID uint64, mutate func(*gorm.DB, *model.Ticket) error) (*model.Ticket, error) {
+	var t model.Ticket
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tenantQ(tx, tenantID).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&t).Error; err != nil {
 			return err
 		}
-		return tx.Create(&model.TicketEvent{
-			TenantID: tenantID,
-			TicketID: t.ID,
-			Kind:     model.EventUpdate,
-			Content:  "更新：" + strings.Join(changed, "、"),
-			ByUserID: in.ByUserID,
-		}).Error
+		return mutate(tx, &t)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return t, nil
+	return &t, nil
+}
+
+func (s *Store) UpdateTicket(ctx context.Context, id, tenantID uint64, in UpdateTicketInput) (*model.Ticket, error) {
+	return s.withLockedTicket(ctx, id, tenantID, func(tx *gorm.DB, t *model.Ticket) error {
+		changed := []string{}
+		if in.Title != nil {
+			title := strings.TrimSpace(*in.Title)
+			if title == "" {
+				return ErrEmptyTitle
+			}
+			if title != t.Title {
+				t.Title = title
+				changed = append(changed, "标题")
+			}
+		}
+		if in.Description != nil {
+			t.Description = strings.TrimSpace(*in.Description)
+			changed = append(changed, "描述")
+		}
+		if in.Priority != nil {
+			p, err := NormalizePriority(*in.Priority)
+			if err != nil {
+				return err
+			}
+			if p != t.Priority {
+				t.Priority = p
+				changed = append(changed, "优先级→"+p)
+			}
+		}
+		if in.CustomerID != nil {
+			t.CustomerID = *in.CustomerID
+			changed = append(changed, "客户")
+		}
+		if in.ContactName != nil {
+			t.ContactName = strings.TrimSpace(*in.ContactName)
+			changed = append(changed, "联系人")
+		}
+		if in.ContactPhone != nil {
+			t.ContactPhone = strings.TrimSpace(*in.ContactPhone)
+			changed = append(changed, "电话")
+		}
+		if in.DueAt != nil {
+			t.DueAt = *in.DueAt
+			changed = append(changed, "截止时间")
+		}
+		if len(changed) == 0 {
+			return nil
+		}
+		if err := tx.Save(t).Error; err != nil {
+			return err
+		}
+		return tx.Create(&model.TicketEvent{
+			TenantID: tenantID, TicketID: t.ID, Kind: model.EventUpdate,
+			Content: "更新：" + strings.Join(changed, "、"), ByUserID: in.ByUserID,
+		}).Error
+	})
 }
 
 func (s *Store) ChangeStatus(ctx context.Context, id, tenantID, byUserID uint64, toStatus, note string) (*model.Ticket, error) {
@@ -444,39 +476,32 @@ func (s *Store) ChangeStatus(ctx context.Context, id, tenantID, byUserID uint64,
 	if err != nil {
 		return nil, err
 	}
-	t, err := s.GetTicket(id, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	if !CanTransition(t.Status, to) {
-		return nil, fmt.Errorf("%w: %s → %s", ErrBadTransition, t.Status, to)
-	}
-	from := t.Status
-	if from == to {
-		return t, nil
-	}
-	now := time.Now()
-	t.Status = to
-	note = strings.TrimSpace(note)
-	if to == model.StatusResolved {
-		t.ResolvedAt = &now
-		if note != "" {
-			t.ResolveNote = note
+	return s.withLockedTicket(ctx, id, tenantID, func(tx *gorm.DB, t *model.Ticket) error {
+		if !CanTransition(t.Status, to) {
+			return fmt.Errorf("%w: %s → %s", ErrBadTransition, t.Status, to)
 		}
-	}
-	if to == model.StatusClosed {
-		t.ClosedAt = &now
-		if note != "" {
-			t.ResolveNote = note
+		from := t.Status
+		if from == to {
+			return nil
 		}
-	}
-	if to == model.StatusOpen || to == model.StatusInProgress {
-		// reopen clears closed stamp
-		if from == model.StatusClosed || from == model.StatusResolved {
+		now := time.Now()
+		t.Status = to
+		note = strings.TrimSpace(note)
+		if to == model.StatusResolved {
+			t.ResolvedAt = &now
+			if note != "" {
+				t.ResolveNote = note
+			}
+		}
+		if to == model.StatusClosed {
+			t.ClosedAt = &now
+			if note != "" {
+				t.ResolveNote = note
+			}
+		}
+		if (to == model.StatusOpen || to == model.StatusInProgress) && (from == model.StatusClosed || from == model.StatusResolved) {
 			t.ClosedAt = nil
 		}
-	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Save(t).Error; err != nil {
 			return err
 		}
@@ -485,69 +510,44 @@ func (s *Store) ChangeStatus(ctx context.Context, id, tenantID, byUserID uint64,
 			content += "：" + note
 		}
 		return tx.Create(&model.TicketEvent{
-			TenantID:   tenantID,
-			TicketID:   t.ID,
-			Kind:       model.EventStatus,
-			Content:    content,
-			FromStatus: from,
-			ToStatus:   to,
-			ByUserID:   byUserID,
+			TenantID: tenantID, TicketID: t.ID, Kind: model.EventStatus,
+			Content: content, FromStatus: from, ToStatus: to, ByUserID: byUserID,
 		}).Error
 	})
-	if err != nil {
-		return nil, err
-	}
-	return t, nil
 }
 
 func (s *Store) Assign(ctx context.Context, id, tenantID, byUserID, assigneeUserID uint64) (*model.Ticket, error) {
-	t, err := s.GetTicket(id, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	from := t.AssigneeUserID
-	if from == assigneeUserID {
-		return t, nil
-	}
-	t.AssigneeUserID = assigneeUserID
-	// auto move open → in_progress when first assigned to someone
-	statusChanged := false
-	fromStatus := t.Status
-	if t.Status == model.StatusOpen && assigneeUserID > 0 {
-		t.Status = model.StatusInProgress
-		statusChanged = true
-	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.withLockedTicket(ctx, id, tenantID, func(tx *gorm.DB, t *model.Ticket) error {
+		from := t.AssigneeUserID
+		if from == assigneeUserID {
+			return nil
+		}
+		t.AssigneeUserID = assigneeUserID
+		fromStatus := t.Status
+		if t.Status == model.StatusOpen && assigneeUserID > 0 {
+			t.Status = model.StatusInProgress
+		}
 		if err := tx.Save(t).Error; err != nil {
 			return err
 		}
-		content := fmt.Sprintf("指派 %d → %d", from, assigneeUserID)
-		if err := tx.Create(&model.TicketEvent{
-			TenantID: tenantID,
-			TicketID: t.ID,
-			Kind:     model.EventAssign,
-			Content:  content,
-			ByUserID: byUserID,
-		}).Error; err != nil {
+		ev := model.TicketEvent{
+			TenantID: tenantID, TicketID: t.ID, Kind: model.EventAssign,
+			Content: fmt.Sprintf("指派 %d → %d", from, assigneeUserID), ByUserID: byUserID,
+		}
+		if err := tx.Create(&ev).Error; err != nil {
 			return err
 		}
-		if statusChanged {
-			return tx.Create(&model.TicketEvent{
-				TenantID:   tenantID,
-				TicketID:   t.ID,
-				Kind:       model.EventStatus,
+		if fromStatus != t.Status {
+			if err := tx.Create(&model.TicketEvent{
+				TenantID: tenantID, TicketID: t.ID, Kind: model.EventStatus,
 				Content:    fmt.Sprintf("%s → %s（指派自动推进）", fromStatus, t.Status),
-				FromStatus: fromStatus,
-				ToStatus:   t.Status,
-				ByUserID:   byUserID,
-			}).Error
+				FromStatus: fromStatus, ToStatus: t.Status, ByUserID: byUserID,
+			}).Error; err != nil {
+				return err
+			}
 		}
-		return nil
+		return enqueueTicketNotification(tx, t, &ev)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return t, nil
 }
 
 func (s *Store) AddComment(ctx context.Context, id, tenantID, byUserID uint64, content string) (*model.TicketEvent, error) {
@@ -555,22 +555,37 @@ func (s *Store) AddComment(ctx context.Context, id, tenantID, byUserID uint64, c
 	if content == "" {
 		return nil, errors.New("评论不能为空")
 	}
-	if _, err := s.GetTicket(id, tenantID); err != nil {
-		return nil, err
-	}
-	ev := &model.TicketEvent{
-		TenantID: tenantID,
-		TicketID: id,
-		Kind:     model.EventComment,
-		Content:  content,
-		ByUserID: byUserID,
-	}
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return tx.Create(ev).Error
-	}); err != nil {
+	ev := &model.TicketEvent{TenantID: tenantID, TicketID: id, Kind: model.EventComment, Content: content, ByUserID: byUserID}
+	_, err := s.withLockedTicket(ctx, id, tenantID, func(tx *gorm.DB, t *model.Ticket) error {
+		if err := tx.Create(ev).Error; err != nil {
+			return err
+		}
+		return enqueueTicketNotification(tx, t, ev)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return ev, nil
+}
+
+// The outbox row commits with its ticket/event, never in an HTTP afterthought.
+// Event identity distinguishes A→B→A assignments; transport retries retain it.
+func enqueueTicketNotification(tx *gorm.DB, t *model.Ticket, ev *model.TicketEvent) error {
+	if t.AssigneeUserID == 0 || t.AssigneeUserID == ev.ByUserID {
+		return nil
+	}
+	vars := map[string]string{"ticket_id": fmt.Sprint(t.ID), "ticket_no": t.TicketNo, "title": t.Title}
+	template, refType := "ticket.assigned", "ticket_assignment"
+	if ev.Kind == model.EventComment {
+		template, refType = "ticket.comment", "ticket_comment"
+		snippet := []rune(ev.Content)
+		if len(snippet) > 80 {
+			vars["snippet"] = string(snippet[:80]) + "…"
+		} else {
+			vars["snippet"] = ev.Content
+		}
+	}
+	return (&Store{db: tx}).EnqueueNotification(t.TenantID, t.AssigneeUserID, template, refType, fmt.Sprint(ev.ID), vars)
 }
 
 func (s *Store) ListEvents(ticketID, tenantID uint64) ([]model.TicketEvent, error) {

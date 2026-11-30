@@ -74,7 +74,13 @@ export default function CrmContractsPage() {
   }, [t])
 
   useEffect(() => {
-    void fetchList(params)
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void fetchList(params)
+    })
+    return () => {
+      active = false
+    }
   }, [params, fetchList])
 
   useEffect(() => {

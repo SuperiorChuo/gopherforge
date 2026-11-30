@@ -73,7 +73,8 @@ export const getMetricTrends = (metric: string, range: TrendRange) =>
 
 export type AlertOperator = 'gt' | 'gte' | 'lt' | 'lte'
 export type AlertSeverity = 'info' | 'warning' | 'critical'
-export type AlertRuleState = 'ok' | 'pending' | 'firing' | 'error'
+export type AlertScope = 'legacy' | 'gateway'
+export type AlertRuleState = 'ok' | 'pending' | 'firing' | 'error' | 'no_data'
 export type AlertEventStatus = 'firing' | 'resolved'
 export type AlertNotifyStatus = 'pending' | 'sent' | 'skipped' | 'failed'
 export type AlertChannel = 'email' | 'station' | 'wecom' | 'webhook'
@@ -91,12 +92,25 @@ export interface AlertMetricDefinition {
   unit: 'percent' | 'bytes' | 'count' | string
   description: string
   operators: AlertOperator[]
+  requires_target?: boolean
+  requires_samples?: boolean
+}
+
+export interface AlertTarget {
+  value: string
+  label: string
+}
+
+export interface AlertMetricCatalog {
+  list: AlertMetricDefinition[]
 }
 
 export interface MonitorAlertRule {
   id: number
   name: string
   metric: string
+  target?: string
+  min_requests?: number
   operator: AlertOperator
   threshold: number
   duration_seconds: number
@@ -127,6 +141,10 @@ export interface MonitorAlertEvent {
   message: string
   notify_status: AlertNotifyStatus
   notify_error: string
+  target?: string
+  delivered_channels?: AlertChannel[]
+  notify_attempts?: number
+  next_notify_at?: string | null
   notified_at?: string | null
   created_at: string
 }
@@ -136,6 +154,7 @@ export interface MonitorAlertSummary {
   enabled: number
   firing: number
   pending: number
+  no_data?: number
   error: number
   checked_at: string
 }
@@ -143,6 +162,8 @@ export interface MonitorAlertSummary {
 export interface AlertRulePayload {
   name: string
   metric: string
+  target?: string
+  min_requests?: number
   operator: AlertOperator
   threshold: number
   duration_seconds: number
@@ -169,7 +190,7 @@ export type AlertEventListParams = PageRequest & {
 }
 
 export const getAlertMetrics = () =>
-  request.get<unknown, { list: AlertMetricDefinition[] }>('/api/v1/monitor/alert-metrics')
+  request.get<unknown, AlertMetricCatalog>('/api/v1/monitor/alert-metrics')
 
 export const getAlertSummary = () =>
   request.get<unknown, MonitorAlertSummary>('/api/v1/monitor/alert-summary')
@@ -193,6 +214,30 @@ export const evaluateAlertRule = (id: number) =>
 
 export const getAlertEvents = (params: AlertEventListParams) =>
   request.get<unknown, PageResponse<MonitorAlertEvent>>('/api/v1/monitor/alert-events', { params })
+
+export interface AlertClient {
+  getMetrics: typeof getAlertMetrics
+  getSummary: typeof getAlertSummary
+  getRules: typeof getAlertRules
+  createRule: typeof createAlertRule
+  updateRule: typeof updateAlertRule
+  deleteRule: typeof deleteAlertRule
+  evaluateRule: typeof evaluateAlertRule
+  getEvents: typeof getAlertEvents
+  getTargets?: () => Promise<{ list: AlertTarget[] }>
+  retryEvent?: (id: number) => Promise<MonitorAlertEvent>
+}
+
+export const legacyAlertClient: AlertClient = {
+  getMetrics: getAlertMetrics,
+  getSummary: getAlertSummary,
+  getRules: getAlertRules,
+  createRule: createAlertRule,
+  updateRule: updateAlertRule,
+  deleteRule: deleteAlertRule,
+  evaluateRule: evaluateAlertRule,
+  getEvents: getAlertEvents,
+}
 
 export const getJobList = (params: JobListParams) =>
   request.get<unknown, PageResponse<ScheduledJob>>('/api/v1/monitor/jobs', { params })

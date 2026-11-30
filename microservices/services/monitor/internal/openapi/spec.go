@@ -78,10 +78,11 @@ type MediaType struct {
 type Schema struct {
 	Ref                  string            `json:"$ref,omitempty"`
 	Type                 string            `json:"type,omitempty"`
+	AnyOf                []Schema          `json:"anyOf,omitempty"`
 	Format               string            `json:"format,omitempty"`
 	Description          string            `json:"description,omitempty"`
 	Required             []string          `json:"required,omitempty"`
-	Enum                 []int             `json:"enum,omitempty"`
+	Enum                 any               `json:"enum,omitempty"`
 	Minimum              *int              `json:"minimum,omitempty"`
 	Properties           map[string]Schema `json:"properties,omitempty"`
 	Items                *Schema           `json:"items,omitempty"`

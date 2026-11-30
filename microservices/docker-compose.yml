@@ -47,6 +47,8 @@ services:
       dockerfile: monitor/Dockerfile
     image: ${IMAGE_PREFIX:-go-admin-kit}-monitor-service:${IMAGE_TAG:-latest}
     container_name: go-admin-kit-monitor
+    volumes:
+      - ${EDGE_CERT_HOST_DIR:-./certs}/traefik-dynamic/gateway:/var/lib/go-admin-kit/gateway
     restart: unless-stopped
     mem_limit: 256m
     cpus: "0.5"
@@ -54,6 +56,11 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8081
       DB_SEARCH_PATH: monitor_svc,public
+      GATEWAY_TRAEFIK_URL: http://go-admin-kit-gateway:8080
+      GATEWAY_PROMETHEUS_URL: http://go-admin-kit-prometheus:9090
+      GATEWAY_POLICY_DYNAMIC_DIR: /var/lib/go-admin-kit/gateway
+      GATEWAY_POLICY_CHECK_URL: http://go-admin-kit-monitor:8081
+      GATEWAY_POLICY_TRUSTED_PROXIES: ${GATEWAY_POLICY_TRUSTED_PROXIES:-127.0.0.1/32,::1/128,172.22.0.1/32,172.28.0.0/16}
       DB_HOST: go-admin-kit-postgres
       DB_PORT: 5432
       DB_USER: ${POSTGRES_USER:-postgres}
@@ -100,7 +107,7 @@ services:
       DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD: ${DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD:-false}
       DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
-      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_SERVICE_NAME: go-admin-kit-monitor
       TRACING_ENVIRONMENT: ${TRACING_ENVIRONMENT:-development}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
@@ -1237,14 +1244,15 @@ services:
       - --entrypoints.web.allowACMEByPass=true
       # 信任转发源（隧道/宿主 loopback/gwbridge/overlay）采用 Caddy 的 X-Forwarded-For 真实 IP
       - --entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1,172.22.0.1/32,172.28.0.0/16
-      # entrypoint 级限流：所有 web 流量先过网关限流中间件（再进 ForwardAuth）
+      # entrypoint 级清洗与限流：所有入口请求先无条件剥离外部伪造的 X-Auth-* 头，
+      # 仅挂了 auth-chain 的路由会再经 auth-verify 重新注入受信任身份头。
       - --entrypoints.web.http.middlewares=auth-sanitize@docker,gateway-ratelimit@docker,gateway-secure-headers@docker,gateway-compress@docker
       # TLS-ready：websecure 端口 + 自签兜底。真实证书由 system-service
       # 唯一签发并写入 file provider，不再与 Traefik certresolver 竞争 ACME。
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.forwardedHeaders.trustedIPs=127.0.0.1,172.22.0.1/32,172.28.0.0/16
-      # websecure 与 web 同中间件链：限流/安全头/压缩全覆盖（此前只挂 web，
+      # websecure 与 web 同中间件链：头清洗/限流/安全头/压缩全覆盖（此前只挂 web，
       # TLS 落地后 443 端口裸奔）。HSTS 由 GATEWAY_HSTS_ENABLED 门控。
       - --entrypoints.websecure.http.middlewares=auth-sanitize@docker,gateway-ratelimit@docker,gateway-secure-headers@docker,gateway-compress@docker
       # 证书由 system-service 签发并原子生成动态配置，避免与 Traefik resolver 双 owner。
@@ -1260,14 +1268,14 @@ services:
       - --metrics.prometheus.addrouterslabels=true
       # Dashboard/API for inspecting routers; the host port below binds it to
       # loopback only. Remove both lines if you don't want it at all.
-      # 决策：loopback-only（127.0.0.1:8090）已保证公网不可达；若要加认证，
+      # 管理端口仅绑定回环地址；若要加认证，
       # 在此加 traefik.http.middlewares.dashboard-auth.basicauth.users 并挂到
       # api.dashboard 路由（当前无独立 dashboard router，api.insecure 直供）。
       - --api.insecure=true
     ports:
       - "${GATEWAY_PORT:-8000}:80"
       - "${GATEWAY_TLS_PORT:-18443}:443"
-      - "127.0.0.1:8090:8080"
+      - "127.0.0.1:${GATEWAY_DASHBOARD_PORT:-8090}:8080"
     volumes:
       # Docker Desktop for Mac denies container access to /var/run/docker.sock;
       # set DOCKER_SOCK=/var/run/docker.sock.raw in .env there. Linux keeps the default.

@@ -72,7 +72,13 @@ export default function PayCenterPage() {
   }, [])
 
   useEffect(() => {
-    void loadStats()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadStats()
+    })
+    return () => {
+      active = false
+    }
   }, [loadStats])
 
   return (
@@ -133,7 +139,13 @@ function OrdersTab({ onChanged }: { onChanged: () => void }) {
   }, [status, page])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
   }, [load])
 
   const close = async (orderNo: string) => {
@@ -272,7 +284,13 @@ function RefundsTab({ onChanged }: { onChanged: () => void }) {
   }, [page, onChanged])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
   }, [load])
 
   return (
@@ -312,10 +330,22 @@ function ChannelsTab() {
   }, [])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
     // 渠道类型只认后端注册表（生产不注册 mock）。取不到就是空，不能兜底成
     // ['mock']——那会让管理员以为本部署支持一个实际不存在的渠道。
-    payApi.channelCodes().then((v) => setCodes(v ?? [])).catch(() => setCodes([]))
+    payApi.channelCodes()
+      .then((v) => {
+        if (active) setCodes(v ?? [])
+      })
+      .catch(() => {
+        if (active) setCodes([])
+      })
+    return () => {
+      active = false
+    }
   }, [load])
 
   const openEdit = (ch: PayChannel | 'new') => {
@@ -436,7 +466,13 @@ function CallbacksTab() {
   }, [])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
   }, [load])
 
   return (

@@ -86,7 +86,13 @@ export default function HermesAIOpsPage() {
   }, [days])
 
   useEffect(() => {
-    void loadData()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadData()
+    })
+    return () => {
+      active = false
+    }
   }, [loadData])
 
   // 运营页静默轮询：后台暂停、回前台补拉；不闪 table spinner

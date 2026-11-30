@@ -2,7 +2,7 @@
 
 完整产品包含 16 个 API 服务、AI worker 和前端，媒体与客户端另行部署。建议至少 8C16G 起步，具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
 
-> 当前候选内容面向 v0.8.0，镜像可用性以 [Releases](https://github.com/SuperiorChuo/gopherforge/releases) 为准。未发布候选只能本地构建，不能假定对应镜像已经存在。
+> 当前内容为 **v0.9.0 候选，尚未发布**；当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选验收请固定公开 commit SHA 并本地构建；下方镜像示例仅供正式发布后使用，不能假定 v0.9.0 镜像已经存在。
 
 ## 配置与安全
 
@@ -43,7 +43,7 @@ docker compose --profile compose-fallback ps
 
 ```bash
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0  # 仅在该版本正式发布并核对候选 SHA 后使用
+export IMAGE_TAG=v0.9.0  # 仅在该版本正式发布并核对候选 SHA 后使用
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -98,7 +98,7 @@ docker compose --profile compose-fallback --profile tracing up -d
 
 1. 固定目标版本及完整公开 commit SHA，核对镜像和构建来源。
 2. 备份数据库、上传、配置和密钥；在隔离副本演练升级与恢复。
-3. 保留全部公开历史 SQL 原路径、原字节，只追加新迁移。v0.8.0 升级为 forward-only；禁止 `down/reset`。
+3. 0.8.0 → 0.9.0 保留全部公开历史 SQL 原路径、原字节：monitor 已发布的 **84 份 SQL、最高编号 `000113`** 冻结，仅追加 `000114_gateway_governance.sql`、`000115_gateway_alerting.sql` 和 `000116_gateway_alert_replay.sql`，分别承载网关治理、告警投递与事件回放。升级为 forward-only；新增迁移的 `Down` 会拒绝执行，禁止 `goose down/reset`。
 4. 应用回退不等于数据库回退。不得仅切旧镜像继续使用不兼容新 schema；按演练方案恢复匹配的数据库和应用。
 5. 检查全部服务、API、worker、UI、监控抓取及所需外部集成；健康接口通过只是其中一项。
 

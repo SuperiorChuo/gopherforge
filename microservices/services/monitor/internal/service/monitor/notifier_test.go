@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,16 +95,128 @@ func TestMultiChannelNotifierAggregates(t *testing.T) {
 		}
 	})
 
-	t.Run("sent beats failed", func(t *testing.T) {
+	t.Run("failed wins over sent", func(t *testing.T) {
 		notifier := &MultiChannelNotifier{channels: map[string]AlertNotifier{
 			"email": &stubNotifier{status: AlertNotifyFailed, err: "smtp down"},
 			"wecom": &stubNotifier{status: AlertNotifySent},
 		}}
 		result := notifier.NotifyContext(context.Background(), &localmodel.MonitorAlertRule{}, alertEventFixture())
-		if result.Status != AlertNotifySent {
-			t.Fatalf("result = %#v, want sent", result)
+		if result.Status != AlertNotifyFailed || !strings.Contains(result.Error, "email: smtp down") {
+			t.Fatalf("result = %#v, want failed with email error", result)
 		}
 	})
+}
+
+func TestMultiChannelNotifierRetriesOnlyFailedChannels(t *testing.T) {
+	email := &stubNotifier{status: AlertNotifySent}
+	webhook := &stubNotifier{status: AlertNotifyFailed, err: "HTTP 503"}
+	notifier := &MultiChannelNotifier{channels: map[string]AlertNotifier{"email": email, "webhook": webhook}}
+	rule := &localmodel.MonitorAlertRule{NotifyChannels: localmodel.NotifyChannelList{"email", "webhook", "email", "webhook"}}
+	event := alertEventFixture()
+
+	first := notifier.NotifyContext(context.Background(), rule, event)
+	if first.Status != AlertNotifyFailed || !strings.Contains(first.Error, "webhook: HTTP 503") ||
+		!reflect.DeepEqual(first.DeliveredChannels, []string{"email"}) {
+		t.Fatalf("partial result = %#v, want failed with email delivered", first)
+	}
+	if email.called != 1 || webhook.called != 1 {
+		t.Fatalf("first calls email=%d webhook=%d, want 1 each", email.called, webhook.called)
+	}
+	if len(event.DeliveredChannels) != 0 {
+		t.Fatal("notifier mutated the event before persistence")
+	}
+
+	event.DeliveredChannels = localmodel.NotifyChannelList(first.DeliveredChannels)
+	webhook.status, webhook.err = AlertNotifySent, ""
+	second := notifier.NotifyContext(context.Background(), rule, event)
+	if second.Status != AlertNotifySent || second.Error != "" ||
+		!reflect.DeepEqual(second.DeliveredChannels, []string{"email", "webhook"}) {
+		t.Fatalf("retry result = %#v, want both channels delivered", second)
+	}
+	if email.called != 1 || webhook.called != 2 {
+		t.Fatalf("retry calls email=%d webhook=%d, want 1 and 2", email.called, webhook.called)
+	}
+
+	event.DeliveredChannels = localmodel.NotifyChannelList(second.DeliveredChannels)
+	third := notifier.NotifyContext(context.Background(), rule, event)
+	if third.Status != AlertNotifySent || third.Error != "" ||
+		!reflect.DeepEqual(third.DeliveredChannels, second.DeliveredChannels) || email.called != 1 || webhook.called != 2 {
+		t.Fatalf("completed event resent: result=%#v email=%d webhook=%d", third, email.called, webhook.called)
+	}
+}
+
+func TestMultiChannelNotifierSelectionFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		channels   localmodel.NotifyChannelList
+		providers  map[string]AlertNotifier
+		wantStatus string
+		wantError  string
+	}{
+		{"unknown with successful channel", localmodel.NotifyChannelList{"email", "bogus"}, map[string]AlertNotifier{"email": &stubNotifier{status: AlertNotifySent}}, AlertNotifyFailed, "bogus"},
+		{"missing explicit provider", localmodel.NotifyChannelList{"webhook"}, nil, AlertNotifyFailed, "webhook"},
+		{"unconfigured explicit provider", localmodel.NotifyChannelList{"email", "webhook"}, map[string]AlertNotifier{"email": &stubNotifier{status: AlertNotifySent}, "webhook": &stubNotifier{status: AlertNotifySkipped}}, AlertNotifyFailed, "webhook"},
+		{"failure without provider detail", localmodel.NotifyChannelList{"webhook"}, map[string]AlertNotifier{"webhook": &stubNotifier{status: AlertNotifyFailed}}, AlertNotifyFailed, "webhook"},
+		{"all defaults unconfigured", nil, nil, AlertNotifySkipped, "not configured"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			notifier := &MultiChannelNotifier{channels: tc.providers}
+			result := notifier.NotifyContext(context.Background(), &localmodel.MonitorAlertRule{NotifyChannels: tc.channels}, alertEventFixture())
+			if result.Status != tc.wantStatus || !strings.Contains(result.Error, tc.wantError) {
+				t.Fatalf("result = %#v, want %s and %q", result, tc.wantStatus, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestMultiChannelNotifierPreservesDeliveredOrder(t *testing.T) {
+	event := alertEventFixture()
+	event.DeliveredChannels = localmodel.NotifyChannelList{"wecom", "wecom", "email"}
+	webhook := &stubNotifier{status: AlertNotifySent}
+	notifier := &MultiChannelNotifier{channels: map[string]AlertNotifier{"webhook": webhook}}
+	rule := &localmodel.MonitorAlertRule{NotifyChannels: localmodel.NotifyChannelList{"email", "webhook", "webhook"}}
+	result := notifier.NotifyContext(context.Background(), rule, event)
+	if result.Status != AlertNotifySent || !reflect.DeepEqual(result.DeliveredChannels, []string{"wecom", "email", "webhook"}) || webhook.called != 1 {
+		t.Fatalf("result=%#v webhook calls=%d, want stable merged successes", result, webhook.called)
+	}
+}
+
+func TestMultiChannelNotifierNilInputs(t *testing.T) {
+	email := &stubNotifier{status: AlertNotifySent}
+	notifier := &MultiChannelNotifier{channels: map[string]AlertNotifier{"email": email}}
+	if result := notifier.NotifyContext(context.Background(), nil, alertEventFixture()); result.Status != AlertNotifySent {
+		t.Fatalf("nil rule = %#v, want default channels", result)
+	}
+	if result := notifier.NotifyContext(context.Background(), nil, nil); result.Status != AlertNotifySkipped || email.called != 1 {
+		t.Fatalf("nil event = %#v, email calls=%d; want skipped without sending", result, email.called)
+	}
+	var absent *MultiChannelNotifier
+	if result := absent.NotifyContext(context.Background(), nil, alertEventFixture()); result.Status != AlertNotifySkipped {
+		t.Fatalf("nil notifier = %#v, want skipped", result)
+	}
+}
+
+type contextNotifierFunc func(context.Context, *localmodel.MonitorAlertRule, *localmodel.MonitorAlertEvent) AlertNotification
+
+func (f contextNotifierFunc) NotifyContext(ctx context.Context, rule *localmodel.MonitorAlertRule, event *localmodel.MonitorAlertEvent) AlertNotification {
+	return f(ctx, rule, event)
+}
+
+func TestMultiChannelNotifierKeepsCallerContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	notifier := &MultiChannelNotifier{channels: map[string]AlertNotifier{
+		"email": contextNotifierFunc(func(got context.Context, _ *localmodel.MonitorAlertRule, _ *localmodel.MonitorAlertEvent) AlertNotification {
+			if got != ctx || got.Err() != context.Canceled {
+				t.Fatal("caller cancellation context was replaced")
+			}
+			return AlertNotification{Status: AlertNotifyFailed, Error: got.Err().Error()}
+		}),
+	}}
+	result := notifier.NotifyContext(ctx, nil, alertEventFixture())
+	if result.Status != AlertNotifyFailed || !strings.Contains(result.Error, context.Canceled.Error()) {
+		t.Fatalf("result = %#v, want cancellation failure", result)
+	}
 }
 
 func TestStationNotifier(t *testing.T) {

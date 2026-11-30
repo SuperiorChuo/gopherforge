@@ -8,6 +8,8 @@
 **GopherForge**（曾用名 `go-admin-kit`）是一套**开源的企业级 Go 微服务管理与业务平台**：后端 Go + Gin 按域拆分 **16 个 Go 服务**（认证 / RBAC / 系统 / 审计 / 文件 / 监控 / 通知 / AI / BPM / 支付等底座，以及 IM 客服、呼叫中心、CRM、公众号、工单、可见度业务线），前端 React 19 + Ant Design 6，Traefik 网关统一鉴权，自带 RBAC 权限、多租户、审计日志、系统监控与代码生成器，`make compose-up` 一条命令拉起全栈（数据栈与应用栈分离，重建应用不触碰数据）。
 
 > 0.x 阶段项目：API、数据库表结构和生成代码格式仍可能调整。最新正式版见下方 **Release 徽章** 与 [CHANGELOG](CHANGELOG.md)，升级注意事项见[文档站 · 版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade)；上线前请按部署文档完成密钥替换、迁移备份和回滚演练。
+>
+> 当前内容为 **v0.9.0 候选，尚未发布**；当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选验收使用固定公开 commit SHA 的源码构建；下方 v0.9.0 镜像示例仅供正式发布后使用。
 
 - **适合谁**：需要快速搭建企业内部管理平台 / SaaS 管理后台的 Go 团队；前端更熟 React 而不想用 Vue 的团队；想要真微服务架构（而非单体）作为起点、又不想背业务包袱的项目。
 - **和同类有何不同**：底座与业务域分层、业务线可按需裁剪——对比 gin-vue-admin、go-admin、RuoYi 系见 [同类项目对比](docs/comparison.md)。
@@ -281,12 +283,12 @@ cp .env.example .env
 cd .. && make compose-up      # 自动：共享网络 → infra 数据栈 → 应用栈
 ```
 
-**不想本地构建？直接拉官方多架构镜像**（amd64 / arm64，每个正式版由 CI 构建推送到 ghcr）：
+**正式发布后可拉取官方多架构镜像**（amd64 / arm64，由 CI 构建推送到 ghcr）。v0.9.0 目前尚未发布，以下示例仅在对应 Release 与镜像可用后执行：
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0          # 用最新正式版号（见 Release 徽章）
+export IMAGE_TAG=v0.9.0          # 候选尚未发布；仅在该版本正式发布后使用
 docker compose pull && docker compose up -d --no-build
 ```
 

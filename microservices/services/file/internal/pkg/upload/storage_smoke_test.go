@@ -2,6 +2,7 @@ package upload
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -38,36 +39,45 @@ func TestObjectStorageSmokeOpenReadsRealEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new storage provider: %v", err)
 	}
-	stored, err := provider.Store(ctx, objectKey, strings.NewReader(content))
-	if err != nil {
-		t.Fatalf("store smoke object through provider: %v", err)
-	}
-	if stored.FilePath != objectKey {
-		t.Fatalf("stored file path = %q, want %q", stored.FilePath, objectKey)
-	}
+	// Register before Store: a partial write or a bad returned path must still
+	// clean up the unique key owned by this run. Cleanup failure fails the test.
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cleanupCancel()
 		if err := provider.Delete(cleanupCtx, objectKey); err != nil {
-			t.Logf("cleanup smoke object %q failed: %v", objectKey, err)
+			t.Errorf("cleanup smoke object %q failed: %v", objectKey, err)
+			return
 		}
+		assertObjectStorageSmokeMissing(t, cleanupCtx, provider, objectKey)
 	})
+	stored, err := provider.Store(ctx, objectKey, strings.NewReader(content))
+	if err != nil {
+		t.Fatalf("store smoke object through provider: %v", err)
+	}
+	if stored == nil || stored.Key != objectKey || stored.FilePath != objectKey || stored.StorageType != smokeCfg.provider {
+		t.Fatalf("stored object identity does not match key %q and provider %q", objectKey, smokeCfg.provider)
+	}
 
 	opened, err := provider.Open(ctx, objectKey)
 	if err != nil {
 		t.Fatalf("open smoke object through provider: %v", err)
 	}
-	defer opened.Body.Close()
-
+	if opened == nil || opened.Body == nil {
+		t.Fatal("open smoke object returned no body")
+	}
 	body, err := io.ReadAll(opened.Body)
+	closeErr := opened.Body.Close()
 	if err != nil {
 		t.Fatalf("read smoke object body: %v", err)
+	}
+	if closeErr != nil {
+		t.Fatalf("close smoke object body: %v", closeErr)
 	}
 	if string(body) != content {
 		t.Fatalf("read content = %q, want %q", string(body), content)
 	}
-	if opened.Key != objectKey {
-		t.Fatalf("opened key = %q, want %q", opened.Key, objectKey)
+	if opened.Key != objectKey || opened.FilePath != objectKey {
+		t.Fatalf("opened key/path = %q/%q, want %q", opened.Key, opened.FilePath, objectKey)
 	}
 	if opened.StorageType != smokeCfg.provider {
 		t.Fatalf("opened storage type = %q, want %q", opened.StorageType, smokeCfg.provider)
@@ -76,11 +86,7 @@ func TestObjectStorageSmokeOpenReadsRealEndpoint(t *testing.T) {
 		t.Fatalf("opened size = %d, want %d", opened.Size, len(content))
 	}
 
-	missingKey := objectKey + ".missing"
-	_, err = provider.Open(ctx, missingKey)
-	if !isRecognizableMissingObjectOpenError(err, missingKey) {
-		t.Fatalf("missing object open error = %v, want recognizable missing-object failure", err)
-	}
+	assertObjectStorageSmokeMissing(t, ctx, provider, objectKey+".missing")
 }
 
 type objectStorageSmokeConfig struct {
@@ -152,7 +158,7 @@ func (c objectStorageSmokeConfig) uploadConfig() config.UploadConfig {
 }
 
 func (c objectStorageSmokeConfig) objectKey() string {
-	return fmt.Sprintf("%s/control-plane-open-smoke/%d.txt", c.prefix, time.Now().UTC().UnixNano())
+	return fmt.Sprintf("%s/control-plane-open-smoke/%s.txt", c.prefix, rand.Text())
 }
 
 func requiredSmokeEnv(t *testing.T, key string) string {
@@ -186,26 +192,20 @@ func smokeBoolEnv(key string, fallback bool) (bool, error) {
 	return parsed, nil
 }
 
-func isRecognizableMissingObjectOpenError(err error, objectKey string) bool {
-	if err == nil || (!errors.Is(err, ErrStoredObjectNotFound) && !errors.Is(err, ErrStorageProviderUnavailable)) {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	if !strings.Contains(msg, strings.ToLower(objectKey)) {
-		return false
-	}
-	markers := []string{
-		"404",
-		"does not exist",
-		"no such key",
-		"nosuchkey",
-		"not found",
-		"specified key",
-	}
-	for _, marker := range markers {
-		if strings.Contains(msg, marker) {
-			return true
+func assertObjectStorageSmokeMissing(t *testing.T, ctx context.Context, provider StorageProvider, objectKey string) {
+	t.Helper()
+	opened, err := provider.Open(ctx, objectKey)
+	if opened != nil {
+		if opened.Body != nil {
+			if closeErr := opened.Body.Close(); closeErr != nil {
+				t.Errorf("close unexpectedly readable smoke object %q: %v", objectKey, closeErr)
+			}
 		}
+		t.Errorf("missing smoke object %q unexpectedly returned a reader", objectKey)
 	}
-	return false
+	// An unavailable backend (even with \"not found\" in its text) is not
+	// proof of absence. Require the provider's typed missing-object contract.
+	if !errors.Is(err, ErrStoredObjectNotFound) {
+		t.Errorf("open missing smoke object %q: %v, want ErrStoredObjectNotFound", objectKey, err)
+	}
 }

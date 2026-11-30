@@ -18,11 +18,18 @@ import (
 // user 10 → tenant 1，user 20 → tenant 2。
 func newInternalSendServer(t *testing.T) (*Server, *gin.Engine) {
 	t.Helper()
+	mockNoDiscovery(t)
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	st, err := store.NewWithDB(db, "inbox")
 	if err != nil {
 		t.Fatalf("store: %v", err)

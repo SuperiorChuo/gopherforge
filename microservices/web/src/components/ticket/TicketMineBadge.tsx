@@ -12,6 +12,7 @@ import { getToken } from '@/utils/request'
 import { formatDateTime } from '@/utils/format'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
+import { publishTicketMineCounts } from './ticketMeta'
 
 const POLL_MS = 60_000
 const PAGE_SIZE = 10
@@ -30,32 +31,6 @@ const STATUS_LABELS: Record<string, string> = {
   closed: '已关闭',
 }
 
-export type TicketMineCounts = {
-  mineOpen: number
-  mineOverdue: number
-}
-
-/** 供侧栏菜单装饰复用；与顶栏同一轮询源 */
-let latestCounts: TicketMineCounts = { mineOpen: 0, mineOverdue: 0 }
-const listeners = new Set<(c: TicketMineCounts) => void>()
-
-function publish(c: TicketMineCounts) {
-  latestCounts = c
-  listeners.forEach((fn) => fn(c))
-}
-
-export function getTicketMineCounts() {
-  return latestCounts
-}
-
-export function subscribeTicketMineCounts(fn: (c: TicketMineCounts) => void) {
-  listeners.add(fn)
-  fn(latestCounts)
-  return () => {
-    listeners.delete(fn)
-  }
-}
-
 export default function TicketMineBadge() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -68,7 +43,7 @@ export default function TicketMineBadge() {
     try {
       const st = await getTicketStats()
       setStats(st)
-      publish({ mineOpen: st.mine_open ?? 0, mineOverdue: st.mine_overdue ?? 0 })
+      publishTicketMineCounts({ mineOpen: st.mine_open ?? 0, mineOverdue: st.mine_overdue ?? 0 })
     } catch {
       /* 服务未起时静默 */
     }
@@ -87,13 +62,17 @@ export default function TicketMineBadge() {
   }, [])
 
   useEffect(() => {
-    void refresh()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void refresh()
+    })
     const t = window.setInterval(() => void refresh(), POLL_MS)
     const onFocus = () => void refresh()
     window.addEventListener('focus', onFocus)
     const onCustom = () => void refresh()
     window.addEventListener('ticket-stats-refresh', onCustom)
     return () => {
+      active = false
       window.clearInterval(t)
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('ticket-stats-refresh', onCustom)
@@ -208,9 +187,4 @@ export default function TicketMineBadge() {
       </Tooltip>
     </Popover>
   )
-}
-
-/** 通知全局角标刷新（工单页 CRUD 后调用） */
-export function notifyTicketStatsRefresh() {
-  window.dispatchEvent(new Event('ticket-stats-refresh'))
 }

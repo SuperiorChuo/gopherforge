@@ -43,6 +43,7 @@ func defaultHealthTargets() []healthTarget {
 		{"ticket", "go-admin-kit-ticket:8094"},
 		{"notify", "go-admin-kit-notify:8095"},
 		{"bpm", "go-admin-kit-bpm:8096"},
+        {"pay", "go-admin-kit-pay:8097"},
 	}
 	out := make([]healthTarget, 0, len(base))
 	for _, b := range base {

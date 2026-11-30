@@ -72,7 +72,13 @@ export default function HermesArtifactsPage() {
   const pending = pendingCount
 
   useEffect(() => {
-    void loadStats()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadStats()
+    })
+    return () => {
+      active = false
+    }
   }, [loadStats])
 
   const act = async (fn: () => Promise<unknown>, okMessage: string) => {

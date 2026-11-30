@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  Alert,
+  Button,
   DatePicker,
   Form,
   Input,
@@ -13,8 +15,8 @@ import {
 import dayjs from 'dayjs'
 import {
   ALERT_CHANNELS,
-  createAlertRule,
-  updateAlertRule,
+  type AlertClient,
+  type AlertTarget,
   type AlertMetricDefinition,
   type AlertRulePayload,
   type MonitorAlertRule,
@@ -22,12 +24,17 @@ import {
 import { message } from '@/utils/feedback'
 import {
   metricUnitLabel,
+  gatewayMetricDefaults,
   OPERATOR_LABELS,
   SEVERITY_META,
   type AlertRuleFormValues,
 } from './helpers'
 
 interface RuleFormModalProps {
+  client: AlertClient
+  targets: AlertTarget[]
+  targetsFailed: boolean
+  onReloadTargets: () => void
   open: boolean
   editingRule: MonitorAlertRule | null
   metrics: AlertMetricDefinition[]
@@ -37,6 +44,10 @@ interface RuleFormModalProps {
 }
 
 export default function RuleFormModal({
+  client,
+  targets,
+  targetsFailed,
+  onReloadTargets,
   open,
   editingRule,
   metrics,
@@ -62,6 +73,8 @@ export default function RuleFormModal({
       form.setFieldsValue({
         name: editingRule.name,
         metric: editingRule.metric,
+        target: editingRule.target ?? '',
+        min_requests: editingRule.min_requests ?? 0,
         operator: editingRule.operator,
         threshold: editingRule.threshold,
         duration_seconds: editingRule.duration_seconds,
@@ -77,8 +90,8 @@ export default function RuleFormModal({
       name: '',
       metric: defaultMetricRef.current,
       operator: 'gt',
-      threshold: 80,
-      duration_seconds: 60,
+      ...gatewayMetricDefaults(defaultMetricRef.current ?? ''),
+      target: '',
       severity: 'warning',
       enabled: true,
       notify_on_resolve: true,
@@ -92,15 +105,17 @@ export default function RuleFormModal({
     if (!values) return
     const payload: AlertRulePayload = {
       ...values,
+      target: selectedMetric?.requires_target ? values.target : '',
+      min_requests: selectedMetric?.requires_samples ? values.min_requests : 0,
       silence_until: values.silence_until ? values.silence_until.toISOString() : null,
     }
     setSubmitting(true)
     try {
       if (editingRule) {
-        await updateAlertRule(editingRule.id, payload)
+        await client.updateRule(editingRule.id, payload)
         message.success(t('告警规则已更新'))
       } else {
-        await createAlertRule(payload)
+        await client.createRule(payload)
         message.success(t('告警规则已创建'))
       }
       await onSaved()
@@ -133,6 +148,7 @@ export default function RuleFormModal({
               options={metrics.map((metric) => ({ value: metric.key, label: metric.title }))}
               onChange={(value) => {
                 const metric = metricMap.get(value)
+                if (value.startsWith('gateway.')) form.setFieldsValue({ ...gatewayMetricDefaults(value), operator: 'gt' })
                 const operator = form.getFieldValue('operator')
                 if (metric && !metric.operators.includes(operator)) form.setFieldValue('operator', metric.operators[0])
               }}
@@ -159,6 +175,16 @@ export default function RuleFormModal({
             <InputNumber style={{ width: '100%' }} min={0} max={604800} precision={0} addonAfter={t('秒')} />
           </Form.Item>
         </div>
+        {selectedMetric?.requires_target && <>
+          {targetsFailed && <Alert type="warning" showIcon message={t('服务目标加载失败，已有目标仍可保留')} action={<Button size="small" onClick={onReloadTargets}>{t('重试')}</Button>} />}
+          <Form.Item name="target" label={t('服务目标')} rules={[{ required: true, message: t('请选择服务目标') }]} extra={t('使用完整网关服务名，离线判断依据网关后端状态')}>
+            <Select showSearch optionFilterProp="label" options={editingRule?.target && !targets.some((item) => item.value === editingRule.target) ? [...targets, { value: editingRule.target, label: editingRule.target }] : targets} />
+          </Form.Item>
+        </>}
+        {selectedMetric?.requires_samples && <Form.Item name="min_requests" label={t('最小请求样本数')} rules={[{ required: true }]} extra={t('近五分钟请求不足时标记样本不足，不触发恢复通知')}>
+          <InputNumber min={1} max={1000000} precision={0} style={{ width: '100%' }} />
+        </Form.Item>}
+        {selectedMetricKey?.startsWith('gateway.') && <Alert type="info" showIcon message={t('启用前请确认通知渠道配置，投递失败会展示原因并自动重试')} />}
         <Form.Item name="severity" label={t('告警级别')} rules={[{ required: true }]}>
           <Segmented
             block

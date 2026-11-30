@@ -16,6 +16,12 @@ func openTest(t *testing.T) *Store {
 	if err != nil {
 		t.Fatalf("sqlite: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	st, err := NewWithDB(db)
 	if err != nil {
 		t.Fatalf("NewWithDB: %v", err)

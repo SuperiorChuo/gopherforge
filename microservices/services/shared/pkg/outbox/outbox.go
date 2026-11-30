@@ -125,7 +125,7 @@ func Insert(tx *gorm.DB, tenantID uint64, subject string, payload []byte) error 
 	return tx.Session(&gorm.Session{NewDB: true}).Table(tableRef(tx)).Create(&ev).Error
 }
 
-// EnsureTable AutoMigrate（测试 / 无 goose 场景）；生产以 000072 迁移为准。
+// EnsureTable AutoMigrate（测试 / 无 goose 场景）；生产以 000109 迁移为准。
 func EnsureTable(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("outbox: db is nil")

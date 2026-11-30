@@ -60,8 +60,18 @@ export default function CrmPipelinePage() {
   }, [mineOnly, myId, t])
 
   useEffect(() => {
-    void load()
-    listCustomers({ page: 1, page_size: 100 }).then((r) => setCustomers(r.list ?? [])).catch(() => {})
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    listCustomers({ page: 1, page_size: 100 })
+      .then((r) => {
+        if (active) setCustomers(r.list ?? [])
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
   }, [load])
 
   const customerName = useCallback(

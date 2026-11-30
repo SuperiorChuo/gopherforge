@@ -5,6 +5,11 @@ export const SITE_META = {
     tag: 'v0.8.0',
     url: 'https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0',
   },
+  candidate: {
+    version: '0.9.0',
+    tag: 'v0.9.0',
+    status: 'unreleased',
+  },
   urls: {
     repository: 'https://github.com/SuperiorChuo/gopherforge',
     demo: 'https://superiorchuo.github.io/gopherforge/',

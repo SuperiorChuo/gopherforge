@@ -46,6 +46,8 @@ type MonitorAlertRule struct {
 	ID              uint              `gorm:"primaryKey" json:"id"`
 	Name            string            `gorm:"size:100;not null;uniqueIndex" json:"name"`
 	Metric          string            `gorm:"size:80;not null;index" json:"metric"`
+	Target          string            `gorm:"size:160;not null;default:''" json:"target"`
+	MinRequests     int               `gorm:"not null;default:0" json:"min_requests"`
 	Operator        string            `gorm:"size:8;not null" json:"operator"`
 	Threshold       float64           `gorm:"not null" json:"threshold"`
 	DurationSeconds int64             `gorm:"not null;default:0" json:"duration_seconds"`
@@ -71,19 +73,27 @@ func (MonitorAlertRule) TableName() string {
 // MonitorAlertEvent is an immutable firing or resolved transition. Notification
 // delivery metadata is updated after the state transaction commits.
 type MonitorAlertEvent struct {
-	ID           uint64     `gorm:"primaryKey" json:"id"`
-	RuleID       *uint      `gorm:"index" json:"rule_id"`
-	RuleName     string     `gorm:"size:100;not null" json:"rule_name"`
-	Metric       string     `gorm:"size:80;not null;index" json:"metric"`
-	Severity     string     `gorm:"size:16;not null;index" json:"severity"`
-	Status       string     `gorm:"size:16;not null;index" json:"status"`
-	Value        float64    `gorm:"not null" json:"value"`
-	Threshold    float64    `gorm:"not null" json:"threshold"`
-	Message      string     `gorm:"size:1000;not null" json:"message"`
-	NotifyStatus string     `gorm:"size:16;not null;default:pending;index" json:"notify_status"`
-	NotifyError  string     `gorm:"size:1000;not null;default:''" json:"notify_error"`
-	NotifiedAt   *time.Time `json:"notified_at"`
-	CreatedAt    time.Time  `gorm:"index" json:"created_at"`
+	ID                uint64            `gorm:"primaryKey" json:"id"`
+	RuleID            *uint             `gorm:"index" json:"rule_id"`
+	DetachedRuleID    *uint             `gorm:"->" json:"-"`
+	RuleName          string            `gorm:"size:100;not null" json:"rule_name"`
+	Metric            string            `gorm:"size:80;not null;index" json:"metric"`
+	Target            string            `gorm:"size:160;not null;default:''" json:"target"`
+	NotifyChannels    NotifyChannelList `gorm:"type:text;not null;default:'[]'" json:"notify_channels"`
+	DeliveredChannels NotifyChannelList `gorm:"type:text;not null;default:'[]'" json:"delivered_channels"`
+	NotifyAttempts    int               `gorm:"not null;default:0" json:"notify_attempts"`
+	NextNotifyAt      *time.Time        `gorm:"index" json:"next_notify_at"`
+	NotifyLeaseToken  string            `gorm:"size:36;not null;default:''" json:"-"`
+	NotifyLeaseUntil  *time.Time        `json:"-"`
+	Severity          string            `gorm:"size:16;not null;index" json:"severity"`
+	Status            string            `gorm:"size:16;not null;index" json:"status"`
+	Value             float64           `gorm:"not null" json:"value"`
+	Threshold         float64           `gorm:"not null" json:"threshold"`
+	Message           string            `gorm:"size:1000;not null" json:"message"`
+	NotifyStatus      string            `gorm:"size:16;not null;default:pending;index" json:"notify_status"`
+	NotifyError       string            `gorm:"size:1000;not null;default:''" json:"notify_error"`
+	NotifiedAt        *time.Time        `json:"notified_at"`
+	CreatedAt         time.Time         `gorm:"index" json:"created_at"`
 }
 
 func (MonitorAlertEvent) TableName() string {
@@ -96,5 +106,6 @@ type MonitorAlertSummary struct {
 	Firing    int64     `json:"firing"`
 	Pending   int64     `json:"pending"`
 	Error     int64     `json:"error"`
+	NoData    int64     `json:"no_data"`
 	CheckedAt time.Time `json:"checked_at"`
 }

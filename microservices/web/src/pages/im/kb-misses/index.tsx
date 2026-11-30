@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button, Card, Col, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography,
@@ -71,7 +71,7 @@ export default function ImKbMissesPage() {
   const [draftForm] = Form.useForm()
   const [savingDraft, setSavingDraft] = useState(false)
 
-  async function load(p: Params) {
+  const load = useCallback(async (p: Params) => {
     setLoading(true)
     try {
       const data = (await request.get('/api/v1/im/agent/kb-misses', {
@@ -90,9 +90,9 @@ export default function ImKbMissesPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [t])
 
-  async function loadStats() {
+  const loadStats = useCallback(async () => {
     try {
       const data = (await request.get('/api/v1/im/agent/kb-stats', { params: { days: 7 } })) as {
         stats: KBStats
@@ -103,16 +103,34 @@ export default function ImKbMissesPage() {
     } catch {
       /* silent */
     }
-  }
-
-  useEffect(() => {
-    void load(params)
-    searchForm.setFieldsValue({ status: params.status || 'open', keyword: params.keyword })
-  }, [params.page, params.page_size, params.status, params.keyword]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    void loadStats()
   }, [])
+
+  useEffect(() => {
+    let active = true
+    const currentParams: Params = {
+      page: params.page,
+      page_size: params.page_size,
+      status: params.status,
+      keyword: params.keyword,
+    }
+    void Promise.resolve().then(() => {
+      if (active) void load(currentParams)
+    })
+    searchForm.setFieldsValue({ status: params.status || 'open', keyword: params.keyword })
+    return () => {
+      active = false
+    }
+  }, [load, params.page, params.page_size, params.status, params.keyword, searchForm])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadStats()
+    })
+    return () => {
+      active = false
+    }
+  }, [loadStats])
 
   async function setStatus(row: KBMiss, status: string) {
     try {

@@ -12,8 +12,6 @@ import {
   Breadcrumb,
   Spin,
   Modal,
-  Form,
-  Input,
   type MenuProps,
 } from 'antd'
 import {
@@ -40,10 +38,10 @@ import { fetchCurrentUser, logout } from '@/store/slices/authSlice'
 import { getToken } from '@/utils/request'
 import { usePermission } from '@/hooks/usePermission'
 import { ROUTE_PERMISSIONS } from '@/router/route-permissions'
-import { changePassword } from '@/api/auth'
-import { message } from '@/utils/feedback'
+import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
 import NotificationBell from '@/components/common/NotificationBell'
-import TicketMineBadge, { subscribeTicketMineCounts, type TicketMineCounts } from '@/components/ticket/TicketMineBadge'
+import TicketMineBadge from '@/components/ticket/TicketMineBadge'
+import { subscribeTicketMineCounts, type TicketMineCounts } from '@/components/ticket/ticketMeta'
 const CcCallNotifier = lazy(() => import('@/components/cc/CcCallNotifier'))
 import ErrorBoundary from '@/components/common/ErrorBoundary'
 import CommandPalette from '@/components/common/CommandPalette'
@@ -76,8 +74,13 @@ export default function MainLayout() {
   // 侧栏以后端 /user/menus 为准（菜单管理页的增删改即时生效）；为空时回落到静态定义
   const menuDefs = useMemo(() => {
     const dynamic = apiMenusToDefs(menus)
-    return dynamic.length > 0 ? dynamic : MENU_DEFS
-  }, [menus])
+    const defs = dynamic.length > 0 ? dynamic : MENU_DEFS
+    if (userInfo?.is_platform_admin) return defs
+    const withoutGateway = (items: MenuDef[]): MenuDef[] => items
+      .filter((item) => item.key !== '/monitor/gateway')
+      .map((item) => item.children ? { ...item, children: withoutGateway(item.children) } : item)
+    return withoutGateway(defs)
+  }, [menus, userInfo?.is_platform_admin])
   // 叶子路径 → 祖先分组链（自顶向下）。系统管理拆组后子菜单路径前缀不再等于分组
   // key（如 /system/login-log 挂在 /logs 下），展开与面包屑分组一律以菜单树为准
   const menuTrails = useMemo(() => {
@@ -137,8 +140,6 @@ export default function MainLayout() {
     localStorage.setItem('app_density', density)
   }, [density])
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [forcePwdSubmitting, setForcePwdSubmitting] = useState(false)
-  const [forcePwdForm] = Form.useForm()
   const pathname = location.pathname
 
   // 全局快捷键指南：按 ? 或 Shift + / 唤起
@@ -230,22 +231,6 @@ export default function MainLayout() {
   const handleLogout = async () => {
     await dispatch(logout())
     navigate('/login', { replace: true })
-  }
-
-  const handleForcePwdSubmit = async () => {
-    const values = await forcePwdForm.validateFields().catch(() => null)
-    if (!values) return
-    setForcePwdSubmitting(true)
-    try {
-      await changePassword({ old_password: values.old_password, new_password: values.new_password })
-      message.success(t('密码修改成功'))
-      forcePwdForm.resetFields()
-      dispatch(fetchCurrentUser())
-    } catch {
-      message.error(t('密码修改失败，请检查当前密码是否正确'))
-    } finally {
-      setForcePwdSubmitting(false)
-    }
   }
 
   const roleText =
@@ -542,56 +527,7 @@ export default function MainLayout() {
         </Content>
       </Layout>
 
-      <Modal
-        title={t('首次登录请修改密码')}
-        open={!!userInfo.must_change_password}
-        onOk={handleForcePwdSubmit}
-        confirmLoading={forcePwdSubmitting}
-        closable={false}
-        maskClosable={false}
-        keyboard={false}
-        okText={t('确认修改')}
-        cancelButtonProps={{ style: { display: 'none' } }}
-        destroyOnHidden
-      >
-        <Form form={forcePwdForm} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item
-            name="old_password"
-            label={t('当前密码')}
-            rules={[{ required: true, message: t('请输入当前密码') }]}
-          >
-            <Input.Password autoComplete="current-password" />
-          </Form.Item>
-          <Form.Item
-            name="new_password"
-            label={t('新密码')}
-            rules={[
-              { required: true, message: t('请输入新密码') },
-              { min: 6, message: t('密码至少 6 位') },
-            ]}
-          >
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-          <Form.Item
-            name="confirm_password"
-            label={t('确认新密码')}
-            dependencies={['new_password']}
-            rules={[
-              { required: true, message: t('请确认新密码') },
-              ({ getFieldValue }) => ({
-                validator(_, value) {
-                  if (!value || getFieldValue('new_password') === value) {
-                    return Promise.resolve()
-                  }
-                  return Promise.reject(new Error(t('两次输入的密码不一致')))
-                },
-              }),
-            ]}
-          >
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-        </Form>
-      </Modal>
+      {userInfo.must_change_password && <RequiredPasswordChange />}
 
       <CommandPalette items={paletteItems} />
 

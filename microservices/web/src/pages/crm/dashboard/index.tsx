@@ -40,11 +40,24 @@ export default function CrmDashboardPage() {
   // catch 文案用全局 i18n.t：取失败当下语言、不产生订阅依赖（见 MainLayout 先例），
   // 语言切换不触发统计重拉。
   useEffect(() => {
-    setLoading(true)
-    getCrmStats(days)
-      .then((res) => setStats(res.stats))
-      .catch(() => message.error(i18n.t('获取统计失败')))
-      .finally(() => setLoading(false))
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      setLoading(true)
+      getCrmStats(days)
+        .then((res) => {
+          if (active) setStats(res.stats)
+        })
+        .catch(() => {
+          if (active) message.error(i18n.t('获取统计失败'))
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    })
+    return () => {
+      active = false
+    }
   }, [days])
 
   const funnel = (stats?.funnel ?? []).filter((f) => FUNNEL_STAGES.includes(f.stage))

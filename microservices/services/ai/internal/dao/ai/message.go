@@ -58,7 +58,7 @@ func NormalizeMessageLimit(limit int) int {
 // reports whether older messages remain before the returned window.
 //
 // Keyset (id < cursor) rather than OFFSET: idx_ai_messages_conv_id
-// (monitor/migrations/000015) covers (conversation_id, id), so every page
+// (monitor/migrations/000084) covers (conversation_id, id), so every page
 // costs one index range scan regardless of conversation length.
 func (d *MessageDAO) ListByConversationContext(ctx context.Context, conversationID uint, beforeID uint, limit int) ([]localmodel.AIMessage, bool, error) {
 	limit = NormalizeMessageLimit(limit)

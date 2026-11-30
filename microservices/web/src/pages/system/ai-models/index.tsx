@@ -60,7 +60,13 @@ const AIModelManagement: React.FC = () => {
   }, [page, pageSize, t]);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadData();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   // 打开新增/编辑模态框

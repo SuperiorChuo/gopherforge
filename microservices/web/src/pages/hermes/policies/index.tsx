@@ -73,7 +73,13 @@ export default function HermesPoliciesPage() {
   }, [])
 
   useEffect(() => {
-    void loadModels()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadModels()
+    })
+    return () => {
+      active = false
+    }
   }, [loadModels])
 
   const openModal = (policy?: HermesPolicy) => {

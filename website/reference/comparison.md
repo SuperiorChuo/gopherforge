@@ -4,7 +4,7 @@ description: 按架构、技术栈、业务范围与运维成本选择 GopherFor
 
 # 选型与同类项目
 
-GopherForge v0.8.0 候选交付完整业务源码，不再是无业务模块的空底座：16 个 Go API 服务、AI worker、React 管理台，以及独立的媒体栈和客户端。
+GopherForge v0.9.0 候选继续交付完整业务源码：16 个 Go API 服务、AI worker、React 管理台，以及独立的媒体栈和客户端。本候选尚未发布；当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。
 
 适合 Go + React 团队，需要多租户、RBAC、审计和监控，同时希望复用 AI、CRM、通信、支付、工单等业务实现。多服务运维、外部供应商配置、升级演练和生产容量仍需自行负责。
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -22,6 +23,7 @@ import type {
   MonitorAlertEvent,
 } from '@/api/monitor'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { usePermission } from '@/hooks/usePermission'
 import StatusPill from '@/components/common/StatusPill'
 import TableToolbar from '@/components/common/TableToolbar'
 import { formatDateTime } from '@/utils/format'
@@ -33,7 +35,10 @@ import {
   type AlertEventFilterValues,
 } from './helpers'
 
+export type RenderEventAction = (event: MonitorAlertEvent) => ReactNode
+
 interface EventsTabProps {
+  renderEventAction?: RenderEventAction
   filterForm: FormInstance<AlertEventFilterValues>
   events: MonitorAlertEvent[]
   total: number
@@ -45,6 +50,8 @@ interface EventsTabProps {
   compactTable: boolean
   onParamsChange: (next: AlertEventListParams) => void
   onRefresh: () => void
+  onRetry?: (event: MonitorAlertEvent) => Promise<void>
+  retryingID?: number | null
 }
 
 export default function EventsTab({
@@ -59,8 +66,12 @@ export default function EventsTab({
   compactTable,
   onParamsChange,
   onRefresh,
+  onRetry,
+  renderEventAction,
+  retryingID,
 }: EventsTabProps) {
   const { t } = useTranslation()
+  const { hasPerm } = usePermission()
 
   const desktopEventColumns: ColumnsType<MonitorAlertEvent> = [
     {
@@ -75,7 +86,10 @@ export default function EventsTab({
       dataIndex: 'rule_name',
       width: 180,
       ellipsis: { showTitle: false },
-      render: (name: string) => <Tooltip title={name} placement="topLeft"><span>{name}</span></Tooltip>,
+      render: (name: string, event) => <>
+        <Tooltip title={name} placement="topLeft"><span>{name}</span></Tooltip>
+        {renderEventAction && <div>{renderEventAction(event)}</div>}
+      </>,
     },
     {
       title: t('状态'),
@@ -142,6 +156,7 @@ export default function EventsTab({
             <Tooltip title={event.message} placement="topLeft">
               <span className="alert-event-compact-message">{event.message}</span>
             </Tooltip>
+            {renderEventAction?.(event)}
           </div>
         )
       },
@@ -169,12 +184,13 @@ export default function EventsTab({
 
   return (
     <>
+      {params.rule_id && <Alert type="info" showIcon message={t('当前筛选规则 ID：{{id}}', { id: params.rule_id })} action={<Button size="small" onClick={() => onParamsChange(defaultEventParams)}>{t('重置')}</Button>} />}
       <Card className="list-filter-card" bordered={false}>
         <Form
           form={filterForm}
           layout="inline"
           className="list-filter-form"
-          onFinish={(values) => onParamsChange({ ...defaultEventParams, ...values })}
+          onFinish={(values) => onParamsChange({ ...defaultEventParams, rule_id: params.rule_id, ...values })}
         >
           <Form.Item name="rule_name">
             <Input placeholder={t('规则名称')} prefix={<SearchOutlined />} allowClear />
@@ -237,6 +253,16 @@ export default function EventsTab({
           className="list-table"
           columns={eventColumns}
           dataSource={events}
+          expandable={{ expandedRowRender: (event) => <Space orientation="vertical" style={{ overflowWrap: 'anywhere' }}>
+            <span>{event.message}</span>
+            {event.target && <span>{t('服务目标')}: {event.target}</span>}
+            <span>{t('投递次数')}: {event.notify_attempts ?? 0}</span>
+            <span>{t('成功渠道')}: {event.delivered_channels?.join(', ') || '—'}</span>
+            <span>{t('下次重试')}: {event.next_notify_at ? formatDateTime(event.next_notify_at) : '—'}</span>
+            {event.notify_error && <Alert type="warning" showIcon message={event.notify_error} />}
+            {onRetry && event.notify_status === 'failed' && hasPerm('system:alert:evaluate') && <Button loading={retryingID === event.id} onClick={() => { void onRetry(event) }}>{t('重试通知')}</Button>}
+            <span>{t('站内信成功表示通知服务已受理，语音受理不代表电话接通')}</span>
+          </Space> }}
           loading={loading}
           tableLayout={compactTable ? 'fixed' : 'auto'}
           scroll={{ x: compactTable ? 310 : 'max-content' }}

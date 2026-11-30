@@ -25,8 +25,13 @@ function schemaToTs(schema = {}) {
   if (schema.enum?.length) {
     return schema.enum.map((item) => JSON.stringify(item)).join(' | ');
   }
+  if (schema.anyOf?.length) {
+    return schema.anyOf.map((item) => schemaToTs(item)).join(' | ');
+  }
+  if (schema.type === 'null') return 'null';
   if (schema.type === 'array') {
-    return `${schemaToTs(schema.items)}[]`;
+    const itemType = schemaToTs(schema.items);
+    return schema.items?.anyOf?.length ? `(${itemType})[]` : `${itemType}[]`;
   }
   if (schema.type === 'integer' || schema.type === 'number') {
     return 'number';

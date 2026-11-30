@@ -20,6 +20,7 @@
 #   （不带服务名的全量部署本身就等于 --sync-all）。
 #   未加 --sync-all 而 .env 比上次部署新时，脚本会告警提示。
 set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 MS="${MS:-/opt/go-admin-kit/src/microservices}"
 STACK="${STACK:-gak}"
@@ -33,11 +34,14 @@ ALL=(monitor-service auth-service identity-service system-service audit-service 
   file-service ai-service im-service cc-service crm-service mp-service \
   visibility-service ticket-service notify-service bpm-service pay-service frontend)
 cd "$MS"
+# Preserve relative MS overrides when the lock wrapper re-executes this entry.
+MS="$(pwd -P)"
+export MS
 
 # docker compose 会自动读取 .env 做 stack 插值，但本脚本的前置守卫运行在
 # shell 中，不能看到其中的 key id / secret 名。这里只白名单读取非敏感 selector，
 # 绝不 source 整份 .env（其中包含密码和密钥），外部显式环境变量仍优先。
-EDGE_CERT_SELECTOR_KEYS="EDGE_CERT_HOST_DIR EDGE_CERT_CURRENT_KEY_ID EDGE_CERT_ENCRYPTION_SECRET_NAME EDGE_CERT_PREVIOUS_KEY_ID EDGE_CERT_PREVIOUS_ENCRYPTION_SECRET_NAME WEBHOOK_KEY_ID WEBHOOK_ENCRYPTION_SECRET_NAME"
+EDGE_CERT_SELECTOR_KEYS="IMAGE_PREFIX IMAGE_TAG EDGE_CERT_HOST_DIR EDGE_CERT_CURRENT_KEY_ID EDGE_CERT_ENCRYPTION_SECRET_NAME EDGE_CERT_PREVIOUS_KEY_ID EDGE_CERT_PREVIOUS_ENCRYPTION_SECRET_NAME WEBHOOK_KEY_ID WEBHOOK_ENCRYPTION_SECRET_NAME"
 load_edge_cert_selectors() {
   [ -f .env ] || return 0
   local key value
@@ -101,7 +105,20 @@ for service in "${SVCS[@]}"; do
   }
 done
 
-# 源码指纹（构建信息生成）：本次构建用的是哪份源码；dirty>0 = 脏树构建（先部署验证后 commit 的常规流程）
+source "$ROOT/scripts/deploy-lock.sh"
+gak_require_lock remote "$@"
+
+# A successful filtered service listing can be empty on first deployment.
+# Daemon/permission/manager errors are failures, never evidence of a new stack.
+if BEFORE=$(docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}'); then
+  :
+else
+  query_status=$?
+  echo "[swarm] 无法读取既有服务，停止部署（exit=${query_status}）" >&2
+  exit "$query_status"
+fi
+
+# 源码指纹（build-info.sh 生成）：本次构建用的是哪份源码；dirty>0 = 脏树构建（先部署验证后 commit 的常规流程）
 if [ -f "$MS/../BUILD_INFO.json" ]; then
   echo "[swarm] 源码指纹 $(cat "$MS/../BUILD_INFO.json")"
 else
@@ -137,6 +154,9 @@ ensure_edge_cert_storage() {
     "$EDGE_CERT_HOST_DIR" \
     "$EDGE_CERT_HOST_DIR/edge" \
     "$EDGE_CERT_HOST_DIR/traefik-dynamic"
+  # services/Dockerfile runs monitor as Alpine app (UID 100 / GID 101).
+  install -d -m 0700 -o "${GATEWAY_POLICY_UID:-100}" -g "${GATEWAY_POLICY_GID:-101}" \
+    "$EDGE_CERT_HOST_DIR/traefik-dynamic/gateway"
 }
 
 require_webhook_secret() {
@@ -283,7 +303,6 @@ warn_env_drift() {
 }
 
 echo "[swarm] 4/5 同步 stack 声明（幂等；.env 插值经 Compose config 展开）"
-BEFORE=$(docker stack services "$STACK" --format '{{.Name}}' 2>/dev/null || true)
 warn_env_drift
 
 # 只渲染本次要动的服务：stack deploy 不带 --prune 不会删除声明里缺席的服务，
@@ -313,9 +332,12 @@ docker compose "${STACK_CONFIG_FILES[@]}" config "${DEPLOY_SVCS[@]}" \
   | docker stack deploy --resolve-image never --detach=true -c - "$STACK"
 
 echo "[swarm] 4/5 按 stack 声明策略更新请求服务（新建服务由 stack deploy 启动）"
+IMAGE_PREFIX_EFF="${IMAGE_PREFIX:-go-admin-kit}"
+IMAGE_TAG_EFF="${IMAGE_TAG:-latest}"
 for service in "${SVCS[@]}"; do
   if echo "$BEFORE" | grep -qx "${STACK}_${service}"; then
-    docker service update --force --detach=false "${STACK}_${service}"
+    target_image="${IMAGE_PREFIX_EFF}-${service}:${IMAGE_TAG_EFF}"
+    docker service update --image "$target_image" --force --detach=false "${STACK}_${service}"
   else
     echo "  ${STACK}_${service} 为新建服务，stack deploy 已启动，跳过 --force"
   fi
@@ -336,7 +358,7 @@ wait_for_service() {
         echo "[swarm] 错误：本次部署目标 $full_name 期望副本数为 0（0/0），请检查 stack 声明" >&2
         return 1
       fi
-      echo "[swarm] 警告：$full_name 当前处于 0/0 缩容状态（未参与本次滚动；如需恢复请执行 swarm-redeploy.sh $service）" >&2
+      echo "[swarm] 警告：$full_name 当前处于 0/0 缩容状态（未参与本次滚动；如需恢复请执行 swarm-redeploy.sh ${service}）" >&2
       return 0
     fi
     if [ -n "$desired" ] && [ "$replicas" = "$desired/$desired" ]; then
@@ -361,7 +383,17 @@ curl -fsS --max-time 8 "http://127.0.0.1:${FRONTEND_PORT}/" >/dev/null
 # 前端上线指纹：与上方源码指纹比对 sha/generated_at 即知新构建是否真上线（替代 assets 哈希考古）
 for service in "${SVCS[@]}"; do
   if [ "$service" = frontend ]; then
-    echo "[swarm] 前端上线指纹 $(curl -fsS --max-time 5 "http://127.0.0.1:${FRONTEND_PORT}/version.json" 2>/dev/null || echo '（无 version.json：旧镜像或未经 构建信息生成指纹）')"
+    live_fp="$(curl -fsS --max-time 5 "http://127.0.0.1:${FRONTEND_PORT}/version.json" 2>/dev/null || true)"
+    echo "[swarm] 前端上线指纹 ${live_fp:-（无 version.json：旧镜像或未经 build-info.sh 生成指纹）}"
+    if [ -f "$MS/../BUILD_INFO.json" ]; then
+      expected_fp="$(cat "$MS/../BUILD_INFO.json")"
+      if [ "$live_fp" != "$expected_fp" ]; then
+        echo "[swarm] 错误：前端上线指纹与源码指纹不一致！" >&2
+        echo "[swarm]   期望：$expected_fp" >&2
+        echo "[swarm]   实际：${live_fp:-<empty>}" >&2
+        exit 1
+      fi
+    fi
   fi
 done
 

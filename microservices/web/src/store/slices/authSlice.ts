@@ -10,6 +10,7 @@ interface AuthState {
   menus: MenuItem[]
   permissions: string[]
   loading: boolean
+  userRevision: number
 }
 
 const initialState: AuthState = {
@@ -19,6 +20,7 @@ const initialState: AuthState = {
   menus: [],
   permissions: [],
   loading: false,
+  userRevision: 0,
 }
 
 export const login = createAsyncThunk('auth/login', async (data: LoginRequest) => {
@@ -29,7 +31,8 @@ export const login = createAsyncThunk('auth/login', async (data: LoginRequest) =
   return res
 })
 
-export const fetchCurrentUser = createAsyncThunk('auth/fetchCurrentUser', async () => {
+export const fetchCurrentUser = createAsyncThunk('auth/fetchCurrentUser', async (_, { getState }) => {
+  const { userRevision } = (getState() as { auth: AuthState }).auth
   const user = await getCurrentUser()
   // 菜单失败不阻断身份：移动壳不依赖菜单树，桌面会回落到静态 MENU_DEFS。
   // 网关/system 瞬时 404 时 Promise.all 会把已成功的 /user/me 一起打挂。
@@ -39,7 +42,7 @@ export const fetchCurrentUser = createAsyncThunk('auth/fetchCurrentUser', async 
   } catch {
     menus = []
   }
-  return { user, menus }
+  return { user, menus, userRevision }
 })
 
 export const logout = createAsyncThunk('auth/logout', async (_, { getState }) => {
@@ -61,7 +64,14 @@ const authSlice = createSlice({
       state.token = action.payload.access
       state.refreshToken = action.payload.refresh
     },
+    requiredPasswordChanged(state, action: PayloadAction<number>) {
+      if (state.userRevision !== action.payload || !state.userInfo) return
+      state.userInfo.must_change_password = false
+      // 改密前的资料请求可能仍在等待菜单，不能让旧快照恢复强制改密标记。
+      state.userRevision++
+    },
     clearAuth(state) {
+      state.userRevision++
       state.token = null
       state.refreshToken = null
       state.userInfo = null
@@ -74,7 +84,10 @@ const authSlice = createSlice({
       .addCase(login.pending, (state) => { state.loading = true })
       .addCase(login.fulfilled, (state, action) => {
         state.loading = false
-        if (action.payload.access_token) state.token = action.payload.access_token
+        if (action.payload.access_token) {
+          state.userRevision++
+          state.token = action.payload.access_token
+        }
         if (action.payload.refresh_token) state.refreshToken = action.payload.refresh_token
         // 登录响应里的 user 已含 roles/permissions；必须同步 permissions，
         // 否则侧栏按权限过滤时会得到空菜单（fetchCurrentUser 在已有 userInfo 时会被跳过）。
@@ -85,11 +98,20 @@ const authSlice = createSlice({
       })
       .addCase(login.rejected, (state) => { state.loading = false })
       .addCase(fetchCurrentUser.fulfilled, (state, action) => {
-        state.userInfo = action.payload.user
+        if (action.payload.userRevision !== state.userRevision) return
+        const previous = state.userInfo
+        const { user } = action.payload
+        if (previous && (
+          previous.id !== user.id || previous.tenant_id !== user.tenant_id || previous.username !== user.username
+        )) {
+          state.userRevision++
+        }
+        state.userInfo = user
         state.menus = action.payload.menus || []
-        state.permissions = action.payload.user.permissions || []
+        state.permissions = user.permissions || []
       })
       .addCase(logout.fulfilled, (state) => {
+        state.userRevision++
         state.token = null
         state.refreshToken = null
         state.userInfo = null
@@ -99,5 +121,5 @@ const authSlice = createSlice({
   },
 })
 
-export const { setTokenPair, clearAuth } = authSlice.actions
+export const { setTokenPair, clearAuth, requiredPasswordChanged } = authSlice.actions
 export default authSlice.reducer

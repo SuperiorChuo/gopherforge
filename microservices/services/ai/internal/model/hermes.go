@@ -131,7 +131,7 @@ type HermesDevice struct {
 	// 控制面只存指纹不持原始 key；空串表示未启用。
 	APIServerFingerprint string `gorm:"size:64;not null" json:"api_server_fingerprint"`
 	// 管理员置位的运维动作，随签名期望状态下发；manager 执行并回执事件后清空。
-	// 取值受迁移 000035 的 chk_hermes_device_pending_action 约束，控制面不下发自由文本。
+	// 取值受迁移 000088 的 chk_hermes_device_pending_action 约束，控制面不下发自由文本。
 	PendingAction   string     `gorm:"size:24;not null" json:"pending_action"`
 	PendingActionAt *time.Time `json:"pending_action_at,omitempty"`
 	LastSeenAt      *time.Time `json:"last_seen_at,omitempty"`
@@ -172,7 +172,7 @@ type HermesPolicy struct {
 func (HermesPolicy) TableName() string { return "hermes_policies" }
 
 // HermesArtifact 的 (tenant,kind,platform,arch,version) 唯一约束在迁移
-// 000033 里以 uk_hermes_artifacts_release 建立；这里同名声明一份，使
+// 000086 里以 uk_hermes_artifacts_release 建立；这里同名声明一份，使
 // AutoMigrate（测试用 sqlite）与 Postgres 真实 schema 不漂移。
 type HermesArtifact struct {
 	ID             uint64     `gorm:"primaryKey" json:"id"`

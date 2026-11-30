@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, Input, Spin } from 'antd'
+import { Button, Spin } from 'antd'
 import {
   AppstoreOutlined,
   HomeOutlined,
@@ -11,11 +11,10 @@ import {
   SunOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { changePassword } from '@/api/auth'
+import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
 import { useThemeMode } from '@/theme/ThemeContext'
 import { fetchCurrentUser, logout } from '@/store/slices/authSlice'
-import { message } from '@/utils/feedback'
 import { getToken } from '@/utils/request'
 import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
 import { mobileTitleKey } from './nav'
@@ -33,10 +32,8 @@ export default function MobileLayout() {
   const token = getToken()
   // 移动壳不拦无权限用户：首页卡片按权限自行降级，有 userInfo 即可渲染。
   const authReady = !!userInfo
-  const [pwdSubmitting, setPwdSubmitting] = useState(false)
   const [bootError, setBootError] = useState<string | null>(null)
   const [booting, setBooting] = useState(false)
-  const [form] = Form.useForm()
 
   useEffect(() => {
     if (isNativeApp()) {
@@ -101,70 +98,7 @@ export default function MobileLayout() {
     navigate(mobileLoginPath(MOBILE_BASE), { replace: true })
   }
 
-  const handleForcePwd = async () => {
-    const values = await form.validateFields().catch(() => null)
-    if (!values) return
-    setPwdSubmitting(true)
-    try {
-      await changePassword({ old_password: values.old_password, new_password: values.new_password })
-      message.success(t('密码修改成功'))
-      form.resetFields()
-      dispatch(fetchCurrentUser())
-    } catch {
-      message.error(t('密码修改失败，请检查当前密码是否正确'))
-    } finally {
-      setPwdSubmitting(false)
-    }
-  }
-
-  if (userInfo.must_change_password) {
-    return (
-      <div className="m-app-blocked">
-        <div className="m-force-card">
-          <h2>{t('首次登录请修改密码')}</h2>
-          <p>{t('修改后即可进入移动控制台')}</p>
-          <Form form={form} layout="vertical" onFinish={handleForcePwd}>
-            <Form.Item
-              name="old_password"
-              label={t('当前密码')}
-              rules={[{ required: true, message: t('请输入当前密码') }]}
-            >
-              <Input.Password autoComplete="current-password" />
-            </Form.Item>
-            <Form.Item
-              name="new_password"
-              label={t('新密码')}
-              rules={[
-                { required: true, message: t('请输入新密码') },
-                { min: 6, message: t('密码至少 6 位') },
-              ]}
-            >
-              <Input.Password autoComplete="new-password" />
-            </Form.Item>
-            <Form.Item
-              name="confirm_password"
-              label={t('确认新密码')}
-              dependencies={['new_password']}
-              rules={[
-                { required: true, message: t('请确认新密码') },
-                ({ getFieldValue }) => ({
-                  validator(_, value) {
-                    if (!value || getFieldValue('new_password') === value) return Promise.resolve()
-                    return Promise.reject(new Error(t('两次输入的密码不一致')))
-                  },
-                }),
-              ]}
-            >
-              <Input.Password autoComplete="new-password" />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" loading={pwdSubmitting} block>
-              {t('确认修改')}
-            </Button>
-          </Form>
-        </div>
-      </div>
-    )
-  }
+  if (userInfo.must_change_password) return <RequiredPasswordChange mobile />
 
   const path = location.pathname
   const title = t(mobileTitleKey(path))

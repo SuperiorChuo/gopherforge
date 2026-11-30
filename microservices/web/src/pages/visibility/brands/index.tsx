@@ -53,7 +53,13 @@ export default function VisibilityBrandsPage() {
   }, [kind, page, t])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
   }, [load])
 
   function openCreate() {

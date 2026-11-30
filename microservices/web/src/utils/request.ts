@@ -1,4 +1,5 @@
 import axios, {
+  AxiosHeaders,
   type AxiosInstance,
   type AxiosRequestConfig,
   type AxiosResponse,
@@ -37,6 +38,7 @@ const AUTH_REFRESH_WAIT_MS = 20_000
 const AUTH_REFRESH_RECOVERY_WAIT_MS = 1_500
 const AUTH_REFRESH_LOCK_TTL_MS = 20_000
 const AUTH_REFRESH_REQUEST_TIMEOUT_MS = 15_000
+const AUTH_REFRESH_LEASE_CONFIRM_MS = 25
 /** Platform admin act-as tenant (M4); honored only when JWT platform_admin=true */
 const ACT_TENANT_KEY = 'act_tenant_id'
 
@@ -54,9 +56,9 @@ type AuthLockManager = {
   ): Promise<T>
 }
 
-type RefreshLeaseHandle = {
-  backend: 'indexeddb' | 'storage'
-}
+type RefreshLeaseHandle =
+  | { backend: 'indexeddb' }
+  | { backend: 'storage'; nonce: string }
 
 type IndexedDBLeaseResult = 'acquired' | 'busy' | 'unsupported' | 'unavailable' | 'deadline-exceeded'
 
@@ -185,7 +187,7 @@ export const clearTokens = () => {
 
 NProgress.configure({ showSpinner: false })
 
-let refreshPromise: Promise<TokenPair> | null = null
+let refreshInFlight: { forPair: TokenPair; promise: Promise<TokenPair> } | null = null
 let loginRedirectStarted = false
 
 const readTokenPair = (): TokenPair => readStoredTokenPair() || { access: '', refresh: '' }
@@ -368,17 +370,28 @@ async function releaseIndexedDBLease(deadline: number) {
   })
 }
 
-function tryAcquireStorageLease(): boolean {
+async function tryAcquireStorageLease(deadline: number): Promise<string | null> {
   const now = Date.now()
-  if (!canAcquireRefreshLease(localStorage.getItem(AUTH_REFRESH_LOCK_KEY), tabID, now)) return false
+  if (now >= deadline) return null
+  if (!canAcquireRefreshLease(localStorage.getItem(AUTH_REFRESH_LOCK_KEY), tabID, now)) return null
 
-  const lease = createRefreshLease(tabID, now, AUTH_REFRESH_LOCK_TTL_MS)
+  const nonce = `${now}-${Math.random().toString(36).slice(2)}`
+  const lease = createRefreshLease(tabID, now, AUTH_REFRESH_LOCK_TTL_MS, nonce)
   localStorage.setItem(AUTH_REFRESH_LOCK_KEY, JSON.stringify(lease))
-  return ownsRefreshLease(localStorage.getItem(AUTH_REFRESH_LOCK_KEY), tabID)
+  // Give concurrent contenders time to publish their lease before confirming ownership.
+  await new Promise<void>((resolve) => {
+    window.setTimeout(resolve, Math.min(AUTH_REFRESH_LEASE_CONFIRM_MS, Math.max(0, deadline - Date.now())))
+  })
+  if (!ownsRefreshLease(localStorage.getItem(AUTH_REFRESH_LOCK_KEY), tabID, nonce)) return null
+  if (Date.now() >= deadline) {
+    releaseStorageLease(nonce)
+    return null
+  }
+  return nonce
 }
 
-function releaseStorageLease() {
-  if (ownsRefreshLease(localStorage.getItem(AUTH_REFRESH_LOCK_KEY), tabID)) {
+function releaseStorageLease(nonce: string) {
+  if (ownsRefreshLease(localStorage.getItem(AUTH_REFRESH_LOCK_KEY), tabID, nonce)) {
     localStorage.removeItem(AUTH_REFRESH_LOCK_KEY)
   }
 }
@@ -387,7 +400,8 @@ async function acquireRefreshLease(deadline: number): Promise<RefreshLeaseHandle
   const indexedDBResult = await tryAcquireIndexedDBLease(deadline)
   if (indexedDBResult === 'acquired') return { backend: 'indexeddb' }
   if (indexedDBResult !== 'unsupported') return null
-  return tryAcquireStorageLease() ? { backend: 'storage' } : null
+  const nonce = await tryAcquireStorageLease(deadline)
+  return nonce ? { backend: 'storage', nonce } : null
 }
 
 async function releaseRefreshLease(handle: RefreshLeaseHandle, deadline: number) {
@@ -395,7 +409,7 @@ async function releaseRefreshLease(handle: RefreshLeaseHandle, deadline: number)
     await releaseIndexedDBLease(deadline)
     return
   }
-  releaseStorageLease()
+  releaseStorageLease(handle.nonce)
 }
 
 function waitForTokenPairUpdate(previous: TokenPair, timeoutMs: number): Promise<TokenPair | null> {
@@ -424,7 +438,14 @@ function waitForTokenPairUpdate(previous: TokenPair, timeoutMs: number): Promise
     }
 
     const onStorage = (event: StorageEvent) => {
-      if (event.key === AUTH_TOKEN_CHANGE_KEY) finish()
+      if (
+        event.key === AUTH_TOKEN_CHANGE_KEY ||
+        event.key === AUTH_TOKEN_PAIR_KEY ||
+        event.key === REFRESH_TOKEN_KEY
+      ) {
+        // Compatibility keys can change before the atomic snapshot is committed.
+        if (tokenPairChanged(readTokenPair(), previous)) finish()
+      }
     }
     const onMessage = () => finish()
 
@@ -496,6 +517,7 @@ async function refreshWithStorageLease(previous: TokenPair, deadline: number): P
       try {
         const latest = readTokenPair()
         if (tokenPairChanged(latest, previous)) return latest
+        if (!hasUsableTokenPair(latest)) throw new Error('refresh token is missing')
         return await requestFreshTokenPair(latest, deadline)
       } finally {
         await releaseRefreshLease(lease, deadline)
@@ -588,22 +610,35 @@ async function refreshAcrossContexts(previous: TokenPair): Promise<TokenPair> {
   return refreshWithStorageLease(previous, deadline)
 }
 
-function refreshTokenPair(previous: TokenPair): Promise<TokenPair> {
-  if (refreshPromise) return refreshPromise
+async function refreshTokenPair(previous: TokenPair): Promise<TokenPair> {
   const current = readTokenPair()
-  if (tokenPairChanged(current, previous)) return Promise.resolve(current)
+  if (tokenPairChanged(current, previous)) return current
 
-  const next = refreshAcrossContexts(previous)
-  refreshPromise = next
-  void next.then(
+  if (refreshInFlight) {
+    if (sameTokenPair(refreshInFlight.forPair, previous)) return refreshInFlight.promise
+    // A newer login must not inherit the result of an older pair's refresh.
+    await refreshInFlight.promise.catch(() => {})
+    return refreshTokenPair(previous)
+  }
+
+  const promise = refreshAcrossContexts(previous)
+  const entry = { forPair: previous, promise }
+  refreshInFlight = entry
+  void promise.then(
     () => {
-      if (refreshPromise === next) refreshPromise = null
+      if (refreshInFlight === entry) refreshInFlight = null
     },
     () => {
-      if (refreshPromise === next) refreshPromise = null
+      if (refreshInFlight === entry) refreshInFlight = null
     },
   )
-  return next
+  return promise
+}
+
+function setBearerHeader(config: AuthRequestConfig, accessToken: string) {
+  const headers = AxiosHeaders.from(config.headers as Parameters<typeof AxiosHeaders.from>[0])
+  headers.set('Authorization', `Bearer ${accessToken}`)
+  config.headers = headers
 }
 
 function redirectToLogin() {
@@ -675,18 +710,12 @@ instance.interceptors.response.use(
 
       try {
         const tokens = await refreshTokenPair(previous)
-        originalRequest.headers = {
-          ...originalRequest.headers,
-          Authorization: `Bearer ${tokens.access}`,
-        }
+        setBearerHeader(originalRequest, tokens.access)
         return instance(originalRequest)
       } catch {
         const current = readTokenPair()
         if (tokenPairChanged(current, previous)) {
-          originalRequest.headers = {
-            ...originalRequest.headers,
-            Authorization: `Bearer ${current.access}`,
-          }
+          setBearerHeader(originalRequest, current.access)
           return instance(originalRequest)
         }
         redirectToLogin()

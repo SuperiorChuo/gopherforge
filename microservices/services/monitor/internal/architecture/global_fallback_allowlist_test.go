@@ -9,7 +9,6 @@ import (
 )
 
 var allowedFallbackGlobalReferences = map[string]int{
-	"middleware/rate_limit.go|redisClient|redis.Client": 1,
 	"service/monitor/redis.go|redisClient|redis.Client": 1,
 }
 

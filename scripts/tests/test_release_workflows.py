@@ -87,15 +87,22 @@ class WorkflowTests(unittest.TestCase):
                     self.assertFalse(output.exists(), "失败不得发布空矩阵或部分矩阵")
 
     def test_fixed_cache_paths_exist(self):
-        for name in ["ci", "release", "security-scan"]:
+        for name in ["ci", "release", "security-scan", "hermes-e2e"]:
             source = (ROOT / f".github/workflows/{name}.yml").read_text()
             for path in re.findall(r"cache-dependency-path: ([^\n]+)", source):
                 paths = [path]
                 if "${{ matrix.module }}" in path:
-                    script = "scan-go-modules.py" if name == "security-scan" else "release-workspace.py"
-                    result = subprocess.run(["python3", "-B", str(ROOT / "scripts" / script)],
+                    script, flags = {
+                        "ci": ("verify-ancillary-go.py", ["--matrix"]),
+                        "security-scan": ("scan-go-modules.py", []),
+                        "release": ("release-workspace.py", []),
+                    }[name]
+                    result = subprocess.run(["python3", "-B", str(ROOT / "scripts" / script), *flags],
                                             cwd=ROOT, check=True, capture_output=True, text=True)
-                    paths = [path.replace("${{ matrix.module }}", module) for module in json.loads(result.stdout)]
+                    modules = json.loads(result.stdout)
+                    if name == "ci":
+                        modules = sorted({row["module"] for row in modules["include"]})
+                    paths = [path.replace("${{ matrix.module }}", module) for module in modules]
                 elif "${{ matrix.directory }}" in path:
                     block = source.split("  npm-audit:\n", 1)[1]
                     directories = json.loads(re.search(r"^        directory: (\[[^\n]+\])$", block, re.M).group(1))
@@ -103,6 +110,18 @@ class WorkflowTests(unittest.TestCase):
                 for expanded in paths:
                     matches = [match for match in ROOT.glob(expanded) if match.is_file()]
                     self.assertTrue(matches, f"{name}: 不存在的依赖缓存路径 {expanded}")
+
+    def test_missing_ancillary_cache_path_is_rejected(self):
+        original_glob = Path.glob
+
+        def missing_hermes(path, pattern):
+            if path == ROOT and pattern == "clients/hermes-manager/go.*":
+                return iter(())
+            return original_glob(path, pattern)
+
+        with patch.object(Path, "glob", missing_hermes):
+            with self.assertRaisesRegex(AssertionError, r"ci: .*clients/hermes-manager/go\.\*"):
+                self.test_fixed_cache_paths_exist()
 
     def test_dependabot_tracks_real_product_modules(self):
         source = (ROOT / ".github/dependabot.yml").read_text()
@@ -127,7 +146,12 @@ class WorkflowTests(unittest.TestCase):
         config = (web / "playwright.components.config.ts").read_text()
         self.assertIn("testDir: './component-e2e'", config)
         self.assertIn("webServer:", config)
-        for name, count in [("agent-detail-race.spec.ts", 4), ("agent-run-stream.spec.ts", 2)]:
+        self.assertIn("testIgnore: ['agent-detail-race.spec.ts']", config)
+        agent = (web / "playwright.agent.config.ts").read_text()
+        self.assertIn("'**/component-e2e/agent-detail-race.spec.ts'", agent)
+        self.assertIn("'**/e2e/agent-events.component.spec.ts'", agent)
+        self.assertIn("retries: 0", agent)
+        for name, count in [("agent-detail-race.spec.ts", 6), ("agent-run-stream.spec.ts", 2)]:
             self.assertFalse((web / "e2e" / name).exists(), name)
             source = (web / "component-e2e" / name).read_text()
             self.assertEqual(len(re.findall(r"^test\(", source, re.M)), count, name)
@@ -136,6 +160,8 @@ class WorkflowTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         frontend = workflow.split("  micro-frontend:", 1)[1].split("  integration:", 1)[0]
         self.assertIn("npm run test:components", frontend)
+        agent_job = re.search(r"(?ms)^  agent-components:.*?(?=^  [\w-]+:|\Z)", workflow).group()
+        self.assertIn("npm run test:agent-components", agent_job)
 
     def test_full_stack_e2e_retains_real_trace_output(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()

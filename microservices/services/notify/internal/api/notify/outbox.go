@@ -2,33 +2,40 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/go-admin-kit/services/notify/internal/channel"
+	"github.com/go-admin-kit/services/notify/internal/model"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
 )
 
-// Outbox 把 email/sms 外发从 HTTP 请求路径上摘下来：有界队列 + 固定 worker
-// 池异步投递，接口在站内信落库后立即返回。
-//
-// 设计约束：
-//   - 有界：队列满时不阻塞请求、也不无声丢弃——记日志 + Dropped 计数（返回体
-//     的 dropped 字段），运维能看见背压。
-//   - 可等待：Shutdown 关队列并等 in-flight 投递做完（配合 main 的 graceful
-//     shutdown），进程退出不会把已受理的邮件吞掉。
-//   - 投递日志批量写：一个 job 的 1~2 条结果一次 INSERT。
+// Outbox 把 email/sms/voice 外发从请求路径摘下来，持久化到 notify_outbox_jobs 后
+// 由固定 worker 池异步抢单投递：
+//   - 持久化防丢：入队先批量落库，突发流量不丢任务，进程重启/崩溃自动恢复补发。
+//   - 精准重试：多渠道部分失败时，仅对失败渠道做指数退避重试，避免成功渠道重复发。
+//   - 多副本安全：PG 下采用 FOR UPDATE SKIP LOCKED + 悲观续租防双发。
+//   - 优雅停机：Shutdown 拒收新任务、排空已到期任务并等待 in-flight 投递完成。
 type Outbox struct {
-	store      *store.Store
-	dispatcher *channel.Dispatcher
-	jobs       chan outboxJob
-	wg         sync.WaitGroup
-	timeout    time.Duration
+	store        *store.Store
+	dispatcher   *channel.Dispatcher
+	jobs         chan outboxJob // 仅无 store 的纯内存单测兜底
+	wake         chan struct{}
+	draining     chan struct{}
+	done         chan struct{}
+	wg           sync.WaitGroup
+	timeout      time.Duration
+	pollInterval time.Duration
+	lease        time.Duration
+	maxAttempts  int
 
 	closeOnce sync.Once
-	closed    atomic.Bool
+	queueMu   sync.RWMutex // serialize close against the entire check-and-persist/send
+	closed    bool         // guarded by queueMu
 
 	enqueued atomic.Uint64
 	dropped  atomic.Uint64
@@ -48,21 +55,35 @@ type outboxJob struct {
 	payload   channel.Payload
 }
 
-// OutboxOptions 控制并发与队列容量；零值走缺省（4 workers / 1024 队列）。
+// OutboxOptions 控制并发、轮询与重试；零值走缺省。
 type OutboxOptions struct {
-	Workers   int
-	QueueSize int
-	// Timeout 单个 job 的投递超时（SMTP/短信外呼）。
-	Timeout time.Duration
+	Workers      int
+	QueueSize    int // 保留字段向后兼容（持久化模式下不再受内存队列上限丢弃）
+	Timeout      time.Duration
+	PollInterval time.Duration
+	Lease        time.Duration
+	MaxAttempts  int
 }
 
 const (
-	defaultOutboxWorkers = 4
-	defaultOutboxQueue   = 1024
-	defaultOutboxTimeout = 20 * time.Second
+	defaultOutboxWorkers      = 4
+	defaultOutboxTimeout      = 20 * time.Second
+	defaultOutboxPollInterval = 10 * time.Second
+	defaultOutboxMaxAttempts  = 5
 )
 
-// NewOutbox 启动 worker 池。dispatcher 为 nil 时返回 nil（外发关闭）。
+func filterExternalChannels(chs []string) []string {
+	out := make([]string, 0, 3)
+	for _, c := range chs {
+		switch strings.ToLower(strings.TrimSpace(c)) {
+		case "email", "sms", "voice":
+			out = append(out, strings.ToLower(strings.TrimSpace(c)))
+		}
+	}
+	return out
+}
+
+// NewOutbox 启动持久化外发 worker 池。store 或 dispatcher 为 nil 时返回 nil（外发关闭）。
 func NewOutbox(st *store.Store, disp *channel.Dispatcher, opts OutboxOptions) *Outbox {
 	if st == nil || disp == nil {
 		return nil
@@ -71,49 +92,162 @@ func NewOutbox(st *store.Store, disp *channel.Dispatcher, opts OutboxOptions) *O
 	if workers <= 0 {
 		workers = defaultOutboxWorkers
 	}
-	queue := opts.QueueSize
-	if queue <= 0 {
-		queue = defaultOutboxQueue
-	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = defaultOutboxTimeout
 	}
-	o := &Outbox{
-		store:      st,
-		dispatcher: disp,
-		jobs:       make(chan outboxJob, queue),
-		timeout:    timeout,
+	pollInterval := opts.PollInterval
+	if pollInterval <= 0 {
+		pollInterval = defaultOutboxPollInterval
 	}
-	o.wg.Add(workers)
+	lease := opts.Lease
+	if lease <= 0 {
+		lease = timeout * 3
+		if lease < time.Minute {
+			lease = time.Minute
+		}
+	}
+	maxAttempts := opts.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultOutboxMaxAttempts
+	}
+
+	o := &Outbox{
+		store:        st,
+		dispatcher:   disp,
+		wake:         make(chan struct{}, 1),
+		draining:     make(chan struct{}),
+		timeout:      timeout,
+		pollInterval: pollInterval,
+		lease:        lease,
+		maxAttempts:  maxAttempts,
+	}
+	o.wg.Add(workers + 1)
 	for i := 0; i < workers; i++ {
 		go o.worker()
 	}
-	log.Printf("notify outbox: %d workers, queue %d, timeout %s", workers, queue, timeout)
+	go o.poller()
+	log.Printf("notify durable outbox: %d workers, poll %s, timeout %s, max_attempts %d",
+		workers, pollInterval, timeout, maxAttempts)
 	return o
 }
 
-// Enqueue 投递入队；返回 false 表示队列满（已记日志与 dropped 计数）或已关闭。
-func (o *Outbox) Enqueue(job outboxJob) bool {
-	if o == nil || o.closed.Load() {
-		return false
-	}
-	if !channel.Has(job.channels, "email") && !channel.Has(job.channels, "sms") && !channel.Has(job.channels, "voice") {
-		return false
+func (o *Outbox) signalWake() {
+	if o == nil || o.wake == nil {
+		return
 	}
 	select {
-	case o.jobs <- job:
-		o.enqueued.Add(1)
-		return true
+	case o.wake <- struct{}{}:
 	default:
-		n := o.dropped.Add(1)
-		log.Printf("notify outbox: queue full, dropped delivery (user=%d ref=%s/%s channels=%v, dropped_total=%d)",
-			job.userID, job.refType, job.refID, job.channels, n)
-		return false
 	}
 }
 
-// Dropped 返回累计被丢弃的投递数（队列满）。
+func (o *Outbox) toModel(job outboxJob, extChs []string, now time.Time) (model.OutboxJob, error) {
+	raw, err := json.Marshal(job.payload)
+	if err != nil {
+		return model.OutboxJob{}, err
+	}
+	maxAttempts := o.maxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultOutboxMaxAttempts
+	}
+	return model.OutboxJob{
+		TenantID:     job.tenantID,
+		UserID:       job.userID,
+		MessageID:    job.messageID,
+		TemplateCode: job.code,
+		RefType:      job.refType,
+		RefID:        job.refID,
+		Channels:     strings.Join(extChs, ","),
+		ContactEmail: job.contact.Email,
+		ContactPhone: job.contact.Phone,
+		PayloadJSON:  string(raw),
+		Status:       "pending",
+		Attempts:     0,
+		MaxAttempts:  maxAttempts,
+		NextAt:       now,
+	}, nil
+}
+
+// Enqueue 单条投递入队；持久化模式先落 notify_outbox_jobs，返回 false 表示已关闭或持久化失败。
+func (o *Outbox) Enqueue(job outboxJob) bool {
+	q, _ := o.EnqueueBatch([]outboxJob{job})
+	return q == 1
+}
+
+// EnqueueBatch 批量持久化外发任务，返回 (queued, dropped)。
+func (o *Outbox) EnqueueBatch(jobs []outboxJob) (queued int, dropped int) {
+	if len(jobs) == 0 {
+		return 0, 0
+	}
+	valid := make([]outboxJob, 0, len(jobs))
+	extList := make([][]string, 0, len(jobs))
+	for _, j := range jobs {
+		ext := filterExternalChannels(j.channels)
+		if len(ext) == 0 {
+			continue
+		}
+		valid = append(valid, j)
+		extList = append(extList, ext)
+	}
+	if len(valid) == 0 {
+		return 0, 0
+	}
+	if o == nil {
+		return 0, len(valid)
+	}
+
+	o.queueMu.RLock()
+	defer o.queueMu.RUnlock()
+	if o.closed {
+		return 0, len(valid)
+	}
+
+	// 持久化模式（生产路径）
+	if o.store != nil {
+		now := time.Now()
+		rows := make([]model.OutboxJob, 0, len(valid))
+		for i, j := range valid {
+			row, err := o.toModel(j, extList[i], now)
+			if err != nil {
+				log.Printf("notify outbox: marshal payload failed (user=%d): %v", j.userID, err)
+				dropped++
+				o.dropped.Add(1)
+				continue
+			}
+			rows = append(rows, row)
+		}
+		if len(rows) == 0 {
+			return 0, dropped
+		}
+		if err := o.store.CreateOutboxJobs(context.Background(), rows); err != nil {
+			n := o.dropped.Add(uint64(len(rows)))
+			log.Printf("notify outbox: persist batch (%d) failed (dropped_total=%d): %v", len(rows), n, err)
+			return 0, dropped + len(rows)
+		}
+		o.enqueued.Add(uint64(len(rows)))
+		o.signalWake()
+		return len(rows), dropped
+	}
+
+	// 仅内存 channel 兜底（供不挂 DB 的并发单测使用）
+	if o.jobs == nil {
+		return 0, len(valid)
+	}
+	for _, j := range valid {
+		select {
+		case o.jobs <- j:
+			o.enqueued.Add(1)
+			queued++
+		default:
+			o.dropped.Add(1)
+			dropped++
+		}
+	}
+	return queued, dropped
+}
+
+// Dropped 返回累计因持久化失败或队列满被丢弃的投递数。
 func (o *Outbox) Dropped() uint64 {
 	if o == nil {
 		return 0
@@ -121,45 +255,128 @@ func (o *Outbox) Dropped() uint64 {
 	return o.dropped.Load()
 }
 
-func (o *Outbox) worker() {
-	defer o.wg.Done()
-	for job := range o.jobs {
-		o.deliver(job)
+func (o *Outbox) claimOne() (model.OutboxJob, bool) {
+	rows, err := o.store.ClaimOutboxJobs(1, o.lease)
+	if err != nil {
+		log.Printf("notify outbox: claim error: %v", err)
+		return model.OutboxJob{}, false
+	}
+	if len(rows) == 0 {
+		return model.OutboxJob{}, false
+	}
+	return rows[0], true
+}
+
+func (o *Outbox) drainDue() {
+	for {
+		row, ok := o.claimOne()
+		if !ok {
+			return
+		}
+		o.signalWake() // 通知其余空闲 worker 并行抢单
+		o.deliverPersisted(row)
 	}
 }
 
-func (o *Outbox) deliver(job outboxJob) {
-	// 不挂在请求 context 上：请求早已返回，投递用独立超时。
+// poller 由单协程周期性唤醒 1 个空闲 worker 扫描到期/重试任务，避免 N 个 worker
+// 同步空轮询竞争 DB 连接与行锁；真正有任务时再由 drainDue 逐级唤醒其余 worker。
+func (o *Outbox) poller() {
+	defer o.wg.Done()
+	ticker := time.NewTicker(o.pollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			o.signalWake()
+		case <-o.draining:
+			return
+		}
+	}
+}
+
+func (o *Outbox) worker() {
+	defer o.wg.Done()
+	for {
+		select {
+		case <-o.wake:
+			o.drainDue()
+		case <-o.draining:
+			o.drainDue()
+			return
+		}
+	}
+}
+
+func (o *Outbox) deliverPersisted(row model.OutboxJob) {
+	var payload channel.Payload
+	if err := json.Unmarshal([]byte(row.PayloadJSON), &payload); err != nil {
+		maxA := row.MaxAttempts
+		if maxA <= 0 {
+			maxA = o.maxAttempts
+		}
+		_ = o.store.RetryOutboxJob(row.ID, maxA, maxA, nil, "invalid payload json: "+err.Error())
+		return
+	}
+	channels := channel.ParseChannels(row.Channels)
+	contact := channel.Contact{Email: row.ContactEmail, Phone: row.ContactPhone}
+
 	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 	defer cancel()
-	results := o.dispatcher.DeliverExternal(ctx, job.channels, job.contact, job.payload)
-	if len(results) == 0 {
+	results := o.dispatcher.DeliverExternal(ctx, channels, contact, payload)
+	if len(results) > 0 {
+		o.store.SaveDeliveryLogs(row.TenantID, row.UserID, row.MessageID,
+			row.TemplateCode, row.RefType, row.RefID, results)
+	}
+
+	var failedChs []string
+	var errMsgs []string
+	for _, r := range results {
+		if r.Status == "failed" {
+			failedChs = append(failedChs, r.Channel)
+			detail := r.Detail
+			if detail == "" {
+				detail = "delivery failed"
+			}
+			errMsgs = append(errMsgs, r.Channel+": "+detail)
+		}
+	}
+	if len(failedChs) > 0 {
+		if err := o.store.RetryOutboxJob(row.ID, row.Attempts+1, row.MaxAttempts, failedChs, strings.Join(errMsgs, "; ")); err != nil {
+			log.Printf("notify outbox: retry update failed (id=%d): %v", row.ID, err)
+		}
 		return
 	}
 	o.sent.Add(1)
-	o.store.SaveDeliveryLogs(job.tenantID, job.userID, job.messageID,
-		job.code, job.refType, job.refID, results)
+	if err := o.store.FinishOutboxJob(row.ID); err != nil {
+		log.Printf("notify outbox: finish delete failed (id=%d): %v", row.ID, err)
+	}
 }
 
-// Shutdown 停止收新任务并等 in-flight 投递完成（或 ctx 超时）。
+// Shutdown 停止收新任务，排空当前到期任务并等 in-flight 投递完成（或 ctx 超时）。
 func (o *Outbox) Shutdown(ctx context.Context) error {
 	if o == nil {
 		return nil
 	}
 	o.closeOnce.Do(func() {
-		o.closed.Store(true)
-		close(o.jobs)
+		o.queueMu.Lock()
+		o.closed = true
+		if o.store == nil && o.jobs != nil {
+			close(o.jobs)
+		}
+		if o.draining != nil {
+			close(o.draining)
+		}
+		o.done = make(chan struct{})
+		o.queueMu.Unlock()
+		go func() {
+			o.wg.Wait()
+			close(o.done)
+		}()
 	})
-	done := make(chan struct{})
-	go func() {
-		o.wg.Wait()
-		close(done)
-	}()
 	select {
-	case <-done:
+	case <-o.done:
 		return nil
 	case <-ctx.Done():
-		log.Printf("notify outbox: shutdown timeout, %d queued deliveries not flushed", len(o.jobs))
 		return ctx.Err()
 	}
 }

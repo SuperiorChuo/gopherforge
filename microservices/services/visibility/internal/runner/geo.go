@@ -31,7 +31,13 @@ func (r *Runner) SubmitGeoRun(tenantID, userID uint64, mode, engine, note string
 		return nil, false, err
 	}
 	if existing != nil {
-		return existing, true, nil
+		recovered, recErr := r.recoverStaleGeoRunLocked(tenantID, existing)
+		if recErr != nil {
+			return nil, false, recErr
+		}
+		if !recovered {
+			return existing, true, nil
+		}
 	}
 
 	prompts, err := r.store.ListActiveGeoPrompts(tenantID)

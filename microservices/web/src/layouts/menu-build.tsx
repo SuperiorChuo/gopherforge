@@ -3,7 +3,7 @@ import { UserOutlined } from '@ant-design/icons'
 import type { MenuItem as ApiMenuItem } from '@/types'
 import { ROUTE_PERMISSIONS } from '@/router/route-permissions'
 import type { PaletteItem } from '@/components/common/CommandPalette'
-import type { TicketMineCounts } from '@/components/ticket/TicketMineBadge'
+import type { TicketMineCounts } from '@/components/ticket/ticketMeta'
 import i18n from '@/i18n/init'
 import { type MenuDef, iconOf } from './menu-defs'
 

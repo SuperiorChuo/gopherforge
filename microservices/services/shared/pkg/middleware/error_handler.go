@@ -29,7 +29,7 @@ func ErrorHandler() gin.HandlerFunc {
 			return
 		}
 
-		if c.Writer.Status() == http.StatusNotFound {
+		if c.Writer.Status() == http.StatusNotFound && !c.Writer.Written() {
 			response.NotFound(c, "resource not found")
 			c.Abort()
 			return

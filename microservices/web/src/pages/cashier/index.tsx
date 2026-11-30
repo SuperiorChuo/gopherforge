@@ -28,23 +28,39 @@ export default function CashierPage() {
   const [notFound, setNotFound] = useState(false)
   const [channel, setChannel] = useState<string>()
   const [paying, setPaying] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = useCallback(async () => {
     try {
       const data = await payApi.cashierGet(token)
       setInfo(data)
-      if (!channel && data.channels.length > 0) setChannel(data.channel_code || data.channels[0].code)
+      setNow(Date.now())
+      if (data.channels.length > 0) {
+        setChannel((prev) => prev ?? (data.channel_code || data.channels[0].code))
+      }
       return data
     } catch {
       setNotFound(true)
       return null
     }
-  }, [token, channel])
+  }, [token])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
   }, [load])
+
+  useEffect(() => {
+    if (!info || info.status === 'paid' || info.status === 'closed') return
+    const timer = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [info])
 
   // 支付中轮询结果（3s；终态即停）
   useEffect(() => {
@@ -117,7 +133,7 @@ export default function CashierPage() {
     )
   }
 
-  const expired = new Date(info.expire_at).getTime() < Date.now()
+  const expired = new Date(info.expire_at).getTime() < now
 
   return (
     <CashierShell>

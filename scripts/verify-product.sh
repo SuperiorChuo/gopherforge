@@ -8,7 +8,7 @@ TARGET="${1:-all}"
 run_go() {
   local path="$1"
   echo "== ${path}: build / vet / test -race =="
-  (cd "$ROOT/$path" && go build ./... && go vet ./... && go test -race -count=1 ./...)
+  (cd "$ROOT/$path" && go build ./... && go vet ./... && python3 -B "$ROOT/scripts/verify-go-tests.py" ./...)
 }
 
 release_tools() {
@@ -27,10 +27,92 @@ all_go() {
   while IFS= read -r module; do
     (export GOWORK="$ROOT/microservices/go.work"; run_go "microservices/$module")
   done <<< "$modules"
-  # 附属模块不在 workspace 中，显式关闭 workspace 防止误选父目录模块。
-  for module in freeswitch-cc/control-api clients/hermes-manager; do
-    (export GOWORK=off; run_go "$module")
+  # 与 CI 共用模块清单及精确 skip/无测试包策略。
+  ancillary_go
+}
+
+ancillary_go() {
+  python3 -B "$ROOT/scripts/verify-ancillary-go.py"
+}
+
+integration() {
+  local variable
+  local output=()
+  for variable in NATS_TEST_URL NOTIFY_TEST_POSTGRES_DSN TICKET_TEST_POSTGRES_DSN VISIBILITY_TEST_POSTGRES_DSN; do
+    if [[ -z "${!variable:-}" ]]; then
+      echo "integration requires an isolated test dependency: $variable" >&2
+      return 2
+    fi
   done
+  if [[ -n "${GO_TEST_JSON_OUTPUT:-}" ]]; then
+    output=(--json-output "$GO_TEST_JSON_OUTPUT")
+  fi
+  (cd "$ROOT/microservices/services" && GOWORK=off python3 -B "$ROOT/scripts/verify-go-tests.py" --strict ${output[@]+"${output[@]}"} \
+    --require-test github.com/go-admin-kit/services/shared/pkg/natsx::TestConsumerProcessesMessage \
+    --require-test github.com/go-admin-kit/services/shared/pkg/natsx::TestConsumerDLQ \
+    --require-test github.com/go-admin-kit/services/shared/pkg/natsx::TestConsumerShortAckWaitHasLiveContext \
+    --require-test github.com/go-admin-kit/services/shared/pkg/natsx::TestConsumerCleanupCancelsProcessing \
+    --require-test github.com/go-admin-kit/services/shared/pkg/natsx::TestConsumerDLQFailureDoesNotAcknowledgeSource \
+    --require-test github.com/go-admin-kit/services/notify/internal/store/notify::TestPostgresConcurrentTemplateEditsAndAudit \
+    --require-test github.com/go-admin-kit/services/notify/internal/store/notify::TestPostgresUnicodeTemplateAndDeliveryDetail \
+    --require-test github.com/go-admin-kit/services/ticket/internal/store/ticket::TestPostgresConcurrentTicketMutations \
+    --require-test github.com/go-admin-kit/services/ticket/internal/store/ticket::TestPostgresNotificationClaimsAndFencing \
+    --require-test github.com/go-admin-kit/services/ticket/internal/store/ticket::TestPostgresNotificationFailureRollsBack \
+    --require-test github.com/go-admin-kit/services/visibility/internal/store/visibility::TestPostgresAuditCancellationRollsBack \
+    --require-test github.com/go-admin-kit/services/visibility/internal/store/visibility::TestPostgresBatchAtomicityAndAudit \
+    ./shared/pkg/natsx ./notify/internal/store/notify ./ticket/internal/store/ticket ./visibility/internal/store/visibility)
+}
+
+auth_api() {
+  local output=()
+  if [[ -n "${GO_TEST_JSON_OUTPUT:-}" ]]; then
+    output=(--json-output "$GO_TEST_JSON_OUTPUT")
+  fi
+  (cd "$ROOT/microservices/services" && GOWORK=off python3 -B "$ROOT/scripts/verify-go-tests.py" --strict ${output[@]+"${output[@]}"} \
+    --require-test github.com/go-admin-kit/services/auth/internal/api/auth::TestUserAPI_Register \
+    --require-test github.com/go-admin-kit/services/auth/internal/api/auth::TestUserAPI_Login \
+    ./auth/internal/api/auth)
+}
+
+object_storage() {
+  local variable
+  local output=()
+  if [[ "${BLACK8_OBJECT_STORAGE_SMOKE:-}" != "1" ]]; then
+    echo 'object-storage requires BLACK8_OBJECT_STORAGE_SMOKE=1 and an isolated test bucket' >&2
+    return 2
+  fi
+  for variable in BLACK8_OBJECT_STORAGE_ENDPOINT BLACK8_OBJECT_STORAGE_BUCKET BLACK8_OBJECT_STORAGE_ACCESS_KEY BLACK8_OBJECT_STORAGE_SECRET_KEY; do
+    if [[ -z "${!variable:-}" ]]; then
+      echo "object-storage requires an isolated test dependency: $variable" >&2
+      return 2
+    fi
+  done
+  if [[ -n "${GO_TEST_JSON_OUTPUT:-}" ]]; then
+    output=(--json-output "$GO_TEST_JSON_OUTPUT")
+  fi
+  (cd "$ROOT/microservices/services" && GOWORK=off python3 -B "$ROOT/scripts/verify-go-tests.py" --strict ${output[@]+"${output[@]}"} \
+    --require-test github.com/go-admin-kit/services/file/internal/pkg/upload::TestObjectStorageSmokeOpenReadsRealEndpoint \
+    ./file/internal/pkg/upload)
+}
+
+hermes_e2e() {
+  local output=()
+  if [[ "${GAK_HERMES_E2E:-}" != "1" ]]; then
+    echo 'hermes-e2e requires GAK_HERMES_E2E=1 (network access and an isolated real installation)' >&2
+    return 2
+  fi
+  if [[ "$(uname -s)" != Darwin ]]; then
+    echo 'hermes-e2e currently requires macOS with a pinned uv bootstrap' >&2
+    return 2
+  fi
+  if [[ -n "${GO_TEST_JSON_OUTPUT:-}" ]]; then
+    output=(--json-output "$GO_TEST_JSON_OUTPUT")
+  fi
+  (cd "$ROOT/clients/hermes-manager" && GOWORK=off python3 -B "$ROOT/scripts/verify-go-tests.py" --strict --timeout-minutes 60 ${output[@]+"${output[@]}"} \
+    --require-test github.com/go-admin-kit/clients/hermes-manager/internal/adapter::TestE2EInstallRealArtifact \
+    --require-test github.com/go-admin-kit/clients/hermes-manager/internal/adapter::TestE2EManagedProfileAcceptedByHermes \
+    --require-test github.com/go-admin-kit/clients/hermes-manager/internal/adapter::TestE2EModelTokenActuallyResolves \
+    ./internal/adapter)
 }
 
 security_go() {
@@ -43,6 +125,10 @@ security_go() {
 
 frontend() {
   (cd "$ROOT/microservices/web" && npm run lint:i18n && npm run lint && npm test && npm run build)
+}
+
+frontend_components() {
+  (cd "$ROOT/microservices/web" && npm run test:agent-components)
 }
 
 contract() {
@@ -71,16 +157,23 @@ case "$TARGET" in
   public-migrations) python3 -B "$ROOT/scripts/release-migrations.py" ;;
   public-hygiene) python3 -B "$ROOT/scripts/release-hygiene.py" ;;
   all-go) all_go ;;
+  ancillary-go) ancillary_go ;;
+  auth-api) auth_api ;;
+  object-storage) object_storage ;;
+  hermes-e2e) hermes_e2e ;;
+  hermes-lifecycle) python3 -B "$ROOT/scripts/verify-ancillary-go.py" --module clients/hermes-manager ;;
+  integration) integration ;;
   security-go) security_go ;;
   frontend) frontend ;;
+  frontend-components) frontend_components ;;
   contract) contract ;;
   compose) (cd "$ROOT/microservices" && npm run test:compose:config) ;;
-  all) bash "$ROOT/scripts/verify-checks.sh"; release_tools; all_go; frontend; contract ;;
+  all) bash "$ROOT/scripts/verify-checks.sh"; release_tools; all_go; auth_api; frontend; contract ;;
   -h|--help)
-    echo '用法: bash scripts/verify-product.sh [checks|release-tools|public-migrations|public-hygiene|all-go|security-go|frontend|contract|compose|all]'
+    echo '用法: bash scripts/verify-product.sh [checks|release-tools|public-migrations|public-hygiene|all-go|ancillary-go|auth-api|object-storage|hermes-e2e|hermes-lifecycle|integration|security-go|frontend|frontend-components|contract|compose|all]'
     echo 'all 不启动 Docker，也不替代远程部署与带数据升级验收。'
     exit 0
     ;;
   *) echo "未知产品验证目标: $TARGET" >&2; exit 2 ;;
 esac
-printf '✓ product %s 全绿\n' "$TARGET"
+printf '✓ product %s 执行完成\n' "$TARGET"

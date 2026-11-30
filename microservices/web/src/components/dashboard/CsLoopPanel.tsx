@@ -48,60 +48,63 @@ export default function CsLoopPanel() {
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    const tasks = [
-      getAgentQueue()
-        .then((r) => {
-          if (cancelled) return
-          setQueueSize(Number(r?.queue_size ?? r?.list?.length ?? 0))
-          setOnlineAgents(Array.isArray(r?.online_agents) ? r.online_agents.length : null)
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setQueueSize(null)
-            setOnlineAgents(null)
-          }
-        }),
-      getTicketStats()
-        .then((r) => {
-          if (!cancelled) setTicket(r)
-        })
-        .catch(() => {
-          if (!cancelled) setTicket(null)
-        }),
-      getCrmStats(30)
-        .then((r) => {
-          if (!cancelled) setFollowupsOverdue(Number(r?.stats?.followups_overdue ?? 0))
-        })
-        .catch(() => {
-          if (!cancelled) setFollowupsOverdue(null)
-        }),
-      getNotifyUnreadCount()
-        .then((r) => {
-          if (!cancelled) setInboxUnread(Number(r?.count ?? 0))
-        })
-        .catch(() => {
-          if (!cancelled) setInboxUnread(null)
-        }),
-      listLowRatings({ max_score: 3, days: 30, page: 1, page_size: 1 })
-        .then((r) => {
-          if (!cancelled) setLowRatings(Number(r?.total ?? 0))
-        })
-        .catch(() => {
-          if (!cancelled) setLowRatings(null)
-        }),
-      getImStats(30)
-        .then((r) => {
-          if (cancelled) return
-          const avg = r?.stats?.avg_rating
-          setAvgRating(typeof avg === 'number' ? avg : null)
-        })
-        .catch(() => {
-          if (!cancelled) setAvgRating(null)
-        }),
-    ]
-    Promise.allSettled(tasks).finally(() => {
-      if (!cancelled) setLoading(false)
+    void Promise.resolve().then(() => {
+      if (cancelled) return
+      setLoading(true)
+      const tasks = [
+        getAgentQueue()
+          .then((r) => {
+            if (cancelled) return
+            setQueueSize(Number(r?.queue_size ?? r?.list?.length ?? 0))
+            setOnlineAgents(Array.isArray(r?.online_agents) ? r.online_agents.length : null)
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setQueueSize(null)
+              setOnlineAgents(null)
+            }
+          }),
+        getTicketStats()
+          .then((r) => {
+            if (!cancelled) setTicket(r)
+          })
+          .catch(() => {
+            if (!cancelled) setTicket(null)
+          }),
+        getCrmStats(30)
+          .then((r) => {
+            if (!cancelled) setFollowupsOverdue(Number(r?.stats?.followups_overdue ?? 0))
+          })
+          .catch(() => {
+            if (!cancelled) setFollowupsOverdue(null)
+          }),
+        getNotifyUnreadCount()
+          .then((r) => {
+            if (!cancelled) setInboxUnread(Number(r?.count ?? 0))
+          })
+          .catch(() => {
+            if (!cancelled) setInboxUnread(null)
+          }),
+        listLowRatings({ max_score: 3, days: 30, page: 1, page_size: 1 })
+          .then((r) => {
+            if (!cancelled) setLowRatings(Number(r?.total ?? 0))
+          })
+          .catch(() => {
+            if (!cancelled) setLowRatings(null)
+          }),
+        getImStats(30)
+          .then((r) => {
+            if (cancelled) return
+            const avg = r?.stats?.avg_rating
+            setAvgRating(typeof avg === 'number' ? avg : null)
+          })
+          .catch(() => {
+            if (!cancelled) setAvgRating(null)
+          }),
+      ]
+      Promise.allSettled(tasks).finally(() => {
+        if (!cancelled) setLoading(false)
+      })
     })
     return () => {
       cancelled = true

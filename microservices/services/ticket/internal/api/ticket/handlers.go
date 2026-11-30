@@ -2,14 +2,12 @@ package api
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-admin-kit/services/ticket/internal/model"
 	"github.com/go-admin-kit/services/ticket/internal/store/ticket"
 	"gorm.io/gorm"
 )
@@ -118,7 +116,6 @@ func (s *Server) CreateTicket(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.pushAssigned(tk, u.UserID)
 	ok(c, tk)
 }
 
@@ -245,31 +242,7 @@ func (s *Server) Assign(c *gin.Context) {
 		notFoundOr(c, err, "工单不存在")
 		return
 	}
-	s.pushAssigned(tk, u.UserID)
 	ok(c, tk)
-}
-
-// pushAssigned 给被指派人写站内信（自指派跳过；失败只打日志）。
-func (s *Server) pushAssigned(tk *model.Ticket, byUserID uint64) {
-	if s.Store == nil || tk == nil || tk.AssigneeUserID == 0 {
-		return
-	}
-	if tk.AssigneeUserID == byUserID {
-		return
-	}
-	ticketID := tk.ID
-	tenantID := tk.TenantID
-	uid := tk.AssigneeUserID
-	ticketNo := tk.TicketNo
-	title := tk.Title
-	if err := s.Store.EnqueueNotification(tenantID, uid, "ticket.assigned", "ticket",
-		strconv.FormatUint(ticketID, 10), map[string]string{
-			"ticket_id": strconv.FormatUint(ticketID, 10),
-			"ticket_no": ticketNo,
-			"title":     title,
-		}); err != nil {
-		log.Printf("ticket assigned-notify enqueue id=%d user=%d: %v", ticketID, uid, err)
-	}
 }
 
 type commentReq struct {
@@ -295,38 +268,7 @@ func (s *Server) AddComment(c *gin.Context) {
 		notFoundOr(c, err, "工单不存在")
 		return
 	}
-	if tk, err := s.Store.GetTicket(id, u.TenantID); err == nil {
-		s.pushComment(tk, u.UserID, ev.ID, req.Content)
-	}
 	ok(c, ev)
-}
-
-// pushComment 评论推给当前处理人（评论人自己跳过）。
-func (s *Server) pushComment(tk *model.Ticket, byUserID, eventID uint64, content string) {
-	if s.Store == nil || tk == nil || tk.AssigneeUserID == 0 {
-		return
-	}
-	if tk.AssigneeUserID == byUserID {
-		return
-	}
-	snippet := strings.TrimSpace(content)
-	if len([]rune(snippet)) > 80 {
-		snippet = string([]rune(snippet)[:80]) + "…"
-	}
-	ticketID := tk.ID
-	tenantID := tk.TenantID
-	uid := tk.AssigneeUserID
-	ticketNo := tk.TicketNo
-	title := tk.Title
-	if err := s.Store.EnqueueNotification(tenantID, uid, "ticket.comment", "ticket_comment",
-		strconv.FormatUint(eventID, 10), map[string]string{
-			"ticket_id": strconv.FormatUint(ticketID, 10),
-			"ticket_no": ticketNo,
-			"title":     title,
-			"snippet":   snippet,
-		}); err != nil {
-		log.Printf("ticket comment-notify enqueue id=%d user=%d: %v", ticketID, uid, err)
-	}
 }
 
 func (s *Server) ListEvents(c *gin.Context) {

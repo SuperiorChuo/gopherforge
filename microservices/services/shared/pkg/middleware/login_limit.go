@@ -10,7 +10,6 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
 	"github.com/go-admin-kit/services/shared/pkg/response"
-	sharedruntimeconfig "github.com/go-admin-kit/services/shared/pkg/runtimeconfig"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -49,20 +48,6 @@ type LoginLimitConfig struct {
 	IPShieldWindow       time.Duration
 	IPShieldMaxFailures  int
 	IPShieldBlockMinutes time.Duration
-}
-
-func LoginLimitConfigFromPolicy(policy sharedruntimeconfig.SecurityPolicy) LoginLimitConfig {
-	window := time.Duration(policy.LoginLimitWindowMinutes) * time.Minute
-	lockDuration := time.Duration(policy.LoginLimitLockMinutes) * time.Minute
-	return LoginLimitConfig{
-		Window:               window,
-		MaxFailures:          policy.LoginLimitMaxFailures,
-		LockDuration:         lockDuration,
-		KeyPrefix:            "login_limit",
-		IPShieldWindow:       time.Duration(policy.LoginIPShieldWindowMinutes) * time.Minute,
-		IPShieldMaxFailures:  policy.LoginIPShieldMaxFailures,
-		IPShieldBlockMinutes: time.Duration(policy.LoginIPShieldBlockMinutes) * time.Minute,
-	}
 }
 
 func LoginIdentifier(username, ip string) string {
@@ -204,9 +189,8 @@ func RecordIPFailureContext(ctx context.Context, ip string, cfg IPFailureConfig)
 	if err != nil {
 		return
 	}
-	if count == 1 {
-		_ = client.Expire(ctx, countKey, cfg.Window).Err()
-	}
+	// Repair a missing TTL without extending the existing IP failure window.
+	_ = client.ExpireNX(ctx, countKey, cfg.Window).Err()
 	if count >= cfg.MaxFailures {
 		_ = client.Set(ctx, cfg.KeyPrefix+":block:"+ip, "1", cfg.BlockMinutes).Err()
 	}
@@ -265,8 +249,13 @@ func (l *LoginLimiter) ClearContext(ctx context.Context, identifier string, conf
 }
 
 func (l *LoginLimiter) redisClient() LoginLimitRedisClient {
-	if l != nil && l.client != nil {
+	if l != nil && !redisClientIsNil(l.client) {
 		return l.client
 	}
-	return redisstore.Client
+	// Check the concrete pointer before converting it to an interface.
+	client := redisstore.Client
+	if client == nil {
+		return nil
+	}
+	return client
 }

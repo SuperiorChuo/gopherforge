@@ -27,7 +27,9 @@ groups:
   - name: redis
     rules:
       # redis_exporter v1.71.0: INFO used_memory / maxmemory → 以下 bytes 指标。
-      # maxmemory=0 表示无上限；容量预警使用 used_memory，非 RSS。
+      # 先过滤无上限（maxmemory=0）；缺少任一系列时不产生容量告警。
+      # 默认按全部目标标签匹配，不跨实例求和。used_memory 不是 RSS，也不扣除
+      # AOF/复制等不计入驱逐判断的缓冲区，因此这是保守容量预警，不是 OOM 判定。
       - alert: RedisMemoryHigh
         expr: >
           (redis_memory_used_bytes{job="redis"} /
@@ -38,7 +40,10 @@ groups:
           summary: "Redis 内存接近上限：{{ $labels.instance }}"
           description: "used_memory/maxmemory 持续 5 分钟超过 85%；检查缓存 TTL、索引清理与容量，保留 noeviction 安全语义。"
 
-      # 首次 OOM 前系列可能缺失；只按健康实例补零，不跨实例聚合。
+      # INFO errorstat_OOM → redis_errors_total{err="OOM"}（counter）。
+      # 首次 OOM 前该系列可能缺失：按健康实例补零，使第一次 0→1 也可被 increase 捕获。
+      # 只移除 err，保留 instance/job/cluster 等目标标签；不使用无标签 vector(0)。
+      # Redis 掉线时不补零，以免恢复后的历史计数被误认作新增 OOM。
       - record: instance:redis_oom_errors_total:sum
         expr: >
           (sum without (err) (redis_errors_total{job="redis", err="OOM"})
@@ -55,7 +60,8 @@ groups:
           summary: "Redis OOM 命令拒绝：{{ $labels.instance }}"
           description: "最近 5 分钟检测到新增 OOM 错误，持续 1 分钟；noeviction 达到内存上限会拒绝需要分配内存的命令，检查容量与业务错误。"
 
-      # exporter 抓取失败由 ServiceDown 覆盖；redis_up 表示 Redis 采集是否成功。
+      # up=1 只说明 exporter 可抓取；redis_up 才说明 Redis 采集成功。
+      # 抓取成功却没有 redis_up 也不能视为健康；exporter 抓取失败仍由 ServiceDown 覆盖。
       - alert: RedisDown
         expr: >
           (redis_up{job="redis"} == 0)

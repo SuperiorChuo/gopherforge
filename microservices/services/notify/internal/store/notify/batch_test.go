@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -77,10 +78,17 @@ func newCountingStore(t *testing.T, n int) (*Store, *sqlCounter) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	st, err := NewWithDB(db, "inbox")
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
+	st.identityResolver = nil
 	// identity /internal/users/contacts mock：tenant 1 有 users 1..n，tenant 2 有 9001。
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -251,8 +259,8 @@ func TestSendBatchDeduplicatesWithinRequest(t *testing.T) {
 	}
 }
 
-// 无 users 表时沿用软读放行（与 userInTenant 降级口径一致）。
-func TestSendBatchSoftPassWithoutUsersTable(t *testing.T) {
+// 没有 identity owner 时不再软读放行未知收件人。
+func TestSendBatchFailsClosedWithoutIdentity(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -261,12 +269,15 @@ func TestSendBatchSoftPassWithoutUsersTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
-	res, err := st.SendBatch(context.Background(), BatchSendInput{TenantID: 1, UserIDs: []uint64{7, 8}, Title: "t"})
+	sqlDB, err := db.DB()
 	if err != nil {
-		t.Fatalf("SendBatch: %v", err)
+		t.Fatal(err)
 	}
-	if res.Created != 2 || res.Rejected != 0 {
-		t.Fatalf("created=%d rejected=%d, want 2/0", res.Created, res.Rejected)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	st.identityResolver = nil
+	res, err := st.SendBatch(context.Background(), BatchSendInput{TenantID: 1, UserIDs: []uint64{7, 8}, Title: "t"})
+	if !errors.Is(err, ErrIdentityUnavailable) || res != nil {
+		t.Fatalf("unverified recipients accepted: %+v %v", res, err)
 	}
 }
 

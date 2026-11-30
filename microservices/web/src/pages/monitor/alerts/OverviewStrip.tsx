@@ -57,6 +57,7 @@ export default function OverviewStrip({ summary, loading, failed, onRefresh }: O
         <div data-tone="danger"><span>{t('告警中')}</span><strong>{summary?.firing ?? '--'}</strong></div>
         <div data-tone="warning"><span>{t('等待确认')}</span><strong>{summary?.pending ?? '--'}</strong></div>
         <div data-tone="error"><span>{t('采集异常')}</span><strong>{summary?.error ?? '--'}</strong></div>
+        <div data-tone="warning"><span>{t('样本不足')}</span><strong>{summary ? summary.no_data ?? 0 : '--'}</strong></div>
       </div>
     </div>
   )

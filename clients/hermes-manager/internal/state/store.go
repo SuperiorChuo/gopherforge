@@ -46,6 +46,11 @@ type Config struct {
 	UpdateInProgressArtifactID     uint64 `json:"update_in_progress_artifact_id,omitempty"`
 	UpdateInProgressPolicyRevision uint64 `json:"update_in_progress_policy_revision,omitempty"`
 	UpdateInProgressVersion        string `json:"update_in_progress_version,omitempty"`
+	// 回滚意图先于配置/指针恢复落盘；重启后不能把已失败的升级当成新尝试。
+	// PreviousVersion 独立保存，避免失败状态中的 HermesVersion 覆盖恢复目标。
+	UpdatePreviousVersion   string `json:"update_previous_version,omitempty"`
+	UpdateRollbackRequired  bool   `json:"update_rollback_required,omitempty"`
+	UpdateRollbackErrorCode string `json:"update_rollback_error_code,omitempty"`
 	// ModelTokenExpiresAt 是当前写入受管 .env 的模型 token 到期时间（不存明文
 	// token 本身，明文只在 .env 里）。用来决定何时换发：服务端换发即吊销旧
 	// token，而本地 Hermes 只在启动时读 .env，所以不能每轮同步都换——那会把
@@ -55,9 +60,9 @@ type Config struct {
 	// key 只存 manager.json（0600）与 profile .env，控制面只见指纹。长期密钥，
 	// 不随 desired-state 轮转。APIServerFingerprint 是 sha256(key)[:16] 的 hex，
 	// 随心跳上报。LastPushedRunID 是最近一次成功下发的任务 run（幂等去重）。
-	APIServerKey          string `json:"api_server_key,omitempty"`
-	APIServerFingerprint  string `json:"api_server_fingerprint,omitempty"`
-	LastPushedRunID       uint64 `json:"last_pushed_run_id,omitempty"`
+	APIServerKey         string `json:"api_server_key,omitempty"`
+	APIServerFingerprint string `json:"api_server_fingerprint,omitempty"`
+	LastPushedRunID      uint64 `json:"last_pushed_run_id,omitempty"`
 	// KanbanReportedRunID 是最近一次经 kanban 通道完成并回传的控制面 run（幂等）。
 	// KanbanConfigDigest 是运行中 gateway 所持 company_cluster config 摘要；
 	// 与 ConfigDigest 不一致 = 需重启 gateway 才能加载 kanban 工具。
@@ -72,7 +77,7 @@ type Config struct {
 	// CronLastRuns 是 cron 任务最近一次触发的分钟槽（jobID → unix/60，M5）。
 	// 用于本分钟内幂等：同一分钟不重复推同一任务；重启后从落盘恢复。
 	CronLastRuns map[string]int64 `json:"cron_last_runs,omitempty"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	UpdatedAt    time.Time        `json:"updated_at"`
 }
 
 type Store struct {

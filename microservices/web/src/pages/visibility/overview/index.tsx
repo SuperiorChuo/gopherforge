@@ -27,20 +27,23 @@ export default function VisibilityOverviewPage() {
   useEffect(() => {
     // 快速切换 7/30/90 天时旧响应不得覆盖新数据
     let cancelled = false
-    setLoading(true)
-    Promise.all([getVisibilityOverview(days), getGeoLeaderboard()])
-      .then(([res, lb]) => {
-        if (cancelled) return
-        setStats(res.stats)
-        setBoard(lb)
-        setDemoMode(Boolean(res.demo_mode))
-      })
-      .catch(() => {
-        if (!cancelled) message.error(t('加载可见度概览失败'))
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+    void Promise.resolve().then(() => {
+      if (cancelled) return
+      setLoading(true)
+      Promise.all([getVisibilityOverview(days), getGeoLeaderboard()])
+        .then(([res, lb]) => {
+          if (cancelled) return
+          setStats(res.stats)
+          setBoard(lb)
+          setDemoMode(Boolean(res.demo_mode))
+        })
+        .catch(() => {
+          if (!cancelled) message.error(t('加载可见度概览失败'))
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
+    })
     return () => {
       cancelled = true
     }

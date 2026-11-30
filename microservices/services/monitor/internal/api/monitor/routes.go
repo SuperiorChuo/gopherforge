@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	monitordao "github.com/go-admin-kit/services/monitor/internal/dao/monitor"
+	"github.com/go-admin-kit/services/monitor/internal/gateway"
 	"github.com/go-admin-kit/services/monitor/internal/middleware"
 	monitorsvc "github.com/go-admin-kit/services/monitor/internal/service/monitor"
 	"github.com/go-admin-kit/services/shared/pkg/response"
@@ -19,7 +20,12 @@ func RegisterProtectedRoutes(r *gin.RouterGroup) {
 
 // RegisterProtectedRoutesWithDeps mounts authenticated system monitoring
 // routes with injected infrastructure handles.
-func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependencies) {
+func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependencies, gatewayServices ...*gateway.Service) {
+	var gatewayService *gateway.Service
+	if len(gatewayServices) > 0 {
+		gatewayService = gatewayServices[0]
+	}
+	registerGatewayRoutes(r, gatewayService)
 	serverAPI := NewServerAPI()
 
 	mysqlHandler := unavailableMonitorHandler
@@ -40,6 +46,18 @@ func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependen
 
 	var jobAPI *JobAPI
 	var taskRunAPI *TaskRunAPI
+	gatewayAlerts := &AlertAPI{service: alertAPI.service, scope: "gateway"}
+	gatewayAlertGroup := r.Group("/monitor/gateway", middleware.PlatformAdminMiddleware())
+	gatewayAlertGroup.GET("/alert-metrics", middleware.PermissionMiddleware("system:gateway:list"), gatewayAlerts.GetMetrics)
+	gatewayAlertGroup.GET("/alert-summary", middleware.PermissionMiddleware("system:gateway:list"), gatewayAlerts.GetSummary)
+	gatewayAlertGroup.GET("/alert-targets", middleware.PermissionMiddleware("system:gateway:list"), gatewayAlerts.GetTargets)
+	gatewayAlertGroup.GET("/alert-rules", middleware.PermissionMiddleware("system:gateway:list"), gatewayAlerts.GetRules)
+	gatewayAlertGroup.GET("/alert-events", middleware.PermissionMiddleware("system:gateway:list"), gatewayAlerts.GetEvents)
+	gatewayAlertGroup.POST("/alert-rules", middleware.PermissionMiddleware("system:alert:create"), gatewayAlerts.CreateRule)
+	gatewayAlertGroup.PUT("/alert-rules/:id", middleware.PermissionMiddleware("system:alert:update"), gatewayAlerts.UpdateRule)
+	gatewayAlertGroup.DELETE("/alert-rules/:id", middleware.PermissionMiddleware("system:alert:delete"), gatewayAlerts.DeleteRule)
+	gatewayAlertGroup.POST("/alert-rules/:id/evaluate", middleware.PermissionMiddleware("system:alert:evaluate"), gatewayAlerts.EvaluateRule)
+	gatewayAlertGroup.POST("/alert-events/:id/retry", middleware.PermissionMiddleware("system:alert:evaluate"), gatewayAlerts.RetryEvent)
 	if deps.DB != nil {
 		jobAPI = &JobAPI{service: monitorsvc.InitJobService(deps.DB)}
 		taskRunAPI = &TaskRunAPI{service: monitorsvc.NewTaskRunService(deps.DB)}

@@ -26,8 +26,8 @@ type reconcileOutcome struct {
 	// ModelTokenApplied 只在新凭据已成功写入受管 .env 时为 true。manager
 	// 据此更新本地到期时间，避免写盘失败后错误地抑制下一轮重试。
 	ModelTokenApplied bool
-	// PreserveUpdateInProgress 表示 current 指针可能仍停在未验证的新版本。
-	// 只有回滚动作本身失败才保留，下一轮继续按未完成事务处理。
+	// PreserveUpdateInProgress 表示更新事务尚未完成；回滚、状态读取失败
+	// 或停用/吊销期间保留恢复基线，后续 active 轮次继续恢复。
 	PreserveUpdateInProgress bool
 }
 
@@ -127,11 +127,16 @@ func reconcile(
 	// 吊销的旧 token，模型调用会全部 401。
 	tokenRotated bool,
 	emit eventSink,
+	// Sync supplies the durable checkpoint; pure state-machine tests omit I/O.
+	beforeRollback ...func(string) error,
 ) reconcileOutcome {
 	out := reconcileOutcome{
 		AppliedRevision: config.AppliedPolicyRevision,
 		ConfigDigest:    config.ConfigDigest,
 		HermesVersion:   config.HermesVersion,
+		// Stop/revoke immediately, but keep the incomplete update's recovery
+		// baseline and applied revision until a later active round resolves it.
+		PreserveUpdateInProgress: config.UpdateInProgressArtifactID > 0 && desired.DesiredState != "active",
 	}
 	emitEvent := func(eventType, result, errorCode string) {
 		emit(eventType, result, errorCode, out.AppliedRevision)
@@ -157,7 +162,9 @@ func reconcile(
 		}
 		out.ActualState = "revoked"
 		out.HealthStatus = "unknown"
-		out.AppliedRevision = desired.Revision
+		if !out.PreserveUpdateInProgress {
+			out.AppliedRevision = desired.Revision
+		}
 		emitEvent("revoke", "succeeded", "")
 		return out
 
@@ -175,12 +182,16 @@ func reconcile(
 				emitEvent("stop", "failed", adapter.CodeOf(err))
 				return fail("error", adapter.CodeOf(err))
 			}
-			out.AppliedRevision = desired.Revision
+			if !out.PreserveUpdateInProgress {
+				out.AppliedRevision = desired.Revision
+			}
 			emitEvent("stop", "succeeded", "")
 		}
 		out.ActualState = "stopped"
 		out.HealthStatus = "healthy"
-		out.AppliedRevision = desired.Revision
+		if !out.PreserveUpdateInProgress {
+			out.AppliedRevision = desired.Revision
+		}
 		return out
 	}
 
@@ -189,6 +200,8 @@ func reconcile(
 	// 1. 版本收敛：制品与已装版本不符就装（首次装报 install，其后报 update）。
 	installedVersion, err := adp.InstalledVersion()
 	if err != nil {
+		out.PreserveUpdateInProgress = config.UpdateInProgressArtifactID > 0
+		out.UpdateQuarantined = sameFailedUpdate(config, desired)
 		return fail("error", adapter.CodeOf(err))
 	}
 	previousVersion := installedVersion
@@ -198,13 +211,15 @@ func reconcile(
 		config.UpdateInProgressArtifactID == desired.Hermes.ID &&
 		config.UpdateInProgressPolicyRevision == desired.Revision &&
 		config.UpdateInProgressVersion == desired.Hermes.Version
-	updateInProgress := persistedUpdate && installedVersion == desired.Hermes.Version &&
-		config.HermesVersion != "" && config.HermesVersion != desired.Hermes.Version
-	if updateInProgress {
-		previousVersion = config.HermesVersion
+	if persistedUpdate && config.UpdatePreviousVersion != "" {
+		previousVersion = config.UpdatePreviousVersion
+	} else if persistedUpdate && installedVersion == desired.Hermes.Version && config.HermesVersion != "" {
+		previousVersion = config.HermesVersion // compatibility with older checkpoints
 	}
+	rollbackPending := persistedUpdate && config.UpdateRollbackRequired
+	updateInProgress := persistedUpdate && installedVersion == desired.Hermes.Version && previousVersion != installedVersion
 	quarantinedTarget := sameFailedUpdate(config, desired)
-	if quarantinedTarget && desired.PendingAction != "retry_update" {
+	if quarantinedTarget && desired.PendingAction != "retry_update" && !rollbackPending {
 		out.UpdateQuarantined = true
 		// 保持已经回滚的旧版本和旧配置，不再触碰失败目标。进程若被外部
 		// 停掉仍恢复旧版本，避免隔离状态反而造成长期不可用。token 换发
@@ -244,7 +259,7 @@ func reconcile(
 		out.HermesVersion = installedVersion
 		return out
 	}
-	if desired.Hermes.ID > 0 && installedVersion != desired.Hermes.Version {
+	if desired.Hermes.ID > 0 && installedVersion != desired.Hermes.Version && !rollbackPending {
 		eventType := "install"
 		if installedVersion != "" {
 			eventType = "update"
@@ -282,6 +297,16 @@ func reconcile(
 	out.HermesVersion = installedVersion
 
 	rollbackUpdate := func(originalCode string) reconcileOutcome {
+		// Even a checkpoint I/O failure must not persist the uncommitted profile
+		// digest alongside the previous applied policy revision.
+		out.AppliedRevision = previousAppliedRevision
+		out.ConfigDigest = previousConfigDigest
+		if len(beforeRollback) > 0 {
+			if err := beforeRollback[0](originalCode); err != nil {
+				out.PreserveUpdateInProgress = true
+				return fail("error", adapter.CodeOf(err))
+			}
+		}
 		emitEvent("update", "failed", originalCode)
 		rollbackRestored := false
 		rollbackFailed := func(code string) reconcileOutcome {
@@ -308,7 +333,18 @@ func reconcile(
 			}
 			return out
 		}
-		if rollbackErr := adp.Rollback(ctx); rollbackErr != nil {
+		if rollbackPending && installedVersion == previousVersion {
+			// The pointer is written only after restoring the profile. A process
+			// exit at Start must resume the old version, not reinstall the target.
+			rollbackRestored = true
+			if startErr := adp.Start(ctx); startErr != nil {
+				return rollbackFailed(adapter.CodeOf(startErr))
+			}
+		} else if rollbackErr := adp.Rollback(ctx); rollbackErr != nil {
+			// Rollback may restore files successfully and then fail to launch.
+			if current, err := adp.InstalledVersion(); err == nil && current == previousVersion {
+				rollbackRestored = true
+			}
 			return rollbackFailed(adapter.CodeOf(rollbackErr))
 		}
 		rollbackRestored = true
@@ -335,6 +371,10 @@ func reconcile(
 		out.LastErrorCode = originalCode
 		out.UpdateQuarantined = true
 		return out
+	}
+
+	if rollbackPending {
+		return rollbackUpdate(config.UpdateRollbackErrorCode)
 	}
 
 	// 2. 受管配置收敛。changed 且 revision 未变 = 磁盘被本机改过 → 漂移事件；
@@ -478,6 +518,9 @@ func applyOutcome(config *state.Config, desired *protocol.DesiredState, out reco
 		config.UpdateInProgressArtifactID = 0
 		config.UpdateInProgressPolicyRevision = 0
 		config.UpdateInProgressVersion = ""
+		config.UpdatePreviousVersion = ""
+		config.UpdateRollbackRequired = false
+		config.UpdateRollbackErrorCode = ""
 	}
 	config.UpdatedAt = now.UTC()
 }

@@ -3,6 +3,8 @@
 **GopherForge** (formerly `go-admin-kit`) is an **open-source, enterprise-grade Go microservices admin & business platform**: Go + Gin backend split into **16 Go services** (infrastructure — auth / identity / system / audit / file / monitor / notify / AI / BPM / payments — plus business lines: IM support, call center, CRM, WeChat official accounts, tickets, visibility), React 19 + Ant Design 6 frontend, Traefik gateway with unified auth, built-in RBAC, multi-tenancy, audit logs, monitoring and a code generator — the whole stack boots with one `make compose-up` (data stack and app stack are separate, so rebuilding the app never touches your data).
 
 > 0.x project: APIs, database schemas and generated code formats may still change. Latest stable: see [Releases](https://github.com/SuperiorChuo/gopherforge/releases/latest) / [CHANGELOG](CHANGELOG.md); upgrade notes in the [docs](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade). Before production use, follow the deployment guide for secret rotation, migration backups and rollback rehearsal.
+>
+> This content prepares the **v0.9.0 candidate, which is not yet published**. The current stable release is [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0). Build a pinned public commit SHA to validate the candidate; the v0.9.0 image example below is for use only after publication.
 
 - **Who it's for**: Go teams building internal admin platforms or SaaS back-offices; teams that prefer **React over Vue** (most Go admin scaffolds ship Vue); projects that want a real microservices starting point with ready-made business domains to trim.
 - **How it differs**: infrastructure and business domains are layered and independently trimmable — see the [comparison with gin-vue-admin, go-admin & RuoYi](docs/comparison.md).
@@ -47,12 +49,12 @@ make compose-up      # shared network → infra (data) stack → app stack
 # open http://localhost:8000  (admin / admin123)
 ```
 
-Prefer not to build locally? Pull the **official multi-arch images** (amd64 / arm64, pushed to ghcr on every stable release):
+After publication, you can pull the **official multi-arch images** (amd64 / arm64, pushed to ghcr by CI). v0.9.0 is not yet published; use the following example only when its Release and images are available:
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.8.0          # use the latest stable tag
+export IMAGE_TAG=v0.9.0          # candidate not yet published; use only after release
 docker compose pull && docker compose up -d --no-build
 ```
 
@@ -94,7 +96,7 @@ Issues and PRs are welcome for anything in scope: product bugs, engineering, doc
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, verification commands and the commit convention (**commit subject and body must both be written in Chinese**).
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Contributor Covenant v2.1 (Chinese text).
-- [SECURITY.md](SECURITY.md) — how to report a vulnerability, production hardening requirements, and known gaps — notably **there is no CSRF protection**: the front end is a SPA carrying pure `Authorization: Bearer` tokens, so if you switch to cookie-borne tokens you must add CSRF defenses yourself.
+- [SECURITY.md](SECURITY.md) — vulnerability reporting, production hardening and known gaps. The SPA sends `Authorization: Bearer` tokens; console authentication also supports `HttpOnly`, `SameSite=Lax` cookie sessions, with `Secure` enabled in production or when HSTS is enabled. These attributes do not provide complete CSRF protection: there is no general CSRF-token or request-Origin validation layer. Assess cookie-authenticated writes and add appropriate defenses for your deployment.
 
 ## License
 

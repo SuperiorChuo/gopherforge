@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	notifyv1 "github.com/go-admin-kit/services/api/gen/notify/v1"
 	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/model"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
@@ -55,6 +57,7 @@ func (e *blockingEmail) Send(ctx context.Context, to string, p channel.Payload) 
 // 9001 属 tenant 2（越权用户）。
 func newOutboxServer(t *testing.T, n int, email channel.EmailSender, opts OutboxOptions) (*Server, *gin.Engine) {
 	t.Helper()
+	mockNoDiscovery(t)
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -67,6 +70,7 @@ func newOutboxServer(t *testing.T, n int, email channel.EmailSender, opts Outbox
 		t.Fatalf("sql db: %v", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	st, err := store.NewWithDB(db, "inbox,email")
 	if err != nil {
 		t.Fatalf("store: %v", err)
@@ -164,32 +168,174 @@ func TestInternalSendQueuesExternalDeliveryAsync(t *testing.T) {
 	}
 }
 
-// 队列满不静默丢弃：dropped 计数进返回体，站内信仍全部落库。
-func TestInternalSendReportsDroppedWhenQueueFull(t *testing.T) {
+// 持久化 Outbox 突发流量不丢任务：即便 Workers=1/QueueSize=1，10 条外发全部落库
+// 并在排空后送达（queued=10、dropped=0），彻底消除旧内存队列满丢消息问题。
+func TestInternalSendDurablyPersistsBurstWithoutDropping(t *testing.T) {
 	email := &blockingEmail{start: make(chan struct{})}
 	srv, r := newOutboxServer(t, 10, email, OutboxOptions{Workers: 1, QueueSize: 1})
 
 	w := postInternalSend(r, `{"tenant_id":1,"user_ids":[1,2,3,4,5,6,7,8,9,10],`+
-		`"title":"背压","content":"c","channels":["inbox","email"]}`)
+		`"title":"突发持久化","content":"c","channels":["inbox","email"]}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("post: %d body=%s", w.Code, w.Body.String())
 	}
 	resp := w.Body.String()
-	if !strings.Contains(resp, `"created":10`) {
-		t.Fatalf("body = %s, want created:10", resp)
+	if !strings.Contains(resp, `"created":10`) || !strings.Contains(resp, `"queued":10`) || !strings.Contains(resp, `"dropped":0`) {
+		t.Fatalf("body = %s, want created:10 queued:10 dropped:0", resp)
 	}
-	if srv.Outbox.Dropped() == 0 {
-		t.Fatalf("body = %s, want some dropped deliveries counted (queue size 1)", resp)
-	}
-	if strings.Contains(resp, `"dropped":0`) {
-		t.Fatalf("body = %s, want non-zero dropped field", resp)
+	if srv.Outbox.Dropped() != 0 {
+		t.Fatalf("dropped = %d, want 0 with durable outbox", srv.Outbox.Dropped())
 	}
 	var msgs int64
 	srv.Store.DB().Model(&model.Message{}).Count(&msgs)
 	if msgs != 10 {
-		t.Fatalf("messages = %d, want 10 (inbox unaffected by outbox backpressure)", msgs)
+		t.Fatalf("messages = %d, want 10", msgs)
 	}
 	close(email.start)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Outbox.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if got := email.sent.Load(); got != 10 {
+		t.Fatalf("emails sent = %d, want 10", got)
+	}
+	var remaining int64
+	srv.Store.DB().Model(&model.OutboxJob{}).Count(&remaining)
+	if remaining != 0 {
+		t.Fatalf("remaining outbox jobs = %d, want 0 after drain", remaining)
+	}
+}
+
+// 崩溃恢复：重启前遗留在 notify_outbox_jobs 中的 pending 任务，新实例启动后自动抢单补发。
+func TestOutboxRecoversPersistedJobsAfterRestart(t *testing.T) {
+	email := &blockingEmail{}
+	srv, _ := newOutboxServer(t, 2, email, OutboxOptions{Workers: 1})
+	// 先停掉旧 outbox，模拟进程崩溃期间数据库里遗留了未投递任务。
+	if err := srv.Outbox.Shutdown(context.Background()); err != nil {
+		t.Fatalf("stop first outbox: %v", err)
+	}
+	rawPayload, _ := json.Marshal(channel.Payload{TenantID: 1, Title: "recover", Content: "body"})
+	if err := srv.Store.CreateOutboxJobs(context.Background(), []model.OutboxJob{
+		{
+			TenantID: 1, UserID: 1, TemplateCode: "sys.recover", RefType: "boot", RefID: "r1",
+			Channels: "email", ContactEmail: "u1@example.invalid", PayloadJSON: string(rawPayload),
+			Status: "pending", MaxAttempts: 3, NextAt: time.Now().Add(-time.Second),
+		},
+		{
+			TenantID: 1, UserID: 2, TemplateCode: "sys.recover", RefType: "boot", RefID: "r2",
+			Channels: "email", ContactEmail: "u2@example.invalid", PayloadJSON: string(rawPayload),
+			Status: "pending", MaxAttempts: 3, NextAt: time.Now().Add(-time.Second),
+		},
+	}); err != nil {
+		t.Fatalf("seed persisted jobs: %v", err)
+	}
+
+	// 启动新 Outbox 实例，立即恢复投递
+	recovered := NewOutbox(srv.Store, srv.Dispatcher, OutboxOptions{Workers: 2, PollInterval: 50 * time.Millisecond})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := recovered.Shutdown(ctx); err != nil {
+		t.Fatalf("recovered shutdown: %v", err)
+	}
+	if got := email.sent.Load(); got != 2 {
+		t.Fatalf("recovered emails sent = %d, want 2", got)
+	}
+	var remaining int64
+	srv.Store.DB().Model(&model.OutboxJob{}).Count(&remaining)
+	if remaining != 0 {
+		t.Fatalf("remaining outbox jobs = %d, want 0", remaining)
+	}
+}
+
+type failingSMS struct {
+	calls atomic.Int64
+}
+
+func (*failingSMS) Enabled() bool { return true }
+func (*failingSMS) Name() string  { return "failing-sms" }
+func (s *failingSMS) Send(_ context.Context, _ string, _ channel.Payload) error {
+	s.calls.Add(1)
+	return errors.New("sms gateway 503")
+}
+
+// 部分失败精准重试：email 成功 + sms 失败时，重试任务仅保留 sms 渠道（绝不重复发 email），
+// 且达到 MaxAttempts 后转为 dead 状态。
+func TestOutboxRetriesOnlyFailedChannelAndReachesDead(t *testing.T) {
+	email := &blockingEmail{}
+	sms := &failingSMS{}
+	srv, _ := newOutboxServer(t, 1, email, OutboxOptions{Workers: 1, MaxAttempts: 2})
+	if err := srv.Outbox.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	disp := &channel.Dispatcher{Email: email, SMS: sms}
+	outbox := NewOutbox(srv.Store, disp, OutboxOptions{Workers: 1, MaxAttempts: 2, PollInterval: 50 * time.Millisecond})
+	if !outbox.Enqueue(outboxJob{
+		tenantID: 1, userID: 1, code: "mixed", refType: "test", refID: "m1",
+		channels: []string{"email", "sms"},
+		contact:  channel.Contact{Email: "u1@example.invalid", Phone: "13800000001"},
+		payload:  channel.Payload{TenantID: 1, Title: "t", Content: "c"},
+	}) {
+		t.Fatal("enqueue failed")
+	}
+	if err := outbox.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// 第 1 次尝试：email 成功、sms 失败 → outbox 保留且 channels 缩窄为仅 sms
+	var job model.OutboxJob
+	if err := srv.Store.DB().First(&job).Error; err != nil {
+		t.Fatalf("load retried job: %v", err)
+	}
+	if job.Status != "pending" || job.Attempts != 1 || job.Channels != "sms" {
+		t.Fatalf("after 1st attempt job = %+v, want pending/attempts=1/channels=sms", job)
+	}
+
+	// 将 next_at 拨回过去触发第 2 次重试 → 达到 MaxAttempts=2 转 dead，且 email 不重复发送
+	if err := srv.Store.DB().Model(&job).Update("next_at", time.Now().Add(-time.Second)).Error; err != nil {
+		t.Fatal(err)
+	}
+	outbox2 := NewOutbox(srv.Store, disp, OutboxOptions{Workers: 1, MaxAttempts: 2, PollInterval: 50 * time.Millisecond})
+	if err := outbox2.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	srv.Store.DB().First(&job, job.ID)
+	if job.Status != "dead" || job.Attempts != 2 {
+		t.Fatalf("after 2nd attempt job = %+v, want dead/attempts=2", job)
+	}
+	if email.sent.Load() != 1 || sms.calls.Load() != 2 {
+		t.Fatalf("email=%d sms=%d, want email=1 (no duplicate) sms=2", email.sent.Load(), sms.calls.Load())
+	}
+}
+
+// gRPC InternalSend 与 HTTP 统一走持久化外发 Outbox。
+func TestGRPCInternalSendEnqueuesDurableExternalOutbox(t *testing.T) {
+	email := &blockingEmail{}
+	srv, _ := newOutboxServer(t, 2, email, OutboxOptions{Workers: 2})
+	grpcSrv := NewNotifyGRPC(srv)
+
+	resp, err := grpcSrv.InternalSend(context.Background(), &notifyv1.InternalSendRequest{
+		TenantId: 1,
+		UserIds:  []uint64{1, 2},
+		Title:    "gRPC 通知",
+		Content:  "应同步触发持久化外部投递",
+		RefType:  "grpc_test",
+		RefId:    "g-1",
+	})
+	if err != nil {
+		t.Fatalf("grpc InternalSend: %v", err)
+	}
+	if resp.Created != 2 || resp.Rejected != 0 {
+		t.Fatalf("grpc resp = %+v, want created=2", resp)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Outbox.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if got := email.sent.Load(); got != 2 {
+		t.Fatalf("grpc external emails sent = %d, want 2", got)
+	}
 }
 
 // 跨租户用户在异步路径下也不会被外发（不入队、不取联系方式）。

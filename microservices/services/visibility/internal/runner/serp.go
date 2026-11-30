@@ -26,7 +26,13 @@ func (r *Runner) SubmitSerpTask(tenantID, userID, keywordID uint64, trigger stri
 		return nil, false, err
 	}
 	if existing != nil {
-		return existing, true, nil
+		recovered, recErr := r.recoverStaleSerpTaskLocked(tenantID, existing)
+		if recErr != nil {
+			return nil, false, recErr
+		}
+		if !recovered {
+			return existing, true, nil
+		}
 	}
 
 	keywords, err := r.store.ListTrackingKeywords(tenantID, keywordID)

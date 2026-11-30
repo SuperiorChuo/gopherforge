@@ -4,33 +4,73 @@ package adapter
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/go-admin-kit/clients/hermes-manager/internal/protocol"
 )
 
-// 干验证 canary：用**真实**上游制品把安装链跑通，回答单测答不了的问题——
-// 上游 tar 包的目录形状、uv 引导、venv 与 -e 安装、装出来的 hermes 认不认
-// 我们渲染的 config.yaml。其余单测全用 stub 制品和 fakeRunner，验的是控制流；
-// 这里验的是「对真实上游是否成立」。
-//
-// 默认跳过：要联网、要下 69MB 制品、要 uv 拉 Python 3.11，耗时以分钟计，
-// 不该拖慢日常 go test。打开方式：
-//
-//	GAK_HERMES_E2E=1 go test -v -timeout 40m -run E2E ./internal/adapter
-//
-// 设 GAK_HERMES_E2E_HOME 可把安装目录留在固定位置供事后翻查（默认用临时目录，
-// 测完即删）。
+// 真实安装只按需执行一次，各测试都可独立或乱序运行。进程控制使用替身，
+// 下载、SHA256、uv、venv、editable 安装及上游探针仍走真实实现。
+// 普通测试默认跳过；严格入口见 scripts/verify-product.sh hermes-e2e。
 const (
 	e2eDefaultVersion   = "v2026.7.20"
 	e2eDefaultCommit    = "3ef6bbd20126"
 	e2eDefaultSHA256    = "285f3fc134ff466a90065e1517801a68993733b807158ee8f32aa01613786990"
 	e2eDefaultSourceURL = "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/tags/v2026.7.20"
+	e2eSentinel         = "sentinel-token-0a1b2c3d"
 )
+
+var e2eShared struct {
+	once sync.Once
+	root string
+	base *Base
+	err  error
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if e2eShared.root != "" {
+		if err := os.RemoveAll(e2eShared.root); err != nil {
+			fmt.Fprintf(os.Stderr, "Hermes E2E cleanup failed: %v\n", err)
+			code = 1
+		} else {
+			fmt.Printf("Hermes E2E cleanup complete: %s\n", e2eShared.root)
+		}
+	}
+	os.Exit(code)
+}
+
+// 清空子进程环境，不继承模型密钥、Python 注入路径、用户配置和代理凭据。
+// 独立 HOME 与 uv/Python 缓存全部位于本次夹具下，不修改用户安装。
+type e2eRunner struct {
+	root string
+	home string
+}
+
+func (r e2eRunner) Run(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
+	bin := filepath.Join(r.home, "versions", e2eArtifact().Version, ".venv", "bin")
+	clean := []string{
+		"-i", "PATH=" + bin + ":" + filepath.Join(r.home, "tools") + ":/usr/bin:/bin:/usr/sbin:/sbin",
+		"HOME=" + filepath.Join(r.root, "user"), "TMPDIR=" + filepath.Join(r.root, "tmp"),
+		"XDG_CONFIG_HOME=" + filepath.Join(r.root, "config"), "XDG_CACHE_HOME=" + filepath.Join(r.root, "cache"),
+		"XDG_DATA_HOME=" + filepath.Join(r.root, "data"), "UV_CACHE_DIR=" + filepath.Join(r.root, "uv-cache"),
+		"UV_PYTHON_INSTALL_DIR=" + filepath.Join(r.root, "python"), "UV_PYTHON_PREFERENCE=only-managed", "UV_NO_CONFIG=1",
+		"HERMES_HOME=" + filepath.Join(r.home, "profiles", "company"), "AWS_EC2_METADATA_DISABLED=true",
+		"PYTHONNOUSERSITE=1", "PYTHONUTF8=1", "NO_COLOR=1", "TERM=dumb", "LANG=en_US.UTF-8",
+	}
+	clean = append(clean, env...)
+	clean = append(clean, name)
+	clean = append(clean, args...)
+	return (ExecRunner{Timeout: 15 * time.Minute}).Run(ctx, dir, nil, "/usr/bin/env", clean...)
+}
 
 func e2eEnvOr(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
@@ -39,210 +79,273 @@ func e2eEnvOr(key, fallback string) string {
 	return fallback
 }
 
-func requireE2E(t *testing.T) string {
+func requireE2E(t *testing.T) *Base {
 	t.Helper()
 	if os.Getenv("GAK_HERMES_E2E") != "1" {
-		t.Skip("干验证默认跳过；GAK_HERMES_E2E=1 打开（需联网 + 数分钟）")
+		t.Skip("GAK_HERMES_E2E=1 打开真实制品验收（需联网 + 数分钟）")
 	}
-	home := os.Getenv("GAK_HERMES_E2E_HOME")
-	if home == "" {
-		return t.TempDir()
+	e2eShared.once.Do(func() {
+		// HOME 仅指定父目录：永不复用或删除该目录内已有的安装。
+		parent := os.Getenv("GAK_HERMES_E2E_HOME")
+		if parent != "" {
+			if err := os.MkdirAll(parent, 0o700); err != nil {
+				e2eShared.err = err
+				return
+			}
+		}
+		root, err := os.MkdirTemp(parent, "hermes-e2e-")
+		if err != nil {
+			e2eShared.err = err
+			return
+		}
+		e2eShared.root = root
+		for _, name := range []string{"user", "tmp", "run", "config", "cache", "data"} {
+			if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+				e2eShared.err = err
+				return
+			}
+		}
+		home := filepath.Join(root, "manager")
+		proc := &fakeProcess{}
+		base, err := newBase(Options{Home: home, Runner: e2eRunner{root: root, home: home}}, proc)
+		if err == nil {
+			e2eShared.base = base
+			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Minute)
+			defer cancel()
+			err = base.Install(ctx, e2eArtifact())
+			if err == nil && strings.Join(proc.calls, ",") != "stop" {
+				err = fmt.Errorf("unexpected process lifecycle: %v", proc.calls)
+			}
+		}
+		e2eShared.err = err
+	})
+	if e2eShared.err != nil {
+		t.Fatalf("shared real installation failed: %v", e2eShared.err)
 	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatalf("准备 home: %v", err)
+	base := e2eShared.base
+	version, err := base.InstalledVersion()
+	if err != nil || version != e2eArtifact().Version {
+		t.Fatalf("installed version = %q, err=%v, want %q", version, err, e2eArtifact().Version)
 	}
-	return home
+	if _, err := os.Stat(base.hermesBinary(version)); err != nil {
+		t.Fatalf("installed Hermes binary missing: %v", err)
+	}
+	t.Logf("shared real installation: %s; artifact SHA256=%s", base.home, e2eArtifact().SHA256)
+	return base
 }
 
 func e2eArtifact() protocol.DesiredStateArtifact {
 	return protocol.DesiredStateArtifact{
-		ID:        1,
-		Version:   e2eEnvOr("GAK_HERMES_E2E_VERSION", e2eDefaultVersion),
+		ID: 1, Version: e2eEnvOr("GAK_HERMES_E2E_VERSION", e2eDefaultVersion),
 		Commit:    e2eEnvOr("GAK_HERMES_E2E_COMMIT", e2eDefaultCommit),
 		SHA256:    e2eEnvOr("GAK_HERMES_E2E_SHA256", e2eDefaultSHA256),
 		SourceURL: e2eEnvOr("GAK_HERMES_E2E_URL", e2eDefaultSourceURL),
 	}
 }
 
-// e2eDesiredState 造一份代表性策略：企业代理 + P1 工具白名单，
-// 与批3 对上游校准的键名一一对应。
 func e2eDesiredState(artifact protocol.DesiredStateArtifact) *protocol.DesiredState {
-	return &protocol.DesiredState{
-		UnsignedDesiredState: protocol.UnsignedDesiredState{
-			SchemaVersion: 1,
-			Revision:      7,
-			DesiredState:  "active",
-			Profile:       "company",
-			Hermes:        artifact,
-			Model: protocol.DesiredStateModel{
-				Mode:    "company_proxy",
-				BaseURL: "https://ai.example.internal/v1",
-				Model:   "hermes-4-70b",
-			},
-			Toolsets: []string{"clarify", "memory", "todo", "no_mcp"},
-		},
+	return &protocol.DesiredState{UnsignedDesiredState: protocol.UnsignedDesiredState{
+		SchemaVersion: 1, Revision: 7, DesiredState: "active", Profile: "company", Hermes: artifact,
+		Model:    protocol.DesiredStateModel{Mode: "company_proxy", BaseURL: "https://ai.example.invalid/v1", Model: "hermes-4-70b"},
+		Toolsets: []string{"clarify", "memory", "todo", "no_mcp"},
+	}}
+}
+
+func e2eApplyProfile(t *testing.T, base *Base) {
+	t.Helper()
+	if _, _, err := base.ApplyProfile(context.Background(), e2eDesiredState(e2eArtifact()), e2eSentinel); err != nil {
+		t.Fatalf("render managed profile: %v", err)
 	}
+}
+
+func e2eRun(base *Base, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	// 探针从干净目录启动，Python 用 -I；只加载本次实际安装的包。
+	return base.runner.Run(ctx, filepath.Join(e2eShared.root, "run"), nil, name, args...)
 }
 
 func TestE2EInstallRealArtifact(t *testing.T) {
-	home := requireE2E(t)
-	artifact := e2eArtifact()
-	t.Logf("home=%s\n制品 %s commit=%s\n源 %s", home, artifact.Version, artifact.Commit, artifact.SourceURL)
-
-	adp, err := NewAdapter(Options{Home: home})
-	if err != nil {
-		t.Fatalf("构造适配器: %v", err)
-	}
-
-	// 安装链本身可能跑很久（uv 要拉 Python 3.11 + 装全部依赖）
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Minute)
-	defer cancel()
-
-	started := time.Now()
-	if err := adp.Install(ctx, artifact); err != nil {
-		t.Fatalf("安装失败（错误码 %s）：%v", CodeOf(err), err)
-	}
-	t.Logf("安装耗时 %s", time.Since(started).Round(time.Second))
-
-	// 指针切换是安装链的终点，切了才算这一版真的生效
-	version, err := adp.InstalledVersion()
-	if err != nil {
-		t.Fatalf("读已装版本: %v", err)
-	}
-	if version != artifact.Version {
-		t.Fatalf("已装版本 = %q，期望 %q", version, artifact.Version)
-	}
-
-	base := adp.(*Base)
-	binary := base.hermesBinary(version)
-	if _, err := os.Stat(binary); err != nil {
-		t.Fatalf("venv 里没有 hermes 可执行文件 %s: %v", binary, err)
-	}
-	t.Logf("hermes 二进制 %s", binary)
-
-	// §9.3 第 5 步写的是 `hermes version` + `hermes doctor`，install.go 实际只跑
-	// `--version`。三种形式都探一遍，用真实二进制确定哪些成立。
-	runner := ExecRunner{Timeout: 3 * time.Minute}
-	for _, probe := range [][]string{{"--version"}, {"version"}, {"doctor"}} {
-		output, probeErr := runner.Run(ctx, base.versionDir(version), nil, binary, probe...)
-		status := "OK"
-		if probeErr != nil {
-			status = "FAIL"
+	base := requireE2E(t)
+	for _, arg := range []string{"--version", "version"} {
+		output, err := e2eRun(base, base.hermesBinary(e2eArtifact().Version), arg)
+		if err != nil || !strings.Contains(string(output), "Hermes") {
+			t.Fatalf("Hermes %s health probe failed: %v\n%s", arg, err, e2eTail(string(output), 1500))
 		}
-		t.Logf("健康检查探针 `hermes %s` → %s\n%s",
-			strings.Join(probe, " "), status, e2eTail(string(output), 600))
+		t.Logf("Hermes %s: %s", arg, strings.TrimSpace(string(output)))
 	}
 }
 
-// 受管 profile 渲染出来的 config.yaml，真实 hermes 认不认——批3 的键名是照上游
-// 源码校准的，从没让真的 hermes 读过一次。
+// doctor 的正常返回码并不代表没有问题。要求必需检查出现，并拒绝显式失败
+// 及配置解析/版本告警；可选集成未配置仍允许。凭据正确性由独立解析测试判断。
+func e2eValidateDoctor(output []byte, err error) error {
+	if err != nil {
+		return fmt.Errorf("doctor command failed: %w", err)
+	}
+	text := regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(string(output), "")
+	for _, line := range strings.Split(text, "\n") {
+		// Manager 以 venv 绝对路径启动，不安装用户 shell 的全局别名。
+		if strings.TrimSpace(line) == "✗ ~/.local/bin/hermes not found (hermes command may not work outside the venv)" {
+			continue
+		}
+		if strings.Contains(line, "✗") {
+			return fmt.Errorf("doctor reported failure: %s", strings.TrimSpace(line))
+		}
+	}
+	if !strings.Contains(text, "All checks passed!") && !regexp.MustCompile(`Found [1-9][0-9]* issue\(s\) to address:`).MatchString(text) {
+		return fmt.Errorf("doctor missing completion summary")
+	}
+	for _, failure := range []string{"Config version outdated", "Could not validate model/provider config", "config.yaml not found"} {
+		if strings.Contains(text, failure) {
+			return fmt.Errorf("doctor reported %q", failure)
+		}
+	}
+	for _, required := range []string{"Hermes Doctor", "Virtual environment active", "OpenAI SDK", "Rich (terminal UI)", "python-dotenv", "PyYAML", "HTTPX", "/.env file exists", "/config.yaml exists", fmt.Sprintf("Config version up to date (v%d)", managedConfigVersion)} {
+		if !strings.Contains(text, required) {
+			return fmt.Errorf("doctor missing required result %q", required)
+		}
+	}
+	return nil
+}
+
+const e2eConfigProbe = `
+import json
+from hermes_cli.config import load_config, check_config_version
+c = load_config()
+current, latest = check_config_version()
+p = c.get("providers", {}).get("gak-company", {})
+print(json.dumps({"version": current, "latest": latest,
+    "provider": c.get("model", {}).get("provider"), "model": c.get("model", {}).get("default"),
+    "base_url": p.get("base_url"), "key_env": p.get("key_env"),
+    "toolsets": sorted(c.get("platform_toolsets", {}).get("cli", [])),
+    "guardrails": c.get("tool_loop_guardrails", {}).get("hard_stop_enabled")}))
+`
+
+func e2eValidateConfig(output []byte) error {
+	var result struct {
+		Version    int      `json:"version"`
+		Latest     int      `json:"latest"`
+		Provider   string   `json:"provider"`
+		Model      string   `json:"model"`
+		BaseURL    string   `json:"base_url"`
+		KeyEnv     string   `json:"key_env"`
+		Toolsets   []string `json:"toolsets"`
+		Guardrails bool     `json:"guardrails"`
+	}
+	if err := json.Unmarshal(output, &result); err != nil {
+		return fmt.Errorf("invalid upstream config JSON: %w", err)
+	}
+	desired := e2eDesiredState(e2eArtifact())
+	if result.Version != managedConfigVersion || result.Latest != managedConfigVersion || result.Provider != managedProviderName || result.Model != desired.Model.Model || result.BaseURL != desired.Model.BaseURL || result.KeyEnv != envManagedKey || strings.Join(result.Toolsets, ",") != "clarify,memory,no_mcp,todo" || !result.Guardrails {
+		return fmt.Errorf("upstream config does not match managed policy: %+v", result)
+	}
+	return nil
+}
+
 func TestE2EManagedProfileAcceptedByHermes(t *testing.T) {
-	home := requireE2E(t)
-	artifact := e2eArtifact()
-
-	adp, err := NewAdapter(Options{Home: home})
+	base := requireE2E(t)
+	e2eApplyProfile(t, base)
+	if _, changed, err := base.ApplyProfile(context.Background(), e2eDesiredState(e2eArtifact()), ""); err != nil || changed {
+		t.Fatalf("managed profile is not idempotent: changed=%v err=%v", changed, err)
+	}
+	python := filepath.Join(base.versionDir(e2eArtifact().Version), ".venv", "bin", "python")
+	output, err := e2eRun(base, python, "-I", "-c", e2eConfigProbe)
 	if err != nil {
-		t.Fatalf("构造适配器: %v", err)
+		t.Fatalf("upstream config probe failed: %v\n%s", err, e2eTail(string(output), 1500))
 	}
-	version, err := adp.InstalledVersion()
-	if err != nil || version == "" {
-		t.Skipf("尚未安装（先跑 TestE2EInstallRealArtifact，并用 GAK_HERMES_E2E_HOME 固定目录）：%v", err)
+	if err := e2eValidateConfig(output); err != nil {
+		t.Fatal(err)
 	}
+	t.Logf("upstream config: %s", output)
+	output, err = e2eRun(base, base.hermesBinary(e2eArtifact().Version), "doctor")
+	if err := e2eValidateDoctor(output, err); err != nil {
+		t.Fatalf("%v\n%s", err, e2eTail(string(output), 12000))
+	}
+	t.Logf("doctor accepted managed profile:\n%s", output)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-
-	digest, changed, err := adp.ApplyProfile(ctx, e2eDesiredState(artifact), "e2e-fake-token-not-a-real-credential")
+	// 真实上游负控：损坏配置不能被默认配置或 doctor 的零退出码掩盖。
+	path := filepath.Join(base.profileDir(), "config.yaml")
+	original, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("渲染 profile 失败（错误码 %s）：%v", CodeOf(err), err)
+		t.Fatal(err)
 	}
-	t.Logf("profile digest=%s changed=%v", digest, changed)
-
-	base := adp.(*Base)
-	rendered, err := os.ReadFile(filepath.Join(base.profileDir(), "config.yaml"))
-	if err != nil {
-		t.Fatalf("读渲染结果: %v", err)
+	t.Cleanup(func() {
+		if err := os.WriteFile(path, original, 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.WriteFile(path, []byte("model: [broken\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("渲染的 config.yaml：\n%s", rendered)
-
-	// 幂等：同一策略再渲染一次不得报 changed，否则漂移检测会天天误报
-	if _, changedAgain, err := adp.ApplyProfile(ctx, e2eDesiredState(artifact), ""); err != nil {
-		t.Fatalf("二次渲染失败: %v", err)
-	} else if changedAgain {
-		t.Fatal("同一策略二次渲染报 changed，漂移检测会持续误报")
+	output, probeErr := e2eRun(base, python, "-I", "-c", e2eConfigProbe)
+	if probeErr == nil && e2eValidateConfig(output) == nil {
+		t.Fatal("corrupt managed config unexpectedly accepted")
 	}
-
-	// 让真实 hermes 带着受管 HERMES_HOME 读一次配置：配置解析不了的话，
-	// 这里会以非零退出或报错信息暴露出来。
-	runner := ExecRunner{Timeout: 5 * time.Minute}
-	env := []string{"HERMES_HOME=" + base.profileDir()}
-	output, err := runner.Run(ctx, base.versionDir(version), env, base.hermesBinary(version), "doctor")
-	t.Logf("HERMES_HOME=%s hermes doctor → err=%v\n%s", base.profileDir(), err, e2eTail(string(output), 4000))
-	if err != nil {
-		t.Logf("注意：doctor 非零退出不必然等于配置不合法（可能是缺模型凭据等），看上面输出判断")
-	}
+	t.Log("negative control rejected corrupt managed config")
 }
 
-// 企业凭据到底有没有被 hermes 取到——这是 doctor 答不了的问题。
-//
-// doctor 只查 base_url 在不在（实测报 `✓ API key or custom endpoint configured`），
-// 而上游对取不到的 key 会兜底成字面量 "no-key-required" 照发不误。批3 用
-// OPENAI_API_KEY 承载凭据的写法就是这样静默失效的：401 由企业代理返回，
-// 本地三道关全绿。所以这里直接问上游的解析函数要结果。
-func TestE2EModelTokenActuallyResolves(t *testing.T) {
-	home := requireE2E(t)
-	artifact := e2eArtifact()
-
-	adp, err := NewAdapter(Options{Home: home})
-	if err != nil {
-		t.Fatalf("构造适配器: %v", err)
-	}
-	version, err := adp.InstalledVersion()
-	if err != nil || version == "" {
-		t.Skipf("尚未安装（先跑 TestE2EInstallRealArtifact，并用 GAK_HERMES_E2E_HOME 固定目录）：%v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-
-	const sentinel = "sentinel-token-0a1b2c3d"
-	if _, _, err := adp.ApplyProfile(ctx, e2eDesiredState(artifact), sentinel); err != nil {
-		t.Fatalf("渲染 profile: %v", err)
-	}
-
-	base := adp.(*Base)
-	// 只打印解析出的 provider / base_url / 凭据来源与是否命中哨兵，不回显凭据本身。
-	// 先走上游自己的 .env 加载再解析——CLI 启动时就是这个顺序，少了它
-	// os.environ 里没有受管键，测出来的会是探针的假阴性而不是产品行为。
-	const probe = `
+const e2eTokenProbe = `
 import json
 from hermes_cli.env_loader import load_hermes_dotenv
 load_hermes_dotenv()
 from hermes_cli.runtime_provider import resolve_runtime_provider
 r = resolve_runtime_provider()
-print(json.dumps({
-    "provider": r.get("provider"),
-    "base_url": r.get("base_url"),
-    "source": r.get("source"),
-    "api_key_is_sentinel": r.get("api_key") == "sentinel-token-0a1b2c3d",
-    "api_key_is_placeholder": r.get("api_key") == "no-key-required",
-}))
+print(json.dumps({"provider": r.get("provider"), "base_url": r.get("base_url"),
+    "source": r.get("source"), "api_key_is_sentinel": r.get("api_key") == "sentinel-token-0a1b2c3d",
+    "api_key_is_placeholder": r.get("api_key") == "no-key-required"}))
 `
-	python := filepath.Join(base.versionDir(version), ".venv", "bin", "python")
-	runner := ExecRunner{Timeout: 5 * time.Minute}
-	output, err := runner.Run(ctx, base.versionDir(version),
-		[]string{"HERMES_HOME=" + base.profileDir()}, python, "-c", probe)
-	if err != nil {
-		t.Fatalf("调用上游解析函数失败: %v\n%s", err, e2eTail(string(output), 1500))
-	}
-	result := strings.TrimSpace(string(output))
-	t.Logf("上游解析结果：%s", result)
 
-	if strings.Contains(result, `"api_key_is_placeholder": true`) {
-		t.Fatal("hermes 回落到 no-key-required：企业凭据没被取到，请求会被代理 401 拒绝且本地不报错")
+func e2eValidateToken(output []byte) error {
+	var result struct {
+		Provider    string `json:"provider"`
+		BaseURL     string `json:"base_url"`
+		Source      string `json:"source"`
+		Sentinel    *bool  `json:"api_key_is_sentinel"`
+		Placeholder *bool  `json:"api_key_is_placeholder"`
 	}
-	if !strings.Contains(result, `"api_key_is_sentinel": true`) {
-		t.Fatal("hermes 解析出的凭据不是 manager 写入的那一个——受管 .env 的键名与上游取值路径对不上")
+	if err := json.Unmarshal(output, &result); err != nil {
+		return fmt.Errorf("invalid upstream token JSON: %w", err)
+	}
+	if result.Provider != "custom" || result.BaseURL != e2eDesiredState(e2eArtifact()).Model.BaseURL || result.Source != "custom_provider:"+managedProviderName || result.Sentinel == nil || !*result.Sentinel || result.Placeholder == nil || *result.Placeholder {
+		return fmt.Errorf("upstream credential resolution does not match managed endpoint/sentinel")
+	}
+	return nil
+}
+
+func TestE2EModelTokenActuallyResolves(t *testing.T) {
+	base := requireE2E(t)
+	e2eApplyProfile(t, base)
+	python := filepath.Join(base.versionDir(e2eArtifact().Version), ".venv", "bin", "python")
+	output, err := e2eRun(base, python, "-I", "-c", e2eTokenProbe)
+	if err != nil {
+		t.Fatalf("upstream token probe failed: %v\n%s", err, e2eTail(string(output), 1500))
+	}
+	if err := e2eValidateToken(output); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("upstream credential resolution (no secret values): %s", output)
+	path := filepath.Join(base.profileDir(), ".env")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(path, original, 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, value := range []string{"", "wrong-test-token"} {
+		if err := os.WriteFile(path, []byte(envManagedKey+"="+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		output, err := e2eRun(base, python, "-I", "-c", e2eTokenProbe)
+		if err != nil {
+			t.Fatalf("negative token probe did not return a result: %v", err)
+		}
+		if e2eValidateToken(output) == nil {
+			t.Fatal("missing/wrong managed credential unexpectedly accepted")
+		}
+		t.Logf("negative control rejected missing/wrong credential: %s", output)
 	}
 }
 

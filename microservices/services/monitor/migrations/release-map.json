@@ -192,6 +192,25 @@
       "target": "000113_agent_kernel_integrity.sql",
       "source_sha256": "9b8cbf8ae5b87c9f92db1f2dabe5dca399743550b83a39edd8a65c190b911864",
       "sha256": "db9307d36847f7ba0423c3fc76bceb88443fe1b5be17cc4d7c3213b83d1f9971"
+    },
+    {
+      "source": "000084_gateway_governance.sql",
+      "target": "000114_gateway_governance.sql",
+      "source_sha256": "cdedf7ac3b120f31532c25d55a2cde74edc6648d4bba8f123bce2154825e4abd",
+      "sha256": "65026ac08c0979ec5c0f5130b83efbec8a68fd28d0c10e0548385ea0de12882b"
+    },
+    {
+      "source": "000085_gateway_alerting.sql",
+      "target": "000115_gateway_alerting.sql",
+      "source_sha256": "b0a1fedaf077bab6fe18e4ad79d8c0744c460fac0131fd1ba7435aeb22e7b278",
+      "sha256": "855b37cb6106b6b272741334fa6056750b828d1f87979c3761de7823a6a6de6b"
+    },
+    {
+      "source": "000086_gateway_alert_replay.sql",
+      "target": "000116_gateway_alert_replay.sql",
+      "source_sha256": "8a21d82ed1b37e9ffe438d8b138bad4ee4324f719aa4cc0a7be76aabcee2ebe1",
+      "sha256": "cb3ba0c622ccc4b2a4b4e78a57a36284b5ee0b681fe37929702d2e858195a1ac"
     }
-  ]
+  ],
+  "history_baseline": "c25fcf7c39ccbbc06a941b79ee6fb9c8810ce500"
 }

@@ -262,3 +262,94 @@ func TestTenantIsolation(t *testing.T) {
 		t.Fatalf("cross-tenant close must fail, got %v", err)
 	}
 }
+
+func TestStoreEdgeCasesAndFinishCallbackJob(t *testing.T) {
+	s := testStore(t)
+
+	// Invalid amount rejected
+	if _, err := s.CreateOrder(context.Background(), 1, "crm", "zero", "zero", 0, time.Minute); !errors.Is(err, ErrAmountInvalid) {
+		t.Fatalf("zero order amount err=%v, want ErrAmountInvalid", err)
+	}
+
+	// Closed order rejects ApplyPaid with ErrOrderTerminal
+	oClosed := mustOrder(t, s)
+	if err := s.CloseOrder(context.Background(), 1, oClosed.OrderNo); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, err := s.ApplyPaid(context.Background(), 1, oClosed.OrderNo, "TX-C", 990); !errors.Is(err, ErrOrderTerminal) {
+		t.Fatalf("apply paid on closed err=%v, want ErrOrderTerminal", err)
+	}
+
+	// Paid order rejects mismatched amount even when already paid
+	oPaid, err := s.CreateOrder(context.Background(), 1, "crm", "paid-1", "paid", 1000, time.Hour)
+	if err != nil {
+		t.Fatalf("create paid-1: %v", err)
+	}
+	if _, err := s.ApplyPaid(context.Background(), 1, oPaid.OrderNo, "TX-P1", 1000); err != nil {
+		t.Fatalf("apply paid: %v", err)
+	}
+	if _, err := s.ApplyPaid(context.Background(), 1, oPaid.OrderNo, "TX-P1", 999); !errors.Is(err, ErrAmountMismatch) {
+		t.Fatalf("mismatched duplicate paid err=%v, want ErrAmountMismatch", err)
+	}
+
+	// Failed refund does NOT increment refunded_cents, and duplicate ApplyRefundResult returns ErrDuplicateApplied
+	rf, err := s.CreateRefund(context.Background(), 1, oPaid.OrderNo, 400, "r", 1)
+	if err != nil {
+		t.Fatalf("create refund: %v", err)
+	}
+	failedRF, err := s.ApplyRefundResult(context.Background(), 1, rf.RefundNo, "RF-FAIL", false)
+	if err != nil || failedRF.Status != model.RefundFailed {
+		t.Fatalf("failed refund: %+v err=%v", failedRF, err)
+	}
+	gotOrder, _ := s.OrderByNo(1, oPaid.OrderNo)
+	if gotOrder.RefundedCents != 0 {
+		t.Fatalf("failed refund must not add refunded_cents, got %d", gotOrder.RefundedCents)
+	}
+	if _, err := s.ApplyRefundResult(context.Background(), 1, rf.RefundNo, "RF-FAIL", true); !errors.Is(err, ErrDuplicateApplied) {
+		t.Fatalf("duplicate apply refund err=%v, want ErrDuplicateApplied", err)
+	}
+
+	// FinishCallbackJob removes job; RetryCallbackJob truncates long error and guards large shift
+	jobs, err := s.ClaimCallbackJobs(10, time.Minute)
+	if err != nil || len(jobs) < 2 {
+		t.Fatalf("claim jobs = %d err=%v", len(jobs), err)
+	}
+	longErr := string(make([]byte, 600))
+	if err := s.RetryCallbackJob(jobs[0].ID, 25, 30, longErr); err != nil {
+		t.Fatalf("retry long err: %v", err)
+	}
+	var updatedJob model.CallbackJob
+	s.DB().First(&updatedJob, jobs[0].ID)
+	if len(updatedJob.LastError) != 480 {
+		t.Fatalf("last_error len = %d, want 480", len(updatedJob.LastError))
+	}
+	if err := s.FinishCallbackJob(jobs[1].ID); err != nil {
+		t.Fatalf("finish callback job: %v", err)
+	}
+	var cnt int64
+	s.DB().Model(&model.CallbackJob{}).Where("id = ?", jobs[1].ID).Count(&cnt)
+	if cnt != 0 {
+		t.Fatalf("finished job still exists")
+	}
+
+	// AddNotifyLog truncates >8KB body
+	bigBody := string(make([]byte, 9000))
+	if err := s.AddNotifyLog(&model.NotifyLog{TenantID: 1, Kind: "trade", ChannelCode: "mock", OrderNo: oPaid.OrderNo, Body: bigBody, SignOK: true, Result: "applied"}); err != nil {
+		t.Fatalf("add notify log: %v", err)
+	}
+	logs, err := s.ListNotifyLogs(1, 10)
+	if err != nil || len(logs) != 1 || len(logs[0].Body) != 8192 {
+		t.Fatalf("notify log truncation failed: len=%d err=%v", len(logs), err)
+	}
+
+	// UpdateChannel / DeleteChannel / ReviveCallbackJob return not-found when missing
+	if err := s.UpdateChannel(context.Background(), 1, 9999, "x", "", 1, 0); !errors.Is(err, ErrChannelNotFound) {
+		t.Fatalf("missing update channel err=%v, want ErrChannelNotFound", err)
+	}
+	if err := s.DeleteChannel(context.Background(), 1, 9999); !errors.Is(err, ErrChannelNotFound) {
+		t.Fatalf("missing delete channel err=%v, want ErrChannelNotFound", err)
+	}
+	if err := s.ReviveCallbackJob(1, 9999); !errors.Is(err, ErrCallbackJobNotFound) {
+		t.Fatalf("missing revive err=%v, want ErrCallbackJobNotFound", err)
+	}
+}

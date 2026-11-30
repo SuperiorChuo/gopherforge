@@ -10,6 +10,7 @@ import (
 	"time"
 
 	monitordao "github.com/go-admin-kit/services/monitor/internal/dao/monitor"
+	"github.com/go-admin-kit/services/monitor/internal/gateway"
 	"github.com/redis/go-redis/v9"
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
@@ -19,11 +20,13 @@ import (
 )
 
 type AlertMetricDefinition struct {
-	Key         string   `json:"key"`
-	Title       string   `json:"title"`
-	Unit        string   `json:"unit"`
-	Description string   `json:"description"`
-	Operators   []string `json:"operators"`
+	Key             string   `json:"key"`
+	Title           string   `json:"title"`
+	Unit            string   `json:"unit"`
+	Description     string   `json:"description"`
+	Operators       []string `json:"operators"`
+	RequiresTarget  bool     `json:"requires_target"`
+	RequiresSamples bool     `json:"requires_samples"`
 }
 
 type AlertMetricCollector interface {
@@ -33,10 +36,15 @@ type AlertMetricCollector interface {
 type alertMetricSource func(context.Context) (float64, error)
 
 type DefaultAlertMetricCollector struct {
-	sources map[string]alertMetricSource
+	sources        map[string]alertMetricSource
+	gatewayMetrics *GatewayAlertMetricCollector
 }
 
 var alertMetricDefinitions = []AlertMetricDefinition{
+	{Key: "gateway.service.unavailable", Title: "Gateway service unavailable", Unit: "count", Description: "No enabled gateway backend; does not replace application readiness", Operators: []string{"gt", "gte"}, RequiresTarget: true},
+	{Key: "gateway.service.error_percent", Title: "Gateway 5xx percentage", Unit: "percent", Description: "Service 5xx percentage over five minutes, subject to minimum request samples", Operators: []string{"gt", "gte"}, RequiresTarget: true, RequiresSamples: true},
+	{Key: "gateway.service.p99_ms", Title: "Gateway P99 latency", Unit: "ms", Description: "Service P99 latency over five minutes, subject to minimum request samples", Operators: []string{"gt", "gte"}, RequiresTarget: true, RequiresSamples: true},
+	{Key: "gateway.policy.failed", Title: "Gateway policy publication failed", Unit: "count", Description: "Publication failed or has remained pending for more than two minutes", Operators: []string{"gt", "gte"}},
 	{Key: "system.cpu.used_percent", Title: "CPU used", Unit: "percent", Description: "Host CPU utilization", Operators: []string{"gt", "gte", "lt", "lte"}},
 	{Key: "system.memory.used_percent", Title: "Memory used", Unit: "percent", Description: "Host memory utilization", Operators: []string{"gt", "gte", "lt", "lte"}},
 	{Key: "system.disk.used_percent", Title: "Disk used", Unit: "percent", Description: "Root filesystem utilization", Operators: []string{"gt", "gte", "lt", "lte"}},
@@ -62,7 +70,7 @@ func ListAlertMetrics() []AlertMetricDefinition {
 }
 
 func NewDefaultAlertMetricCollector(db *gorm.DB, redisClient redis.UniversalClient) *DefaultAlertMetricCollector {
-	collector := &DefaultAlertMetricCollector{sources: make(map[string]alertMetricSource)}
+	collector := &DefaultAlertMetricCollector{sources: make(map[string]alertMetricSource), gatewayMetrics: NewGatewayAlertMetricCollector(db, gateway.ConfigFromEnv())}
 	collector.sources["system.cpu.used_percent"] = collectCPUUsedPercent
 	collector.sources["system.memory.used_percent"] = collectMemoryUsedPercent
 	collector.sources["system.disk.used_percent"] = collectDiskUsedPercent
@@ -78,6 +86,17 @@ func NewDefaultAlertMetricCollector(db *gorm.DB, redisClient redis.UniversalClie
 	collector.sources["system.net.bytes_recv_per_sec"] = newRateSource(collectNetBytes(true))
 	collector.sources["system.net.bytes_sent_per_sec"] = newRateSource(collectNetBytes(false))
 	return collector
+}
+
+func (c *DefaultAlertMetricCollector) CollectTargetContext(ctx context.Context, metric, target string, minRequests int) (float64, error) {
+	if strings.HasPrefix(metric, "gateway.") {
+		return c.gatewayMetrics.CollectTargetContext(ctx, metric, target, minRequests)
+	}
+	return c.CollectContext(ctx, metric)
+}
+
+func (c *DefaultAlertMetricCollector) TargetsContext(ctx context.Context) ([]GatewayAlertTarget, error) {
+	return c.gatewayMetrics.TargetsContext(ctx)
 }
 
 func (c *DefaultAlertMetricCollector) CollectContext(ctx context.Context, metric string) (float64, error) {
