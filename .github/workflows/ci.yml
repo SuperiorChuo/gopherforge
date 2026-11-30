@@ -134,6 +134,7 @@ jobs:
           npm run test:contract
           npm run test:compose:config
           npm run test:smoke:unit
+          node --test tests/ci-swarm.test.mjs
 
       - name: Check generated OpenAPI is committed
         run: git diff --exit-code -- microservices/services/monitor/docs/openapi.json
@@ -235,7 +236,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U regression -d postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U regression -d postgres"
           --health-interval 2s --health-timeout 2s --health-retries 30
     steps:
       - uses: actions/checkout@v6
@@ -671,178 +672,154 @@ jobs:
   integration:
     name: Micro Integration Smoke
     runs-on: ubuntu-latest
-    # 构建失败后仍须留时间回收日志/清理；整 job 被强制终止会丢失诊断。
-    timeout-minutes: 25
+    timeout-minutes: 55
     needs:
       - go-mod-cache
       - workspace
       - monitor-service
+    env:
+      CI_SWARM_STATE: ${{ runner.temp }}/ci-swarm
     steps:
       - uses: actions/checkout@v6
-
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
 
+      - name: Plan a dedicated single-node CI Swarm
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          daemon_id="$(docker info --format '{{.ID}}')"
+          printf 'CI_SWARM_DAEMON=%s\n' "$daemon_id" >> "$GITHUB_ENV"
+          node microservices/scripts/ci-swarm.mjs plan --state "$CI_SWARM_STATE" \
+            --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --confirm-isolated --confirm-daemon "$daemon_id"
+
       - uses: docker/setup-buildx-action@v3
         with:
-          # 共享 runner 不同时启动全部服务的 Go 冷编译；不裁剪镜像矩阵。
           buildkitd-config-inline: |
             [worker.oci]
               max-parallelism = 2
-
-      - name: Build compose images
-        timeout-minutes: 15
+      - name: Build all 16 backend images and frontend
+        timeout-minutes: 35
         uses: docker/bake-action@v7
         with:
-          source: microservices
-          files: docker-compose.yml
+          source: .
+          files: ${{ runner.temp }}/ci-swarm/bake.json
+          targets: default
           load: true
           provenance: false
           set: |
-            monitor-service.tags=go-admin-kit-monitor-service:latest
-            monitor-service.cache-from=type=gha,scope=compose-monitor
-            monitor-service.cache-to=type=gha,scope=compose-monitor,mode=max,ignore-error=true
-            auth-service.tags=go-admin-kit-auth-service:latest
-            auth-service.cache-from=type=gha,scope=compose-auth
-            auth-service.cache-to=type=gha,scope=compose-auth,mode=max,ignore-error=true
-            identity-service.tags=go-admin-kit-identity-service:latest
-            identity-service.cache-from=type=gha,scope=compose-identity
-            identity-service.cache-to=type=gha,scope=compose-identity,mode=max,ignore-error=true
-            system-service.tags=go-admin-kit-system-service:latest
-            system-service.cache-from=type=gha,scope=compose-system
-            system-service.cache-to=type=gha,scope=compose-system,mode=max,ignore-error=true
-            audit-service.tags=go-admin-kit-audit-service:latest
-            audit-service.cache-from=type=gha,scope=compose-audit
-            audit-service.cache-to=type=gha,scope=compose-audit,mode=max,ignore-error=true
-            file-service.tags=go-admin-kit-file-service:latest
-            file-service.cache-from=type=gha,scope=compose-file
-            file-service.cache-to=type=gha,scope=compose-file,mode=max,ignore-error=true
-            frontend.tags=go-admin-kit-frontend:latest
-            frontend.cache-from=type=gha,scope=compose-frontend
-            frontend.cache-to=type=gha,scope=compose-frontend,mode=max,ignore-error=true
+            *.cache-from=type=gha,scope=ci-swarm
+            *.cache-to=type=gha,scope=ci-swarm,mode=max,ignore-error=true
 
-      - name: Start postgres, redis and NATS
-        working-directory: microservices
-        run: |
-          docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
-            docker network create --subnet 172.28.0.0/16 go-admin-kit-net
-          docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d --wait --wait-timeout 180 go-admin-kit-postgres go-admin-kit-redis go-admin-kit-nats
+      - name: Start isolated dependencies, migrate, and deploy all Swarm services
+        timeout-minutes: 10
+        run: node microservices/scripts/ci-swarm.mjs up --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
-      - name: Apply migrations and seed data
+      - name: Rehearse migrations in a separate disposable database
         working-directory: microservices/services/monitor
-        env:
-          DB_HOST: 127.0.0.1
-          DB_PORT: '5432'
-          DB_USER: postgres
-          DB_PASSWORD: '123456'
-          DB_NAME: go_admin_kit
-          DB_SSLMODE: disable
         run: |
-          rehearsal_args=()
-          # The public snapshot carries an explicit forward-only migration map.
-          if [[ -f ./migrations/release-map.json ]]; then rehearsal_args+=(-forward-only); fi
-          go run ./cmd/migration-rehearsal -config ./configs/config.yaml -dir ./migrations -database go_admin_kit_ci_migration_rehearsal "${rehearsal_args[@]}"
-          go run ./cmd/migrate -config ./configs/config.yaml -dir ./migrations up
-
-      - name: Start the full stack behind the Traefik gateway
-        working-directory: microservices
-        run: docker compose --profile compose-fallback up -d --wait --wait-timeout 300
+          source "$CI_SWARM_STATE/client.env"
+          go run ./cmd/migration-rehearsal -config ./configs/config.example.yaml -dir ./migrations -database ci_migration_rehearsal -forward-only
 
       - name: Run API smoke through the gateway
         working-directory: microservices
-        env:
-          API_BASE_URL: http://127.0.0.1:8000/api/v1
         run: |
+          source "$CI_SWARM_STATE/client.env"
           npm run test:smoke:unit
           npm run smoke:api
 
-      - name: Dump compose state and logs
-        if: failure()
-        working-directory: microservices
-        run: |
-          docker compose ps -a || true
-          docker compose logs --tail=500 || true
-          echo '::group::file-service full log (diagnose upload 500)'
-          docker compose logs --no-log-prefix --tail=300 file-service || true
-          echo '::endgroup::'
-          echo '::group::gateway (Traefik) log incl. access log'
-          docker compose logs --no-log-prefix --tail=300 gateway || true
-          echo '::endgroup::'
-
-      - name: Tear down the stack
+      - name: Collect only this run's Swarm diagnostics
         if: always()
-        working-directory: microservices
         run: |
-          docker compose --profile compose-fallback down -v --remove-orphans
+          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs diagnostics --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          fi
+      - name: Remove only this run's resources
+        if: always()
+        run: |
+          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs down --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          fi
+      - name: Preserve Swarm plan, image identities and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-swarm
+          path: ${{ runner.temp }}/ci-swarm/
+          if-no-files-found: warn
+          retention-days: 7
 
   e2e:
     name: E2E Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     needs: integration
+    env:
+      CI_SWARM_STATE: ${{ runner.temp }}/ci-swarm
     steps:
       - uses: actions/checkout@v6
-
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: microservices/web/package-lock.json
 
+      - name: Plan a dedicated single-node CI Swarm
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          daemon_id="$(docker info --format '{{.ID}}')"
+          printf 'CI_SWARM_DAEMON=%s\n' "$daemon_id" >> "$GITHUB_ENV"
+          node microservices/scripts/ci-swarm.mjs plan --state "$CI_SWARM_STATE" \
+            --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --confirm-isolated --confirm-daemon "$daemon_id"
+
       - uses: docker/setup-buildx-action@v3
         with:
           buildkitd-config-inline: |
             [worker.oci]
               max-parallelism = 2
-
-      - name: Build compose images
+      - name: Build all 16 backend images and frontend
+        timeout-minutes: 35
         uses: docker/bake-action@v7
         with:
-          source: microservices
-          files: docker-compose.yml
+          source: .
+          files: ${{ runner.temp }}/ci-swarm/bake.json
+          targets: default
           load: true
           provenance: false
           set: |
-            monitor-service.tags=go-admin-kit-monitor-service:latest
-            auth-service.tags=go-admin-kit-auth-service:latest
-            identity-service.tags=go-admin-kit-identity-service:latest
-            system-service.tags=go-admin-kit-system-service:latest
-            audit-service.tags=go-admin-kit-audit-service:latest
-            file-service.tags=go-admin-kit-file-service:latest
-            frontend.tags=go-admin-kit-frontend:latest
+            *.cache-from=type=gha,scope=ci-swarm
+            *.cache-to=type=gha,scope=ci-swarm,mode=max,ignore-error=true
 
-      - name: Start infra and stack
-        working-directory: microservices
-        run: |
-          docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
-            docker network create --subnet 172.28.0.0/16 go-admin-kit-net
-          docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d --wait --wait-timeout 180 go-admin-kit-postgres go-admin-kit-redis go-admin-kit-nats
-          go run ./services/monitor/cmd/migrate -config ./services/monitor/configs/config.yaml -dir ./services/monitor/migrations up
-          docker compose --profile compose-fallback up -d --wait --wait-timeout 300
+      - name: Start isolated dependencies, migrate, and deploy all Swarm services
+        timeout-minutes: 10
+        run: node microservices/scripts/ci-swarm.mjs up --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
       - name: Install Playwright
         working-directory: microservices/web
         run: |
           npm ci
           npm run test:e2e:install
-
       - name: Run Playwright E2E through the gateway
         working-directory: microservices/web
-        env:
-          E2E_BASE_URL: http://127.0.0.1:8000
-        run: npm run test:e2e
-
+        run: |
+          source "$CI_SWARM_STATE/client.env"
+          npm run test:e2e -- --reporter=list,html
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
@@ -854,10 +831,23 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Tear down
+      - name: Collect only this run's Swarm diagnostics
         if: always()
-        working-directory: microservices
         run: |
-          docker compose --profile compose-fallback down -v --remove-orphans
-          docker compose -p go-admin-kit-infra down -v --remove-orphans
-          docker compose -p go-admin-kit-infra -f docker-compose.infra.yml down -v --remove-orphans
+          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs diagnostics --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          fi
+      - name: Remove only this run's resources
+        if: always()
+        run: |
+          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs down --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          fi
+      - name: Preserve Swarm plan, image identities and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-swarm
+          path: ${{ runner.temp }}/ci-swarm/
+          if-no-files-found: warn
+          retention-days: 7
