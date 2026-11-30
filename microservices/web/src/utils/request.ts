@@ -147,6 +147,8 @@ export const clearActTenantId = () => localStorage.removeItem(ACT_TENANT_KEY)
 declare module 'axios' {
   export interface AxiosRequestConfig {
     silent?: boolean
+    /** Login and its second factor handle rejected credentials in the form. */
+    skipAuthRefresh?: boolean
   }
 }
 
@@ -696,7 +698,7 @@ instance.interceptors.response.use(
     NProgress.done()
     const originalRequest = error.config as AuthRequestConfig
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !originalRequest.skipAuthRefresh) {
       const previous: TokenPair = {
         access: originalRequest._authAccessToken || '',
         refresh: originalRequest._authRefreshToken || getRefreshToken() || '',

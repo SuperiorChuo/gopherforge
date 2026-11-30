@@ -10,10 +10,10 @@ import type {
 } from '@/types'
 
 export const login = (data: LoginRequest) =>
-  request.post<unknown, LoginResponse>('/api/v1/login', data)
+  request.post<unknown, LoginResponse>('/api/v1/login', data, { skipAuthRefresh: true })
 
 export const verifyTotpLogin = (data: VerifyTOTPLoginRequest) =>
-  request.post<unknown, LoginResponse>('/api/v1/login/2fa/verify', data)
+  request.post<unknown, LoginResponse>('/api/v1/login/2fa/verify', data, { skipAuthRefresh: true })
 
 // 邀请注册：必须携带邀请链接里的 invite_token（无公开自注册）
 export const register = (data: { username: string; password: string; email: string; invite_token: string }) =>
