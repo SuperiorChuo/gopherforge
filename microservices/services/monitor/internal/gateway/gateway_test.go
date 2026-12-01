@@ -286,3 +286,61 @@ func TestPublicationRecoveryConflictAndRollback(t *testing.T) {
 		t.Fatalf("failure not restored: %+v %+v", state, failed)
 	}
 }
+
+func TestReconcileSettledPublicationStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/entrypoints" {
+			_ = json.NewEncoder(w).Encode([]EntryPoint{})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(Snapshot{})
+	}))
+	defer server.Close()
+	redis := goredis.NewClient(&goredis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer redis.Close()
+
+	for _, tc := range []struct {
+		name       string
+		applied    uint64
+		lastFailed uint64
+		want       string
+	}{
+		{"empty bootstrap recovered", 0, 0, "applied"},
+		{"accepted revision recovered", 6, 5, "applied"},
+		{"newer rejected publication retained", 6, 7, "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := testDB(t)
+			const failure = "Gateway update rejected; prior policies restored against current routes (revoked routes excluded)"
+			if tc.applied > 0 {
+				if err := db.Create(&Revision{ID: tc.applied, PoliciesJSON: "[]", Status: "applied"}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.lastFailed > 0 {
+				if err := db.Create(&Revision{ID: tc.lastFailed, PoliciesJSON: "[]", Status: "failed", Error: failure}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := State{ID: 1, DesiredVersion: tc.applied, AppliedVersion: tc.applied, AppliedConfig: "{}", Status: "failed", Error: failure}
+			if err := db.Save(&state).Error; err != nil {
+				t.Fatal(err)
+			}
+			service := NewService(db, redis, Config{TraefikURL: server.URL, DynamicDir: t.TempDir()})
+			ctx := context.Background()
+			if err := service.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, err := service.State(ctx)
+			if err != nil || got.Status != tc.want || (got.Error != "") != (tc.want == "failed") || got.AppliedVersion != tc.applied || got.DesiredVersion != tc.applied {
+				t.Fatalf("reconciled status=%q error=%q desired=%d applied=%d, want status=%q version=%d (read error %v)", got.Status, got.Error, got.DesiredVersion, got.AppliedVersion, tc.want, tc.applied, err)
+			}
+			if tc.lastFailed > 0 {
+				var revision Revision
+				if err := db.First(&revision, tc.lastFailed).Error; err != nil || revision.Status != "failed" || revision.Error != failure {
+					t.Fatalf("rejected revision changed: %+v, %v", revision, err)
+				}
+			}
+		})
+	}
+}

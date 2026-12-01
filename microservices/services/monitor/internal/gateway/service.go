@@ -274,10 +274,22 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				return err
 			}
 		}
-		if state.AppliedVersion == state.DesiredVersion && state.AppliedConfig == string(config) && state.Status != "pending" {
+		status, message := "applied", ""
+		if state.Status == "failed" && state.DesiredVersion == state.AppliedVersion {
+			// Rechecking an accepted config can fail temporarily. Keep a publication
+			// error only if a newer revision was actually rejected after this one.
+			var latest Revision
+			if err := tx.Select("status").Where("id > ?", state.AppliedVersion).Order("id DESC").Limit(1).Find(&latest).Error; err != nil {
+				return err
+			}
+			if latest.Status == "failed" {
+				status, message = state.Status, state.Error
+			}
+		}
+		if state.AppliedVersion == state.DesiredVersion && state.AppliedConfig == string(config) && state.Status == status && state.Error == message {
 			return nil
 		}
-		return tx.Model(&state).Updates(map[string]any{"applied_version": state.DesiredVersion, "status": "applied", "error": "", "applied_config": string(config)}).Error
+		return tx.Model(&state).Updates(map[string]any{"applied_version": state.DesiredVersion, "status": status, "error": message, "applied_config": string(config)}).Error
 	})
 }
 
