@@ -1,6 +1,6 @@
 # Deploy the complete product
 
-The v0.9.0 candidate includes 16 API services, an AI worker and the React application. Start the media stack and Hermes client separately. **This candidate is not yet published**; the current stable release is [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0). Validate the candidate by building a pinned public commit SHA; the image example below is for use only after publication.
+This guide deploys 16 API services, an AI worker and the React application. Start the media stack and Hermes client separately. For the source commit and image list, see the [v0.9.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0).
 
 ## Prerequisites
 
@@ -14,7 +14,7 @@ The v0.9.0 candidate includes 16 API services, an AI worker and the React applic
 ## Build from source
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp microservices/.env.example microservices/.env
 # Edit security and integration settings first.
@@ -27,7 +27,7 @@ This creates the shared network, starts the separate infrastructure stack, and u
 
 The release workflow derives its matrix from Compose: 17 unique main-application images (16 APIs and frontend). The worker and migrate job reuse API images. Media and client delivery are separate. Dual-architecture releases started with **v0.3.0**, but always verify the actual manifests and public commit SHA for each release.
 
-Use this only after v0.9.0 images are published:
+Pull the `v0.9.0` images from GHCR and start the application.
 
 ```bash
 cd microservices

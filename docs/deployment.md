@@ -2,12 +2,12 @@
 
 完整产品包含 16 个 API 服务、AI worker 和前端，媒体与客户端另行部署。建议至少 8C16G 起步，具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
 
-> 当前内容为 **v0.9.0 候选，尚未发布**；当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选验收请固定公开 commit SHA 并本地构建；下方镜像示例仅供正式发布后使用，不能假定 v0.9.0 镜像已经存在。
+> 本指南使用 `v0.9.0` 标签部署。源码提交和镜像清单见 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
 
 ## 配置与安全
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge/microservices
 cp .env.example .env
 chmod 600 .env
@@ -39,11 +39,11 @@ docker compose --profile compose-fallback ps
 
 一次性 `migrate` job 成功后启动应用。默认名称适用于单套环境；同机验收须另设全部容器名、网络、卷和端口，不能复用开发/生产数据。
 
-正式版镜像已发布后可改用：
+使用 GHCR 镜像部署时，固定 `IMAGE_TAG`。
 
 ```bash
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0  # 仅在该版本正式发布并核对候选 SHA 后使用
+export IMAGE_TAG=v0.9.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```

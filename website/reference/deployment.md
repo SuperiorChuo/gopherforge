@@ -1,6 +1,6 @@
 # 部署完整产品
 
-v0.9.0 候选包括 16 个 API 服务、AI worker 和 React 前端；媒体和 Hermes 客户端单独启动。**本候选尚未发布**，当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选验收需固定公开 commit SHA 并从源码构建；下方镜像示例仅供正式发布后使用。
+本指南部署 16 个 API 服务、AI worker 和 React 前端。媒体栈和 Hermes 客户端单独启动。源码提交和镜像清单见 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
 
 ## 准备
 
@@ -14,7 +14,7 @@ v0.9.0 候选包括 16 个 API 服务、AI worker 和 React 前端；媒体和 H
 ## 源码构建
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp microservices/.env.example microservices/.env
 # 先编辑安全配置
@@ -27,7 +27,7 @@ make compose-up
 
 发布工作流按 Compose 动态构造镜像矩阵。完整主应用为 17 个唯一镜像：16 API + frontend；worker 和 migrate 复用 API 镜像。媒体与客户端另行交付。历史上自 **v0.3.0** 起提供双架构，但每次仍须核对实际镜像及公开 SHA。
 
-以下仅在 v0.9.0 镜像正式发布后使用：
+从 GHCR 拉取 `v0.9.0` 镜像并启动应用。
 
 ```bash
 cd microservices

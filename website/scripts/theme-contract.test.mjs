@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { parse } from 'node-html-parser'
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
 
@@ -204,31 +205,22 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     assert.doesNotMatch(page, /唯一硬依赖|only hard requirement/)
   }
 
-  // A version section records source changes; it does not prove publication.
+  const version = '0.9.0'
+  const tag = `v${version}`
+  const url = `https://github.com/SuperiorChuo/gopherforge/releases/tag/${tag}`
   const released = siteMeta.match(/release:\s*\{([^}]+)\}/)?.[1] ?? ''
-  const candidate = siteMeta.match(/candidate:\s*\{([^}]+)\}/)?.[1] ?? ''
-  assert.match(released, /version: '0\.8\.0'/)
-  assert.match(released, /tag: 'v0\.8\.0'/)
-  assert.match(released, /url: 'https:\/\/github\.com\/SuperiorChuo\/gopherforge\/releases\/tag\/v0\.8\.0'/)
-  assert.match(candidate, /version: '0\.9\.0'/)
-  assert.match(candidate, /tag: 'v0\.9\.0'/)
-  assert.match(candidate, /status: 'unreleased'/)
-  assert.doesNotMatch(candidate, /\burl:/)
-  const documentedVersions = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map(([, version]) => version)
-  assert.equal(documentedVersions[0], '0.9.0')
-  assert.ok(documentedVersions.includes('0.8.0'))
-  assert.match(changelog, /不证明镜像、Release 或 Pages 已发布/)
+  assert.ok(released.includes(`version: '${version}'`))
+  assert.ok(released.includes(`tag: '${tag}'`))
+  assert.ok(released.includes(`url: '${url}'`))
+  assert.ok(changelog.includes(`\n## [${version}]`))
   assert.match(releaseComponent, /:href="SITE_META\.release\.url"/)
-  assert.match(releaseComponent, /SITE_META\.candidate\.tag/)
-  assert.match(releaseComponent, /candidate · not released/)
-  assert.match(releaseComponent, /候选 · 尚未发布/)
-  for (const html of [zhDist, enDist]) {
-    assert.match(html, /href="https:\/\/github\.com\/SuperiorChuo\/gopherforge\/releases\/tag\/v0\.8\.0"/)
-    assert.doesNotMatch(html, /releases\/tag\/v0\.9\.0/)
-    assert.match(html, /v0\.9\.0/)
+  for (const [html, label] of [[zhDist, '正式版'], [enDist, 'Stable']]) {
+    const bar = parse(html).querySelector('.home-release-bar')
+    const link = bar.querySelector('a.release-version')
+    assert.equal(link.getAttribute('href'), url)
+    assert.equal(link.textContent.trim(), `${label} ${tag}`)
+    assert.doesNotMatch(bar.textContent, /v0\.9\.0\s+(?:候选|candidate)/i)
   }
-  assert.match(zhDist, /候选 · 尚未发布/)
-  assert.match(enDist, /candidate · not released/)
 })
 
 test('同源交互架构页保留 sandbox 且不组合 allow-scripts 与 allow-same-origin', () => {

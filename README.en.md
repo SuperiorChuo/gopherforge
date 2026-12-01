@@ -4,7 +4,7 @@
 
 > 0.x project: APIs, database schemas and generated code formats may still change. Latest stable: see [Releases](https://github.com/SuperiorChuo/gopherforge/releases/latest) / [CHANGELOG](CHANGELOG.md); upgrade notes in the [docs](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade). Before production use, follow the deployment guide for secret rotation, migration backups and rollback rehearsal.
 >
-> This content prepares the **v0.9.0 candidate, which is not yet published**. The current stable release is [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0). Build a pinned public commit SHA to validate the candidate; the v0.9.0 image example below is for use only after publication.
+> This release adds gateway policy publishing, alerting and event replay. Back up your database and rehearse the upgrade on an isolated copy before moving from v0.8.0. See the [v0.9.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0).
 
 - **Who it's for**: Go teams building internal admin platforms or SaaS back-offices; teams that prefer **React over Vue** (most Go admin scaffolds ship Vue); projects that want a real microservices starting point with ready-made business domains to trim.
 - **How it differs**: infrastructure and business domains are layered and independently trimmable — see the [comparison with gin-vue-admin, go-admin & RuoYi](docs/comparison.md).
@@ -43,18 +43,18 @@ Adding business capability = add one microservice + one gateway label; the exper
 ## Quick start
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env && cd ..
 make compose-up      # shared network → infra (data) stack → app stack
 # open http://localhost:8000  (admin / admin123)
 ```
 
-After publication, you can pull the **official multi-arch images** (amd64 / arm64, pushed to ghcr by CI). v0.9.0 is not yet published; use the following example only when its Release and images are available:
+You can also pull the official `v0.9.0` images from GHCR for `linux/amd64` and `linux/arm64`.
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0          # candidate not yet published; use only after release
+export IMAGE_TAG=v0.9.0
 docker compose pull && docker compose up -d --no-build
 ```
 

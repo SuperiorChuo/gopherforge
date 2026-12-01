@@ -68,7 +68,7 @@ bash scripts/verify-product.sh public-migrations
 
 ## 完整产品前向升级
 
-v0.9.0 候选保留公开的 84 份 monitor 历史 SQL 和其他 3 份公开 SQL，新增网关迁移为 `000114`–`000116`；不要把不同发行线的同号文件互相覆盖。源版本号与发行版本号通过 `migrations/release-map.json` 映射，不能只比较最大版本号。历史 32 条映射继续保留，源码网关 `000084`–`000086` 的 Up 原文分别进入新编号，Down 延续公开拒绝回退契约。
+v0.9.0 保留公开的 84 份 monitor 历史 SQL 和其他 3 份公开 SQL，新增网关迁移为 `000114`–`000116`；不要把不同发行线的同号文件互相覆盖。源版本号与发行版本号通过 `migrations/release-map.json` 映射，不能只比较最大版本号。历史 32 条映射继续保留，源码网关 `000084`–`000086` 的 Up 原文分别进入新编号，Down 延续公开拒绝回退契约。
 
 - PostgreSQL 必须安装 **pgvector**；普通 PostgreSQL 镜像不能运行 AI 建表迁移。示例基础设施使用 `pgvector/pgvector:0.8.6-pg18`。
 - 新业务表通过 `ALTER TABLE ... SET SCHEMA` 移动，保留 OID、外键和序列；同一表在两端同时存在时拒绝升级，先人工核对数据。保留旧公开版已有的 `public` 核心兼容副本，不做级联清表。

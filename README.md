@@ -9,7 +9,7 @@
 
 > 0.x 阶段项目：API、数据库表结构和生成代码格式仍可能调整。最新正式版见下方 **Release 徽章** 与 [CHANGELOG](CHANGELOG.md)，升级注意事项见[文档站 · 版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade)；上线前请按部署文档完成密钥替换、迁移备份和回滚演练。
 >
-> 当前内容为 **v0.9.0 候选，尚未发布**；当前正式版为 [v0.8.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.8.0)。候选验收使用固定公开 commit SHA 的源码构建；下方 v0.9.0 镜像示例仅供正式发布后使用。
+> 本版新增网关策略发布、告警和事件回放。从 v0.8.0 升级前，请备份数据库并在隔离副本演练。查看 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
 
 - **适合谁**：需要快速搭建企业内部管理平台 / SaaS 管理后台的 Go 团队；前端更熟 React 而不想用 Vue 的团队；想要真微服务架构（而非单体）作为起点、又不想背业务包袱的项目。
 - **和同类有何不同**：底座与业务域分层、业务线可按需裁剪——对比 gin-vue-admin、go-admin、RuoYi 系见 [同类项目对比](docs/comparison.md)。
@@ -277,18 +277,18 @@ gopherforge/
 ### 🧩 微服务版
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices
 cp .env.example .env
 cd .. && make compose-up      # 自动：共享网络 → infra 数据栈 → 应用栈
 ```
 
-**正式发布后可拉取官方多架构镜像**（amd64 / arm64，由 CI 构建推送到 ghcr）。v0.9.0 目前尚未发布，以下示例仅在对应 Release 与镜像可用后执行：
+也可以从 GHCR 拉取 `v0.9.0` 官方镜像，支持 `linux/amd64` 和 `linux/arm64`。
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0          # 候选尚未发布；仅在该版本正式发布后使用
+export IMAGE_TAG=v0.9.0
 docker compose pull && docker compose up -d --no-build
 ```
 
