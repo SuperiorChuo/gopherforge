@@ -677,8 +677,6 @@ jobs:
       - go-mod-cache
       - workspace
       - monitor-service
-    env:
-      CI_SWARM_STATE: ${{ runner.temp }}/ci-swarm
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -697,7 +695,7 @@ jobs:
           docker swarm init --advertise-addr 127.0.0.1
           daemon_id="$(docker info --format '{{.ID}}')"
           printf 'CI_SWARM_DAEMON=%s\n' "$daemon_id" >> "$GITHUB_ENV"
-          node microservices/scripts/ci-swarm.mjs plan --state "$CI_SWARM_STATE" \
+          node microservices/scripts/ci-swarm.mjs plan --state "$RUNNER_TEMP/ci-swarm" \
             --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --confirm-isolated --confirm-daemon "$daemon_id"
 
@@ -721,32 +719,32 @@ jobs:
 
       - name: Start isolated dependencies, migrate, and deploy all Swarm services
         timeout-minutes: 10
-        run: node microservices/scripts/ci-swarm.mjs up --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+        run: node microservices/scripts/ci-swarm.mjs up --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
       - name: Rehearse migrations in a separate disposable database
         working-directory: microservices/services/monitor
         run: |
-          source "$CI_SWARM_STATE/client.env"
+          source "$RUNNER_TEMP/ci-swarm/client.env"
           go run ./cmd/migration-rehearsal -config ./configs/config.example.yaml -dir ./migrations -database ci_migration_rehearsal -forward-only
 
       - name: Run API smoke through the gateway
         working-directory: microservices
         run: |
-          source "$CI_SWARM_STATE/client.env"
+          source "$RUNNER_TEMP/ci-swarm/client.env"
           npm run test:smoke:unit
           npm run smoke:api
 
       - name: Collect only this run's Swarm diagnostics
         if: always()
         run: |
-          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
-            node microservices/scripts/ci-swarm.mjs diagnostics --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          if [[ -f "$RUNNER_TEMP/ci-swarm/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs diagnostics --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
           fi
       - name: Remove only this run's resources
         if: always()
         run: |
-          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
-            node microservices/scripts/ci-swarm.mjs down --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          if [[ -f "$RUNNER_TEMP/ci-swarm/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs down --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
           fi
       - name: Preserve Swarm plan, image identities and diagnostics
         if: always()
@@ -762,8 +760,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     needs: integration
-    env:
-      CI_SWARM_STATE: ${{ runner.temp }}/ci-swarm
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -784,7 +780,7 @@ jobs:
           docker swarm init --advertise-addr 127.0.0.1
           daemon_id="$(docker info --format '{{.ID}}')"
           printf 'CI_SWARM_DAEMON=%s\n' "$daemon_id" >> "$GITHUB_ENV"
-          node microservices/scripts/ci-swarm.mjs plan --state "$CI_SWARM_STATE" \
+          node microservices/scripts/ci-swarm.mjs plan --state "$RUNNER_TEMP/ci-swarm" \
             --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --confirm-isolated --confirm-daemon "$daemon_id"
 
@@ -808,7 +804,7 @@ jobs:
 
       - name: Start isolated dependencies, migrate, and deploy all Swarm services
         timeout-minutes: 10
-        run: node microservices/scripts/ci-swarm.mjs up --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+        run: node microservices/scripts/ci-swarm.mjs up --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
       - name: Install Playwright
         working-directory: microservices/web
@@ -818,7 +814,7 @@ jobs:
       - name: Run Playwright E2E through the gateway
         working-directory: microservices/web
         run: |
-          source "$CI_SWARM_STATE/client.env"
+          source "$RUNNER_TEMP/ci-swarm/client.env"
           npm run test:e2e -- --reporter=list,html
       - name: Upload Playwright report
         if: always()
@@ -834,14 +830,14 @@ jobs:
       - name: Collect only this run's Swarm diagnostics
         if: always()
         run: |
-          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
-            node microservices/scripts/ci-swarm.mjs diagnostics --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          if [[ -f "$RUNNER_TEMP/ci-swarm/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs diagnostics --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
           fi
       - name: Remove only this run's resources
         if: always()
         run: |
-          if [[ -f "$CI_SWARM_STATE/manifest.json" ]]; then
-            node microservices/scripts/ci-swarm.mjs down --state "$CI_SWARM_STATE" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
+          if [[ -f "$RUNNER_TEMP/ci-swarm/manifest.json" ]]; then
+            node microservices/scripts/ci-swarm.mjs down --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
           fi
       - name: Preserve Swarm plan, image identities and diagnostics
         if: always()

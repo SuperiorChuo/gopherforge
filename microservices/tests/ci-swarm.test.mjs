@@ -390,6 +390,8 @@ test('repository stack and CI retain the full Swarm app matrix and real acceptan
   assert.doesNotMatch(ci, /pg_isready\s+-U/, 'CI PostgreSQL readiness must use TCP');
   for (const name of ['integration', 'e2e']) {
     const job = ci.split(`  ${name}:\n`)[1].split(/^  [a-z][a-z0-9-]*:/m)[0];
+    const settings = job.split('    steps:\n')[0];
+    assert.doesNotMatch(settings, /\$\{\{\s*runner\./, 'GitHub resolves job settings before assigning a runner');
     assert.match(job, /ci-swarm\.mjs plan/); assert.match(job, /ci-swarm\.mjs up/);
     assert.match(job, /ci-swarm\.mjs diagnostics/); assert.match(job, /ci-swarm\.mjs down/);
     assert.match(job, /files:.*ci-swarm\/bake\.json/); assert.match(job, /targets: default/);
