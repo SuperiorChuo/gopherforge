@@ -51,6 +51,11 @@ class FakeDocker {
       const filter = args.indexOf('--filter'); const expected = filter < 0 ? null : args[filter + 1].slice('label='.length);
       return [...this.objects.entries()].filter(([, { kind: type, item }]) => type === kind && (!expected || `${OWNER}=${(item.Spec?.Labels || item.Config?.Labels || item.Labels)?.[OWNER]}` === expected)).map(([id]) => id).join('\n');
     }
+    if (kind === 'buildx' && command === 'build') {
+      const minio = this.config.infra.services['go-admin-kit-minio'];
+      assert.deepEqual(rest, ['--load', '--tag', minio.image, minio.build.context]);
+      return '';
+    }
     if (kind === 'image' && command === 'inspect') return JSON.stringify(rest.map(image => ({ Id: `sha256:${image}`, RepoDigests: [] })));
     if (command === 'inspect') return JSON.stringify(rest.map(id => {
       const entry = this.objects.get(id); assert.ok(entry, `Missing ${kind} ${id}`); assert.equal(entry.kind, kind); return entry.item;
@@ -319,6 +324,20 @@ test('plan renders only explicit example config, does not mutate Docker and refu
   const other = harness(t); other.fake.add('service', 'development-app');
   await assert.rejects(other.runtime.planRun(), /already contains services/);
   assert.equal(other.fake.calls.some(c => c.args[0] === 'compose'), false);
+});
+
+test('the Swarm builds the local MinIO recipe before starting its storage container', async t => {
+  const { runtime, fake, root } = harness(t);
+  const storage = fake.config.infra.services['go-admin-kit-minio'];
+  storage.build = { context: resolve(root, 'infra/minio'), dockerfile: 'Dockerfile' };
+  await runtime.planRun();
+  assert.equal(fake.calls.some(c => c.args[0] === 'buildx'), false);
+  await runtime.up();
+  const build = fake.calls.findIndex(c => c.args[0] === 'buildx');
+  const create = fake.calls.findIndex(c => c.args[0] === 'container' && c.args[1] === 'create' && c.args.includes(storage.image));
+  assert.ok(build >= 0 && create > build);
+  storage.build.context = resolve(root, '../foreign');
+  assert.throws(() => makePlan(fake.config), /Unexpected MinIO build/);
 });
 
 test('the Prometheus process can read its copied scrape config under a private umask', async t => {

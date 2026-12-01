@@ -39,6 +39,8 @@ docker compose --profile compose-fallback up -d --no-build
 
 ## Optional components
 
+On first use, the `storage` profile builds MinIO for Linux AMD64 or ARM64. The build needs access to Alpine packages and MinIO’s GitHub release assets. It verifies the server and `mc` by SHA-256 and uses the existing MinIO data volume.
+
 ```bash
 docker compose --profile compose-fallback --profile monitoring up -d
 docker compose --profile compose-fallback --profile tracing up -d

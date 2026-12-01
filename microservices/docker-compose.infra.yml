@@ -158,7 +158,9 @@ services:
       - go-admin-kit-net
 
   go-admin-kit-minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: gopherforge-local/minio:RELEASE.2025-09-07T16-13-09Z
+    build: ./infra/minio
+    pull_policy: build
     container_name: go-admin-kit-minio
     restart: unless-stopped
     profiles:

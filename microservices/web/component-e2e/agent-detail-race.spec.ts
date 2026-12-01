@@ -29,6 +29,14 @@ async function settle(page: Page) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 }
 
+async function closeDetail(page: Page) {
+  const drawer = page.getByRole('dialog', { name: /^Agent 详情/ })
+  // The request can arrive while the drawer is still sliding into the viewport.
+  await expect(drawer).toBeInViewport({ ratio: 1 })
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(drawer).toBeHidden()
+}
+
 async function fulfillDetail(route: Route, definition = definitionB) {
   await route.fulfill({ json: { code: 200, data: { definition, versions: [] } } })
 }
@@ -38,7 +46,7 @@ test('[detail-race] 两个详情GET乱序返回时以最后点击的定义为准
   const rows = await mountPage(page, pending)
   await rows.first().click()
   await expect.poll(() => pending[910001]?.length ?? 0).toBe(1)
-  await page.locator('.ant-drawer-close').click()
+  await closeDetail(page)
   await rows.nth(1).click()
   await expect.poll(() => pending[910002]?.length ?? 0).toBe(1)
   await fulfillDetail(pending[910002][0])
@@ -56,7 +64,7 @@ test('[detail-switch] 切换定义期间不展示上一个定义的版本列表'
   await expect.poll(() => pending[910001]?.length ?? 0).toBe(1)
   await pending[910001][0].fulfill({ json: { code: 200, data: { definition: definitionA, versions: [{ id: 910009, version: 1, model_id: 2, tools: [], max_steps: 8, timeout_seconds: 120, created_at: definitionA.created_at }] } } })
   await expect(page.getByRole('dialog', { name: 'Agent 详情 · 定义A', exact: true })).toBeVisible()
-  await page.locator('.ant-drawer-close').click()
+  await closeDetail(page)
   await rows.nth(1).click()
   await expect.poll(() => pending[910002]?.length ?? 0).toBe(1)
   await settle(page)
@@ -110,7 +118,7 @@ test('[detail-late-failure] A迟到失败不污染已经显示的B详情', async
   const rows = await mountPage(page, pending)
   await rows.first().click()
   await expect.poll(() => pending[910001]?.length ?? 0).toBe(1)
-  await page.locator('.ant-drawer-close').click()
+  await closeDetail(page)
   await rows.nth(1).click()
   await expect.poll(() => pending[910002]?.length ?? 0).toBe(1)
   await fulfillDetail(pending[910002][0])

@@ -84,6 +84,8 @@ server {
 
 ## 可选组件
 
+首次启用 `storage` 时，Compose 会在本机为 Linux AMD64 或 ARM64 构建 MinIO 镜像。构建需要访问 Alpine 软件源和 MinIO 的 GitHub 发布文件，服务端和 `mc` 均按 SHA-256 校验。已有部署继续使用 `go-admin-kit_go_admin_kit_minio_data` 数据卷。
+
 ```bash
 # MinIO 属于 infra 栈
 docker compose -p go-admin-kit-infra -f docker-compose.infra.yml --profile storage up -d

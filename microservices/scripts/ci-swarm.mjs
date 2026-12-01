@@ -149,8 +149,14 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   const optionalPublish = (port, target) => port === undefined ? [] : [`${bindAddress}:${port}:${target}`];
   container('nats', infraImage('nats'), ['go-admin-kit-nats'], ['-js', '-sd', '/data', '-m', '8222'], {}, [mount('nats', '/data')], optionalPublish(natsPort, 4222));
   container('consul', infraImage('consul'), ['go-admin-kit-consul'], ['agent', '-dev', '-client=0.0.0.0'], {}, [mount('consul', '/consul/data')], optionalPublish(consulPort, 8500));
-  container('minio', infraImage('minio'), ['go-admin-kit-minio'], ['server', '/data', '--console-address', ':9001'],
+  const minio = container('minio', infraImage('minio'), ['go-admin-kit-minio'], ['server', '/data', '--console-address', ':9001'],
     { MINIO_ROOT_USER: env.MINIO_ROOT_USER, MINIO_ROOT_PASSWORD: env.MINIO_ROOT_PASSWORD }, [mount('minio', '/data')], optionalPublish(minioPort, 9000));
+  const minioBuild = infra.services['go-admin-kit-minio'].build;
+  if (minioBuild) {
+    const context = resolve(root, minioBuild.context);
+    check(context === resolve(root, 'infra/minio') && (minioBuild.dockerfile || 'Dockerfile') === 'Dockerfile', 'Unexpected MinIO build context or Dockerfile');
+    minio.buildContext = context;
+  }
   check(app.services.prometheus?.image, 'Missing Prometheus image');
   // Generate task DNS from this run's stack name, including every backend replica.
   const prometheus = { global: { scrape_interval: '5s' }, scrape_configs: APP_SERVICES.filter(n => n !== 'frontend').map(name => ({
@@ -299,6 +305,10 @@ export class Runtime {
       const [image] = this.inspect('image', [this.plan.stack.services[name].image]); return [name, { reference: this.plan.stack.services[name].image, id: image.Id, repoDigests: image.RepoDigests || [] }];
     }));
     check(sha(readFileSync(resolve(this.dir, 'stack.json'))) === sha(json(this.plan.stack)), 'stack.json differs from the reviewed manifest');
+    const minio = this.plan.containers.find(c => c.key === 'minio');
+    if (minio.buildContext) {
+      this.docker(['buildx', 'build', '--load', '--tag', minio.image, minio.buildContext], { timeout: 300000 });
+    }
     this.plan.phase = 'starting'; this.persist();
     const label = `${OWNER}=${this.plan.runId}`;
     for (const resource of this.plan.resources.filter(r => r.kind === 'volume')) {

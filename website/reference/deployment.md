@@ -39,6 +39,8 @@ docker compose --profile compose-fallback up -d --no-build
 
 ## 可观测与独立组件
 
+首次启用 `storage` 时，Compose 会为 Linux AMD64 或 ARM64 构建 MinIO。构建需要访问 Alpine 软件源和 MinIO 的 GitHub 发布文件，会校验服务端和 `mc` 的 SHA-256，并沿用现有 MinIO 数据卷。
+
 ```bash
 # 应用栈
 docker compose --profile compose-fallback --profile monitoring up -d

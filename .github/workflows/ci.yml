@@ -108,6 +108,8 @@ jobs:
     needs: go-mod-cache
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v6
         with:
@@ -183,12 +185,13 @@ jobs:
           cache-dependency-path: microservices/services/go.sum
       - name: Start disposable object storage
         run: |
+          image="ci-minio:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker buildx build --load --tag "$image" microservices/infra/minio
           docker run --detach --name object-storage --publish 127.0.0.1:9000:9000 \
             --memory 768m --cpus 1 --tmpfs /data:rw,size=128m \
             --env MINIO_ROOT_USER="$BLACK8_OBJECT_STORAGE_ACCESS_KEY" \
             --env MINIO_ROOT_PASSWORD="$BLACK8_OBJECT_STORAGE_SECRET_KEY" \
-            minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e \
-            server /data --console-address 127.0.0.1:9001
+            "$image" server /data --console-address 127.0.0.1:9001
           ready=0
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:9000/minio/health/ready; then
@@ -198,18 +201,14 @@ jobs:
             sleep 1
           done
           test "$ready" = 1
-          docker run --rm --network container:object-storage --env MC_HOST_fixture \
-            minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727 \
-            mb fixture/storage-regression
+          docker exec --env MC_HOST_fixture object-storage mc mb fixture/storage-regression
       - name: Require complete object storage results
         env:
           GO_TEST_JSON_OUTPUT: ${{ runner.temp }}/object-storage.jsonl
         run: bash scripts/verify-product.sh object-storage
       - name: Verify the test bucket is empty
         run: |
-          objects="$(docker run --rm --network container:object-storage --env MC_HOST_fixture \
-            minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727 \
-            ls --recursive --json fixture/storage-regression)"
+          objects="$(docker exec --env MC_HOST_fixture object-storage mc ls --recursive --json fixture/storage-regression)"
           test -z "$objects"
       - name: Preserve object storage evidence
         if: always()
