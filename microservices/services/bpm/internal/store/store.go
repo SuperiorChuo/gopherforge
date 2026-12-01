@@ -505,8 +505,8 @@ func (s *Store) GetInstance(id, tenantID uint64) (*model.ProcessInstance, error)
 }
 
 // ListMyInstances 我发起的实例。
-func (s *Store) ListMyInstances(tenantID, me uint64, status string, p Page) ([]model.ProcessInstance, int64, error) {
-	q := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
+func (s *Store) ListMyInstances(ctx context.Context, tenantID, me uint64, status string, p Page) ([]model.ProcessInstance, int64, error) {
+	q := tenantQ(s.db.WithContext(ctx).Model(&model.ProcessInstance{}), tenantID).
 		Where("initiator_id = ?", me)
 	if status != "" {
 		q = q.Where("status = ?", status)

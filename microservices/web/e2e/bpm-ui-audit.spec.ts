@@ -93,27 +93,32 @@ async function audit(
 }
 
 test('bpm 三列表 1280/390 双档验收', async ({ browser }, testInfo) => {
-  for (const viewport of [
+  const viewports = [
     { width: 1280, height: 800 },
     { width: 390, height: 844 },
-  ]) {
-    const context = await browser.newContext({
-      viewport,
-      storageState: STORAGE_STATE,
-    })
+  ]
+  // 每个页面使用项目规定的单次超时，整组串行执行。
+  const pageTimeout = testInfo.timeout
+  test.setTimeout(pageTimeout * viewports.length * PAGES.length)
 
-    for (const target of PAGES) {
-      const page = await context.newPage()
-      const pageSlug = target.path.slice(1).replaceAll('/', '-')
-      const issues = await audit(
-        page,
-        target,
-        testInfo.outputPath(`bpm-${pageSlug}-${viewport.width}.png`),
-      )
-      await page.close()
-      expect(issues, `${target.path} ${viewport.width}px`).toEqual([])
+  for (const viewport of viewports) {
+    const context = await browser.newContext({ viewport, storageState: STORAGE_STATE })
+    try {
+      for (const target of PAGES) {
+        await test.step(`${target.path} ${viewport.width}px`, async () => {
+          const page = await context.newPage()
+          const pageSlug = target.path.slice(1).replaceAll('/', '-')
+          const issues = await audit(
+            page,
+            target,
+            testInfo.outputPath(`bpm-${pageSlug}-${viewport.width}.png`),
+          )
+          await page.close()
+          expect(issues, `${target.path} ${viewport.width}px`).toEqual([])
+        }, { timeout: pageTimeout })
+      }
+    } finally {
+      await context.close()
     }
-
-    await context.close()
   }
 })

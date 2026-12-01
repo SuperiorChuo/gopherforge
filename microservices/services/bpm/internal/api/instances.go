@@ -169,7 +169,7 @@ func (s *Server) MyInstances(c *gin.Context) {
 	if !authed {
 		return
 	}
-	list, total, err := s.Store.ListMyInstances(u.TenantID, u.UserID, c.Query("status"), pageOf(c))
+	list, total, err := s.Store.ListMyInstances(c.Request.Context(), u.TenantID, u.UserID, c.Query("status"), pageOf(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
