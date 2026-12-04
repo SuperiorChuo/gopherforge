@@ -1,55 +1,72 @@
-# 🚀 GopherForge · Go Microservices Platform
-
-**GopherForge** (formerly `go-admin-kit`) is an **open-source, enterprise-grade Go microservices admin & business platform**: Go + Gin backend split into **16 API services + 1 standalone `migrator` service** (infrastructure — auth / identity / system / audit / file / monitor / notify / AI / BPM / payments — plus business lines: IM support, call center, CRM, WeChat official accounts & social publishing, tickets, SEO/GEO visibility), React 19 + Ant Design 6 frontend (with zh/en i18n and PWA / Capacitor mobile shell), Traefik gateway with unified auth and policy governance, built-in RBAC, multi-tenancy, edge TLS cert lifecycle, audit logs, monitoring and a visual code generator — the whole stack boots with one `make compose-up` (data stack and app stack are separate, so rebuilding the app never touches your data).
-
-> 0.x project: APIs, database schemas and generated code formats may still change. Latest stable: see [Releases](https://github.com/SuperiorChuo/gopherforge/releases/latest) / [CHANGELOG](CHANGELOG.md); upgrade notes in the [docs](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade). Before production use, follow the deployment guide for secret rotation, migration backups and rollback rehearsal.
->
-> This repository is maintained as a **single unified microservices monorepo** (all backend services, React frontend & Demo, FreeSWITCH media stack, and the `website/` VitePress docs site live together; legacy monolith/scaffold splits have been retired). Main now includes a standalone `migrator` service, Traefik gateway policy governance & alert replay, and 2-replica HA (`start-first`) for `system-service`. See the [v0.9.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0).
-
-- **Who it's for**: Go teams building internal admin platforms or SaaS back-offices; teams that prefer **React over Vue** (most Go admin scaffolds ship Vue); projects that want a real microservices starting point with ready-made business domains to trim.
-- **How it differs**: infrastructure and business domains are layered and independently trimmable — see the [comparison with gin-vue-admin, go-admin & RuoYi](docs/comparison.md).
-- **Time to running**: clone, `make compose-up`, and the gateway + 16 services + frontend + PostgreSQL/Redis/NATS come up (elapsed time depends on machine resources and image pulls). Or try the [Live Demo](https://superiorchuo.github.io/gopherforge/) first (front-end-only mock data, any credentials work).
-
 <p align="center">
-  <strong>Enterprise-grade Go microservices platform — base, business domains &amp; docs in one monorepo.</strong><br/>
-  🐹 Go + Gin &nbsp;·&nbsp; ⚛️ React 19 + Ant Design 6 &nbsp;·&nbsp; 🧩 Traefik gateway + 16 API services + standalone Migrator
+  <a href="https://superiorchuo.github.io/gopherforge/docs/en/">
+    <img src="docs/screenshots/hero-banner.png" alt="GopherForge — Enterprise Go Microservices & Operations Platform" width="100%" />
+  </a>
 </p>
 
 <p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/"><strong>🖥️ Live Demo →</strong></a> · <a href="https://superiorchuo.github.io/gopherforge/docs/"><strong>📖 Documentation</strong></a><br/>
-  <sub>Front-end-only demo mode (mock data, any credentials work). Full stack: clone &amp; <code>make compose-up</code>, or pull the official multi-arch images from ghcr. See <a href="CHANGELOG.md">CHANGELOG</a> for release notes.</sub>
+  <strong>Open-Source Enterprise Go Microservices &amp; Operations Platform</strong><br/>
+  16 API Services + Standalone Migrator · React 19 + Ant Design 6 · Traefik Gateway Governance · Pluggable Business Domains
 </p>
 
 <p align="center">
-  <a href="README.md">中文文档</a> · <a href="LICENSE">MIT License</a>
+  <a href="https://github.com/SuperiorChuo/gopherforge/releases/latest"><img src="https://img.shields.io/github/v/release/SuperiorChuo/gopherforge?style=flat-square&label=Release&color=4f46e5" alt="Latest Release" /></a>
+  <a href="https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/SuperiorChuo/gopherforge/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/Go-1.27.4-0891b2?style=flat-square" alt="Go 1.27.4" />
+  <img src="https://img.shields.io/badge/React-19-2563eb?style=flat-square" alt="React 19" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
+</p>
+
+<p align="center">
+  <a href="https://superiorchuo.github.io/gopherforge/"><strong>Live Demo</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://superiorchuo.github.io/gopherforge/docs/en/"><strong>Documentation</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#quick-start"><strong>Quick Start</strong></a>
+  &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
+  &nbsp;·&nbsp;
+  <a href="README.md"><strong>中文文档</strong></a>
+</p>
+
+<br/>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.png" />
+    <img alt="GopherForge Console Overview" src="docs/screenshots/dashboard.png" width="100%" />
+  </picture>
+  <sub>Automatically adapts to your GitHub light/dark theme · Live Demo runs on front-end mock data (any credentials work)</sub>
 </p>
 
 ---
 
 ## Why GopherForge
 
-Most admin scaffolds are monoliths. GopherForge (formerly go-admin-kit) gives you a **real microservices architecture** you can grow into, with both the platform base and ready business domains:
+Most Go admin scaffolds stop at monoliths and Vue templates. **GopherForge** (formerly `go-admin-kit`) is built as a unified microservices monorepo from day one — pairing a production-grade platform core with independently trimmable business domains:
 
-- **Traefik gateway governance + ForwardAuth**: one place verifies JWT and manages per-route IP allow/deny lists, rate limits, maintenance mode, alert replay and policy rollback; downstream services trust gateway-injected `X-Auth-*` headers via shared bootstrap/auth middleware.
-- **16 API services + standalone `migrator`**, split by domain: base — `auth` (login / JWT rotation &amp; revocation / OAuth / TOTP / **OAuth2 + OIDC provider**), `identity` (users / roles / permissions / departments), `system` (menus / dicts / notices / hot settings / edge TLS certs / code generator; 2-replica HA ready), `audit` (logs, NATS login events, optional retention-days auto-cleanup), `file` (MinIO / local), `monitor` (health / metrics / gateway dashboard / cron jobs / SQL migration source), `migrator` (standalone goose runner &amp; rehearsal), `ai` (model management with AES-GCM encrypted keys, pgvector KB, embedded agent worker, usage &amp; quotas), `notify` (in-console messages / templates / channels), `bpm` (lightweight approval-flow engine + form builder), `pay` (**mock channel only** — the WeChat/Alipay adapters are not implemented yet), plus business lines — `im` (customer support), `cc` (call center), `crm`, `mp` (WeChat OA + social publishing), `visibility` (SEO + GEO), `ticket` — along with `api` (Protobuf/gRPC contracts) and `shared` library.
-- **Alerting &amp; observability loop built in (optional)**: node_exporter host metrics + Prometheus alert rules + Alertmanager grouping &amp; dedup, Grafana dashboards, Loki log aggregation and optional OpenTelemetry + Jaeger tracing.
-- **React 19 + Ant Design 6** front end with dark-space / light dual themes, zh/en i18n, glassmorphism UI, and **PWA / Capacitor 8** mobile shell.
-- **Code generator**: pick a table, tick the fields, get a CRUD starter kit (Go model / store / handlers / routes + React list page + menu SQL) as preview or zip.
-- **Engineering done for you**: goose versioned migrations, OpenAPI 3.1 contracts with CI drift checks, Prometheus metrics, optional OTel + Jaeger tracing, Playwright E2E through the gateway, secret-scanning pre-commit hook.
-- **RBAC with data scopes** (all / department &amp; below / self) and optional multi-tenant (`tenant_id`) support.
+| Pillar | What you get |
+|---|---|
+| **Real Microservices & Zero-Downtime Rollouts** | Traefik `ForwardAuth` centralized verification, 16 domain-split API services + standalone `migrator`, NATS JetStream and gRPC contracts; ships with both single-host Compose and Swarm `start-first` HA configs. |
+| **Modern React Across Desktop & Mobile** | React 19 + TypeScript + Vite 8 + Ant Design 6 with dark/light dual themes, zh/en i18n, and a PWA / Capacitor mobile operations shell. |
+| **Production Core Out of the Box** | RBAC with data scopes, multi-tenant packages, OAuth2/OIDC provider, BPM workflow + form builder, Traefik gateway policy governance & alert replay, ACME edge TLS lifecycle, and a visual code generator. |
+| **Layered & Trimmable Business Domains** | Clean separation between the platform base and business domains (AI, IM support, FreeSWITCH call center, CRM, social/OA, tickets, SEO/GEO visibility) — see [comparison](docs/comparison.md). |
 
-Adding business capability = add one microservice + one gateway label; the experimental business lines can be trimmed the same way.
+---
 
-## Quick start
+## Quick Start
+
+Requires **Docker Desktop / Docker Engine 24+**. One command brings up the shared network, stateful data stack, and application stack (data and app stacks are isolated so rebuilding services never touches database volumes):
 
 ```bash
 git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
-cd gopherforge/microservices && cp .env.example .env && cd ..
-make compose-up      # shared network → infra (data) stack → app stack
-# open http://localhost:8000  (admin / admin123)
+cd gopherforge/microservices && cp .env.example .env
+cd .. && make compose-up
 ```
 
-You can also pull the official `v0.9.0` images from GHCR for `linux/amd64` and `linux/arm64`.
+<details>
+<summary>Pull official multi-arch images from GHCR (linux/amd64 · linux/arm64)</summary>
 
 ```bash
 cd microservices
@@ -58,9 +75,10 @@ export IMAGE_TAG=v0.9.0
 docker compose pull && docker compose up -d --no-build
 ```
 
-Production hardening (Nginx/HTTPS, secrets, backups, upgrades) → [deployment guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment).
+</details>
 
-Without make — the equivalent three commands (data stack is separate from the app stack, so app rebuilds never touch data):
+<details>
+<summary>Without make: equivalent three Docker Compose commands</summary>
 
 ```bash
 cd microservices
@@ -70,33 +88,158 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
 docker compose --profile compose-fallback up -d --build
 ```
 
-## Stack
+</details>
 
-| Layer | Tech |
+| Entrypoint | Default URL | Notes |
+|---|---|---|
+| **Unified Gateway (recommended)** | `http://localhost:8000` | Local dev credentials: `admin` / `admin123` |
+| **Frontend Direct** | `http://localhost:3000` | Static bundle (route via gateway in production) |
+| **Readiness Probe** | `http://localhost:8000/api/v1/health/ready` | Service & dependency readiness check |
+
+> Production hardening (HTTPS, secret rotation, backups, rollback rehearsal) → [Deployment Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["Web / Mobile / Widget"] --> GW["Traefik Gateway :8000"]
+
+    subgraph Core["Core Platform"]
+        AUTH["auth · JWT / OIDC"]
+        IDT["identity · RBAC / Tenant"]
+        SYS["system · Config / Codegen / TLS"]
+        AUD["audit · Outbox / Logs"]
+        FILE["file · MinIO / Local"]
+        MON["monitor · Gateway / Alerts"]
+        MIG["migrator · Goose Runner"]
+        BPM["bpm · Workflow Engine"]
+        NTF["notify · Inbox / Channels"]
+        AI["ai · Models / KB / Agent"]
+        PAY["pay · Mock Channel"]
+    end
+
+    subgraph Domains["Pluggable Business Domains (Experimental)"]
+        IM["im · Support"]
+        CC["cc · Call Center"]
+        CRM["crm · Sales"]
+        MP["mp · Social / OA"]
+        TKT["ticket · SLA"]
+        VIS["visibility · SEO / GEO"]
+    end
+
+    GW -. "ForwardAuth" .-> AUTH
+    GW --> Core
+    GW --> Domains
+
+    subgraph Infra["Shared Data & Media"]
+        PG[("PostgreSQL 18 + pgvector")]
+        RD[("Redis 8")]
+        NATS["NATS JetStream"]
+        S3["MinIO S3"]
+        FS["freeswitch-cc · Independent Compose"]
+    end
+
+    Core --- PG & RD
+    AUTH -- "Events" --> NATS --> AUD
+    FILE --- S3
+    CC <--> FS
+```
+
+- **Gateway-enforced identity**: Traefik verifies JWT/sessions centrally via `ForwardAuth`; downstream services share `shared/pkg/bootstrap` and `shared/pkg/middleware` and trust only gateway-injected `X-Auth-*` headers.
+- **Standalone migration runner**: `monitor/migrations/` holds the goose SQL source of truth while `migrator` executes versioned upgrades and rehearsals independently (forward-only for public upgrades).
+- **Decoupled media plane**: `freeswitch-cc/` runs FreeSWITCH + Go `control-api` in its own Compose stack, controlled over HTTP with HMAC CDR webhooks.
+
+---
+
+## Capabilities & Boundaries
+
+### Core Platform
+
+- **Auth & OAuth2/OIDC**: invite-only registration, JWT rotation/revocation, captcha, TOTP 2FA, IP/account brute-force protection, full OAuth2 (PKCE / `client_credentials`) + OIDC (`RS256` `id_token`, JWKS).
+- **RBAC & Multi-tenancy**: users, roles, permissions with diagnostics, departments, posts, menus, data scopes, shared-schema `tenant_id` isolation, tenant packages and per-tenant hot settings.
+- **System, Edge TLS & Codegen**: dictionaries, notices, DB hot config, SMS providers/templates, webhooks, ACME HTTP-01 edge TLS lifecycle with Traefik hot reload, visual CRUD/relation code generator, MinIO/local files and Excel I/O.
+- **BPM Workflow**: visual approval designer, no-code form builder with field-level permissions, parallel/sequential/conditional routing, delegation, timeout actions and terminal callbacks.
+- **Gateway Governance & Observability**: per-route IP allow/deny lists, rate limits, maintenance mode, alert replay and rollback; built-in alert engine, distributed job heartbeats, Prometheus / Grafana / Alertmanager / Loki / OTel integration.
+- **AI & Notifications**: AES-GCM encrypted multi-model management, pgvector KB, embedded agent worker, token usage & quotas; in-console inbox, email/SMS/webhook templates.
+
+### Pluggable Business Domains
+
+| Domain | Scope | Maturity |
+|---|---|---|
+| **IM Support** | Embeddable widget, live agent desk, RAG bot pre-answers, customer 360, QA & sensitive-word filtering | `Experimental` |
+| **Call Center (CC)** | WebPhone, IVR, queues/ring groups, recordings & ASR QA, outbound risk controls & billing (requires `freeswitch-cc` + `CC_FS_API_BASE`) | `Experimental` |
+| **Sales CRM** | Lead distribution, automated customer pool recycling, drag-and-drop deal pipeline, contracts/payments wired into BPM | `Experimental` |
+| **Social & WeChat OA** | Multi-account OA management, AI article generation, fans/menus, multi-channel publishing exports | `Experimental` |
+| **Tickets** | State machine, assignment, comments, SLA tracking, one-click escalation from IM | `Experimental` |
+| **SEO & AI Visibility** | Brand/competitor tracking, SERP monitoring, GEO LLM mention & recommendation analysis | `Experimental` |
+| **Payments** | Order/refund state machine, idempotent creation, hosted cashier & webhook retry (**mock channel only — WeChat/Alipay adapters are not implemented**) | `Mock only` |
+
+> `0.x` project: `Experimental` APIs and schemas may still evolve. Rehearse upgrades on an isolated copy before upgrading production — see [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
+
+---
+
+## Interface Preview
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/login.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/login-light.png" />
+        <img alt="Login & 2FA" src="docs/screenshots/login.png" />
+      </picture>
+      <p align="center"><sub>Login, Multi-tenant &amp; 2FA</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/users.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/users-light.png" />
+        <img alt="User Management" src="docs/screenshots/users.png" />
+      </picture>
+      <p align="center"><sub>Users &amp; Organization Directory</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/roles.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/roles-light.png" />
+        <img alt="Role & Data Scope" src="docs/screenshots/roles.png" />
+      </picture>
+      <p align="center"><sub>Roles &amp; Data Scope Control</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mysql.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mysql-light.png" />
+        <img alt="PostgreSQL Monitoring" src="docs/screenshots/mysql.png" />
+      </picture>
+      <p align="center"><sub>PostgreSQL &amp; Resource Monitoring</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
 |---|---|
-| Backend | Go 1.27 · Gin · GORM · PostgreSQL 18 · Redis 8 · goose |
-| Gateway / Bus | Traefik (ForwardAuth) · NATS JetStream |
-| Frontend | React 19 · TypeScript · Vite · Ant Design 6 · Redux Toolkit |
-| Observability | Prometheus + node_exporter · Grafana · Alertmanager alert loop · OpenTelemetry + Jaeger (optional) |
-| Storage | MinIO (S3-compatible) or local |
-| CI | GitHub Actions: per-service test+vet, lint+build, OpenAPI drift, migration rehearsal, compose smoke + Playwright E2E |
+| **Backend & Data** | Go 1.27 · Gin 1.12 · GORM 1.31 / pgx · PostgreSQL 18 (pgvector) · Redis 8 · goose |
+| **Frontend & Mobile** | React 19 · TypeScript · Vite 8 · Ant Design 6 · Redux Toolkit · React Router 7 · i18next · Capacitor 8 |
+| **Gateway & Messaging** | Traefik (ForwardAuth & dynamic policies) · NATS JetStream · gRPC / Protobuf · OpenAPI 3.1 · SIP.js |
+| **Observability & Storage** | Prometheus · Grafana · Alertmanager · Loki / Promtail · OpenTelemetry / Jaeger · MinIO S3 |
+| **Delivery & CI** | Docker Compose · Docker Swarm (`start-first`) · GitHub Actions · Playwright E2E |
 
-## Scope
+---
 
-This repository is the **public product line**: the complete platform (infrastructure base + business domains), synced per [docs/sync-policy.md](docs/sync-policy.md) — internal materials and private history stay out.
+## Documentation, Security & Contributing
 
-Known boundaries shipping with this release:
-
-- **Payments**: mock channel only (isolated testing / demo). The WeChat/Alipay adapters are **not implemented**; configuring merchant credentials does not enable real payments.
-- **Experimental business lines** (IM, call center, CRM, official accounts, tickets, visibility): APIs and schemas may still change; the call center additionally needs `CC_FS_API_BASE` and a FreeSWITCH media deployment for full acceptance.
-
-Issues and PRs are welcome for anything in scope: product bugs, engineering, docs.
-
-## Contributing
-
-- [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, verification commands and the commit convention (**commit subject and body must both be written in Chinese**).
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Contributor Covenant v2.1 (Chinese text).
-- [SECURITY.md](SECURITY.md) — vulnerability reporting, production hardening and known gaps. The SPA sends `Authorization: Bearer` tokens; console authentication also supports `HttpOnly`, `SameSite=Lax` cookie sessions, with `Secure` enabled in production or when HSTS is enabled. These attributes do not provide complete CSRF protection: there is no general CSRF-token or request-Origin validation layer. Assess cookie-authenticated writes and add appropriate defenses for your deployment.
+- **Docs**: [Getting Started](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started) · [Architecture](https://superiorchuo.github.io/gopherforge/docs/en/guide/architecture) · [Deployment](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment) · [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade) · [FAQ](https://superiorchuo.github.io/gopherforge/docs/en/reference/faq)
+- **Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md) (commit subject and body must be written in Chinese) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [docs/sync-policy.md](docs/sync-policy.md)
+- **Security**: see [SECURITY.md](SECURITY.md). Replace default credentials, `JWT_SECRET`, DB/Redis/MinIO secrets and tighten `CORS_ALLOW_ORIGINS` before production use. Note that optional cookie sessions use `HttpOnly` + `SameSite=Lax` without a general CSRF-token layer; assess cookie-authenticated writes for your deployment.
 
 ## License
 

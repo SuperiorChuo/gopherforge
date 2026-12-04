@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+  <title id="title">GopherForge</title>
+  <desc id="desc">Enterprise Go Microservices &amp; Operations Platform</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="360" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#060714"/>
+      <stop offset=".52" stop-color="#0b1024"/>
+      <stop offset="1" stop-color="#061321"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0" cy="0" r="1" gradientTransform="translate(220 50) rotate(28) scale(560 320)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366f1" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0" cy="0" r="1" gradientTransform="translate(1100 310) rotate(-155) scale(520 300)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#06b6d4" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow3" cx="0" cy="0" r="1" gradientTransform="translate(660 20) rotate(90) scale(180 420)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8b5cf6" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="markGrad" x1="88" y1="90" x2="218" y2="230" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#818cf8"/>
+      <stop offset=".5" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="wordGrad" x1="268" y1="100" x2="860" y2="175" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#eef2ff"/>
+      <stop offset=".42" stop-color="#a5b4fc"/>
+      <stop offset=".75" stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#67e8f9"/>
+    </linearGradient>
+    <linearGradient id="hairline" x1="120" y1="24" x2="1160" y2="24" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366f1" stop-opacity="0"/>
+      <stop offset=".35" stop-color="#a5b4fc" stop-opacity=".55"/>
+      <stop offset=".68" stop-color="#22d3ee" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" fill="none" stroke="#818cf8" stroke-opacity=".06"/>
+    </pattern>
+    <filter id="blurGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  </defs>
+
+  <!-- Obsidian aurora backdrop -->
+  <rect width="1280" height="360" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#glow1)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#glow2)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#glow3)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#grid)"/>
+
+  <!-- Frosted glass card -->
+  <rect x="28" y="24" width="1224" height="312" rx="20" fill="#0e1328" fill-opacity=".68" stroke="#94a3b8" stroke-opacity=".16"/>
+  <line x1="120" y1="24.5" x2="1160" y2="24.5" stroke="url(#hairline)" stroke-width="1.5"/>
+
+  <!-- Left brand mark -->
+  <circle cx="152" cy="180" r="88" fill="#6366f1" fill-opacity=".30" filter="url(#blurGlow)"/>
+  <rect x="82" y="110" width="140" height="140" rx="38" fill="#080915"/>
+  <rect x="87" y="115" width="130" height="130" rx="34" fill="url(#markGrad)"/>
+  <path d="M115 154 152 132l37 22v42l-37 22-37-22v-42Z" fill="#080915" fill-opacity=".86" stroke="#fff" stroke-opacity=".34" stroke-width="3.2"/>
+  <path d="M173 160a25 25 0 1 0 0 33h-18v-11h32v30h-12l-1-7a37 37 0 1 1 8-52l-9 7Z" fill="#fff"/>
+  <path d="m197 127 2.4 6.2 6.2 2.4-6.2 2.4-2.4 6.2-2.4-6.2-6.2-2.4 6.2-2.4 2.4-6.2Z" fill="#67e8f9"/>
+
+  <!-- Wordmark + subtitle -->
+  <text x="262" y="156" fill="url(#wordGrad)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', sans-serif" font-size="72" font-weight="800" letter-spacing="-2.5">GopherForge</text>
+  <text x="264" y="206" fill="#e2e8f0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', sans-serif" font-size="25" font-weight="500">Enterprise Go Microservices &amp; Operations Platform</text>
+
+  <!-- Tech & Architecture pills -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600">
+    <rect x="264" y="236" width="154" height="36" rx="18" fill="#6366f1" fill-opacity=".18" stroke="#818cf8" stroke-opacity=".38"/>
+    <circle cx="284" cy="254" r="4.5" fill="#34d399"/>
+    <text x="298" y="259" fill="#e0e7ff">Go 1.27 + Gin</text>
+
+    <rect x="430" y="236" width="168" height="36" rx="18" fill="#06b6d4" fill-opacity=".14" stroke="#22d3ee" stroke-opacity=".34"/>
+    <text x="514" y="259" fill="#cffafe" text-anchor="middle">React 19 + AntD 6</text>
+
+    <rect x="610" y="236" width="194" height="36" rx="18" fill="#8b5cf6" fill-opacity=".16" stroke="#a78bfa" stroke-opacity=".36"/>
+    <text x="707" y="259" fill="#ede9fe" text-anchor="middle">Traefik · NATS · gRPC</text>
+
+    <rect x="816" y="236" width="174" height="36" rx="18" fill="#1e293b" fill-opacity=".75" stroke="#64748b" stroke-opacity=".34"/>
+    <text x="903" y="259" fill="#cbd5e1" text-anchor="middle">PostgreSQL 18</text>
+  </g>
+
+  <!-- Right architecture stat strip -->
+  <g transform="translate(1018, 76)">
+    <rect width="196" height="208" rx="16" fill="#090d1f" fill-opacity=".72" stroke="#818cf8" stroke-opacity=".22"/>
+    <text x="22" y="34" fill="#818cf8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1.4">ARCHITECTURE</text>
+    <line x1="20" y1="48" x2="176" y2="48" stroke="#334155" stroke-opacity=".5"/>
+
+    <text x="22" y="84" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="26" font-weight="800">16 + 1</text>
+    <text x="22" y="103" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12">API Services &amp; Migrator</text>
+
+    <text x="22" y="142" fill="#67e8f9" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="24" font-weight="800">18</text>
+    <text x="58" y="141" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12">Multi-arch Images</text>
+
+    <line x1="20" y1="160" x2="176" y2="160" stroke="#334155" stroke-opacity=".5"/>
+    <circle cx="28" cy="184" r="4" fill="#34d399"/>
+    <text x="40" y="188" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Compose &amp; Swarm HA</text>
+  </g>
+</svg>

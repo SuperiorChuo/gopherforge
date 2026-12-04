@@ -72,8 +72,9 @@ test('静态前端入口把 API、上传与 IM WebSocket 请求代理到共享 g
 
 test('根目录快速开始包含共享网络和独立 infra 栈前置步骤', () => {
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
-  const start = readme.indexOf('### 🧩 微服务版')
+  const start = readme.indexOf('## 快速开始')
   const end = readme.indexOf('| 入口', start)
+  assert.ok(start !== -1 && end > start, 'README.md 缺少「## 快速开始」段落或入口表')
   const quickStart = readme.slice(start, end)
 
   assert.match(quickStart, /docker network inspect go-admin-kit-net/)
