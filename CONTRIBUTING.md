@@ -1,8 +1,6 @@
 # 贡献指南
 
-感谢你愿意参与 GopherForge（曾用名 Go Admin Kit）。这个项目定位是干净、可复用、便于二次开发的 **Go + React** 微服务后台管理脚手架，贡献时请优先保持模板的通用性。
-
-参与前请先读 [行为准则](CODE_OF_CONDUCT.md)；本仓库的范围边界（哪些改动收、哪些不收）见 [docs/sync-policy.md](docs/sync-policy.md)。
+感谢你愿意参与 Go Admin Kit。这个项目定位是干净、可复用、便于二次开发的 Go + React 后台管理脚手架，贡献时请优先保持模板的通用性。
 
 ## 开发环境
 
@@ -12,7 +10,9 @@
 - Docker Desktop
 - uv 0.11+
 
-本仓库只有 **微服务** 一条产品线（`microservices/`），日常开发请进入该目录。单进程形态是独立仓库，不在本仓范围内。
+本仓库的开发主体是 **微服务产品线**（`microservices/`，唯一真源，日常开发请进入这里）：`services/` 下共 17 个目录 —— 16 个独立 Go 服务进程，外加 `shared/` 公共库（不是独立进程）。
+
+**单体形态**是一条只保留基础底座的下游线，工作目录在**本仓库之外**的 `../go-admin-kit-monolith`（本地可运行，只接收从微服务线单向同步的底座改动，不承载业务域）。本仓内的 `monolith/` 目录是已废弃的 gitignored 历史副本，**不要在其中开发**。
 
 Python 辅助工具统一使用项目内隔离环境，不要向全局 Python 安装依赖：
 
@@ -23,12 +23,23 @@ uv run python --version
 
 ## 本地启动（微服务）
 
-数据栈（PostgreSQL / Redis / NATS）在独立的 `docker-compose.infra.yml`，所以别只起应用栈；`make compose-up` 会按「共享网络 → infra 数据栈 → 应用栈」的顺序拉起：
+当前是**双栈**结构：有状态服务（PostgreSQL / Redis / NATS / MinIO）在独立的 infra 栈，应用栈随便重建都不会碰到数据。两栈经外部网络 `go-admin-kit-net` 互通。
 
 ```bash
-cd microservices && cp .env.example .env && cd ..
-make compose-up
+cd microservices
+cp .env.example .env
+# 1. 创建两栈共享的外部网络（一次性）
+docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
+  docker network create --subnet 172.28.0.0/16 go-admin-kit-net
+# 2. 启动有状态 infra 栈（project 名必须显式 -p go-admin-kit-infra）
+docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
+# 3. 启动应用栈（compose 侧服务已 profile 门控）
+docker compose --profile compose-fallback up -d --build
 ```
+
+上面三步等价于 `cd microservices && make compose-up`。停应用栈用 `make compose-down`（保留 infra 数据服务）。
+
+> 操作 infra 栈时**必须**带 `-p go-admin-kit-infra`，否则会被当成另一个 project 重建出一套空数据卷。
 
 默认地址：
 
@@ -121,15 +132,16 @@ feat: add auth service
 Tabs ink bar becomes a glowing gradient strip...
 ```
 
+更完整的协作与开发规范见 `docs/ENGINEERING.md` 与 `docs/PRODUCT_LINES.md`。
+
 ## 代码约定
 
 - 后端接口、权限码、菜单种子和 OpenAPI 契约需要同步更新。
 - 前端：`microservices/web`（React + Ant Design）。
-- 迁移真源：`microservices/services/monitor/migrations/`（monitor 容器启动时执行 goose）。
-- 服务边界与进程一览见 `docs/PRODUCT_LINES.md`。
+- 迁移真源：`microservices/services/monitor/migrations/`（monitor 容器启动时执行 goose 迁移）。
+- 产品线边界见 `docs/PRODUCT_LINES.md`。
 - 不提交本地运行数据、日志、上传文件、数据库卷、`.env`、构建产物和密钥。
 - 文档正文默认使用中文；命令、路径、API、配置项和包名可保持原文。
-- **新增/变更功能须同步文档站**：`website/` 下对应模块页（中文必改，英文 `website/en/` 尽量同步）；本地 `cd website && npm run build` 须通过（死链会构建失败）。
 
 ## 提交前验证
 

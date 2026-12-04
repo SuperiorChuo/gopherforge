@@ -12,7 +12,7 @@ export const SITE_META = {
   },
   architecture: {
     goServices: 16,
-    releaseImages: 17,
+    releaseImages: 18,
   },
   stack: {
     go: '1.27.4',

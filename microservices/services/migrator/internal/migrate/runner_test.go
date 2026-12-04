@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-admin-kit/services/monitor/internal/config"
+	"github.com/go-admin-kit/services/migrator/internal/config"
 )
 
 func TestParseOptionsDefaultsToUp(t *testing.T) {
@@ -169,7 +169,7 @@ func TestRunCreateWritesSQLMigrationWithoutDatabaseConfig(t *testing.T) {
 }
 
 func TestBaselineMigrationUpIsNonDestructive(t *testing.T) {
-	content, err := os.ReadFile("../../migrations/000001_init_go_admin_kit.sql")
+	content, err := os.ReadFile("../../../monitor/migrations/000001_init_go_admin_kit.sql")
 	if err != nil {
 		t.Fatalf("read baseline migration: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestBaselineMigrationUpIsNonDestructive(t *testing.T) {
 }
 
 func TestBaselineMigrationDownDropsEveryCreatedTable(t *testing.T) {
-	content, err := os.ReadFile("../../migrations/000001_init_go_admin_kit.sql")
+	content, err := os.ReadFile("../../../monitor/migrations/000001_init_go_admin_kit.sql")
 	if err != nil {
 		t.Fatalf("read baseline migration: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestBaselineMigrationDownDropsEveryCreatedTable(t *testing.T) {
 }
 
 func TestPermissionDescriptionMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000002_add_permission_description.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000002_add_permission_description.sql")
 	if err != nil {
 		t.Fatalf("read incremental permission description migration: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestPermissionDescriptionMigrationExists(t *testing.T) {
 }
 
 func TestPasswordPolicyMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000003_add_password_policy.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000003_add_password_policy.sql")
 	if err != nil {
 		t.Fatalf("read incremental password policy migration: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestPasswordPolicyMigrationExists(t *testing.T) {
 }
 
 func TestTOTP2FAMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000004_add_totp_2fa.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000004_add_totp_2fa.sql")
 	if err != nil {
 		t.Fatalf("read incremental totp migration: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestTOTP2FAMigrationExists(t *testing.T) {
 }
 
 func TestSystemSettingsRouteMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000005_add_system_settings_route.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000005_add_system_settings_route.sql")
 	if err != nil {
 		t.Fatalf("read incremental system settings migration: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestSystemSettingsRouteMigrationExists(t *testing.T) {
 }
 
 func TestSensitivePermissionTighteningMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000006_tighten_sensitive_permissions.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000006_tighten_sensitive_permissions.sql")
 	if err != nil {
 		t.Fatalf("read incremental sensitive permission migration: %v", err)
 	}
@@ -317,7 +317,7 @@ func TestSensitivePermissionTighteningMigrationExists(t *testing.T) {
 }
 
 func TestRenameWMTablesMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000007_rename_wm_tables.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000007_rename_wm_tables.sql")
 	if err != nil {
 		t.Fatalf("read incremental table rename migration: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestRenameWMTablesMigrationExists(t *testing.T) {
 }
 
 func TestOAuthBindingUserProviderUniqueMigrationExists(t *testing.T) {
-	addMigration, err := os.ReadFile("../../migrations/000008_add_oauth_binding_user_provider_unique.sql")
+	addMigration, err := os.ReadFile("../../../monitor/migrations/000008_add_oauth_binding_user_provider_unique.sql")
 	if err != nil {
 		t.Fatalf("read oauth binding unique migration: %v", err)
 	}

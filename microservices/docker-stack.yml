@@ -168,6 +168,7 @@ services:
         traefik.http.routers.identity.rule: Path(`/api/v1/users`) || PathPrefix(`/api/v1/users/`) || Path(`/api/v1/roles`) || PathPrefix(`/api/v1/roles/`) || Path(`/api/v1/permissions`) || PathPrefix(`/api/v1/permissions/`) || Path(`/api/v1/departments`) || PathPrefix(`/api/v1/departments/`) || Path(`/api/v1/tenants`) || PathPrefix(`/api/v1/tenants/`) || Path(`/api/v1/posts`) || PathPrefix(`/api/v1/posts/`) || Path(`/api/v1/tenant-packages`) || PathPrefix(`/api/v1/tenant-packages/`)
         traefik.http.routers.identity.entrypoints: web,websecure
         traefik.http.routers.identity.priority: '100'
+        traefik.http.routers.identity.middlewares: auth-chain@docker
         traefik.http.services.identity.loadbalancer.server.port: '8083'
   file-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-file-service:${IMAGE_TAG:-latest}
@@ -253,6 +254,13 @@ services:
         traefik.http.routers.file.rule: Path(`/api/v1/files`) || PathPrefix(`/api/v1/files/`) || PathPrefix(`/uploads/`)
         traefik.http.routers.file.entrypoints: web,websecure
         traefik.http.routers.file.priority: '100'
+        traefik.http.routers.file.middlewares: auth-chain@docker
+        traefik.http.routers.file.service: file
+        # 头像能力 URL 与 /uploads 静态资源无 JWT，独立高优先级路由避开 auth-chain
+        traefik.http.routers.file-open.rule: PathPrefix(`/api/v1/files/avatars/`) || PathPrefix(`/uploads/`)
+        traefik.http.routers.file-open.entrypoints: web,websecure
+        traefik.http.routers.file-open.priority: '110'
+        traefik.http.routers.file-open.service: file
         traefik.http.services.file.loadbalancer.server.port: '8086'
   ai-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-ai-service:${IMAGE_TAG:-latest}
@@ -339,11 +347,6 @@ services:
         traefik.http.routers.ai.entrypoints: web,websecure
         traefik.http.routers.ai.priority: '100'
         traefik.http.routers.ai.middlewares: auth-chain@docker
-        # Hermes 设备面与模型代理不带 JWT（enrollment device code / 设备签名 / model token），
-        # 放行 ForwardAuth，鉴权在 handler 内做；/ai/internal/* 走容器网络 X-Internal-Token 自校验，刻意不放行网关。
-        traefik.http.routers.ai-open.rule: PathPrefix(`/api/v1/ai/hermes/device`) || PathPrefix(`/api/v1/ai/hermes/proxy/`)
-        traefik.http.routers.ai-open.entrypoints: web,websecure
-        traefik.http.routers.ai-open.priority: '110'
         traefik.http.services.ai.loadbalancer.server.port: '8087'
   mp-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-mp-service:${IMAGE_TAG:-latest}
@@ -827,16 +830,16 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
-        # V1 只认识 legacy PEM，V2 只写加密 envelope。system 的密钥迁移与
-        # 未来 key rotation 禁止不同版本进程重叠，避免旧进程覆写密钥。
-        order: stop-first
+        # 常规部署与升级使用统一密钥环，采用 2 副本 + start-first 零中断滚动；
+        # 仅在密钥轮换合并 docker-stack.edge-cert-rotation.yml 时覆盖为单副本 stop-first。
+        order: start-first
         parallelism: 1
         monitor: 20s
         failure_action: rollback
       rollback_config:
-        order: stop-first
+        order: start-first
       restart_policy:
         condition: any
         delay: 3s
@@ -845,6 +848,13 @@ services:
         traefik.http.routers.system.rule: Path(`/api/v1/menus`) || PathPrefix(`/api/v1/menus/`) || Path(`/api/v1/user/menus`) || Path(`/api/v1/dict-types`) || PathPrefix(`/api/v1/dict-types/`) || Path(`/api/v1/dict-items`) || PathPrefix(`/api/v1/dict-items/`) || Path(`/api/v1/dicts`) || PathPrefix(`/api/v1/dicts/`) || Path(`/api/v1/notices`) || PathPrefix(`/api/v1/notices/`) || Path(`/api/v1/system-settings`) || PathPrefix(`/api/v1/system-settings/`) || Path(`/api/v1/tenant-settings`) || PathPrefix(`/api/v1/tenant-settings/`) || Path(`/api/v1/online-users`) || PathPrefix(`/api/v1/online-users/`) || Path(`/api/v1/ws/notifications`) || PathPrefix(`/api/v1/ws/notifications/`) || Path(`/api/v1/system/weather`) || PathPrefix(`/api/v1/codegen/`) || PathPrefix(`/api/v1/sms/`) || Path(`/api/v1/error-codes`) || PathPrefix(`/api/v1/error-codes/`) || Path(`/api/v1/edge-certs`) || PathPrefix(`/api/v1/edge-certs/`)
         traefik.http.routers.system.entrypoints: web,websecure
         traefik.http.routers.system.priority: '100'
+        traefik.http.routers.system.middlewares: auth-chain@docker
+        traefik.http.routers.system.service: system
+        # WebSocket 通知通道走 ?ticket= 一次性握手票据，Exact Path 避开 auth-chain（/ticket 签发仍受保护）
+        traefik.http.routers.system-open.rule: Path(`/api/v1/ws/notifications`)
+        traefik.http.routers.system-open.entrypoints: web,websecure
+        traefik.http.routers.system-open.priority: '110'
+        traefik.http.routers.system-open.service: system
         traefik.http.services.system.loadbalancer.server.port: '8084'
         # Let's Encrypt HTTP-01：公开挑战路径，无鉴权
         traefik.http.routers.system-acme.rule: PathPrefix(`/.well-known/acme-challenge`)
@@ -934,6 +944,7 @@ services:
         traefik.http.routers.audit.rule: Path(`/api/v1/login-logs`) || PathPrefix(`/api/v1/login-logs/`) || Path(`/api/v1/operation-logs`) || PathPrefix(`/api/v1/operation-logs/`) || Path(`/api/v1/logs/audit`) || Path(`/api/v1/security-events`) || PathPrefix(`/api/v1/security-events/`) || Path(`/api/v1/login-risk-events`) || PathPrefix(`/api/v1/login-risk-events/`) || Path(`/api/v1/webhooks`) || PathPrefix(`/api/v1/webhooks/`) || Path(`/api/v1/webhook-deliveries`)
         traefik.http.routers.audit.entrypoints: web,websecure
         traefik.http.routers.audit.priority: '100'
+        traefik.http.routers.audit.middlewares: auth-chain@docker
         traefik.http.services.audit.loadbalancer.server.port: '8085'
   cc-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-cc-service:${IMAGE_TAG:-latest}

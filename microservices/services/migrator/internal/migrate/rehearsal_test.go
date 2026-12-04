@@ -1,7 +1,6 @@
 package migrate
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,8 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-admin-kit/services/monitor/internal/config"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/go-admin-kit/services/migrator/internal/config"
 )
 
 func TestNormalizeRehearsalOptionsDefaults(t *testing.T) {
@@ -55,10 +53,10 @@ func TestValidateRehearsalDatabaseName(t *testing.T) {
 	}
 }
 
-// The public release appends a forward migration instead of rewriting its historical SQL.
+// 公开仓以向前追加方式维护新迁移而非改写历史 SQL，因此按文件名排序取最新版本校验。
 func latestMigration(t *testing.T, slug string) string {
 	t.Helper()
-	paths, err := filepath.Glob("../../migrations/*_" + slug + ".sql")
+	paths, err := filepath.Glob("../../../monitor/migrations/*_" + slug + ".sql")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("find migration %s: %v", slug, err)
 	}
@@ -113,7 +111,7 @@ func TestServiceIDSequenceRepairCoversSchemaSplitTables(t *testing.T) {
 		t.Fatal("schema split contains no verifiable table inventory")
 	}
 	for _, match := range matches {
-		if match[2] == "im_agent_presence" { // This table has no serial id.
+		if match[2] == "im_agent_presence" {
 			continue
 		}
 		entry := fmt.Sprintf("('%s', '%s')", match[1], match[2])
@@ -129,7 +127,7 @@ func TestServiceIDSequenceRepairCoversSchemaSplitTables(t *testing.T) {
 			t.Errorf("sequence repair is missing contract %q", required)
 		}
 	}
-	// Public upgrades fail closed on down; source development can undo only its own sequences.
+	// 公开升级单向收敛（down fail-closed）；仅源仓开发态检查回滚段。
 	if !strings.Contains(repairText, "Full product upgrade is forward-only") {
 		for _, required := range []string{"ALTER COLUMN id DROP DEFAULT", "DROP SEQUENCE IF EXISTS"} {
 			if !strings.Contains(repairText, required) {
@@ -140,7 +138,7 @@ func TestServiceIDSequenceRepairCoversSchemaSplitTables(t *testing.T) {
 }
 
 func TestPLpgSQLBlocksUseGooseStatementMarkers(t *testing.T) {
-	paths, err := filepath.Glob("../../migrations/*.sql")
+	paths, err := filepath.Glob("../../../monitor/migrations/*.sql")
 	if err != nil {
 		t.Fatalf("glob migrations: %v", err)
 	}
@@ -179,7 +177,7 @@ func TestPLpgSQLBlocksUseGooseStatementMarkers(t *testing.T) {
 }
 
 func TestRehearsalMigrationStepsRollBackLatestOnly(t *testing.T) {
-	steps := rehearsalMigrationSteps("./migrations", false)
+	steps := rehearsalMigrationSteps("./migrations")
 	if len(steps) != 3 {
 		t.Fatalf("step count = %d, want 3", len(steps))
 	}
@@ -187,37 +185,6 @@ func TestRehearsalMigrationStepsRollBackLatestOnly(t *testing.T) {
 	for i, step := range steps {
 		if got := commandString(step); got != want[i] {
 			t.Fatalf("step %d = %q, want %q", i, got, want[i])
-		}
-	}
-}
-
-func TestForwardOnlyRehearsalSteps(t *testing.T) {
-	steps := rehearsalMigrationSteps("./public-migrations", true)
-	want := []string{"up", "up", "down", "up"}
-	if len(steps) != len(want) {
-		t.Fatalf("step count = %d, want %d", len(steps), len(want))
-	}
-	for i, step := range steps {
-		if step.Command != want[i] || step.Dir != "./public-migrations" {
-			t.Fatalf("step %d = %+v", i, step)
-		}
-	}
-}
-
-func TestForwardOnlyDowngradeRequiresExactDatabaseRejection(t *testing.T) {
-	guard := &pgconn.PgError{Code: "P0001", Message: forwardOnlyDowngradeMessage}
-	for _, err := range []error{guard, fmt.Errorf("goose failure: %w", guard)} {
-		if got := validateForwardOnlyDowngrade(err); got != nil {
-			t.Fatalf("expected downgrade guard rejected: %v", got)
-		}
-	}
-	for _, err := range []error{
-		nil, errors.New("connection refused"), errors.New(forwardOnlyDowngradeMessage),
-		&pgconn.PgError{Code: "P0001", Message: "unrelated failure"},
-		&pgconn.PgError{Code: "23505", Message: forwardOnlyDowngradeMessage},
-	} {
-		if validateForwardOnlyDowngrade(err) == nil {
-			t.Fatalf("unexpected downgrade outcome accepted: %v", err)
 		}
 	}
 }

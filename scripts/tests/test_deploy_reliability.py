@@ -139,7 +139,7 @@ class DeployTests(unittest.TestCase):
         for script in SCRIPTS:
             shutil.copy2(ROOT / "scripts" / script, repo / "scripts" / script)
         (repo / "microservices/web/public").mkdir(parents=True)
-        for service in SERVICES:
+        for service in [*SERVICES, "migrator"]:
             (repo / "microservices/services" / service).mkdir(parents=True)
         return repo
 
@@ -316,6 +316,16 @@ class DeployTests(unittest.TestCase):
         self.assert_success(self.run_script("fast-deploy.sh", "frontend"))
         os.killpg(daemon.pid, signal.SIGTERM)
         daemon.communicate(timeout=10)
+
+    def test_fast_deploy_backend_builds_migrator_without_monitor_coupling(self):
+        result = self.run_script("fast-deploy.sh", "auth-service", env={"EXISTING": "gak_frontend\ngak_auth-service"})
+        self.assert_success(result)
+        self.assertTrue((self.repo / "microservices/services/auth/.bin/main").is_file())
+        self.assertTrue((self.repo / "microservices/services/migrator/.bin/migrate").is_file())
+        self.assertFalse((self.repo / "microservices/services/monitor/.bin/main").exists())
+        compose_builds = [row["args"] for row in self.calls("docker") if row["args"][:1] == ["compose"] and "build" in row["args"]]
+        self.assertEqual(len(compose_builds), 1)
+        self.assertEqual(compose_builds[0][-2:], ["auth-service", "migrate"])
 
     def test_deploy_holds_lock_through_verification(self):
         first, release = self.block("deploy.sh", "gateway", phase="verify")

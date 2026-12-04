@@ -13,7 +13,6 @@ import (
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
-	coresvc "github.com/go-admin-kit/services/ai/internal/service/hermes"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
@@ -166,11 +165,10 @@ func (h *Handler) recordUsage(c *gin.Context, userID uint, usage *aiclient.Usage
 	}(recordBaseCtx)
 }
 
-func calculateUsageCost(usage *aiclient.Usage, pricing *coresvc.AIModelUsagePricing) float64 {
+func calculateUsageCost(usage *aiclient.Usage, pricing *aisvc.AIModelUsagePricing) float64 {
 	if pricing == nil {
 		return 0
 	}
-	// 公式下沉到 AIModelUsagePricing.CostForUsage，与 Hermes proxy 共用同一实现
 	return pricing.CostForUsage(usage)
 }
 

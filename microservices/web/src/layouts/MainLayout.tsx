@@ -30,7 +30,6 @@ import {
   HomeOutlined,
   VerticalAlignTopOutlined,
   ColumnHeightOutlined,
-  RobotOutlined,
   GlobalOutlined,
 } from '@ant-design/icons'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
@@ -294,12 +293,6 @@ export default function MainLayout() {
       icon: <UserOutlined />,
       label: t('个人中心'),
       onClick: () => navigate('/profile'),
-    },
-    {
-      key: 'my-hermes',
-      icon: <RobotOutlined />,
-      label: t('Hermes 工作台'),
-      onClick: () => navigate('/hermes/workbench'),
     },
     {
       key: 'password',

@@ -17,13 +17,11 @@ COPY . .
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -o main ./monitor/cmd/main.go \
-    && go build -trimpath -o migrate ./monitor/cmd/migrate
+    go build -trimpath -o main ./monitor/cmd/main.go
 
 # Run the backend on a pinned Alpine image as an unprivileged user.
 FROM alpine:3.24 AS prebuilt
 COPY monitor/.bin/main /app/main
-COPY monitor/.bin/migrate /app/migrate
 
 FROM ${MAIN_SRC} AS main-src
 
@@ -37,10 +35,8 @@ RUN apk add --no-cache tzdata \
     && addgroup -S app && adduser -S app -G app && mkdir -p ./logs && chown -R app:app /app
 
 COPY --from=main-src --chown=app:app /app/main .
-COPY --from=main-src --chown=app:app /app/migrate .
-# 上下文换到 services/ 后，这三份资源要带 monitor/ 前缀
+# 上下文换到 services/ 后，这两份资源要带 monitor/ 前缀（迁移已独立到 migrator）
 COPY --chown=app:app monitor/configs ./configs
-COPY --chown=app:app monitor/migrations ./migrations
 COPY --chown=app:app monitor/resources ./resources
 # 仓库/rsync 常排除 configs/config.yaml；compose 靠环境变量覆盖密钥
 RUN if [ ! -f ./configs/config.yaml ]; then cp ./configs/config.example.yaml ./configs/config.yaml; fi \
@@ -50,5 +46,4 @@ USER app
 
 EXPOSE 8081
 
-# 迁移由 compose 的一次性 migrate 服务执行（同一镜像跑 ./migrate up）
 CMD ["./main"]

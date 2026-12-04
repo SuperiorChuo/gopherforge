@@ -1,14 +1,8 @@
 # 轻量审批流引擎设计方案（BPM Approval Flow）
 
-> 状态：M1 已实现（bpm-service） · 本文档为引擎设计蓝本，随基础设施同步自上游完整版
+> 状态：设计草案（M1 实施蓝本） · 适用仓库：`go-admin-kit/`（主项目，唯一真源）
+> 首个落地场景：CRM 合同审批、回款审批
 > 参考产品形态：ruoyi-vue-pro 工作流模块（Flowable + 仿钉钉 SIMPLE 设计器），本方案在 Go 生态自研轻量实现，不引入 Flowable/BPMN 引擎。
-
-> **脚手架适配说明**：本仓只包含引擎本体（`services/bpm/`，业务无关）。文中出现的
-> CRM 合同 / 回款审批是上游完整版的首个落地业务场景，仅作设计叙事参考，相关业务代码
-> **不在本仓**；业务方接入照 §3.6 / §7 的 `biz_type` + 回调 URL 注册方式自行实现
-> （`BPM_CALLBACK_<BIZTYPE>=url`，本仓 compose 默认不注册任何回调目标）。
-> 另：本仓不含 notify-service，站内信提醒在未配置 `NOTIFY_API_BASE` +
-> `NOTIFY_INTERNAL_TOKEN` 时静默跳过，不阻断审批主流程。
 
 ---
 
@@ -341,9 +335,9 @@ advance(instance):
 ### 3.5 超时提醒
 
 - **不引入新调度设施**，两条现成路径二选一，M1 推荐 (a)：
-  - (a) **服务内 ticker 循环**：与上游完整版既有的服务内周期扫描惯例同构——bpm 服务启动一个每 5 分钟的 goroutine，扫 `bpm_task WHERE status='pending' AND timeout_at <= now() AND reminded_at IS NULL`（命中 `ix_bpm_task_timeout` 部分索引），逐条发站内信并回填 `reminded_at`。
+  - (a) **服务内 ticker 循环**：与 `crm/cmd/main.go` 的 followup-due 扫描、ticket 的 overdue 扫描完全同构——bpm 服务启动一个每 5 分钟的 goroutine，扫 `bpm_task WHERE status='pending' AND timeout_at <= now() AND reminded_at IS NULL`（命中 `ix_bpm_task_timeout` 部分索引），逐条发站内信并回填 `reminded_at`。
   - (b) monitor 服务的 `ScheduledJob`（robfig/cron）注册动态任务调 bpm 内部接口。M1 不选：多一跳内部调用、多一处配置，收益仅是可视化 cron 管理。
-- **通知落地**：调用 notify-service `POST /api/v1/notify/internal/send`（`X-Internal-Token`，独立 `notifyclient` 薄封装惯例），新增模板：
+- **通知落地**：调用 notify-service `POST /api/v1/notify/internal/send`（`X-Internal-Token`，惯例同 CRM 的 `notifyclient`），新增模板：
   - `bpm.task_assigned`（新待办）：Vars `{instance_title, node_name, initiator_name}`，`Link=/bpm/todo?taskId={{task_id}}`，`RefType=bpm_task`，`RefID=task_id`。
   - `bpm.task_timeout`（超时提醒）：同上加 `{hours}`。notify 自带"24h 同模板+RefID 去重"，天然防提醒轰炸。
   - `bpm.cc`（抄送）、`bpm.result`（发起人收终态通知）。
@@ -470,6 +464,8 @@ advance(instance):
 **范围**：条件分支（设计器分叉 UI + 求值器 + 挂起兜底）；SEQ 依次模式；发起节点表单字段权限（读/写/隐藏，供通用发起页）；通用发起页（脱离业务侧入口独立发起）；`dept_leader` 规则补全（若 M1 未做）。
 **验收标准**：按合同金额 ≥10 万走总监加签链、<10 万走短链，边界值与 default 分支均正确；依次模式严格按序出任务，中途拒绝后续不出；无命中字段时实例挂起且管理员收到通知而非错走分支。
 
+> **M3 落地状态（2026-07-22）**：条件分支（表达式求值器 + 汇合语义 Successor + 设计器分叉列 UI + 求值失败挂起）、SEQ 依次（逐顺位补建任务）、退回上一节点改为执行路径回溯（分支感知）已实现；对标 yudao 增补落地：**管理员终止**（running/suspended 强制结束，回调复用 canceled 语义，动作 `terminate` 进时间线）与**全部实例管理视图**（`GET /instances`，仅平台管理员）。表单字段权限与通用发起页依赖表单引擎，随"表单构建器"另行立项；加签/减签/委派仍留 M3+ 评审（§1.2）。
+
 > 粗估口径：1 人日 = 一名熟悉本仓的工程师全职一天，含自测不含联调排期；三阶段合计约 17~24 人日。
 
 ---
@@ -478,7 +474,7 @@ advance(instance):
 
 **结论：新建独立 `microservices/services/bpm/` 服务（bpm-service），不塞进 system。CRM 接入代码留在 crm 服务内。**
 
-按上游「基础设施 vs 业务」规范（基础设施改动同步下游脚手架，业务域永不同步）论证：
+按本仓「基础设施 vs 业务」规范（基础设施改动同步 `go-admin-kit-micro` / `go-admin-kit-monolith` 下游脚手架，业务域永不同步）论证：
 
 1. **引擎是基础设施**：审批流与 RBAC、通知中心同级——任何业务域（CRM、工单、未来的费用报销）都可能挂审批。它必须能进脚手架下游，因此**引擎代码里不允许出现任何 CRM 类型、表名、状态枚举**。
 2. **为什么不塞进 system**：system 目前职责是菜单/字典/配置/公告等"轻配置态"能力，而 bpm 有独立且不小的数据模型（5 张表）、后台 ticker、内部回调出口，塞入会让 system 变成杂物间；且下游 monolith 形态合并时，独立包边界（`services/bpm/`）比"system 内一坨"更容易以模块形式并入单进程。微服务形态独立部署，单体形态作为一个 Go module/package 编入，同一套代码两种形态，正是脚手架同步想要的形状。
@@ -487,6 +483,7 @@ advance(instance):
    - **crm 服务（业务，不同步下游）**：`approving` 状态、提交审批按钮的后端动作（调 bpm internal 发起）、`/api/v1/crm/internal/bpm/callback` 回调处理器、回款状态改造、`BPM_ENABLE` 开关。
    - **前端**：`pages/bpm/*` 与 `api/bpm/*` 属基础设施随下游同步；CRM 合同页的"提交审批/审批进度"入口属业务不同步。下游脚手架里 bpm 自带的演示场景可用一个内置 demo biz_type（如 `demo_leave` 请假）替代 CRM，保证脚手架开箱可玩且不携带业务。
    - **identity 侧小改**（若做 leader_user_id）：属基础设施，需同步下游。
+4. **分层边界提示**：bpm 引擎归属基础设施层，不反向依赖 CRM 等具体业务域，跨业务回调统一走 `biz_type + biz_id + 回调 URL` 抽象。
 
 ---
 
@@ -499,21 +496,21 @@ advance(instance):
 | R2 | **会签并发双推进**：两人同时点同意 | 实例行 `FOR UPDATE` 锁 + 单事务推进（§3.1），并对任务状态做 `WHERE status='pending'` 条件更新（乐观兜底） |
 | R3 | **定义被删/改导致在途实例失稳** | 实例冻结 `definition_id`；active 版本禁编辑；定义只允许 suspend/archive 不允许物理删除（有实例引用时） |
 | R4 | **审批人解析结果为空**（角色无人/主管缺失/用户已禁用） | 节点级 `emptyFallback` 三策略（§2.2），默认 `suspend` + 管理员通知，绝不静默跳过 |
-| R5 | **ID 类型不一致**：identity/system 用户主键 `uint`，bpm 用 `uint64` | bpm 全部以 `uint64/BIGINT` 承载，跨服务只传数值 JSON，不共享 Go 类型；文档化约定即可 |
-| R6 | **notify-service 属外部服务**：接口形态可能演进 | bpm 侧建独立 `notifyclient` 薄封装，仅依赖 `internal/send` 契约；通知失败不阻断审批主流程（与现有惯例一致） |
+| R5 | **ID 类型不一致**：identity/system 用户主键 `uint`，CRM/bpm 用 `uint64` | bpm 全部以 `uint64/BIGINT` 承载，跨服务只传数值 JSON，不共享 Go 类型；文档化约定即可 |
+| R6 | **notify-service 在建（另一会话）**：接口形态可能微调 | bpm 侧仿 CRM 建独立 `notifyclient` 薄封装，仅依赖 `internal/send` 契约；通知失败不阻断审批主流程（与现有惯例一致） |
 | R7 | **范围蔓延**：ruoyi 功能面大（加签/委派/监听器/表达式），容易被对标裹挟 | 非目标清单（§1.2）+ 里程碑闸门，新诉求一律进 M3+ 评审 |
 
 ### 开放问题（实施前需拍板）
 - **Q1｜部门主管数据从哪来**：是否接受给 `department` 表加 `leader_user_id`（identity 小改，需同步下游）？若否，M1 直接砍掉 `dept_leader` 规则。**建议：加字段，M1 一并做。**
 - **Q2｜撤销的宽严**：M1 取"首个节点无人审过才可撤"；产品上是否要放开为"终态前任意时刻可撤"？
-- **Q3｜超时是否升级为自动动作**（自动通过/自动转上级）：涉及审批责任归属，默认只提醒，待业务方明确诉求。
+- **Q3｜超时是否升级为自动动作**：已落地（收官项，2026-07-22）——节点级 `timeoutAction`（remind 缺省 / auto_pass / auto_reject），到期由系统身份执行并记 `timeout_pass/timeout_reject` 日志，效果经 Effects 完整分发；自动转上级仍未做（责任归属复杂，继续挂起）。
 - **Q4｜回款审批的载体**：给 `crm_payments` 加 status（推荐，改动小）还是独立申请单表？若历史回款数据要区分"未走审批的存量"，加 status 方案需给存量补 `confirmed`。
 - **Q5｜monolith 下游的表建法**：单体形态下 bpm 表与其他模块同库，AutoMigrate 归属哪个启动序列，随脚手架同步时确认。
 - **Q6｜审批权限点粒度**：待办/审批动作是否需要权限码控制（人人可用自己的待办 vs 挂 `bpm:task:*`）？建议任务动作只校验 assignee 身份不设权限码，管理端才挂权限码。
 
 ---
 
-## 附：调研事实索引（写作依据，均为对上游完整版代码的只读调研；所引业务服务路径不在本仓）
+## 附：调研事实索引（写作依据，均为只读调研）
 
 - CRM 合同/回款模型与裸状态修改：`microservices/services/crm/internal/model/models.go`（Contract L130-146 / Payment L150-163）、`internal/api/handlers.go`（UpdateContract L511-557、状态白名单 L536-541、AddPayment L589-615）、`internal/store/store.go`（AutoMigrate L33-41、回款前置校验 L589-591）。
 - notify 发送契约：`microservices/services/notify/internal/api/handlers.go`（internalSendReq L116-130）、`internal/model/models.go`（Template L5-22 / Message L24-41）；调用方样板 `services/crm/internal/notifyclient/client.go`、`services/ticket/cmd/main.go`（overdue ticker 模式）。

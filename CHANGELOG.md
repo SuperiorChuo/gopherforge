@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### 架构与工程
+
+- **独立迁移器 `migrator`**：将 goose 数据库迁移与演练执行从 `monitor` 拆分为独立的 `microservices/services/migrator` 服务与镜像（SQL 迁移真源仍保留在 `monitor/migrations/`），发布镜像增至 18 个。
+- **底座收敛与高可用**：抽离共享 `shared/pkg/bootstrap` 与 `shared/pkg/middleware` 统一服务启动与网关 ForwardAuth 鉴权；`system-service` 启用双副本高可用与 `start-first` 零停机滚动更新。
+- **单仓文档与演示收口**：将 VitePress 中英文文档站（`website/`）、GitHub Pages 静态 Demo 演示模式与双语 README 收归单一微服务主仓维护，退役旧单体与旧脚手架下游仓。
+
+### 修复
+
+- **资源趋势图**：修复单采样点渲染异常，并保持加载态容器尺寸测量稳定。
+
 ## [0.9.0]
 
 ### 新增

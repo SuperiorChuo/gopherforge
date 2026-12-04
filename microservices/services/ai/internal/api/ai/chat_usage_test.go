@@ -14,7 +14,6 @@ import (
 	"github.com/go-admin-kit/services/ai/internal/dao"
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
-	"github.com/go-admin-kit/services/ai/internal/service/hermes"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
@@ -40,8 +39,8 @@ func TestRecordUsageAttributesModelCalculatesCostAndOutlivesRequest(t *testing.T
 	handler := NewHandler(func(context.Context) StatusInfo {
 		return StatusInfo{Configured: true, ChatModel: configuredModel.Name}
 	}, aisvc.ChatService{}, aisvc.KnowledgeService{}, aisvc.InsightService{})
-	handler.SetModelService(service.NewAIModelService(dao.NewAIModelDAO(db), nil))
-	handler.SetUsageService(service.NewAIUsageService(dao.NewAIUsageLogDAO(db)))
+	handler.SetModelService(aisvc.NewAIModelService(dao.NewAIModelDAO(db), nil))
+	handler.SetUsageService(aisvc.NewAIUsageService(dao.NewAIUsageLogDAO(db)))
 
 	requestCtx, cancelRequest := context.WithCancel(tenant.WithContext(context.Background(), 7))
 	cancelRequest()

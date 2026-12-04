@@ -1,21 +1,21 @@
 # 公开范围与同步策略
 
-从 v0.8.0 起，本仓库交付 **GopherForge 完整产品**。旧版仅同步基础脚手架、排除业务模块的政策已被本页取代；具体功能边界见[产品说明](PRODUCT_LINES.md)。
+本仓库交付 **GopherForge 完整微服务产品**（原单体线与旧脚手架拆分线已退役停止维护，统一由单一微服务主仓演进与发布）。具体功能边界见[产品说明](PRODUCT_LINES.md)。
 
 ## 公开范围
 
-- `microservices/`：16 个 API 服务、ai-service 内嵌 worker、共享库及完整 React 管理台。
-- `clients/`：Hermes 管理客户端。
+- `microservices/`：16 个 API 服务 + 独立 `migrator` 迁移服务、`ai-service` 内嵌 agent worker、Protobuf/gRPC 契约（`api/`）、共享库（`shared/`）及完整 React 管理台（含静态 Demo 模式与 PWA/Capacitor 移动壳）。
+- `website/`：VitePress 中英文文档站，随 `main` 分支自动构建部署至 GitHub Pages `/docs/`。
+- `clients/`：Hermes 员工终端管理守护程序。
 - `freeswitch-cc/`：独立部署的 FreeSWITCH 媒体栈与 control-api。
-- `platform/`：可观测配置；另包含明确审查的构建工具、测试、工作流与产品文档。
-- AI、CRM、IM、支付、公众号、通知、工单、呼叫中心和可视化业务均在产品范围内。包含代码不代表外部供应商已配置或链路已通过生产验收。
+- `platform/`：Prometheus / Grafana / Alertmanager / Loki / OTel 可观测配置；另包含构建工具、测试、工作流与产品文档。
+- AI、CRM、IM、支付、公众号与自媒体、通知、工单、呼叫中心和 AI 可见度业务均在产品范围内。包含代码不代表外部供应商已配置或链路已通过生产验收。
 
 ## 同步与发行
 
-- 按固定源码对象和明确范围生成公开快照，不导入非公开维护历史、个人开发环境、维护专用规范、资料或凭据。
-- 每个公开候选都检查内容、待发布历史、迁移身份和构建来源；最终验证、镜像与 Release 绑定同一个公开提交完整 SHA。
-- v0.9.0 保留 v0.8.0 已公开的 87 份历史 SQL 的原路径和内容，其中 84 份是 monitor 迁移。新迁移向前追加，生产数据库禁止执行 down/reset。
-- 升级前备份并在隔离的带数据副本演练；数据库恢复与应用版本须相互匹配，不把切换旧镜像等同数据库回滚。
-- 批次变更记在 `CHANGELOG.md`。源码、镜像、Release 与文档站各有自己的发布状态；本地检查通过不等于已公开发布。
+- 从单一微服务主仓按白名单导出公开快照，自动排除内部治理目录、个人开发环境、内网地址及凭据；提交前强制通过 `release-hygiene.py` 与 `release-migrations.py` 双门禁。
+- 保留已公开历史 SQL 的原路径和原文不变，新增迁移通过 `release-map.json` 向前顺延追加，生产数据库禁止执行 down/reset。
+- 升级前请备份并在隔离的带数据副本演练；数据库恢复与应用版本须相互匹配，不把切换旧镜像等同数据库回滚。
+- 批次变更记在根目录 `CHANGELOG.md`（与文档站「更新日志」同源）。
 
-Issue / PR 可覆盖上述完整产品的缺陷、工程化和文档问题；新功能须单独评审，发行收敛期间不追加功能。
+欢迎通过 Issue / PR 反馈产品缺陷、工程化改进与文档问题。

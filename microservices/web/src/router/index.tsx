@@ -15,7 +15,6 @@ const routeStyles = {
   logs: () => import('@/styles/routes/logs'),
   file: () => import('@/styles/routes/file'),
   systemAI: () => import('@/styles/routes/system-ai'),
-  hermesOffice: () => import('@/styles/routes/hermes-office'),
   im: () => import('@/styles/routes/im'),
   ai: () => import('@/styles/routes/ai'),
   cc: () => import('@/styles/routes/cc'),
@@ -165,37 +164,7 @@ const routes: RouteObject[] = [
       { path: 'ai/knowledge', element: lazyLoad(() => import('@/pages/ai/knowledge'), [routeStyles.ai]) },
       { path: 'ai/agents', element: lazyLoad(() => import('@/pages/ai/agents'), [routeStyles.ai]) },
 
-      // Hermes 集群（顶级模块，按总览 / 协同运维 / 资源中心三组组织）
-      //
-      // /hermes 自身要可路由：apiMenusToDefs 对「只剩一个可见子项」的顶级容器会
-      // 折叠成指向容器路径的叶子（MainLayout.tsx 内 kids.length===1 分支）。普通
-      // 员工只看得到「我的 Hermes」，正好触发折叠，点击会落到 /hermes——没有这条
-      // 重定向就是空白页。重定向到工作台，因为它是唯一无需权限的子页。
-      { path: 'hermes', element: <Navigate to="/hermes/workbench" replace /> },
-      { path: 'hermes/overview', element: lazyLoad(() => import('@/pages/hermes/overview')) },
-      { path: 'hermes/office', element: lazyLoad(() => import('@/pages/hermes/office'), [routeStyles.hermesOffice]) },
-      { path: 'hermes/workbench', element: lazyLoad(() => import('@/pages/hermes/mine'), [routeStyles.dashboard]) },
-      { path: 'hermes/tasks', element: lazyLoad(() => import('@/pages/hermes/tasks')) },
-      { path: 'hermes/operations', element: lazyLoad(() => import('@/pages/hermes/devices')) },
-      { path: 'hermes/ai-ops', element: lazyLoad(() => import('@/pages/hermes/ai-ops')) },
-      { path: 'hermes/runtimes', element: lazyLoad(() => import('@/pages/hermes/runtimes')) },
-      { path: 'hermes/collaborations', element: lazyLoad(() => import('@/pages/hermes/collaborations')) },
-      { path: 'hermes/cron', element: lazyLoad(() => import('@/pages/hermes/cron')) },
-      { path: 'hermes/skills-market', element: lazyLoad(() => import('@/pages/hermes/skills-market')) },
-      { path: 'hermes/mcp-market', element: lazyLoad(() => import('@/pages/hermes/mcp-market')) },
-      { path: 'hermes/instances', element: lazyLoad(() => import('@/pages/hermes/instances')) },
-      { path: 'hermes/clusters', element: lazyLoad(() => import('@/pages/hermes/clusters')) },
-      { path: 'hermes/models', element: lazyLoad(() => import('@/pages/hermes/policies')) },
-      { path: 'hermes/bridges', element: lazyLoad(() => import('@/pages/hermes/artifacts')) },
-      { path: 'hermes/skills', element: lazyLoad(() => import('@/pages/hermes/skills')) },
-
-      // 旧路径保留重定向，避免已保存的书签与外链失效。
-      { path: 'hermes/mine', element: <Navigate to="/hermes/workbench" replace /> },
-      { path: 'hermes/devices', element: <Navigate to="/hermes/operations" replace /> },
-      // 员工权益有了自己的入口：/hermes/instances 现在真的管 Agent 实例
-      { path: 'hermes/entitlements', element: lazyLoad(() => import('@/pages/hermes/entitlements')) },
-      { path: 'hermes/policies', element: <Navigate to="/hermes/models" replace /> },
-      { path: 'hermes/artifacts', element: <Navigate to="/hermes/bridges" replace /> },
+      // Hermes 模块已软下线：停止挂载 /hermes/* 路由，保留源码目录供后续参考。
 
       // IM (im-service)
       { path: 'im/desk', element: lazyLoad(() => import('@/pages/im/desk'), [routeStyles.im]) },

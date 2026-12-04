@@ -24,8 +24,6 @@ func TestAgentKernelRoutesAreRegistered(t *testing.T) {
 	SetupRoutesWithDeps(
 		router, sharedapi.Dependencies{}, handler,
 		aihandler.NewAIModelHandler(nil), aihandler.NewAIUsageHandler(nil), aihandler.NewAIQuotaHandler(nil),
-		aihandler.NewHermesHandler(nil), aihandler.NewHermesOfficeHandler(nil), aihandler.NewHermesProxyHandler(nil), aihandler.NewHermesUsageHandler(nil),
-		func(*gin.Context) {},
 	)
 	want := map[string]bool{
 		"GET /api/v1/ai/agent-kernel/tools":                false,
@@ -91,8 +89,6 @@ func TestAgentKernelEventStreamStillRequiresAuth(t *testing.T) {
 	SetupRoutesWithDeps(
 		router, sharedapi.Dependencies{}, handler,
 		aihandler.NewAIModelHandler(nil), aihandler.NewAIUsageHandler(nil), aihandler.NewAIQuotaHandler(nil),
-		aihandler.NewHermesHandler(nil), aihandler.NewHermesOfficeHandler(nil), aihandler.NewHermesProxyHandler(nil), aihandler.NewHermesUsageHandler(nil),
-		func(*gin.Context) {},
 	)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/ai/agent-kernel/runs/1/events", nil))
@@ -101,7 +97,8 @@ func TestAgentKernelEventStreamStillRequiresAuth(t *testing.T) {
 	}
 }
 
-func TestHermesApprovalRouteDoesNotExposeUserCode(t *testing.T) {
+// Hermes 软下线后，不再暴露任何 /api/v1/ai/hermes 路由（含设备面、代理面与管理面）。
+func TestHermesRoutesAreDecommissioned(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	handler := aihandler.NewHandler(func(context.Context) aihandler.StatusInfo {
@@ -115,25 +112,27 @@ func TestHermesApprovalRouteDoesNotExposeUserCode(t *testing.T) {
 		aihandler.NewAIModelHandler(nil),
 		aihandler.NewAIUsageHandler(nil),
 		aihandler.NewAIQuotaHandler(nil),
-		aihandler.NewHermesHandler(nil),
-		aihandler.NewHermesOfficeHandler(nil),
-		aihandler.NewHermesProxyHandler(nil),
-		aihandler.NewHermesUsageHandler(nil),
-		func(*gin.Context) {},
 	)
 
-	want := "POST /api/v1/ai/hermes/device-authorizations/approve"
-	found := false
 	for _, route := range router.Routes() {
-		registered := route.Method + " " + route.Path
-		if registered == want {
-			found = true
-		}
-		if strings.Contains(route.Path, "device-authorizations/:user_code") {
-			t.Fatalf("Hermes user code must not be part of a registered URL: %s", registered)
+		if strings.Contains(route.Path, "/hermes") {
+			t.Fatalf("decommissioned Hermes route must not be registered: %s %s", route.Method, route.Path)
 		}
 	}
-	if !found {
-		t.Fatalf("route registration is missing: %s", want)
+
+	for _, target := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/ai/hermes/me"},
+		{http.MethodGet, "/api/v1/ai/hermes/device/desired-state"},
+		{http.MethodPost, "/api/v1/ai/hermes/proxy/v1/chat/completions"},
+		{http.MethodPost, "/api/v1/ai/hermes/device-authorizations"},
+	} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(target.method, target.path, nil))
+		if recorder.Code != http.StatusNotFound {
+			t.Fatalf("%s %s returned %d, want 404", target.method, target.path, recorder.Code)
+		}
 	}
 }

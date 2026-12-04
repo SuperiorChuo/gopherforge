@@ -75,19 +75,19 @@ db-import:
 
 .PHONY: migrate-up
 migrate-up:
-	cd services/monitor && $(MAKE) migrate-up
+	cd services/migrator && $(MAKE) migrate-up
 
 .PHONY: migrate-status
 migrate-status:
-	cd services/monitor && $(MAKE) migrate-status
+	cd services/migrator && $(MAKE) migrate-status
 
 .PHONY: migrate-down
 migrate-down:
-	cd services/monitor && $(MAKE) migrate-down
+	cd services/migrator && $(MAKE) migrate-down
 
 .PHONY: migrate-create
 migrate-create:
-	cd services/monitor && $(MAKE) migrate-create MIGRATION_NAME=$(or $(NAME),change_name)
+	cd services/migrator && $(MAKE) migrate-create MIGRATION_NAME=$(or $(NAME),change_name)
 
 .PHONY: api-contract
 api-contract:

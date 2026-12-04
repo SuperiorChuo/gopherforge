@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/go-admin-kit/services/monitor/internal/migrate"
+	"github.com/go-admin-kit/services/migrator/internal/migrate"
 )
 
 func main() {

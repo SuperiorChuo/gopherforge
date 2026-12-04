@@ -210,6 +210,12 @@
       "target": "000116_gateway_alert_replay.sql",
       "source_sha256": "8a21d82ed1b37e9ffe438d8b138bad4ee4324f719aa4cc0a7be76aabcee2ebe1",
       "sha256": "cb3ba0c622ccc4b2a4b4e78a57a36284b5ee0b681fe37929702d2e858195a1ac"
+    },
+    {
+      "source": "000087_decommission_hermes_menus_permissions.sql",
+      "target": "000117_decommission_hermes_menus_permissions.sql",
+      "source_sha256": "3a6329218a5a3af31f4a14febe08831846c85eb703fa4d0bde55405bd72331f8",
+      "sha256": "3a6329218a5a3af31f4a14febe08831846c85eb703fa4d0bde55405bd72331f8"
     }
   ],
   "history_baseline": "c25fcf7c39ccbbc06a941b79ee6fb9c8810ce500"

@@ -3,7 +3,7 @@ import { STORAGE_STATE } from './global-setup'
 const PAGES = ['/system/user', '/system/role', '/system/tenant', '/system/menu', '/system/department', '/system/login-log',
   '/system/operation-log', '/system/audit-log', '/system/notice', '/system/file', '/system/sms', '/system/dict',
   '/monitor/server', '/monitor/job', '/bpm/tasks', '/bpm/instances', '/bpm/definitions', '/crm/customers', '/crm/leads',
-  '/ticket', '/pay', '/cc/queues', '/cc/trunks', '/cc/billing', '/hermes/overview', '/hermes/mine', '/mp/messages', '/mp/fans']
+  '/ticket', '/pay', '/cc/queues', '/cc/trunks', '/cc/billing', '/mp/messages', '/mp/fans']
 test.describe('列表裁切/遮挡扫描', () => {
   test.use({ storageState: STORAGE_STATE, viewport: { width: 1440, height: 900 } })
   for (const path of PAGES) {

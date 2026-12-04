@@ -52,8 +52,7 @@ const LEGACY_BASELINE = [
   '/crm/contracts', '/im/desk', '/mp/accounts', '/mp/messages', '/mp/articles',
   '/mp/menu', '/mp/fans', '/ai/assistant', '/ai/knowledge', '/ticket', '/pay',
   '/cc/workbench', '/cc/calls', '/cc/console', '/cc/extensions', '/cc/trunks',
-  '/cc/ivr', '/cc/queues', '/cc/monitor', '/cc/billing', '/hermes/overview',
-  '/hermes/office', '/hermes/mine', '/hermes/collaborations', '/profile',
+  '/cc/ivr', '/cc/queues', '/cc/monitor', '/cc/billing', '/profile',
   '/visibility/overview',
 ]
 

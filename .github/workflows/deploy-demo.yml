@@ -9,6 +9,7 @@ on:
       - 'microservices/web/**'
       - 'website/**'
       - 'docs/**'
+      - 'CHANGELOG.md'
       - '.github/workflows/deploy-demo.yml'
   workflow_dispatch:
 

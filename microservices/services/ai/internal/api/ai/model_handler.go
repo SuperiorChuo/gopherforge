@@ -9,7 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/ai/internal/dao"
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
-	"github.com/go-admin-kit/services/ai/internal/service/hermes"
+	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
 	"github.com/go-admin-kit/services/shared/pkg/mask"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
@@ -40,10 +40,10 @@ func resolveStatsTenantID(c *gin.Context) *uint64 {
 
 // AIModelHandler 模型配置管理接口
 type AIModelHandler struct {
-	service *service.AIModelService
+	service *aisvc.AIModelService
 }
 
-func NewAIModelHandler(svc *service.AIModelService) *AIModelHandler {
+func NewAIModelHandler(svc *aisvc.AIModelService) *AIModelHandler {
 	return &AIModelHandler{service: svc}
 }
 
@@ -171,10 +171,10 @@ func (h *AIModelHandler) ListEnabledModels(c *gin.Context) {
 
 // AIUsageHandler 调用记录与统计接口
 type AIUsageHandler struct {
-	service *service.AIUsageService
+	service *aisvc.AIUsageService
 }
 
-func NewAIUsageHandler(svc *service.AIUsageService) *AIUsageHandler {
+func NewAIUsageHandler(svc *aisvc.AIUsageService) *AIUsageHandler {
 	return &AIUsageHandler{service: svc}
 }
 
@@ -292,10 +292,10 @@ func (h *AIUsageHandler) GetUsageSummary(c *gin.Context) {
 
 // AIQuotaHandler 配额管理接口
 type AIQuotaHandler struct {
-	service *service.AIQuotaService
+	service *aisvc.AIQuotaService
 }
 
-func NewAIQuotaHandler(svc *service.AIQuotaService) *AIQuotaHandler {
+func NewAIQuotaHandler(svc *aisvc.AIQuotaService) *AIQuotaHandler {
 	return &AIQuotaHandler{service: svc}
 }
 

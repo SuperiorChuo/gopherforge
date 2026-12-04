@@ -9,20 +9,20 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/ai/internal/dao"
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
-	"github.com/go-admin-kit/services/ai/internal/service/hermes"
+	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
 // AIQuotaChecker 配额检查器（用于限流）
 type AIQuotaChecker struct {
-	quotaService *service.AIQuotaService
+	quotaService *aisvc.AIQuotaService
 	usageDAO     *dao.AIUsageLogDAO
 	db           *gorm.DB
 }
 
 // NewAIQuotaChecker 创建配额检查器
-func NewAIQuotaChecker(quotaService *service.AIQuotaService, usageDAO *dao.AIUsageLogDAO, db *gorm.DB) *AIQuotaChecker {
+func NewAIQuotaChecker(quotaService *aisvc.AIQuotaService, usageDAO *dao.AIUsageLogDAO, db *gorm.DB) *AIQuotaChecker {
 	return &AIQuotaChecker{
 		quotaService: quotaService,
 		usageDAO:     usageDAO,

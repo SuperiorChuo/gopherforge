@@ -5,11 +5,11 @@
 
 # 🚀 GopherForge · Go 微服务管理与业务平台
 
-**GopherForge**（曾用名 `go-admin-kit`）是一套**开源的企业级 Go 微服务管理与业务平台**：后端 Go + Gin 按域拆分 **16 个 Go 服务**（认证 / RBAC / 系统 / 审计 / 文件 / 监控 / 通知 / AI / BPM / 支付等底座，以及 IM 客服、呼叫中心、CRM、公众号、工单、可见度业务线），前端 React 19 + Ant Design 6，Traefik 网关统一鉴权，自带 RBAC 权限、多租户、审计日志、系统监控与代码生成器，`make compose-up` 一条命令拉起全栈（数据栈与应用栈分离，重建应用不触碰数据）。
+**GopherForge**（曾用名 `go-admin-kit`）是一套**开源的企业级 Go 微服务管理与业务平台**：后端 Go + Gin 按域拆分 **16 个业务/基础 API 服务 + 1 个独立迁移器（`migrator`）**（认证 / RBAC / 系统 / 审计 / 文件 / 监控 / 通知 / AI / BPM / 支付等底座，以及 IM 客服、呼叫中心、CRM、公众号与自媒体、工单、AI 可见度业务线），前端 React 19 + Ant Design 6（支持中英文双语与 PWA / Capacitor 移动端壳），Traefik 网关统一鉴权与治理，`make compose-up` 一条命令拉起全栈（数据栈与应用栈分离，重建应用不触碰数据）。
 
 > 0.x 阶段项目：API、数据库表结构和生成代码格式仍可能调整。最新正式版见下方 **Release 徽章** 与 [CHANGELOG](CHANGELOG.md)，升级注意事项见[文档站 · 版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade)；上线前请按部署文档完成密钥替换、迁移备份和回滚演练。
 >
-> 本版新增网关策略发布、告警和事件回放。从 v0.8.0 升级前，请备份数据库并在隔离副本演练。查看 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
+> 本仓库为**单一微服务主仓**（统一承载后端服务、React 前端与 Demo、FreeSWITCH 呼叫媒体与 `website/` 文档站；历史单体与旧脚手架拆分线已退役不再维护）。最新主线已拆分独立 `migrator` 迁移服务、增强网关管理/告警回放，并支持 `system` 双副本高可用与 `start-first` 零停机滚动更新。查看 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
 
 - **适合谁**：需要快速搭建企业内部管理平台 / SaaS 管理后台的 Go 团队；前端更熟 React 而不想用 Vue 的团队；想要真微服务架构（而非单体）作为起点、又不想背业务包袱的项目。
 - **和同类有何不同**：底座与业务域分层、业务线可按需裁剪——对比 gin-vue-admin、go-admin、RuoYi 系见 [同类项目对比](docs/comparison.md)。
@@ -17,7 +17,7 @@
 
 <p align="center">
   <strong>✨ 企业级微服务中台 · 底座 + 业务域一体 · 开箱即用 ✨</strong><br/>
-  🐹 Go + Gin &nbsp;·&nbsp; ⚛️ React + Ant Design &nbsp;·&nbsp; 🧩 Traefik 网关 + 16 服务
+  🐹 Go + Gin &nbsp;·&nbsp; ⚛️ React 19 + Ant Design 6 &nbsp;·&nbsp; 🧩 Traefik 网关 + 16 API 服务 + 独立 Migrator
 </p>
 
 <p align="center">
@@ -71,12 +71,12 @@
 
 | 亮点 | 说明 |
 |:-----|:-----|
-| 🧩 **底座 + 业务域** | 基础设施服务（认证/RBAC/系统/日志/文件/监控/通知）之外，内置 IM 客服、呼叫中心、CRM、公众号、AI 增强等业务域，可按需裁剪。 |
+| 🧩 **单仓微服务一体** | 基础设施服务（认证/RBAC/系统/审计/文件/监控/迁移/通知/审批）与业务域（IM/呼叫/CRM/公众号/AI/工单/可见度）统一在单仓演进，按需裁剪；同时内置 `website/` 文档站与静态 Demo。 |
 | ⚠️ **边界清晰** | IM / 呼叫 / CRM / 公众号 / 工单 / 可见度为实验业务线（API 与表结构可能调整）；支付当前仅 mock 渠道，微信/支付宝适配器尚未实现。 |
-| ⚛️ **前端统一** | React + Ant Design 深空/亮色双主题，一套视觉语言（渐变卡片墙 + 抽屉）。 |
-| 🐳 **开箱即用** | Docker Compose 一键拉起依赖、网关/服务与前端；内置 RBAC、日志、监控、迁移。 |
-| 🏗️ **工程完备** | CI、OpenAPI、健康检查、Prometheus、可选链路追踪与对象存储。 |
-| 🛠️ **易扩展** | 加业务能力 = 加一个微服务 + 网关标签，不污染底座。 |
+| ⚛️ **多端统一体验** | React 19 + Ant Design 6 深空/亮色双主题、中英文 i18n、PWA / Capacitor 移动端壳，全模块统一液态玻璃视觉语言。 |
+| 🐳 **开箱即用 & 零停机** | Docker Compose 一键拉起（数据栈与应用栈分离）；内置 Docker Swarm 滚动零停机配置（`start-first` + `system` 双副本高可用）。 |
+| 🏗️ **工程与可观测完备** | CI、OpenAPI 3.1、gRPC 契约、边缘 TLS 自动签发、Traefik 网关策略治理、Prometheus/Grafana/Loki/OTel 与对象存储。 |
+| 🛠️ **易扩展** | 加业务能力 = 加一个微服务 + 网关标签，不污染底座；内置可视化代码生成器加速二开。 |
 
 ---
 
@@ -127,7 +127,7 @@
 |------|------|------|
 | 网关 | **Traefik** | 路由、ForwardAuth 统一验签 |
 | 消息 | **NATS JetStream** | 登录事件解耦 |
-| 服务 | 底座 auth / identity / system / audit / file / monitor / ai / notify / bpm / pay · 业务线 im / cc / crm / mp / visibility / ticket | 共 **16 个 Go 服务进程**（AI 服务内嵌 worker，无独立 worker 容器；migrate 复用 monitor 镜像），另有 `services/shared` 公共库 |
+| 服务 | 底座 auth / identity / system / audit / file / monitor / migrator / ai / notify / bpm / pay · 业务线 im / cc / crm / mp / visibility / ticket | 共 **16 个 API 服务 + 1 个独立迁移器 `migrator`**（AI 服务内嵌 agent worker；`services/api` 提供 gRPC/Protobuf 契约，`services/shared` 为跨服务公共库） |
 | 契约 | **OpenAPI 3.1** | 从路由生成 + 前端类型 |
 
 ### 🔭 可观测与存储（可选）
@@ -167,18 +167,21 @@
 | 🚨 告警（Prometheus 规则 + Alertmanager → 站内信；monitor 内置告警规则引擎：阈值规则 / 状态机 / 多通道通知（邮件 · 站内信 · 企业微信）+ 静默期 / 规则与事件管理页） | ✅ |
 | 💓 任务中心（分布式任务心跳上报 `shared/pkg/jobbeat`，超期即亮红） | ✅ |
 | 📋 审批流引擎（仿钉钉设计器 / 流程表单零代码发起 / 会签或签依次 / 条件分支 / 超时自动动作 / 加签委派 / 审批统计 / 终态回调） | ✅ |
-| 🚪 Traefik 网关 + ForwardAuth | ✅ |
-| 📡 NATS 登录事件 | ✅ |
-| 🤖 AI（模型配置 AES-GCM 加密 / 内嵌 agent worker / 用量与配额） | ✅ |
+| 🚪 Traefik 网关治理 + ForwardAuth（路由/服务探活、QPS/5xx/P99 趋势、按路由发布 IP 黑白名单/限流/维护模式、告警回放与版本回滚） | ✅ |
+| 🔐 边缘 TLS 证书管理（ACME HTTP-01 自动签发/续期、指纹探测、Traefik 热加载） | ✅ |
+| 🛠️ 可视化代码生成器（选表、字段与树表/主子表/多对多关联配置、计划预览、ZIP 下载） | ✅ |
+| 📱 移动端工作台（PWA / Capacitor 8，涵盖审批待办、站内信、运维告警与安全日志）与 🌍 中英文双语（i18n） | ✅ |
+| 📡 NATS JetStream 事件总线（登录事件解耦 / IM 跨实例广播）与服务间 gRPC 契约 | ✅ |
+| 🤖 AI 平台与 Agent 内核（多模型 AES-GCM 加密与热切换 / pgvector 知识库 / 内嵌 Agent Worker / 用量统计与配额限流） | ✅ |
 | 🔔 通知中心（站内信 / 模板 / 多渠道） | ✅ |
-| 💬 IM 智能客服（访客组件 / 坐席工作台 / 知识库 / 敏感词） | 🧪 |
-| ☎️ 呼叫中心（FreeSWITCH 媒体 + control-api；完整验收需部署侧 `CC_FS_API_BASE` 与媒体环境） | 🧪 |
-| 🤝 CRM（线索 / 客户 / 商机 / 合同回款） | 🧪 |
-| 📱 公众号运营 | 🧪 |
-| 🎫 工单 | 🧪 |
-| 👁️ AI 可见度 | 🧪 |
-| 💳 支付中心（**仅 mock 渠道**：隔离测试/演示；微信/支付宝适配器尚未实现，配商户凭据不能真实收款） | ⚠️ |
-| 🐳 官方多架构镜像（amd64/arm64）/ Compose 一键启动 | ✅ |
+| 💬 IM 智能客服（访客组件 / 坐席工作台 / 知识库 RAG / 客户 360 / 质检与敏感词） | 🧪 |
+| ☎️ 呼叫中心（FreeSWITCH 媒体 + control-api / WebPhone 软电话 / IVR / 录音质检 / 外呼风控与计费；完整验收需部署侧 `CC_FS_API_BASE` 与媒体环境） | 🧪 |
+| 🤝 CRM（线索分级分配 / 客户公海回收引擎 / 拖拽商机管道 / 合同回款接入 BPM 审批） | 🧪 |
+| 📱 公众号与自媒体运营（多账号 / AI 文章生成 / 粉丝与菜单 / 多平台发布导出） | 🧪 |
+| 🎫 工单（状态机 / 派单 / 评论 / SLA 超时追踪 / IM 一键转单） | 🧪 |
+| 👁️ 搜索与 AI 可见度（SEO 排名监测 + GEO 大模型品牌提及分析与对比） | 🧪 |
+| 💳 支付中心（**仅 mock 渠道**：独立收银台与状态机演示；微信/支付宝适配器尚未实现，配商户凭据不能真实收款） | ⚠️ |
+| 🐳 官方多架构镜像（amd64/arm64）/ Compose 一键启动 / Swarm 滚动零停机（`docker-stack.yml`） | ✅ |
 
 > 🧪 = 实验业务线：API 与表结构可能调整，生产采用前请单独评估；⚠️ = 能力边界，随版本一并知悉。
 
@@ -196,7 +199,8 @@ flowchart LR
         SYS["📚 system"]
         AUD["📝 audit"]
         FILE["📁 file"]
-        MON["📈 monitor · 迁移/兜底"]
+        MON["📈 monitor · 监控/兜底"]
+        MIG["🧬 migrator · 独立迁移"]
         AI["🤖 ai · 模型/worker"]
         NTF["🔔 notify"]
         BPM["✅ bpm · 审批流"]
@@ -228,8 +232,8 @@ flowchart LR
     FILE --- MC
 ```
 
-- 业务服务只信任网关注入的 `X-Auth-*` 头，宿主机端口默认只绑 loopback，外部流量一律经网关。
-- `monitor` 持有 `PathPrefix(/api)` 兜底路由（priority 1），并负责共享 goose 迁移。
+- 业务服务只信任网关注入的 `X-Auth-*` 头（共享 `shared/pkg/middleware` 与 `shared/pkg/bootstrap` 收敛鉴权与启动），宿主机端口默认只绑 loopback，外部流量一律经网关。
+- `monitor` 持有 `PathPrefix(/api)` 兜底路由（priority 1）与迁移 SQL 真源，`migrator` 作为独立迁移器进程/镜像执行 goose 迁移与演练。
 - 呼叫媒体面 `freeswitch-cc/` 独立 compose（FreeSWITCH + control-api），由中台 `cc` 服务控制、事件 HMAC 回传；AI worker 内嵌于 `ai` 服务。
 
 ---
@@ -245,19 +249,25 @@ gopherforge/
 │   │   ├── system/                # 📚 菜单 / 字典 / 公告 / 设置
 │   │   ├── audit/                 # 📝 日志与事件消费
 │   │   ├── file/                  # 📁 文件与 uploads
-│   │   ├── monitor/               # 📈 监控、健康、共享迁移、兜底
-│   │   ├── ai/                    # 🤖 模型管理 / 内嵌 agent worker
+│   │   ├── monitor/               # 📈 监控、健康、网关治理、兜底与 SQL 迁移真源
+│   │   ├── migrator/              # 🧬 独立 goose 数据库迁移与演练服务
+│   │   ├── ai/                    # 🤖 模型管理 / 知识库 / 内嵌 agent worker
 │   │   ├── notify/                # 🔔 站内信 / 模板 / 渠道
 │   │   ├── bpm/                   # ✅ 轻量审批流引擎
 │   │   ├── pay/                   # 💳 支付中心（仅 mock 渠道）
 │   │   ├── im/  cc/  crm/         # 🧪 实验业务线：客服 / 呼叫 / CRM
-│   │   ├── mp/  visibility/  ticket/  # 🧪 公众号 / AI 可见度 / 工单
-│   │   └── shared/                # 🧰 跨服务共享包（日志/响应/脱敏）
-│   ├── web/                       # ⚛️ React + Ant Design
-│   ├── docker-compose.yml
+│   │   ├── mp/  visibility/  ticket/  # 🧪 公众号与自媒体 / AI 可见度 / 工单
+│   │   ├── api/                   # 📐 Protobuf / gRPC 契约与生成码
+│   │   └── shared/                # 🧰 跨服务共享包（启动/鉴权/日志/脱敏/指标）
+│   ├── web/                       # ⚛️ React 19 + Ant Design 6 + PWA/Capacitor + 静态 Demo
+│   ├── docker-compose.yml         # 🐳 单机 Compose 应用栈
+│   ├── docker-compose.infra.yml   # 🗄️ 独立有状态数据栈（PG/Redis/NATS/MinIO）
+│   ├── docker-stack.yml           # 🐝 Docker Swarm 滚动零停机定义
 │   └── README.md
+├── website/                       # 📖 VitePress 中英文文档站（同步部署至 GitHub Pages /docs/）
 ├── freeswitch-cc/                 # ☎️ FreeSWITCH 媒体 + control-api（独立 compose）
-├── platform/deploy/               # 🔭 Prometheus / Grafana / OTel
+├── clients/hermes-manager/        # 🖥️ 员工终端 Go 管理守护程序
+├── platform/deploy/               # 🔭 Prometheus / Grafana / Alertmanager / Loki / OTel
 ├── docs/                          # 📖 工程文档
 │   ├── PRODUCT_LINES.md
 │   └── design/                    # 数据边界 / 多租户等专项设计

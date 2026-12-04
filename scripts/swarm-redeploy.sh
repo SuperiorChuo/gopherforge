@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Swarm 服务热更新（部署服务器上执行）：准备依赖 → 构建镜像 → 迁移 → stack 声明同步 → 滚动更新。
-# 更新顺序以 docker-stack.yml 为准：常规服务 start-first；密钥迁移所属的
-# system-service stop-first，避免 V1/V2 进程在重叠窗口互相覆写证书密钥状态。
+# 更新顺序以 docker-stack.yml 为准：常规服务（含 steady-state system-service 2 副本）采用 start-first；
+# 仅在 EDGE_CERT_PREVIOUS_KEY_ID 非空的密钥轮换窗口通过 docker-stack.edge-cert-rotation.yml 覆盖为单副本 stop-first。
 # gateway 仍由 Compose 常驻，PG/Redis/NATS/MinIO 由独立 infra Compose 栈管理。
 # 用法：
 #   bash scripts/swarm-redeploy.sh frontend            # 前端热更新（最常用）
@@ -118,11 +118,11 @@ else
   exit "$query_status"
 fi
 
-# 源码指纹（build-info.sh 生成）：本次构建用的是哪份源码；dirty>0 = 脏树构建（先部署验证后 commit 的常规流程）
+# 源码指纹（dev-sync 生成）：本次构建用的是哪份源码；dirty>0 = 脏树构建（先部署验证后 commit 的常规流程）
 if [ -f "$MS/../BUILD_INFO.json" ]; then
   echo "[swarm] 源码指纹 $(cat "$MS/../BUILD_INFO.json")"
 else
-  echo "[swarm] 提示：无 BUILD_INFO.json（构建信息未生成指纹，部署照常）"
+  echo "[swarm] 提示：无 BUILD_INFO.json（dev-sync 未生成指纹，部署照常）"
 fi
 
 ensure_network() {
@@ -256,7 +256,7 @@ if [ "$PREBUILT" = 1 ]; then
   for service in "${BUILD_SVCS[@]}"; do
     case "$service" in
       frontend) check_fresh "web/.bin/html/index.html" "本机 npm run build 产物" ;;
-      migrate)  check_fresh "services/monitor/.bin/migrate" "monitor 迁移二进制" ;;
+      migrate)  check_fresh "services/migrator/.bin/migrate" "migrator 迁移二进制" ;;
       *)        check_fresh "services/${service%-service}/.bin/main" "$service 二进制" ;;
     esac
   done
@@ -384,7 +384,7 @@ curl -fsS --max-time 8 "http://127.0.0.1:${FRONTEND_PORT}/" >/dev/null
 for service in "${SVCS[@]}"; do
   if [ "$service" = frontend ]; then
     live_fp="$(curl -fsS --max-time 5 "http://127.0.0.1:${FRONTEND_PORT}/version.json" 2>/dev/null || true)"
-    echo "[swarm] 前端上线指纹 ${live_fp:-（无 version.json：旧镜像或未经 build-info.sh 生成指纹）}"
+    echo "[swarm] 前端上线指纹 ${live_fp:-（无 version.json：旧镜像或未经 dev-sync 生成指纹）}"
     if [ -f "$MS/../BUILD_INFO.json" ]; then
       expected_fp="$(cat "$MS/../BUILD_INFO.json")"
       if [ "$live_fp" != "$expected_fp" ]; then

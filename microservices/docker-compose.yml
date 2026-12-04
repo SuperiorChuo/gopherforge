@@ -23,8 +23,8 @@ services:
   migrate:
     build:
       context: ./services
-      dockerfile: monitor/Dockerfile
-    image: ${IMAGE_PREFIX:-go-admin-kit}-monitor-service:${IMAGE_TAG:-latest}
+      dockerfile: migrator/Dockerfile
+    image: ${IMAGE_PREFIX:-go-admin-kit}-migrate:${IMAGE_TAG:-latest}
     container_name: go-admin-kit-migrate
     restart: "no"
     command: ["sh", "-c", "n=0; until ./migrate -config ./configs/config.yaml -dir ./migrations up; do n=$$((n+1)); [ $$n -ge $${MIGRATE_MAX_RETRIES:-30} ] && exit 1; echo \"[migrate] not ready, retry $$n/$${MIGRATE_MAX_RETRIES:-30}\"; sleep $${MIGRATE_RETRY_INTERVAL:-2}; done"]
@@ -255,6 +255,7 @@ services:
       traefik.http.routers.identity.rule: "Path(`/api/v1/users`) || PathPrefix(`/api/v1/users/`) || Path(`/api/v1/roles`) || PathPrefix(`/api/v1/roles/`) || Path(`/api/v1/permissions`) || PathPrefix(`/api/v1/permissions/`) || Path(`/api/v1/departments`) || PathPrefix(`/api/v1/departments/`) || Path(`/api/v1/tenants`) || PathPrefix(`/api/v1/tenants/`) || Path(`/api/v1/posts`) || PathPrefix(`/api/v1/posts/`) || Path(`/api/v1/tenant-packages`) || PathPrefix(`/api/v1/tenant-packages/`)"
       traefik.http.routers.identity.entrypoints: web,websecure
       traefik.http.routers.identity.priority: "100"
+      traefik.http.routers.identity.middlewares: auth-chain
       traefik.http.services.identity.loadbalancer.server.port: "8083"
     depends_on:
       migrate:
@@ -335,6 +336,12 @@ services:
       traefik.http.routers.system.rule: "Path(`/api/v1/menus`) || PathPrefix(`/api/v1/menus/`) || Path(`/api/v1/user/menus`) || Path(`/api/v1/dict-types`) || PathPrefix(`/api/v1/dict-types/`) || Path(`/api/v1/dict-items`) || PathPrefix(`/api/v1/dict-items/`) || Path(`/api/v1/dicts`) || PathPrefix(`/api/v1/dicts/`) || Path(`/api/v1/notices`) || PathPrefix(`/api/v1/notices/`) || Path(`/api/v1/system-settings`) || PathPrefix(`/api/v1/system-settings/`) || Path(`/api/v1/online-users`) || PathPrefix(`/api/v1/online-users/`) || Path(`/api/v1/ws/notifications`) || PathPrefix(`/api/v1/ws/notifications/`) || Path(`/api/v1/system/weather`) || PathPrefix(`/api/v1/codegen/`) || PathPrefix(`/api/v1/sms/`) || Path(`/api/v1/error-codes`) || PathPrefix(`/api/v1/error-codes/`) || Path(`/api/v1/edge-certs`) || PathPrefix(`/api/v1/edge-certs/`)"
       traefik.http.routers.system.entrypoints: web,websecure
       traefik.http.routers.system.priority: "100"
+      traefik.http.routers.system.middlewares: auth-chain
+      traefik.http.routers.system.service: system
+      traefik.http.routers.system-open.rule: "Path(`/api/v1/ws/notifications`)"
+      traefik.http.routers.system-open.entrypoints: web,websecure
+      traefik.http.routers.system-open.priority: "110"
+      traefik.http.routers.system-open.service: system
       traefik.http.services.system.loadbalancer.server.port: "8084"
       traefik.http.routers.system-acme.rule: "PathPrefix(`/.well-known/acme-challenge`)"
       traefik.http.routers.system-acme.entrypoints: web
@@ -408,6 +415,7 @@ services:
       traefik.http.routers.audit.rule: "Path(`/api/v1/login-logs`) || PathPrefix(`/api/v1/login-logs/`) || Path(`/api/v1/operation-logs`) || PathPrefix(`/api/v1/operation-logs/`) || Path(`/api/v1/logs/audit`) || Path(`/api/v1/webhooks`) || PathPrefix(`/api/v1/webhooks/`) || Path(`/api/v1/webhook-deliveries`)"
       traefik.http.routers.audit.entrypoints: web,websecure
       traefik.http.routers.audit.priority: "100"
+      traefik.http.routers.audit.middlewares: auth-chain
       traefik.http.services.audit.loadbalancer.server.port: "8085"
     depends_on:
       migrate:
@@ -479,6 +487,12 @@ services:
       traefik.http.routers.file.rule: "Path(`/api/v1/files`) || PathPrefix(`/api/v1/files/`) || PathPrefix(`/uploads/`)"
       traefik.http.routers.file.entrypoints: web,websecure
       traefik.http.routers.file.priority: "100"
+      traefik.http.routers.file.middlewares: auth-chain
+      traefik.http.routers.file.service: file
+      traefik.http.routers.file-open.rule: "PathPrefix(`/api/v1/files/avatars/`) || PathPrefix(`/uploads/`)"
+      traefik.http.routers.file-open.entrypoints: web,websecure
+      traefik.http.routers.file-open.priority: "110"
+      traefik.http.routers.file-open.service: file
       traefik.http.services.file.loadbalancer.server.port: "8086"
     depends_on:
       migrate:
@@ -549,12 +563,6 @@ services:
       traefik.http.routers.ai.entrypoints: web,websecure
       traefik.http.routers.ai.priority: "100"
       traefik.http.routers.ai.middlewares: auth-chain
-      # Hermes 设备面不带 JWT：enrollment（高熵 device code + 自身限流）与
-      # device/*（设备签名鉴权）放行 ForwardAuth；/ai/internal/* 是容器网络
-      # 服务间调用（X-Internal-Token 自校验），刻意不放行网关入口。
-      traefik.http.routers.ai-open.rule: "PathPrefix(`/api/v1/ai/hermes/device`)"
-      traefik.http.routers.ai-open.entrypoints: web,websecure
-      traefik.http.routers.ai-open.priority: "110"
       traefik.http.services.ai.loadbalancer.server.port: "8087"
     depends_on:
       migrate:

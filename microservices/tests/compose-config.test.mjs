@@ -163,7 +163,7 @@ test('边缘证书由 system 唯一接管 HTTP-01 并通过 file provider 动态
   assert.match(compose, /EDGE_CERT_HOST_DIR[^\n]*:\/var\/lib\/go-admin-kit\/edgecert:ro/)
   assert.match(stack, /source:\s*edge_cert_encryption_key[\s\S]*target:\s*edge_cert_encryption_key/)
   assert.match(stack, /edge_cert_encryption_key:[\s\S]*external:\s*true/)
-  assert.match(stack, /system-service:[\s\S]*?EDGE_CERT_CLEAR_LEGACY_SECRETS:[\s\S]*?update_config:[\s\S]*?order:\s*stop-first/)
+  assert.match(stack, /system-service:[\s\S]*?EDGE_CERT_CLEAR_LEGACY_SECRETS:[\s\S]*?replicas:\s*2[\s\S]*?update_config:[\s\S]*?order:\s*start-first[\s\S]*?rollback_config:[\s\S]*?order:\s*start-first/)
 })
 
 test('Swarm 重部署在滚动 system 前强制检查密钥和持久目录', () => {
@@ -180,6 +180,7 @@ test('Swarm 重部署在滚动 system 前强制检查密钥和持久目录', () 
   assert.match(script, /EDGE_CERT_PREVIOUS_ENCRYPTION_SECRET_NAME/)
   assert.match(script, /docker-stack\.edge-cert-rotation\.yml/)
   assert.match(rotation, /target:\s*edge_cert_previous_encryption_key/)
+  assert.match(rotation, /replicas:\s*1[\s\S]*?update_config:[\s\S]*?order:\s*stop-first[\s\S]*?rollback_config:[\s\S]*?order:\s*stop-first/)
 })
 
 test('visibility 重部署复用 Swarm 主入口，不启动 Compose 业务副本', () => {
@@ -226,4 +227,32 @@ test('Redis 禁止静默驱逐安全态键且业务服务默认数据库连接�
   assert.doesNotMatch(infra, /--maxmemory-policy (?:volatile|allkeys)-/)
   assert.match(connpool, /DefaultMaxOpenConns\s*=\s*10\b/)
   assert.match(aiDefaults, /MaxOpenConns:\s*10,/)
+})
+
+test('基础服务 identity/system/file/audit 在网关启用 ForwardAuth 且保留开放通道', () => {
+  const stack = readFileSync(new URL('../docker-stack.yml', import.meta.url), 'utf8')
+  const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8')
+
+  for (const svc of ['identity', 'system', 'file', 'audit']) {
+    assert.match(
+      stack,
+      new RegExp(`traefik\\.http\\.routers\\.${svc}\\.middlewares:\\s*auth-chain@docker`),
+      `docker-stack.yml 缺少 ${svc} ForwardAuth`,
+    )
+    assert.match(
+      compose,
+      new RegExp(`traefik\\.http\\.routers\\.${svc}\\.middlewares:\\s*auth-chain\\b`),
+      `docker-compose.yml 缺少 ${svc} ForwardAuth`,
+    )
+  }
+
+  for (const [openRouter, rulePattern] of [
+    ['system-open', /Path\(`\/api\/v1\/ws\/notifications`\)/],
+    ['file-open', /PathPrefix\(`\/api\/v1\/files\/avatars\/`\)[\s\S]*PathPrefix\(`\/uploads\/`\)/],
+  ]) {
+    assert.match(stack, new RegExp(`traefik\\.http\\.routers\\.${openRouter}\\.rule:\\s*${rulePattern.source}`))
+    assert.doesNotMatch(stack, new RegExp(`traefik\\.http\\.routers\\.${openRouter}\\.middlewares:`))
+    assert.match(compose, new RegExp(`traefik\\.http\\.routers\\.${openRouter}\\.rule:\\s*"?${rulePattern.source}"?`))
+    assert.doesNotMatch(compose, new RegExp(`traefik\\.http\\.routers\\.${openRouter}\\.middlewares:`))
+  }
 })

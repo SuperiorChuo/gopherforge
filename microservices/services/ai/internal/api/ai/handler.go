@@ -10,7 +10,6 @@ import (
 
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
-	"github.com/go-admin-kit/services/ai/internal/service/hermes"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
 
@@ -32,8 +31,8 @@ type Handler struct {
 	chat      aisvc.ChatService
 	knowledge aisvc.KnowledgeService
 	insight   aisvc.InsightService
-	usage     *service.AIUsageService
-	models    *service.AIModelService
+	usage     *aisvc.AIUsageService
+	models    *aisvc.AIModelService
 	agents    *agentcore.Service
 }
 
@@ -49,13 +48,13 @@ func NewHandler(status StatusSource, chat aisvc.ChatService, knowledge aisvc.Kno
 }
 
 // SetUsageService 注入 usage service（可选）
-func (h *Handler) SetUsageService(svc *service.AIUsageService) {
+func (h *Handler) SetUsageService(svc *aisvc.AIUsageService) {
 	h.usage = svc
 }
 
 // SetModelService injects the non-secret model metadata source used to
 // attribute usage and calculate cost.
-func (h *Handler) SetModelService(svc *service.AIModelService) {
+func (h *Handler) SetModelService(svc *aisvc.AIModelService) {
 	h.models = svc
 }
 

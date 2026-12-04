@@ -15,6 +15,7 @@ function fixture(root = '/fixture/microservices') {
       networks: { 'go-admin-kit-net': { aliases: [`go-admin-kit-${name.replace('-service', '')}`] } }, ports: [{ published: 13100, target: 80 }] };
   });
   app.services['system-service'].build = { context: root, dockerfile: 'services/system/Dockerfile' };
+  app.services.migrate = { build: { context: `${root}/services`, dockerfile: 'migrator/Dockerfile' } };
   stack.services['system-service'].volumes = [{ type: 'bind', source: '/private/developer/certs', target: '/var/lib/go-admin-kit/edgecert' }, { type: 'bind', source: '/private/developer/data', target: '/app/data' }];
   stack.services['system-service'].secrets = [{ source: 'edge_cert_encryption_key', target: 'edge_cert_encryption_key' }];
   stack.services['audit-service'].secrets = [{ source: 'webhook_encryption_key', target: 'webhook_encryption_key' }];
@@ -200,7 +201,9 @@ test('monitor alert empty settings are not synthesized by CI planning', () => {
 
 test('full 17-image plan keeps routing, aliases and schema paths with isolated mounts/secrets', () => {
   const plan = makePlan(fixture());
-  assert.equal(Object.keys(plan.bake.target).length, 17); assert.equal(Object.keys(plan.stack.services).length, 17);
+  assert.equal(Object.keys(plan.bake.target).length, 18); assert.equal(Object.keys(plan.stack.services).length, 17);
+  assert.equal(plan.bake.target.migrate.dockerfile, 'migrator/Dockerfile');
+  assert.equal(plan.containers.find(c => c.key === 'migrate').image, 'go-admin-kit-migrate:latest');
   assert.equal(plan.stack.services['system-service'].environment.DB_SEARCH_PATH, 'owner_svc,public');
   assert.equal(plan.bake.target['system-service'].context, '/fixture/microservices');
   const init = plan.containers.find(c => c.key === 'init').command.at(-1);
@@ -355,7 +358,7 @@ test('full lifecycle proves healthy exact images and cleans only this run', asyn
   const { runtime, fake } = harness(t);
   const foreignID = fake.add('container', 'separate-go-postgres', { other: 'run' });
   await runtime.planRun(); await runtime.up(); assert.equal(runtime.plan.phase, 'ready');
-  assert.equal(Object.keys(runtime.plan.images).length, 17); assert.ok(runtime.healthy());
+  assert.equal(Object.keys(runtime.plan.images).length, 18); assert.ok(runtime.healthy());
   const foreignService = fake.add('service', 'unrelated-stack', { other: 'run' });
   await runtime.diagnostics(); await runtime.down(); assert.equal(runtime.plan.phase, 'removed');
   assert.deepEqual([...fake.objects.keys()].sort(), [foreignID, foreignService].sort());

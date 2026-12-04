@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 快路径部署：本机交叉编译（Go）/ 本机 npm build（前端）→ dev-sync 推送 →
-# 远端瘦镜像打包（秒级）+ swarm 滚动。产物自包含，go.mod 变更也走得了快路径；
+# 109 上瘦镜像打包（秒级）+ swarm 滚动。产物自包含，go.mod 变更也走得了快路径；
 # 想在容器内完整编译（如排查工具链差异）用原 swarm-redeploy.sh 不带 --prebuilt。
 #
 # 用法：
@@ -9,7 +9,7 @@
 #   ./scripts/fast-deploy.sh frontend cc-service       # 混合
 set -euo pipefail
 
-REMOTE="${REMOTE:-deploy-user@deploy-host.example}"
+REMOTE="${REMOTE:-deploy@deploy-host.example}"
 REMOTE_SRC="${REMOTE_SRC:-${REMOTE_DIR:-/opt/go-admin-kit/src}}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MS="$ROOT/microservices"
@@ -39,16 +39,22 @@ for svc in "$@"; do
 done
 
 build_backend() {
-  local svc="$1" dir="$MS/services/${1%-service}"
+  local svc="$1"
+  if [ "$svc" = migrate ]; then
+    local dir="$MS/services/migrator"
+    [ -d "$dir" ] || { echo "[fast] 目录不存在：$dir" >&2; exit 2; }
+    echo "[fast] 交叉编译 migrate（linux/amd64 静态）"
+    mkdir -p "$dir/.bin"
+    (cd "$dir" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
+      go build -trimpath -o .bin/migrate ./cmd/migrate)
+    return 0
+  fi
+  local dir="$MS/services/${1%-service}"
   [ -d "$dir" ] || { echo "[fast] 目录不存在：$dir" >&2; exit 2; }
   echo "[fast] 交叉编译 ${svc}（linux/amd64 静态）"
   mkdir -p "$dir/.bin"
   (cd "$dir" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
     go build -trimpath -o .bin/main ./cmd/main.go)
-  if [ "$svc" = monitor-service ]; then
-    (cd "$dir" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-      go build -trimpath -o .bin/migrate ./cmd/migrate)
-  fi
 }
 
 source "$ROOT/scripts/deploy-lock.sh"
@@ -59,11 +65,10 @@ gak_require_lock local "$@"
 bash "$ROOT/scripts/build-info.sh"
 
 if [ ${#BACKENDS[@]} -gt 0 ]; then
-  # migrate 一次性任务复用 monitor 镜像，任何后端部署都会重建它：
-  # monitor 产物必须常备，否则远端的新鲜度守卫会拦下
-  NEED=("${BACKENDS[@]}")
-  printf '%s\n' "${BACKENDS[@]}" | command grep -qx monitor-service || NEED+=(monitor-service)
-  for svc in "${NEED[@]}"; do build_backend "$svc"; done
+  # 任何后端部署都会同步跑一次独立的 migrator 任务，只额外编译 migrator/.bin/migrate，
+  # 不再牵连无关的 monitor-service。
+  for svc in "${BACKENDS[@]}"; do build_backend "$svc"; done
+  build_backend migrate
 fi
 
 if [ "$WANT_FRONTEND" = 1 ]; then

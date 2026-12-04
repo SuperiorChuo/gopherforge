@@ -46,7 +46,7 @@ type domain struct {
 	Prefixes []string // 前缀或全名匹配，按声明顺序优先
 }
 
-// 域清单区分基础设施与业务模块，供文档生成时选择展示范围：
+// 域清单与 docs/PRODUCT_LINES.md 的基础设施/业务边界保持一致：
 // 基础设施 = auth/identity/system/audit/file/monitor(+tenant/bpm)；业务 = ai/cc/crm/im/mp/visibility 等。
 // 未匹配任何前缀的表落入 unclassified，且**默认不进公开版**（default-deny，防业务表泄漏）。
 var domains = []domain{

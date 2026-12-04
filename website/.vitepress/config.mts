@@ -9,6 +9,8 @@ import { SITE_META } from './site-meta'
 
 const zhDescription = 'GopherForge 开源 Go 微服务管理与业务平台：完整产品部署、AI、CRM、通信、RBAC、多租户、审批流与二次开发指南'
 const enDescription = 'GopherForge Go microservices and business platform: complete-product deployment, AI, CRM, messaging, RBAC, tenancy, workflows and extension guides'
+// Algolia DocSearch 公开只读搜索公钥（打包进静态前端，支持环境变量覆盖）
+const algoliaPublicSearchId = process.env.ALGOLIA_SEARCH_KEY || '299b2c1413f745126387be19bd58553f'
 
 const publicPagePath = (relativePath: string) => {
   const htmlPath = relativePath.replace(/\.md$/, '.html')
@@ -304,7 +306,7 @@ export default defineConfig({
       options: {
         // 索引由 website/scripts/algolia-index.mjs 在 deploy-demo 工作流中推送（自建管道，非官方 crawler）
         appId: '23Y7MRK7R7',
-        apiKey: '299b2c1413f745126387be19bd58553f', // search-only 公钥，可安全入库
+        apiKey: algoliaPublicSearchId,
         indexName: 'gopherforge',
         locales: {
           root: {

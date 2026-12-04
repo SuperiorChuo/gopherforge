@@ -103,27 +103,8 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
   // 生效，/pay/index 则保证折叠逻辑失效（管理员给 /pay 加第二个子菜单）时不裸奔。
 	'/pay': 'pay:read',
 	'/pay/index': 'pay:read',
-  // Hermes 集群。/hermes/workbench 是员工自助页，所有登录用户可访问，故不设权限。
-  '/hermes/overview': 'ai:hermes:device:list',
-  '/hermes/office': 'ai:hermes:office:read',
-  '/hermes/tasks': 'ai:hermes:device:list',
-  '/hermes/operations': 'ai:hermes:device:list',
-  '/hermes/ai-ops': 'ai:hermes:device:list',
-  '/hermes/runtimes': 'ai:hermes:device:list',
-  '/hermes/collaborations': 'ai:hermes:task:list',
-  '/hermes/cron': 'ai:hermes:cron:list',
-  '/hermes/skills-market': 'ai:hermes:skill:list',
-  '/hermes/mcp-market': 'ai:hermes:mcp:list',
-  '/hermes/instances': 'ai:hermes:instance:list',
-  '/hermes/clusters': 'ai:hermes:cluster:list',
-  '/hermes/models': 'ai:hermes:policy:read',
-  '/hermes/bridges': 'ai:hermes:policy:read',
-  '/hermes/skills': 'ai:hermes:policy:read',
-  // 旧书签在 Navigate 生效前仍经过 MainLayout，保留同口径守卫。
-  '/hermes/entitlements': 'ai:hermes:entitlement',
-  '/hermes/devices': 'ai:hermes:device:list',
-  '/hermes/policies': 'ai:hermes:policy:read',
-  '/hermes/artifacts': 'ai:hermes:policy:read',
+  // Agent Kernel 管理页
+  '/ai/agents': 'ai:agent:list',
 }
 
 // 种子里带权限码、但**刻意不做路由守卫**的页面，附理由。

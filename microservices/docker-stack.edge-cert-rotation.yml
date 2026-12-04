@@ -3,6 +3,15 @@
 # 上一把密钥必须是外部 Docker secret，不能写入 .env 或本文件。
 services:
   system-service:
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+        parallelism: 1
+        monitor: 20s
+        failure_action: rollback
+      rollback_config:
+        order: stop-first
     environment:
       EDGE_CERT_PREVIOUS_KEY_ID: ${EDGE_CERT_PREVIOUS_KEY_ID:?EDGE_CERT_PREVIOUS_KEY_ID is required}
     secrets:

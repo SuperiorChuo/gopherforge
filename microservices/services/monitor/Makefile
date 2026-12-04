@@ -64,35 +64,35 @@ db-reset:
 
 .PHONY: migrate-up
 migrate-up:
-	@$(GO) run ./cmd/migrate -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) up
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) migrate-up
 
 .PHONY: migrate-status
 migrate-status:
-	@$(GO) run ./cmd/migrate -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) status
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) migrate-status
 
 .PHONY: migrate-down
 migrate-down:
-	@$(GO) run ./cmd/migrate -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) down
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) migrate-down
 
 .PHONY: migrate-rollback
 migrate-rollback:
-	@$(GO) run ./cmd/migrate -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) down-to $(or $(STEP),1)
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) migrate-rollback STEP=$(STEP)
 
 .PHONY: migrate-redo
 migrate-redo:
-	@$(GO) run ./cmd/migrate -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) redo
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) migrate-redo
 
 .PHONY: migrate-reset
 migrate-reset:
-	@$(GO) run ./cmd/migrate -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) reset
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) migrate-reset
 
 .PHONY: migrate-create
 migrate-create:
-	@$(GO) run ./cmd/migrate -dir $(MIGRATION_DIR) create $(MIGRATION_NAME) sql
+	@$(MAKE) -C ../migrator MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) MIGRATION_NAME=$(MIGRATION_NAME) migrate-create
 
 .PHONY: migrate-rehearse
 migrate-rehearse:
-	@$(GO) run ./cmd/migration-rehearsal -config $(CONFIG_FILE) -dir $(MIGRATION_DIR) -database $(MIGRATION_REHEARSAL_DB)
+	@$(MAKE) -C ../migrator CONFIG_FILE=$(abspath $(CONFIG_FILE)) MIGRATION_DIR=$(abspath $(MIGRATION_DIR)) MIGRATION_REHEARSAL_DB=$(MIGRATION_REHEARSAL_DB) migrate-rehearse
 
 .PHONY: build build-server
 build: build-server

@@ -48,7 +48,7 @@ export default function TrendChart({ points, height = 168, unit = '', loading }:
     const span = max - min || 1
     const plotW = width - PAD.left - PAD.right
     const plotH = height - PAD.top - PAD.bottom
-    const x = (i: number) => PAD.left + (i / (points.length - 1)) * plotW
+    const x = (i: number) => PAD.left + (points.length === 1 ? 0.5 : i / (points.length - 1)) * plotW
     const y = (v: number) => PAD.top + (1 - (v - min) / span) * plotH
     const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ')
     const area = `${line} L${x(points.length - 1).toFixed(1)},${(height - PAD.bottom).toFixed(1)} L${PAD.left},${(height - PAD.bottom).toFixed(1)} Z`
@@ -65,11 +65,13 @@ export default function TrendChart({ points, height = 168, unit = '', loading }:
     setHover(Math.max(0, Math.min(points.length - 1, i)))
   }
 
-  if (loading) {
-    return <div style={{ height, display: 'grid', placeItems: 'center' }} className="cell-muted">{t('加载中…')}</div>
-  }
-  if (!chart || !points.length) {
-    return <div style={{ height, display: 'grid', placeItems: 'center' }} className="cell-muted">{t('暂无采样数据')}</div>
+  if (loading || !chart) {
+    // Keep measuring the same root div while the first samples are loading.
+    return (
+      <div ref={wrapRef} style={{ height, display: 'grid', placeItems: 'center' }} className="cell-muted">
+        {loading ? t('加载中…') : t('暂无采样数据')}
+      </div>
+    )
   }
 
   const gridY = [0, 0.5, 1]
@@ -94,8 +96,14 @@ export default function TrendChart({ points, height = 168, unit = '', loading }:
             </g>
           )
         })}
-        <path d={chart.area} fill="var(--c-cyan)" opacity={0.1} />
-        <path d={chart.line} fill="none" stroke="var(--c-cyan)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+        {points.length === 1 ? (
+          <circle cx={chart.x(0)} cy={chart.y(chart.last.value)} r={3} fill="var(--c-cyan)" />
+        ) : (
+          <>
+            <path d={chart.area} fill="var(--c-cyan)" opacity={0.1} />
+            <path d={chart.line} fill="none" stroke="var(--c-cyan)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        )}
         {hover !== null && hoverPoint && (
           <g>
             <line x1={chart.x(hover)} x2={chart.x(hover)} y1={PAD.top} y2={height - PAD.bottom} stroke="var(--text-tertiary)" strokeDasharray="2 3" />

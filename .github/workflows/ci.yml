@@ -301,6 +301,23 @@ jobs:
       - run: go vet ./...
       - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
 
+  migrator:
+    needs: go-mod-cache
+    name: Migrator
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: microservices/services/migrator
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: microservices/services/go.sum
+      - run: go test -race -count=1 ./...
+      - run: go vet ./...
+      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+
   monitor-service:
     needs: go-mod-cache
     name: Monitor Service
@@ -675,7 +692,7 @@ jobs:
     needs:
       - go-mod-cache
       - workspace
-      - monitor-service
+      - migrator
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -721,10 +738,10 @@ jobs:
         run: node microservices/scripts/ci-swarm.mjs up --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
       - name: Rehearse migrations in a separate disposable database
-        working-directory: microservices/services/monitor
+        working-directory: microservices/services/migrator
         run: |
           source "$RUNNER_TEMP/ci-swarm/client.env"
-          go run ./cmd/migration-rehearsal -config ./configs/config.example.yaml -dir ./migrations -database ci_migration_rehearsal -forward-only
+          go run ./cmd/migration-rehearsal -config ./configs/config.example.yaml -dir ../monitor/migrations -database ci_migration_rehearsal -forward-only
 
       - name: Run API smoke through the gateway
         working-directory: microservices

@@ -57,6 +57,15 @@ export function assertOwned(item, resource, runId) {
 }
 function normalizeEnvironment(values = {}) { return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v ?? '')])); }
 
+function resolveBuildTarget(serviceSpec, name, image, root) {
+  check(serviceSpec?.build, `Missing image build: ${name}`);
+  const build = serviceSpec.build;
+  check(typeof build.context === 'string', `Unsupported build context: ${name}`);
+  const context = resolve(root, build.context);
+  check(context === resolve(root) || context.startsWith(`${resolve(root)}/`), `Build context escapes microservices: ${name}`);
+  return { context, dockerfile: build.dockerfile || 'Dockerfile', args: build.args || {}, tags: [image] };
+}
+
 export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePrefix = 'go-admin-kit', imageTag = 'latest', port = 8000, postgresPort = 5432, natsPort, minioPort, consulPort, prometheusPort, origin, bindAddress = '127.0.0.1' }) {
   check(/^[a-z][a-z0-9-]{2,35}$/.test(runId), 'run-id must be 3–36 lowercase letters, digits or hyphens, starting with a letter');
   check(/^[a-z0-9][a-z0-9./:_-]*$/.test(imagePrefix) && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(imageTag), 'Invalid image prefix/tag');
@@ -80,13 +89,8 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   const services = {}, targets = {};
   const volumeMount = (name, target, readOnly = false) => ({ type: 'volume', source: name, target, read_only: readOnly });
   for (const name of APP_SERVICES) {
-    check(app.services[name]?.build, `Missing image build: ${name}`);
-    const build = app.services[name].build;
-    check(typeof build.context === 'string', `Unsupported build context: ${name}`);
-    const context = resolve(root, build.context);
-    check(context === resolve(root) || context.startsWith(`${resolve(root)}/`), `Build context escapes microservices: ${name}`);
     const image = `${imagePrefix}-${name}:${imageTag}`;
-    targets[name] = { context, dockerfile: build.dockerfile || 'Dockerfile', args: build.args || {}, tags: [image] };
+    targets[name] = resolveBuildTarget(app.services[name], name, image, root);
     const old = stack.services[name];
     check(old.healthcheck?.test?.length, `Missing healthcheck: ${name}`);
     const serviceEnv = normalizeEnvironment(old.environment);
@@ -176,10 +180,12 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
     [mount('edgecert', '/var/lib/go-admin-kit/edgecert', true)], [`${bindAddress}:${port}:80`]);
   gw.labels = { ...gateway.labels, ...labels, 'traefik.docker.network': network };
   gw.socket = '/var/run/docker.sock'; // This path belongs to the explicitly confirmed daemon.
-  container('migrate', services['monitor-service'].image, [], ['./migrate', '-config', './configs/config.yaml', '-dir', './migrations', 'up'],
+  const migrateImage = `${imagePrefix}-migrate:${imageTag}`;
+  targets.migrate = resolveBuildTarget(app.services.migrate, 'migrate', migrateImage, root);
+  container('migrate', migrateImage, [], ['./migrate', '-config', './configs/config.yaml', '-dir', './migrations', 'up'],
     { DB_HOST: 'go-admin-kit-postgres', DB_PORT: '5432', DB_USER: env.POSTGRES_USER, DB_PASSWORD: env.POSTGRES_PASSWORD, DB_NAME: env.POSTGRES_DB, DB_SSLMODE: 'disable', TZ: env.TZ });
   return { schemaVersion: 1, runId, network, root, resources, containers, secretValues, environment: env, stack: swarm,
-    bake: { group: { default: { targets: APP_SERVICES } }, target: targets },
+    bake: { group: { default: { targets: [...APP_SERVICES, 'migrate'] } }, target: targets },
     prometheus, origin: baseURL.origin, bindings: { bindAddress, gateway: port, postgres: postgresPort, nats: natsPort, minio: minioPort, consul: consulPort, prometheus: prometheusPort }, credentials: { username: 'admin', password: 'admin123' } };
 }
 
@@ -247,7 +253,7 @@ export class Runtime {
       SMOKE_USERNAME: this.plan.credentials.username, SMOKE_PASSWORD: this.plan.credentials.password };
     writeFileSync(resolve(this.dir, 'client.env'), Object.entries(clientEnv).map(([k, v]) => `export ${k}='${v}'`).join('\n') + '\n', { mode: 0o600 });
     this.persist();
-    console.log(json({ daemonId: info.ID, runId: this.plan.runId, images: APP_SERVICES.length, resources: this.plan.resources, state: this.dir }));
+    console.log(json({ daemonId: info.ID, runId: this.plan.runId, images: Object.keys(this.plan.bake.target).length, resources: this.plan.resources, state: this.dir }));
   }
   async ownedResources() {
     const found = [];
@@ -300,9 +306,13 @@ export class Runtime {
       for (const r of this.plan.resources.filter(r => r.kind === kind)) check(!current.some(x => x.Name?.replace(/^\//, '') === r.name), `Resource already exists: ${r.name}`);
     }
     check(sha(readFileSync(resolve(this.dir, 'prometheus.json'))) === sha(json(this.plan.prometheus)), 'Prometheus config differs from the reviewed manifest');
-    // Fail before creating infrastructure when any of the 17 images is absent.
-    this.plan.images = Object.fromEntries(APP_SERVICES.map(name => {
-      const [image] = this.inspect('image', [this.plan.stack.services[name].image]); return [name, { reference: this.plan.stack.services[name].image, id: image.Id, repoDigests: image.RepoDigests || [] }];
+    // Fail before creating infrastructure when any planned image (17 stack services + migrate) is absent.
+    const plannedImages = [
+      ...APP_SERVICES.map(name => [name, this.plan.stack.services[name].image]),
+      ['migrate', this.plan.containers.find(c => c.key === 'migrate').image],
+    ];
+    this.plan.images = Object.fromEntries(plannedImages.map(([name, ref]) => {
+      const [image] = this.inspect('image', [ref]); return [name, { reference: ref, id: image.Id, repoDigests: image.RepoDigests || [] }];
     }));
     check(sha(readFileSync(resolve(this.dir, 'stack.json'))) === sha(json(this.plan.stack)), 'stack.json differs from the reviewed manifest');
     const minio = this.plan.containers.find(c => c.key === 'minio');
