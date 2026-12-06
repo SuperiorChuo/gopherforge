@@ -19,13 +19,13 @@ jobs:
       GOWORK: 'off'
       GAK_HERMES_E2E: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: clients/hermes-manager/go.*
@@ -39,7 +39,7 @@ jobs:
           bash scripts/verify-product.sh hermes-e2e 2>&1 | tee "$RUNNER_TEMP/hermes-e2e-results/run.log"
       - name: Preserve strict results even on failure
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hermes-real-installation
           path: ${{ runner.temp }}/hermes-e2e-results/
