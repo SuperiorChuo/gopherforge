@@ -20,12 +20,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -o main ./monitor/cmd/main.go
 
 # Run the backend on a pinned Alpine image as an unprivileged user.
-FROM alpine:3.24 AS prebuilt
+FROM alpine:3.25 AS prebuilt
 COPY monitor/.bin/main /app/main
 
 FROM ${MAIN_SRC} AS main-src
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
