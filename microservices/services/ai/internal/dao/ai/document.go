@@ -152,13 +152,31 @@ func (d *DocumentDAO) InsertChunkContext(ctx context.Context, chunk *localmodel.
 	).Error
 }
 
-// ChunkMatch is one similarity-search hit joined with its document title.
+// Search mode & match type constants shared by RAG DAO/Service/API layers.
+const (
+	SearchModeHybrid  = "hybrid"
+	SearchModeVector  = "vector"
+	SearchModeKeyword = "keyword"
+
+	MatchTypeHybrid  = "hybrid"
+	MatchTypeVector  = "vector"
+	MatchTypeKeyword = "keyword"
+)
+
+// ChunkMatch is one similarity or hybrid-search hit joined with its document metadata.
 type ChunkMatch struct {
-	DocumentID uint    `json:"document_id"`
-	Title      string  `json:"title"`
-	ChunkIndex int     `json:"chunk_index"`
-	Content    string  `json:"content"`
-	Score      float64 `json:"score"`
+	DocumentID   uint     `json:"document_id"`
+	Title        string   `json:"title"`
+	ChunkID      uint     `gorm:"column:chunk_id" json:"chunk_id,omitempty"`
+	ChunkIndex   int      `json:"chunk_index"`
+	Content      string   `json:"content"`
+	Score        float64  `json:"score"`
+	MatchType    string   `gorm:"-" json:"match_type,omitempty"`
+	VectorScore  float64  `gorm:"-" json:"vector_score,omitempty"`
+	KeywordScore float64  `gorm:"-" json:"keyword_score,omitempty"`
+	Snippet      string   `gorm:"-" json:"snippet,omitempty"`
+	MatchedTerms []string `gorm:"-" json:"matched_terms,omitempty"`
+	Citation     string   `gorm:"-" json:"citation,omitempty"`
 }
 
 // SearchChunksContext runs an exact cosine similarity scan over the tenant's

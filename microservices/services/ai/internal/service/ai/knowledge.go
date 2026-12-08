@@ -197,16 +197,18 @@ func (s *KnowledgeService) DeleteDocument(ctx context.Context, id uint) error {
 	return err
 }
 
-// Search embeds the query and returns the topK most similar chunks.
+// Search embeds the query (when available) and runs hybrid vector+keyword RRF
+// retrieval, degrading to keyword search if embeddings are unavailable.
 func (s *KnowledgeService) Search(ctx context.Context, query string, topK int) ([]aidao.ChunkMatch, error) {
-	vectors, err := s.providers.Embed.Embed(ctx, []string{query})
+	res, err := s.SearchWithOptions(ctx, HybridSearchRequest{
+		Query: query,
+		TopK:  topK,
+		Mode:  aidao.SearchModeHybrid,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("embed query: %w", err)
+		return nil, err
 	}
-	if len(vectors) == 0 {
-		return nil, nil
-	}
-	return s.documents.SearchChunksContext(ctx, vectors[0], topK)
+	return res.Matches, nil
 }
 
 // SplitIntoChunks aggregates paragraphs into chunks of roughly targetSize

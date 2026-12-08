@@ -1,9 +1,9 @@
 export const SITE_META = {
   name: 'GopherForge',
   release: {
-    version: '0.9.0',
-    tag: 'v0.9.0',
-    url: 'https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0',
+    version: '1.0.0',
+    tag: 'v1.0.0',
+    url: 'https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0',
   },
   urls: {
     repository: 'https://github.com/SuperiorChuo/gopherforge',

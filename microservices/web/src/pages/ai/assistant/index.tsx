@@ -46,11 +46,9 @@ export default function AiAssistantPage() {
   const [streaming, setStreaming] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  // 切换会话后旧流的回调不应再写入消息区
   const activeIdRef = useRef<number | null>(null)
-  useEffect(() => {
-    activeIdRef.current = activeId
-  })
+  // A → B → A 也开启新的阅读过程，旧的首屏、历史分页和滚动回调都要失效。
+  const historyRevision = useRef(0)
 
   useEffect(() => {
     AiAPI.getAiStatus().then(setStatus).catch(() => setStatus(null))
@@ -78,8 +76,11 @@ export default function AiAssistantPage() {
     }
   }, [fetchConversations])
 
-  // 组件卸载时停掉进行中的流
-  useEffect(() => () => abortRef.current?.abort(), [])
+  useEffect(() => () => {
+    historyRevision.current++
+    abortRef.current?.abort()
+    abortRef.current = null
+  }, [])
 
   useEffect(() => {
     // 往前翻历史是向顶部插入，别把视口拽回底部
@@ -98,38 +99,43 @@ export default function AiAssistantPage() {
   }
 
   const switchConversation = async (id: number | null) => {
-    if (streaming) stopStreaming()
+    const revision = ++historyRevision.current
+    if (abortRef.current) stopStreaming()
+    activeIdRef.current = id
     setActiveId(id)
     setHasMoreMsgs(false)
     setNextBeforeId(0)
-    if (id === null) {
-      setMessages([])
-      return
-    }
-    setMsgLoading(true)
+    setLoadingEarlier(false)
+    prependingRef.current = false
+    setMessages([])
+    setMsgLoading(id !== null)
+    if (id === null) return
     try {
       const res = await AiAPI.getConversationMessages(id)
+      if (revision !== historyRevision.current) return
       setMessages(
         res.list.map((m) => ({ key: `srv-${m.id}`, role: m.role, content: m.content })),
       )
       setHasMoreMsgs(res.has_more)
       setNextBeforeId(res.next_before_id)
     } catch {
-      setMessages([])
+      // 请求层提示错误，当前会话保留切换时的空列表。
     } finally {
-      setMsgLoading(false)
+      if (revision === historyRevision.current) setMsgLoading(false)
     }
   }
 
   // 往前加载更早的一页（keyset：把上一页的 next_before_id 传回后端）
   const loadEarlierMessages = async () => {
     if (activeId === null || !nextBeforeId || loadingEarlier) return
+    const revision = historyRevision.current
     setLoadingEarlier(true)
     const el = scrollRef.current
     const heightBefore = el?.scrollHeight ?? 0
     const topBefore = el?.scrollTop ?? 0
     try {
       const res = await AiAPI.getConversationMessages(activeId, { before_id: nextBeforeId })
+      if (revision !== historyRevision.current) return
       prependingRef.current = true
       setMessages((prev) => [
         ...res.list.map((m) => ({ key: `srv-${m.id}`, role: m.role, content: m.content })),
@@ -140,12 +146,12 @@ export default function AiAssistantPage() {
       // 保持原先阅读位置：插入内容撑高了多少就往下补多少
       requestAnimationFrame(() => {
         const node = scrollRef.current
-        if (node) node.scrollTop = topBefore + (node.scrollHeight - heightBefore)
+        if (node && revision === historyRevision.current) node.scrollTop = topBefore + (node.scrollHeight - heightBefore)
       })
     } catch {
       // 拦截器已提示
     } finally {
-      setLoadingEarlier(false)
+      if (revision === historyRevision.current) setLoadingEarlier(false)
     }
   }
 
@@ -153,11 +159,7 @@ export default function AiAssistantPage() {
     try {
       await AiAPI.deleteConversation(id)
       message.success(t('会话已删除'))
-      if (id === activeId) {
-        if (streaming) stopStreaming()
-        setActiveId(null)
-        setMessages([])
-      }
+      if (id === activeIdRef.current) void switchConversation(null)
       fetchConversations()
     } catch {
       // 拦截器已提示
@@ -166,7 +168,7 @@ export default function AiAssistantPage() {
 
   const handleSend = async () => {
     const text = input.trim()
-    if (!text || streaming) return
+    if (!text || abortRef.current || msgLoading) return
     const conversationBeforeSend = activeId
 
     setInput('')
@@ -182,8 +184,6 @@ export default function AiAssistantPage() {
     abortRef.current = controller
 
     const appendToAssistant = (updater: (m: LocalMessage) => LocalMessage) => {
-      // 用户中途切换了会话就丢弃后续回调
-      if (activeIdRef.current !== conversationBeforeSend && abortRef.current !== controller) return
       setMessages((prev) => prev.map((m) => (m.key === assistantKey ? updater(m) : m)))
     }
 
@@ -195,10 +195,12 @@ export default function AiAssistantPage() {
           ...(conversationBeforeSend ? { conversation_id: conversationBeforeSend } : {}),
         },
         (event) => {
+          if (abortRef.current !== controller) return
           if (event.type === 'delta') {
             appendToAssistant((m) => ({ ...m, content: m.content + event.content }))
           } else if (event.type === 'done') {
             if (!conversationBeforeSend) {
+              activeIdRef.current = event.conversation_id
               setActiveId(event.conversation_id)
             }
             fetchConversations()
@@ -214,7 +216,7 @@ export default function AiAssistantPage() {
         controller.signal,
       )
     } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
+      if (abortRef.current === controller && (err as Error)?.name !== 'AbortError') {
         const msg = (err as Error)?.message || t('发送失败')
         appendToAssistant((m) => ({ ...m, error: true, content: m.content || msg }))
         message.error(msg)
@@ -373,7 +375,7 @@ export default function AiAssistantPage() {
                 <Button
                   type="primary"
                   icon={<SendOutlined />}
-                  disabled={!input.trim() || (!!status && !status.configured)}
+                  disabled={msgLoading || !input.trim() || (!!status && !status.configured)}
                   onClick={handleSend}
                 >
                   {t('发送')}

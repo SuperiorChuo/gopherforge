@@ -31,8 +31,8 @@ func (r *Repository) DB() *gorm.DB { return r.db }
 
 func (r *Repository) AutoMigrateForTest() error {
 	return r.db.AutoMigrate(
-		&AgentDefinition{}, &AgentVersion{}, &AgentVersionTool{}, &AgentRun{},
-		&AgentStep{}, &AgentToolCall{}, &RunEvent{},
+		&AgentDefinition{}, &AgentVersion{}, &AgentVersionTool{}, &AgentSession{}, &AgentRun{},
+		&AgentStep{}, &AgentToolCall{}, &AgentToolApproval{}, &RunEvent{},
 	)
 }
 
@@ -295,17 +295,33 @@ func (r *Repository) GetRun(ctx context.Context, id uint64) (*AgentRun, error) {
 }
 
 func (r *Repository) ListRuns(ctx context.Context, definitionID uint64, status string, page, pageSize int) ([]AgentRun, int64, error) {
+	return r.ListRunsFiltered(ctx, RunListFilter{
+		DefinitionID: definitionID,
+		Status:       status,
+	}, page, pageSize)
+}
+
+type RunListFilter struct {
+	DefinitionID uint64
+	SessionID    uint64
+	Status       string
+}
+
+func (r *Repository) ListRunsFiltered(ctx context.Context, filter RunListFilter, page, pageSize int) ([]AgentRun, int64, error) {
 	tenantID, err := tenantIDFromContext(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
 	page, pageSize = pageBounds(page, pageSize)
 	query := r.db.WithContext(ctx).Model(&AgentRun{}).Where("tenant_id = ?", tenantID)
-	if definitionID != 0 {
-		query = query.Where("agent_definition_id = ?", definitionID)
+	if filter.DefinitionID != 0 {
+		query = query.Where("agent_definition_id = ?", filter.DefinitionID)
 	}
-	if status != "" {
-		query = query.Where("status = ?", status)
+	if filter.SessionID != 0 {
+		query = query.Where("session_id = ?", filter.SessionID)
+	}
+	if filter.Status != "" {
+		query = query.Where("status = ?", filter.Status)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -332,7 +348,8 @@ func (r *Repository) RequestCancel(ctx context.Context, id uint64) (*AgentRun, e
 			return nil
 		}
 		updates := map[string]any{"cancel_requested_at": now, "updated_at": now}
-		if result.Status == RunQueued {
+		wasWaitingApproval := result.Status == RunWaitingApproval
+		if result.Status == RunQueued || wasWaitingApproval {
 			updates["status"] = RunCancelled
 			updates["finished_at"] = now
 			updates["lease_owner"] = ""
@@ -345,12 +362,21 @@ func (r *Repository) RequestCancel(ctx context.Context, id uint64) (*AgentRun, e
 		if err := tx.Model(&AgentRun{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error; err != nil {
 			return err
 		}
+		if wasWaitingApproval {
+			if err := cancelPendingApprovalsAndWaitingSteps(tx, tenantID, id, now); err != nil {
+				return err
+			}
+		}
 		result.CancelRequestedAt = &now
 		if err := appendEvent(tx, tenantID, id, nil, "run.cancel_requested", map[string]any{}, now); err != nil {
 			return err
 		}
 		if result.Status == RunCancelled {
-			return appendEvent(tx, tenantID, id, nil, "run.cancelled", map[string]any{"before_start": true}, now)
+			payload := map[string]any{"before_start": !wasWaitingApproval}
+			if wasWaitingApproval {
+				payload["waiting_approval"] = true
+			}
+			return appendEvent(tx, tenantID, id, nil, "run.cancelled", payload, now)
 		}
 		return nil
 	})

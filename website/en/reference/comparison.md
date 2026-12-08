@@ -1,6 +1,6 @@
 # Choosing a platform
 
-GopherForge includes source for 16 Go API services, an AI worker and the React application. The media stack and client are available as separately deployed components. See the [v0.9.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0).
+GopherForge includes 16 Go API services, standalone `migrator`, an embedded AI worker and the React 19 console with clear separation between the platform core and pluggable business domains. The call-center media stack (`freeswitch-cc/`) runs separately. See the [v1.0.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0).
 
 It suits Go + React teams seeking RBAC, tenancy, audit and monitoring alongside AI, CRM, messaging, payment and ticket implementations. You remain responsible for multi-service operations, provider configuration, upgrade rehearsals and production capacity.
 

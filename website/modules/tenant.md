@@ -54,4 +54,4 @@ GopherForge 内置 SaaS 化底座：**共享库 + `tenant_id` 行级隔离**，�
 
 - 新业务表要进租户隔离：模型加 `TenantID uint` 字段并映射 `tenant_id` 列即可，插件自动接管，无需注册。
 - 平台级全局表：不加 `tenant_id` 列；需要在租户上下文里跨租户读写时用 `tenant.DisableScope(ctx)`，并把调用点当敏感代码评审。
-- **已知边界**：GORM 插件不覆盖 `Raw()` / `Exec()` 原生 SQL（仓内 DAO 全走 ORM，写原生 SQL 时必须自带租户条件）；单体产品线无多租户，此能力仅微服务线。
+- **已知边界**：GORM 插件不覆盖 `Raw()` / `Exec()` 原生 SQL（仓内 DAO 全走 ORM，写原生 SQL 时必须自带租户条件）。

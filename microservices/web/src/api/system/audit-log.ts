@@ -14,6 +14,7 @@ export interface AuditLog {
 }
 
 export interface AuditLogListParams {
+  metadata?: 'all' | 'facets' | 'none'
   page?: number
   page_size?: number
   action?: string
@@ -28,7 +29,7 @@ export interface AuditLogListParams {
 export interface AuditLogListResult {
   items: AuditLog[]
   pagination: { page: number; page_size: number; total: number }
-  facets: { actions: string[]; target_types: string[]; actor_types: string[] }
+  facets?: { actions: string[]; target_types: string[]; actor_types: string[] }
 }
 
 export const getAuditLogList = (params: AuditLogListParams) =>

@@ -38,7 +38,7 @@ func (r *ToolRegistry) Register(definition ToolDefinition, execute ToolExecutor)
 	if definition.Schema == "" {
 		definition.Schema = ToolSpecSchema
 	}
-	if definition.Schema != ToolSpecSchema || !definition.ReadOnly {
+	if definition.Schema != ToolSpecSchema || (!definition.ReadOnly && !definition.RequiresApproval) {
 		return ErrUnsafeTool
 	}
 	if definition.TimeoutMS <= 0 || definition.TimeoutMS > 60_000 || !isJSONObject(definition.InputSchema) {
@@ -105,6 +105,13 @@ func (r *ToolRegistry) SpecHash(name string) (string, error) {
 		return "", fmt.Errorf("%w: %s", ErrToolNotFound, name)
 	}
 	return tool.hash, nil
+}
+
+func (r *ToolRegistry) RequiresApproval(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	tool, exists := r.tools[name]
+	return exists && tool.definition.RequiresApproval
 }
 
 func isJSONObject(value JSONValue) bool {

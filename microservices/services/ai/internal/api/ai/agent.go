@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	"github.com/go-admin-kit/services/shared/pkg/response"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 const (
@@ -76,6 +77,28 @@ func sseNextPollDelay(claimed bool, idlePolls int) time.Duration {
 		delay = ssePollMaxInterval
 	}
 	return delay
+}
+
+func bindOptionalAgentJSON(c *gin.Context, destination any) error {
+	if c.Request == nil || c.Request.Body == nil || c.Request.ContentLength == 0 {
+		return nil
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAgentBodyBytes)
+	decoder := json.NewDecoder(c.Request.Body)
+	if err := decoder.Decode(destination); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("agent request contains multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 func bindAgentJSON(c *gin.Context, destination any) error {
@@ -271,16 +294,57 @@ func (h *Handler) CreateAgentRun(c *gin.Context) {
 	response.SuccessWithMessage(c, "Agent Run 已提交", result)
 }
 
+func (h *Handler) ListAgentSessions(c *gin.Context) {
+	if !h.requireAgentService(c) {
+		return
+	}
+	page, pageSize := parseAgentPagination(c)
+	definitionID, valid := parseOptionalQueryID(c, "agent_id", "invalid agent filter id")
+	if !valid {
+		return
+	}
+	items, total, err := h.agents.ListSessions(c.Request.Context(), definitionID, page, pageSize)
+	if err != nil {
+		writeAgentError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"list": items, "total": total})
+}
+
+func (h *Handler) GetAgentSession(c *gin.Context) {
+	if !h.requireAgentService(c) {
+		return
+	}
+	id, ok := parseAgentID(c, "id")
+	if !ok {
+		return
+	}
+	details, err := h.agents.GetSessionDetails(c.Request.Context(), id)
+	if err != nil {
+		writeAgentError(c, err)
+		return
+	}
+	response.Success(c, details)
+}
+
 func (h *Handler) ListAgentRuns(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
 	page, pageSize := parseAgentPagination(c)
-	definitionID, valid := parseOptionalAgentID(c)
+	definitionID, valid := parseOptionalQueryID(c, "agent_id", "invalid agent filter id")
 	if !valid {
 		return
 	}
-	items, total, err := h.agents.ListRuns(c.Request.Context(), definitionID, c.Query("status"), page, pageSize)
+	sessionID, valid := parseOptionalQueryID(c, "session_id", "invalid session filter id")
+	if !valid {
+		return
+	}
+	items, total, err := h.agents.ListRunsFiltered(c.Request.Context(), agentcore.RunListFilter{
+		DefinitionID: definitionID,
+		SessionID:    sessionID,
+		Status:       c.Query("status"),
+	}, page, pageSize)
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -325,6 +389,69 @@ func (h *Handler) CancelAgentRun(c *gin.Context) {
 	response.SuccessWithMessage(c, "Agent Run 已取消", run)
 }
 
+type agentApprovalDecisionRequest struct {
+	ApprovalID uint64 `json:"approval_id"`
+	Reason     string `json:"reason"`
+}
+
+func (h *Handler) ListAgentApprovals(c *gin.Context) {
+	if !h.requireAgentService(c) {
+		return
+	}
+	page, pageSize := parseAgentPagination(c)
+	items, total, err := h.agents.ListApprovals(c.Request.Context(), strings.TrimSpace(c.Query("status")), page, pageSize)
+	if err != nil {
+		writeAgentError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"list": items, "total": total})
+}
+
+func (h *Handler) ApproveAgentRun(c *gin.Context) {
+	h.decideAgentRunApproval(c, true)
+}
+
+func (h *Handler) RejectAgentRun(c *gin.Context) {
+	h.decideAgentRunApproval(c, false)
+}
+
+func (h *Handler) decideAgentRunApproval(c *gin.Context, approve bool) {
+	if !h.requireAgentService(c) {
+		return
+	}
+	runID, ok := parseAgentID(c, "id")
+	if !ok {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	var input agentApprovalDecisionRequest
+	if err := bindOptionalAgentJSON(c, &input); err != nil {
+		writeAgentError(c, agentcore.ErrValidation)
+		return
+	}
+	var (
+		run      *agentcore.AgentRun
+		approval *agentcore.AgentToolApproval
+		err      error
+		msg      string
+	)
+	if approve {
+		run, approval, err = h.agents.ApproveRun(c.Request.Context(), runID, input.ApprovalID, uint64(userID), input.Reason)
+		msg = "审批已通过，Agent 将继续执行"
+	} else {
+		run, approval, err = h.agents.RejectRun(c.Request.Context(), runID, input.ApprovalID, uint64(userID), input.Reason)
+		msg = "已拒绝工具调用"
+	}
+	if err != nil {
+		writeAgentError(c, err)
+		return
+	}
+	response.SuccessWithMessage(c, msg, gin.H{"run": run, "approval": approval})
+}
+
 func (h *Handler) StreamAgentRunEvents(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
@@ -352,6 +479,15 @@ func (h *Handler) StreamAgentRunEvents(c *gin.Context) {
 		return
 	}
 	flusher.Flush()
+
+	var streamCh <-chan agentcore.RunStreamFrame
+	if hub := h.agents.StreamHub(); hub != nil {
+		if tenantID, tenantErr := tenant.Require(c.Request.Context()); tenantErr == nil {
+			var unsubscribe func()
+			streamCh, unsubscribe = hub.Subscribe(tenantID, runID)
+			defer unsubscribe()
+		}
+	}
 
 	// 用可重置计时器而不是固定 ticker：间隔要随"是否已被认领"与"连续空轮次"变化。
 	claimed := false
@@ -392,27 +528,54 @@ func (h *Handler) StreamAgentRunEvents(c *gin.Context) {
 			return
 		}
 		pollTimer.Reset(sseNextPollDelay(claimed, idlePolls))
-		select {
-		case <-c.Request.Context().Done():
-			return
-		case <-keepAlive.C:
-			if _, err := fmt.Fprint(c.Writer, ": keepalive\n\n"); err != nil {
+		waitNextPoll := true
+		for waitNextPoll {
+			select {
+			case <-c.Request.Context().Done():
 				return
+			case <-keepAlive.C:
+				if _, err := fmt.Fprint(c.Writer, ": keepalive\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			case frame := <-streamCh:
+				switch frame.Kind {
+				case agentcore.StreamFrameDelta:
+					// Ephemeral token delta: write with id=0 so Last-Event-ID
+					// cursor stays anchored on durable agent_run_events IDs.
+					if !writeSSE(c, "model.delta", 0, gin.H{
+						"run_id":       frame.RunID,
+						"step_ordinal": frame.StepOrdinal,
+						"delta":        frame.Delta,
+					}) {
+						return
+					}
+					flusher.Flush()
+				case agentcore.StreamFrameNotify:
+					idlePolls = 0
+					if !pollTimer.Stop() {
+						select {
+						case <-pollTimer.C:
+						default:
+						}
+					}
+					waitNextPoll = false
+				}
+			case <-pollTimer.C:
+				waitNextPoll = false
 			}
-			flusher.Flush()
-		case <-pollTimer.C:
 		}
 	}
 }
 
-func parseOptionalAgentID(c *gin.Context) (uint64, bool) {
-	value := strings.TrimSpace(c.Query("agent_id"))
+func parseOptionalQueryID(c *gin.Context, key, errMsg string) (uint64, bool) {
+	value := strings.TrimSpace(c.Query(key))
 	if value == "" {
 		return 0, true
 	}
 	id, err := strconv.ParseUint(value, 10, 64)
 	if err != nil || id == 0 || id > maxAgentDBID {
-		response.BadRequestWithCode(c, response.ErrorCode("AGENT_INVALID_ID"), "invalid agent filter id")
+		response.BadRequestWithCode(c, response.ErrorCode("AGENT_INVALID_ID"), errMsg)
 		return 0, false
 	}
 	return id, true

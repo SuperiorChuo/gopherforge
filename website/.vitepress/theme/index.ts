@@ -26,7 +26,6 @@ export default {
           width: '34',
           height: '34',
         }),
-      'nav-bar-title-after': () => h('span', { class: 'gopherforge-nav-badge' }, 'DOCS'),
       'home-hero-info-before': () => h(HeroEyebrow),
       'home-hero-image': () => h(HeroForge),
       'home-hero-after': () => h(HomeReleaseBar),

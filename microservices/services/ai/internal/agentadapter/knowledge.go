@@ -22,6 +22,19 @@ type knowledgeSearchInput struct {
 
 // RegisterKnowledgeSearch exposes the existing tenant-aware Knowledge Service
 // through one strict, read-only Agent tool contract.
+// KnowledgeHybridOutput is an optional enriched envelope returned by
+// KnowledgeSearchFunc so knowledge_search emits top-level citations and mode
+// metadata while preserving its immutable ToolDefinition schema hash.
+type KnowledgeHybridOutput struct {
+	Matches        any      `json:"matches"`
+	Mode           string   `json:"mode,omitempty"`
+	EffectiveMode  string   `json:"effective_mode,omitempty"`
+	Degraded       bool     `json:"degraded,omitempty"`
+	DegradedReason string   `json:"degraded_reason,omitempty"`
+	Terms          []string `json:"terms,omitempty"`
+	Citations      any      `json:"citations,omitempty"`
+}
+
 func RegisterKnowledgeSearch(registry *agentcore.ToolRegistry, search KnowledgeSearchFunc) error {
 	if registry == nil || search == nil {
 		return fmt.Errorf("knowledge search adapter is not configured")
@@ -44,23 +57,29 @@ func RegisterKnowledgeSearch(registry *agentcore.ToolRegistry, search KnowledgeS
 		decoder.DisallowUnknownFields()
 		var input knowledgeSearchInput
 		if err := decoder.Decode(&input); err != nil {
-			return nil, fmt.Errorf("invalid knowledge_search arguments: %w", err)
+			return nil, agentcore.NewRecoverableToolError("invalid_arguments", fmt.Sprintf("invalid knowledge_search arguments: %v", err))
 		}
 		if err := ensureJSONEOF(decoder); err != nil {
-			return nil, err
+			return nil, agentcore.NewRecoverableToolError("invalid_arguments", err.Error())
 		}
 		input.Query = strings.TrimSpace(input.Query)
 		if input.TopK == 0 {
 			input.TopK = 5
 		}
 		if input.Query == "" || utf8.RuneCountInString(input.Query) > 2000 || input.TopK < 1 || input.TopK > 10 {
-			return nil, fmt.Errorf("invalid knowledge_search arguments")
+			return nil, agentcore.NewRecoverableToolError("invalid_arguments", "invalid knowledge_search arguments: query must be 1..2000 chars and top_k in 1..10")
 		}
-		matches, err := search(ctx, input.Query, input.TopK)
+		raw, err := search(ctx, input.Query, input.TopK)
 		if err != nil {
 			return nil, err
 		}
-		return agentcore.NewJSONValue(map[string]any{"matches": matches})
+		if structured, ok := raw.(KnowledgeHybridOutput); ok {
+			return agentcore.NewJSONValue(structured)
+		}
+		if structuredPtr, ok := raw.(*KnowledgeHybridOutput); ok && structuredPtr != nil {
+			return agentcore.NewJSONValue(structuredPtr)
+		}
+		return agentcore.NewJSONValue(map[string]any{"matches": raw})
 	})
 }
 

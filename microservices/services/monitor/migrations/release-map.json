@@ -216,6 +216,24 @@
       "target": "000117_decommission_hermes_menus_permissions.sql",
       "source_sha256": "3a6329218a5a3af31f4a14febe08831846c85eb703fa4d0bde55405bd72331f8",
       "sha256": "3a6329218a5a3af31f4a14febe08831846c85eb703fa4d0bde55405bd72331f8"
+    },
+    {
+      "source": "000088_agent_kernel_sessions.sql",
+      "target": "000118_agent_kernel_sessions.sql",
+      "source_sha256": "b7acce26d0c75485b4c8e339fb0f3faa70ac16bedc9d4b0be9efed38fb8f6e9b",
+      "sha256": "b7acce26d0c75485b4c8e339fb0f3faa70ac16bedc9d4b0be9efed38fb8f6e9b"
+    },
+    {
+      "source": "000089_agent_kernel_hitl.sql",
+      "target": "000119_agent_kernel_hitl.sql",
+      "source_sha256": "75902d9b871a6a0df77aeea3fd88d8c9468ab01ac97d6b482991c7989c7f7370",
+      "sha256": "75902d9b871a6a0df77aeea3fd88d8c9468ab01ac97d6b482991c7989c7f7370"
+    },
+    {
+      "source": "000090_agent_kernel_hybrid_rag.sql",
+      "target": "000120_agent_kernel_hybrid_rag.sql",
+      "source_sha256": "ec2a18c2487a357683b3a7f5261b7d0800d4cfa5ce473da9240664553e0d2b39",
+      "sha256": "ec2a18c2487a357683b3a7f5261b7d0800d4cfa5ce473da9240664553e0d2b39"
     }
   ],
   "history_baseline": "c25fcf7c39ccbbc06a941b79ee6fb9c8810ce500"

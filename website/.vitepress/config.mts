@@ -51,6 +51,7 @@ const zhSidebar = {
     {
       text: '功能模块',
       items: [
+        { text: '模块总览与边界', link: '/modules/' },
         { text: '认证与安全', link: '/modules/auth' },
         { text: 'RBAC 权限体系', link: '/modules/rbac' },
         { text: '多租户与套餐', link: '/modules/tenant' },
@@ -64,7 +65,8 @@ const zhSidebar = {
       ],
     },
     {
-      text: '业务域',
+      text: '业务域（实验 / 可选）',
+      collapsed: false,
       items: [
         { text: 'AI 与智能体', link: '/modules/ai' },
         { text: 'IM 智能客服', link: '/modules/im' },
@@ -122,6 +124,7 @@ const enSidebar = {
     {
       text: 'Modules',
       items: [
+        { text: 'Module Overview & Matrix', link: '/en/modules/' },
         { text: 'Auth & Security', link: '/en/modules/auth' },
         { text: 'RBAC', link: '/en/modules/rbac' },
         { text: 'Multi-tenancy & Packages', link: '/en/modules/tenant' },
@@ -135,7 +138,8 @@ const enSidebar = {
       ],
     },
     {
-      text: 'Business Domains',
+      text: 'Business Domains (Experimental)',
+      collapsed: false,
       items: [
         { text: 'AI & Agents', link: '/en/modules/ai' },
         { text: 'IM Customer Support', link: '/en/modules/im' },
@@ -249,14 +253,20 @@ export default defineConfig({
       themeConfig: {
         siteTitle: 'GopherForge 文档',
         nav: [
-          { text: '指南', link: '/guide/getting-started' },
-          { text: '前端开发', link: '/frontend/overview' },
-          { text: '功能模块', link: '/modules/auth' },
-          { text: '参考', link: '/reference/deployment' },
-          { text: '更新日志', link: '/changelog' },
+          { text: '指南', link: '/guide/getting-started', activeMatch: '^/guide/' },
+          { text: '前端开发', link: '/frontend/overview', activeMatch: '^/frontend/' },
+          { text: '功能模块', link: '/modules/', activeMatch: '^/modules/' },
+          { text: '参考', link: '/reference/api', activeMatch: '^/reference/' },
+          { text: '更新日志', link: '/changelog', activeMatch: '^/changelog' },
           { text: '在线 Demo', link: 'https://superiorchuo.github.io/gopherforge/' },
         ],
         sidebar: zhSidebar,
+        sidebarMenuLabel: '菜单',
+        returnToTopLabel: '回到顶部',
+        darkModeSwitchLabel: '外观',
+        lightModeSwitchTitle: '切换到亮色主题',
+        darkModeSwitchTitle: '切换到暗色主题',
+        langMenuLabel: '切换语言',
         outline: { label: '本页目录', level: [2, 3] },
         docFooter: { prev: '上一篇', next: '下一篇' },
         lastUpdatedText: '最后更新',
@@ -277,11 +287,11 @@ export default defineConfig({
       themeConfig: {
         siteTitle: 'GopherForge Docs',
         nav: [
-          { text: 'Guide', link: '/en/guide/getting-started' },
-          { text: 'Frontend', link: '/en/frontend/overview' },
-          { text: 'Modules', link: '/en/modules/auth' },
-          { text: 'Reference', link: '/en/reference/deployment' },
-          { text: 'Changelog', link: '/en/changelog' },
+          { text: 'Guide', link: '/en/guide/getting-started', activeMatch: '^/en/guide/' },
+          { text: 'Frontend', link: '/en/frontend/overview', activeMatch: '^/en/frontend/' },
+          { text: 'Modules', link: '/en/modules/', activeMatch: '^/en/modules/' },
+          { text: 'Reference', link: '/en/reference/api', activeMatch: '^/en/reference/' },
+          { text: 'Changelog', link: '/en/changelog', activeMatch: '^/en/changelog' },
           { text: 'Live Demo', link: 'https://superiorchuo.github.io/gopherforge/' },
         ],
         sidebar: enSidebar,

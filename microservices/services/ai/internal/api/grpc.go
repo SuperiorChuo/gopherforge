@@ -24,7 +24,8 @@ func NewAiGRPC(knowledge aisvc.KnowledgeService, configured func(ctx context.Con
 	return &AiGRPC{knowledge: &knowledge, configured: configured}
 }
 
-// InternalKBSearch 向量检索知识库，返回 topK 匹配（余弦相似度降序）。
+// InternalKBSearch 混合检索知识库（pgvector + 关键词 RRF，并在 embedding 不可用时
+// 自动降级为关键词检索），返回 topK 匹配。
 func (g *AiGRPC) InternalKBSearch(ctx context.Context, req *aiv1.InternalKBSearchRequest) (*aiv1.InternalKBSearchResponse, error) {
 	if req == nil {
 		return nil, status.Error(codes.InvalidArgument, "nil InternalKBSearchRequest")

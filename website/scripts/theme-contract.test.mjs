@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { parse } from 'node-html-parser'
 
@@ -37,6 +37,16 @@ const [
   enObservability,
   zhDeployment,
   enDeployment,
+  zhApi,
+  enApi,
+  zhAi,
+  enAi,
+  zhBpm,
+  enBpm,
+  zhSystem,
+  enSystem,
+  zhTenant,
+  enTenant,
   changelog,
   compose,
 ] = await Promise.all([
@@ -71,6 +81,16 @@ const [
   read('../en/modules/observability.md'),
   read('../reference/deployment.md'),
   read('../en/reference/deployment.md'),
+  read('../reference/api.md'),
+  read('../en/reference/api.md'),
+  read('../modules/ai.md'),
+  read('../en/modules/ai.md'),
+  read('../modules/bpm.md'),
+  read('../en/modules/bpm.md'),
+  read('../modules/system.md'),
+  read('../en/modules/system.md'),
+  read('../modules/tenant.md'),
+  read('../en/modules/tenant.md'),
   read('../../CHANGELOG.md'),
   read('../../microservices/docker-compose.yml'),
 ])
@@ -150,11 +170,16 @@ test('细节打磨：首页信息收敛、明暗过渡与正文玻璃细节', ()
   assert.match(responsive, /\.journey-resources \{ grid-template-columns: 1fr; \}/)
   assert.match(responsive, /\.hero-float-card,\n  \.hero-metrics \{ display: none; \}/)
   assert.doesNotMatch(`${zhHome}${enHome}`, /^## /m)
-  // 正文降低整页滤镜负担，宽屏提高有效阅读宽度
+  // 正文降低整页滤镜负担，宽屏提高有效阅读宽度，全断点表格可横向滚动
   assert.match(foundation, /--gf-article-bg:/)
+  assert.match(foundation, /--gf-home-max:\s*1200px/)
   assert.match(docsStyles, /background: var\(--gf-article-bg\)/)
   assert.match(docsStyles, /backdrop-filter: blur\(14px\) saturate\(1\.25\)/)
-  assert.match(docsStyles, /\.VPDoc\.has-aside \.content-container \{ max-width: 760px !important; \}/)
+  assert.match(docsStyles, /\.VPDoc\.has-aside \.content-container \{ max-width: 840px !important;/)
+  assert.match(docsStyles, /\.vp-doc table \{[\s\S]*?overflow-x: auto;/)
+  assert.match(docsStyles, /\.vp-doc div\[class\*='language-'\] > span\.lang/)
+  assert.doesNotMatch(themeEntry, /nav-bar-title-after/)
+  assert.match(showcaseComponent, /role="tabpanel"/)
   assert.match(responsive, /\.glass-aurora \{ animation: none;/)
   assert.match(responsive, /\.glass-aurora-three,\n  \.glass-noise \{ display: none; \}/)
   assert.match(responsive, /backdrop-filter: none;/)
@@ -164,6 +189,7 @@ test('细节打磨：首页信息收敛、明暗过渡与正文玻璃细节', ()
   // 发布分享元信息
   assert.match(config, /property: 'og:title'/)
   assert.match(config, /property: 'og:image'/)
+  assert.match(config, /activeMatch: '\^\/modules\/'/)
 })
 
 test('公开事实与仓库真源一致，首页不展示虚构命令或状态', () => {
@@ -205,7 +231,7 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     assert.doesNotMatch(page, /唯一硬依赖|only hard requirement/)
   }
 
-  const version = '0.9.0'
+  const version = '1.0.0'
   const tag = `v${version}`
   const url = `https://github.com/SuperiorChuo/gopherforge/releases/tag/${tag}`
   const released = siteMeta.match(/release:\s*\{([^}]+)\}/)?.[1] ?? ''
@@ -219,7 +245,7 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     const link = bar.querySelector('a.release-version')
     assert.equal(link.getAttribute('href'), url)
     assert.equal(link.textContent.trim(), `${label} ${tag}`)
-    assert.doesNotMatch(bar.textContent, /v0\.9\.0\s+(?:候选|candidate)/i)
+    assert.doesNotMatch(bar.textContent, /v1\.0\.0\s+(?:候选|candidate)/i)
   }
 })
 
@@ -230,5 +256,39 @@ test('同源交互架构页保留 sandbox 且不组合 allow-scripts 与 allow-s
     assert.match(markdown, /loading="lazy"/)
     assert.doesNotMatch(markdown, /loading="eager"/)
     assert.match(markdown, /allowfullscreen/)
+  }
+})
+
+test('文档站与单仓最新架构、镜像、鉴权及界面资产保持同步', async () => {
+  for (const view of ['dashboard', 'login', 'users', 'roles', 'mysql', 'redis']) {
+    for (const suffix of ['', '-light']) {
+      await access(new URL(`../public/screenshots/${view}${suffix}.png`, import.meta.url))
+    }
+    assert.match(showcaseComponent, new RegExp(`key:\\s*'${view}'`))
+  }
+
+  for (const page of [zhArchitecture, enArchitecture]) {
+    assert.match(page, /migrator/)
+    assert.match(page, /auth-chain/)
+  }
+  for (const page of [zhDeployment, enDeployment]) {
+    assert.match(page, /18/)
+    assert.doesNotMatch(page, /17 个唯一镜像|17 unique main-application images/)
+  }
+  for (const page of [zhBpm, enBpm, zhApi, enApi]) {
+    assert.match(page, /auth-chain/)
+    assert.doesNotMatch(page, /不挂 ForwardAuth|no ForwardAuth|bpm 例外|bpm validates Bearer JWTs itself/)
+  }
+  for (const page of [zhAi, enAi]) {
+    assert.match(page, /000087_decommission_hermes_menus_permissions/)
+  }
+  for (const page of [zhObservability, enObservability]) {
+    assert.match(page, /\/monitor\/gateway/)
+  }
+  for (const page of [zhSystem, enSystem]) {
+    assert.match(page, /\/api\/v1\/edge-certs/)
+  }
+  for (const page of [zhTenant, enTenant]) {
+    assert.doesNotMatch(page, /单体产品线|monolith product line/)
   }
 })

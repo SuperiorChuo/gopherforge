@@ -4,8 +4,8 @@ pageClass: gopherforge-home
 
 hero:
   name: GopherForge
-  text: Open-source Go Microservices & Business Platform
-  tagline: Auth, RBAC, tenancy and observability, together with AI, CRM, messaging, payments and call-center source code.
+  text: Open-Source Enterprise Go Microservices & Operations Platform
+  tagline: 16 API services + standalone migrator and React 19 console — delivering RBAC, tenancy, OAuth2/OIDC, workflows, Traefik governance and pluggable business domains.
   actions:
     - theme: brand
       text: Get Started in 15 Minutes
@@ -19,33 +19,33 @@ hero:
 
 features:
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8.5 9.2 3.5 2 3.5-2M12 11.2V16"/></svg>'
-    title: Complete business product
-    details: Administration, AI, CRM, IM, payments, official accounts, notifications, tickets, call center and visualization. External providers and media need separate configuration.
+    title: Layered core & trimmable domains
+    details: Clean separation between the platform core and AI, IM, call center, CRM, WeChat OA, tickets, visibility and mock payments — explicit Experimental boundaries.
     link: /en/guide/architecture
     linkText: Explore the boundaries
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 11h6l-1 9 9-12h-6V2Z"/></svg>'
-    title: One command to start the stack
-    details: make compose-up starts Traefik, 16 API services, the AI worker, React, PostgreSQL, Redis and NATS. Start the client and media stack separately.
+    title: One-command stack & zero-downtime HA
+    details: make compose-up starts Traefik ForwardAuth, 16 API services, standalone migrator, embedded AI worker, React and PG/Redis/NATS; Swarm adds start-first HA.
     link: /en/guide/getting-started
     linkText: Start the stack
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5H6zM4 16h6v5H4zM14 16h6v5h-6zM12 8v4M7 16v-4h10v4"/></svg>'
     title: Lightweight workflow engine
-    details: A native Go engine for joint, any-one and sequential approval, branches, timeouts and no-code forms — no heavyweight dependency.
+    details: Native Go approval engine for joint, any-one and sequential flows, branches, timeouts and no-code forms — secured via the gateway auth-chain.
     link: /en/modules/bpm
     linkText: Explore workflows
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9l2 2-2 2M12 15h4"/></svg>'
-    title: Codegen in three modes
-    details: Generate CRUD previews or ZIPs from schema metadata across single, tree and master-detail tables, with explicit integration boundaries.
+    title: Codegen & modern React shell
+    details: Generate CRUD across single, tree and master-detail tables; React 19 + Ant Design 6 with dual themes, i18n, PWA/Capacitor and static Demo mode.
     link: /en/modules/codegen
     linkText: View codegen
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13M8 21v-7h8v7M8 10h.01M12 10h.01M16 10h.01"/></svg>'
-    title: Secure multi-tenant foundation
-    details: Row-level tenant_id isolation, tenant-code login and package-based permissions, enforced by a GORM plugin.
+    title: Multi-tenant safety & edge TLS
+    details: Row-level tenant_id isolation, permission packages, OAuth2/OIDC RS256 server and ACME HTTP-01 edge TLS lifecycle with Traefik hot reload.
     link: /en/modules/tenant
-    linkText: Understand isolation
+    linkText: Understand tenancy & security
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3M2 19h22"/></svg>'
-    title: Quality gates & observability
-    details: CI gates, OpenAPI drift checks, migration rehearsals, Playwright E2E, Prometheus/Grafana and optional OTel tracing are all wired up.
+    title: Gateway governance & observability
+    details: Traefik route policy publish/rollback, QPS/5xx/P99 charts and alert replay alongside Prometheus/Grafana, Loki and optional OTel tracing.
     link: /en/modules/observability
-    linkText: View observability
+    linkText: View gateway & metrics
 ---

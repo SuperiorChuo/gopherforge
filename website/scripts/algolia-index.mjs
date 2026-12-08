@@ -20,8 +20,8 @@ const DRY_RUN = process.argv.includes('--dry-run')
 
 // lvl0 按路径首段映射为侧边栏分组名（与 config.mts 保持一致）
 const LVL0 = {
-  'zh-CN': { guide: '指南', modules: '功能模块', reference: '参考' },
-  'en-US': { guide: 'Guide', modules: 'Modules', reference: 'Reference' },
+  'zh-CN': { guide: '指南', frontend: '前端开发', modules: '功能模块', reference: '参考' },
+  'en-US': { guide: 'Guide', frontend: 'Frontend', modules: 'Modules', reference: 'Reference' },
 }
 
 function* walk(dir) {

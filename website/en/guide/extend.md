@@ -26,7 +26,7 @@ demo-service:
   labels:
     traefik.enable: "true"
     traefik.http.routers.demo.rule: "Path(`/api/v1/demo`) || PathPrefix(`/api/v1/demo/`)"
-    traefik.http.routers.demo.middlewares: "auth-verify@docker"
+    traefik.http.routers.demo.middlewares: "auth-chain"   # auth-sanitize + ForwardAuth in Compose (use auth-chain@docker in Swarm)
     traefik.http.services.demo.loadbalancer.server.port: "8097"
 ```
 
@@ -36,7 +36,7 @@ Traefik routes by an **explicit path list**. If your service adds a new top-leve
 
 ## Step 3: Auth & contract
 
-- Handlers trust only the gateway-injected `X-Auth-*` headers.
+- Reuse `shared/pkg/bootstrap` and `shared/pkg/middleware` for HTTP lifecycle and auth; handlers trust gateway-injected `X-Auth-*` headers (Bearer/Cookie fallback only on direct internal calls).
 - Uniform `{code, message, data}` response envelope; pagination via `page`/`page_size` returning `{list, total}`.
 - Permission codes follow `{domain}:{resource}:{action}`; seed permission rows via migration.
 - Internal endpoints use `X-Internal-Token` (503 when unset).
@@ -59,7 +59,7 @@ API wrapper in `web/src/api/demo.ts`, pages under `web/src/pages/demo/`, a route
 docker compose up -d --build demo-service
 ```
 
-Commit convention: **Chinese-only titles/bodies**, Conventional style — see CONTRIBUTING.md.
+Commit convention: **Chinese-only titles/bodies**, Conventional style — see CONTRIBUTING.md. Update `website/` and `CHANGELOG.md` (`[Unreleased]`) alongside user-facing changes.
 
 ## Need approvals?
 

@@ -10,9 +10,7 @@
 - Docker Desktop
 - uv 0.11+
 
-本仓库的开发主体是 **微服务产品线**（`microservices/`，唯一真源，日常开发请进入这里）：`services/` 下共 17 个目录 —— 16 个独立 Go 服务进程，外加 `shared/` 公共库（不是独立进程）。
-
-**单体形态**是一条只保留基础底座的下游线，工作目录在**本仓库之外**的 `../go-admin-kit-monolith`（本地可运行，只接收从微服务线单向同步的底座改动，不承载业务域）。本仓内的 `monolith/` 目录是已废弃的 gitignored 历史副本，**不要在其中开发**。
+本仓库采用 **单一微服务主仓** 形态（`microservices/` 为唯一真源）：`services/` 包含各独立 Go 微服务进程（含独立 `migrator` 迁移服务）、`api/` 契约与 `shared/` 公共库。架构边界与目录规范由 `microservices/services/shared/arch_guard_test.go`、`scripts/check-code-layout.sh`、`scripts/check-migrations.py` 与 `scripts/check-repo-guards.py` 自动校验。
 
 Python 辅助工具统一使用项目内隔离环境，不要向全局 Python 安装依赖：
 
@@ -132,14 +130,14 @@ feat: add auth service
 Tabs ink bar becomes a glowing gradient strip...
 ```
 
-更完整的协作与开发规范见 `docs/ENGINEERING.md` 与 `docs/PRODUCT_LINES.md`。
+架构边界与工程规范以可执行检查为准：`microservices/services/shared/arch_guard_test.go`、`scripts/check-migrations.py`、`scripts/check-repo-guards.py` 与 `scripts/verify-product.sh`。
 
 ## 代码约定
 
 - 后端接口、权限码、菜单种子和 OpenAPI 契约需要同步更新。
 - 前端：`microservices/web`（React + Ant Design）。
 - 迁移真源：`microservices/services/monitor/migrations/`（monitor 容器启动时执行 goose 迁移）。
-- 产品线边界见 `docs/PRODUCT_LINES.md`。
+- 架构与路由边界由 `services/shared/arch_guard_test.go` 与 `scripts/check-repo-guards.py` 强制。
 - 不提交本地运行数据、日志、上传文件、数据库卷、`.env`、构建产物和密钥。
 - 文档正文默认使用中文；命令、路径、API、配置项和包名可保持原文。
 

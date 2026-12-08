@@ -1,20 +1,31 @@
 # Upgrading
 
-SemVer applies; during **0.x** APIs and schemas may change — breaking changes are called out in the [changelog](/en/changelog) and here. Migrations (goose) are forward-only: **back up before upgrading**.
+SemVer applies; from **1.0.0** onward the core platform and stable public APIs remain backward-compatible, while breaking changes and `Experimental` domain evolutions are documented in the [changelog](/en/changelog) and here. Migrations (goose) are forward-only: **back up before upgrading**.
 
 ## General procedure (image-based, v0.2.0+)
 
-Pin the source and images to the same release tag. This example uses [v0.9.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0).
+Pin the source and images to the same release tag. This example uses [v1.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0).
 
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0
+export IMAGE_TAG=v1.0.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## Upgrading from 0.9.0 to 1.0.0
+
+- **Agent Kernel v1/v2/v3 (sessions, HITL approvals & hybrid RRF)**: appends three forward-only migrations (`agent_kernel_sessions`, `agent_kernel_hitl`, `agent_kernel_hybrid_rag`) adding session state, approval gating and `ai_document_chunks.tsv` GIN full-text indexing. Ensure `pgvector` is enabled and rehearse on an isolated copy first.
+
+- **Standalone `migrator` service**: goose migrations and rehearsals moved out of `monitor` into `microservices/services/migrator`, expanding the image matrix from 17 to **18 unique images** (new standalone `migrate` image; SQL files remain in `monitor/migrations/`).
+- **Bootstrap & gateway `ForwardAuth` convergence**: `shared/pkg/bootstrap` and `shared/pkg/middleware` unify service lifecycle and dual-mode auth; all protected routes (including `bpm`) now attach `auth-chain` (`auth-sanitize` + `auth-verify`) at Traefik.
+- **`system-service` 2-replica HA**: `docker-stack.yml` runs `system-service` with 2 replicas and `start-first` zero-downtime rollouts.
+- **Hermes control-plane soft-offline**: removes `/ai/hermes/*` API routes and `/hermes/*` console menus; adds migration `decommission_hermes_menus_permissions` to clean menus and `ai:hermes:*` permissions while preserving historical `hermes_*` tables. AI governance consolidates around generic models, usage and quotas.
+- **Single-repo convergence**: `website/`, live Demo mode and bilingual READMEs are maintained directly in the single microservices monorepo; legacy downstream repos are retired.
+- **Payment scope unchanged**: `pay-service` still provides only the isolated `mock` channel in `1.0.0`; keep `PAY_DEMO_MODE` disabled in production (real payment channels are slated for `1.1.0`).
 
 ## Upgrading from 0.8.0 to 0.9.0
 
@@ -23,7 +34,7 @@ Application rollback is not database rollback. Verify schema compatibility first
 - **Do not run database down/reset**: all three new migrations explicitly reject `Down`. Back up the database, uploads, configuration and secrets first. Rehearse a populated 0.8.0 upgrade and recovery on an isolated copy; recover using the pre-upgrade backup and matching application version, rather than running an old image against the new schema.
 - **Verify gateway and session flows**: check gateway menus/permissions, policy publication, service targets and alert history, failed-notification retries, event replay, and existing cookie, WS-ticket and request-refresh behavior. Health checks do not replace this acceptance work.
 
-## 0.7.0 → 0.8.0 candidate notes
+## 0.7.0 → 0.8.0 notes
 
 - Complete business scope: 16 API services and an AI worker. Recheck capacity, routing, permissions and external-provider configuration.
 - Preserve every published SQL path and byte; append 32 forward-only migrations. Never overwrite historical migrations with a different source tree.

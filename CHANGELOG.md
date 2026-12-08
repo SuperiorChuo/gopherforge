@@ -1,21 +1,44 @@
 # Changelog
 
 本项目提交信息为全中文 Conventional 风格；版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
-0.x 期间 API 与表结构可能变化。
+自 `1.0.0` 起进入 SemVer `1.x`：核心平台底座与公开稳定接口保持向后兼容，数据库迁移遵循 forward-only 原则；`Experimental` / `Mock only` 业务域的成熟度边界见项目 README 与文档站。
 
 版本段记录对应源码的变更，不证明镜像、Release 或 Pages 已发布；实际发行状态以对应发布记录为准。
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-07
+
+### 新增
+
+- **Agent Kernel v3（混合检索 RRF 与结构化引用溯源）**：
+  - 升级知识库检索架构（迁移 `000090_agent_kernel_hybrid_rag`）：为 `ai_svc.ai_document_chunks` 新增生成列 `tsv tsvector` 与 GIN 全文索引；在 DAO 层实现中英文混合分词（含 CJK 二元切片、通配符 `LIKE/ILIKE` 安全转义）与 Reciprocal Rank Fusion（`FuseHybridMatches` RRF），在保留既有 `SearchChunksContext` 余弦查询契约不变的前提下融合语义召回与关键词精确召回。
+  - 新增混合检索服务 `KnowledgeService.SearchWithOptions` 与结构化引用（`KBCitation` / `Snippet` / `MatchedTerms`）：保持 `knowledge_search` 工具 `ToolDefinition` 与 `ToolSpecSHA256` 哈希字节不变，向模型输出平铺结构化 `citations`、`effective_mode` 与高亮摘录；当全局 Embedding 未配置或提供商不支持（如 Anthropic）时自动无缝降级为关键词检索并上报 `degraded` 原因；修复并统一 `POST /api/v1/ai/kb/search` 返回 `{ list, mode, effective_mode, degraded, degraded_reason, terms, citations }` 契约。
+  - 升级前端知识库检索与 Agent 运行抽屉：知识库「检索测试」新增检索模式切换（混合召回 RRF / 向量语义 / 关键词）、自动降级提示条、提取词标签、引用标识与高亮摘要/完整分块切换；`RunDrawer` 新增 `AgentCitationsPanel`（「知识库引用溯源」），自动汇聚 `knowledge_search` / `kb_get_document` / `kb_save_document` 结果与输出 `[Doc#...]` 引用关联、展示相关性与关键词高亮片段。
+- **Agent Kernel v2（HITL 人工审批门控、工具容错自愈与调用观测）**：
+  - 新增人工审批（Human-in-the-Loop）闭环（迁移 `000089_agent_kernel_hitl`）：新增 `agent_tool_approvals` 表与 `waiting_approval` 状态，写操作工具强制声明 `requires_approval: true`；触发时 Worker 自动释放租约挂起，`paused_ms` 精确扣除审批等待时间以免误杀执行超时，支持批准继续（携带工具幂等键 `ToolExecutionMeta`）或拒绝并将拒因回传模型继续收敛。
+  - 新增需审批写工具示例 `kb_save_document`（按租户身份入库知识库文档），并新增 `GET /agent-kernel/approvals`、`POST /agent-kernel/runs/:id/approve` 与 `/reject` 接口。
+  - 新增工具容错自愈（`RecoverableToolError`）：入参格式错、文档未找到、除零/语法错或审批拒绝不再直接终止整个 Run，而是以结构化 JSON 观测回传模型触发下一轮参数自修正。
+  - 升级前端 `/ai/agents` 与 `RunDrawer`：新增运行状态筛选、待审批参数预览与批准/拒绝交互、以及「工具调用明细」折叠面板（展示每次调用的入参、返回观测、耗时与重试次数）。
+- **Agent Kernel v1（内置只读工具包、多轮会话与增量流式输出）**：
+  - 扩展内置只读工具包：在保留既有 `knowledge_search` 契约哈希不变的前提下，新增租户隔离只读工具 `kb_list_documents`、`kb_get_document`、`ai_usage_summary`、`current_time` 与安全确定性表达式计算器 `calculate`。
+  - 新增多轮会话上下文（迁移 `000088_agent_kernel_sessions`）：新增 `ai_svc.agent_sessions` 表及 `agent_runs.session_id` / `parent_run_id`，支持同会话单活跃 Run 互斥、有界历史窗口裁剪（20 轮 / 128 KiB）、幂等键重放防冲突，以及 `/agent-kernel/sessions` 与 `/agent-kernel/sessions/:id` 接口。
+  - 新增增量 Token 流式输出：为 OpenAI 兼容与 Anthropic Provider 补齐 `StreamTools` 流式结构化工具调用，经 `ModelPort.CompleteStream` + 进程内非阻塞 `RunStreamHub` 向 `/agent-kernel/runs/:id/events` 实时推送无游标 `model.delta` 帧（不增加 PostgreSQL 逐 token 写入），并在前端 `RunDrawer` 中支持实时流式预览、会话轮次切换与多轮追问。
+
 ### 架构与工程
 
 - **独立迁移器 `migrator`**：将 goose 数据库迁移与演练执行从 `monitor` 拆分为独立的 `microservices/services/migrator` 服务与镜像（SQL 迁移真源仍保留在 `monitor/migrations/`），发布镜像增至 18 个。
-- **底座收敛与高可用**：抽离共享 `shared/pkg/bootstrap` 与 `shared/pkg/middleware` 统一服务启动与网关 ForwardAuth 鉴权；`system-service` 启用双副本高可用与 `start-first` 零停机滚动更新。
-- **单仓文档与演示收口**：将 VitePress 中英文文档站（`website/`）、GitHub Pages 静态 Demo 演示模式与双语 README 收归单一微服务主仓维护，退役旧单体与旧脚手架下游仓。
+- **底座收敛与高可用**：抽离共享 `shared/pkg/bootstrap` 与 `shared/pkg/middleware` 统一服务启动与网关 ForwardAuth 鉴权（全受保护业务路由含 `bpm` 统一接入 `auth-chain`）；`system-service` 启用双副本高可用与 `start-first` 零停机滚动更新。
+- **AI 服务收拢（Hermes 软下线）**：抽离通用模型、用量与配额治理并对齐 `ai/cmd/main.go` 装配入口；关闭 `/ai/hermes/*` 接口与前端 `/hermes/*` 菜单入口，新增迁移 `000087_decommission_hermes_menus_permissions` 清理菜单权限并保留既有表数据。
+- **单仓文档与演示收口**：将 VitePress 中英文文档站（`website/`）、GitHub Pages 静态 Demo 演示模式与双语 README 收归单一微服务主仓维护，退役旧单体与旧脚手架下游仓；重制品牌海报风格双语 README 与曜石极光分享图，并同步更新文档站首页多视图截图切换、架构边界与模块说明。
 
-### 修复
+### 修复与工程安全
 
 - **资源趋势图**：修复单采样点渲染异常，并保持加载态容器尺寸测量稳定。
+- **AI 会话与审计翻页优化**：AI 对话切换会话及组件销毁时丢弃迟到的历史、分页与流式响应，避免旧轮次串入；审计日志桌面端按筛选条件复用选项，移动端仅请求列表与总数。
+- **发版镜像矩阵与测试确定性**：移除 `.github/workflows/release.yml` 遗留的 `SKIP = {"migrate"}`，确保每个正式版完整构建并推送 18 个唯一镜像；为 `agentcore.Worker` 注入可测时钟 `Now`（默认复用 `repository.now`），修复跨日运行时的误报超时。
+- **前端依赖安全清零**：将文档站（`website`）纳入 `security-scan.yml` 的 `npm audit` 矩阵；升级 `microservices/web` 的 `minimatch` 至 `11.0.10` 并覆盖 `@capacitor/cli` 传递依赖 `tar` 至 `^8.1.4`，前后端依赖高危漏洞清零。
+- **公开升级与成熟度口径**：保留全部既有公开 SQL 原路径与字节，新增迁移按 `release-map.json` 顺延追加（forward-only 且 `Down` 明确拒绝）；支付中心当前仅包含 `mock` 渠道，微信/支付宝渠道及未收尾域改进按 `1.1.0` 规划。
 
 ## [0.9.0]
 

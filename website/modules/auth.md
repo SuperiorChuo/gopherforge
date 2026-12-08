@@ -14,7 +14,7 @@
 
 ## ForwardAuth：鉴权只做一次
 
-受保护路由在 Traefik 层挂 ForwardAuth 中间件，由 auth 服务统一验签后把身份注入请求头：
+受保护路由在 Traefik 层挂 `auth-chain`（`auth-sanitize` 先剥离外部伪造身份头，再经 `auth-verify` ForwardAuth 由 auth 服务统一验签）把身份注入请求头：
 
 | 头 | 含义 |
 |----|------|
@@ -23,7 +23,7 @@
 | `X-Auth-Tenant-ID` | 当前租户 |
 | `X-Auth-Platform-Admin` | 平台管理员标记 |
 
-业务服务**只信任这些头**，不各自解析 JWT——鉴权逻辑集中一处，新服务零成本接入。
+各微服务通过共享 `shared/pkg/middleware` 信任网关注入的这些头（内网直连场景才走 Bearer JWT / Cookie 会话兜底）——鉴权逻辑集中一处，新服务零成本接入。可选控制台 Cookie 会话（`console_sessions`）使用 `HttpOnly` + `SameSite=Lax`。
 
 ## 密码与安全策略
 
@@ -31,7 +31,7 @@ bcrypt 存储、历史密码复用限制、最长有效期强制改密（`must_c
 
 ## OAuth2 授权服务端 + OIDC
 
-不只是「用 GitHub 登录」的客户端——脚手架本身就是一个 **OAuth2 授权服务器**，第三方应用可以「用本平台账号登录」：
+不只是「用 GitHub 登录」的客户端——GopherForge 本身就是一个 **OAuth2 授权服务器**，第三方应用可以「用本平台账号登录」：
 
 - **授权模式**：`authorization_code`（+ PKCE，公开客户端强制）与 `client_credentials`（服务间调用）。
 - **协议端点**：`/oauth2/authorize`（授权同意页）、`/oauth2/token`、`/oauth2/introspect`、`/oauth2/revoke`、`/oauth2/userinfo`。

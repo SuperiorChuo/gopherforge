@@ -2,13 +2,13 @@
 
 ## 版本策略
 
-- 遵循 [SemVer](https://semver.org/lang/zh-CN/)；**0.x 期间** API、数据库表结构与生成代码格式都可能变化，破坏性变更会在 [更新日志](/changelog) 与本页明示。
+- 遵循 [SemVer](https://semver.org/lang/zh-CN/)；自 **1.0.0** 起核心平台与公开稳定 API 保持向后兼容，破坏性变更与 `Experimental` 业务域调整会在 [更新日志](/changelog) 与本页明示。
 - 数据库迁移用 goose，**只前进不自动回退**——升级前备份是硬要求，回滚代码前先确认新迁移与旧代码兼容。
 - 每个正式版都有 GitHub Release（notes 与更新日志同源）和 ghcr.io 版本化镜像。
 
 ## 通用升级步骤
 
-升级时，源码和镜像使用同一版本标签。本例使用 [v0.9.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
+升级时，源码和镜像使用同一版本标签。本例使用 [v1.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0)。
 
 **使用镜像升级（v0.2.0 起）**
 
@@ -16,7 +16,7 @@
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0
+export IMAGE_TAG=v1.0.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -26,6 +26,17 @@ docker compose --profile compose-fallback ps
 
 从源码构建时，先检出目标版本标签，再运行 `make compose-up`。
 
+## 从 0.9.0 升级到 1.0.0
+
+- **Agent Kernel v1/v2/v3（多轮会话、HITL 审批与混合检索 RRF）**：新增三份前向迁移（`agent_kernel_sessions`、`agent_kernel_hitl`、`agent_kernel_hybrid_rag`），引入会话历史表、人工审批门控与 `ai_document_chunks.tsv` 全文 GIN 索引；确认 PostgreSQL 已启用 `pgvector` 并先在隔离副本演练。
+
+- **独立迁移器 `migrator`**：数据库迁移与演练从 `monitor` 拆为独立服务 `microservices/services/migrator`，正式镜像矩阵由 17 个增至 **18 个**（新增独立 `migrate` 镜像；SQL 迁移真源仍保留在 `monitor/migrations/`）。
+- **底座与网关 `ForwardAuth` 收敛**：`shared/pkg/bootstrap` 与 `shared/pkg/middleware` 收敛各服务 HTTP 引导与双模鉴权；全部受保护业务路由（含 `bpm`）在网关统一挂 `auth-chain`（`auth-sanitize` + `auth-verify`）。
+- **`system-service` 双副本高可用**：Swarm 栈 `docker-stack.yml` 中 `system-service` 启用 2 副本与 `start-first` 零停机滚动更新（配合去重后的菜单种子保护）。
+- **Hermes 控制面软下线**：移除 `ai-service` 的 `/ai/hermes/*` 路由与前端 `/hermes/*` 菜单入口，新增单向迁移 `decommission_hermes_menus_permissions` 清理相关菜单与 `ai:hermes:*` 权限并保留 `hermes_*` 历史业务表数据；AI 治理聚焦通用模型、用量与配额。
+- **单仓文档与演示收口**：文档站 `website/`、静态 Demo 与双语 README 并入单一微服务主仓维护，退役旧单体与旧脚手架下游仓。
+- **支付边界不变**：`pay-service` 在 `1.0.0` 仍仅提供隔离测试/演示用 `mock` 渠道，生产保持 `PAY_DEMO_MODE` 关闭；真实支付渠道按 `1.1.0` 规划。
+
 ## 从 0.8.0 升级到 0.9.0
 
 - **历史冻结**：monitor 已发布的 84 份 SQL，最高编号为 `000113`，保持原路径、原字节；其他已发布 SQL 同样不得覆盖。编号有历史间隔，84 是文件数量，不是最高迁移编号。
@@ -33,7 +44,7 @@ docker compose --profile compose-fallback ps
 - **禁止数据库 down/reset**：三份新增迁移的 `Down` 会明确报错。升级前备份数据库、上传、配置和密钥，在隔离副本演练 0.8.0 带数据升级及恢复；失败时恢复升级前备份和匹配的应用版本，不能只切旧镜像继续使用新 schema。
 - **验收网关与会话链路**：核对网关菜单/权限、策略发布、服务目标与告警历史、通知失败重试、事件回放，以及公开 cookie、WS ticket 和请求刷新行为；健康检查不替代这些验收。
 
-## 0.7.0 → 0.8.0 候选注意事项
+## 0.7.0 → 0.8.0 注意事项
 
 - 发行范围扩展为完整业务产品，主应用 16 个 API 服务＋AI worker；资源、路由、权限与外部供应商配置需重新核对。
 - 保留全部公开历史 SQL 原路径和字节，追加 32 份 forward-only 迁移；不要用源码迁移目录覆盖既有历史。

@@ -1,17 +1,25 @@
 ---
 aside: false
-description: Overview of GopherForge's 16 API services, AI worker, gateway and complete business product.
+description: Overview of GopherForge's 16 API services, standalone migrator, shared bootstrap/auth middleware, gateway ForwardAuth and pluggable domains.
 ---
 
 <script setup lang="ts">
-import { withBase } from 'vitepress'
+import { computed } from 'vue'
+import { useData, withBase } from 'vitepress'
 
-const architectureDemoUrl = withBase('/architecture/gopherforge-system-architecture.html')
+const { isDark } = useData()
+const baseArchitectureUrl = withBase('/architecture/gopherforge-system-architecture.html')
+const architectureDemoUrl = computed(
+  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&embed=1`,
+)
+const architectureFullUrl = computed(
+  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}`,
+)
 </script>
 
 # Architecture
 
-GopherForge has 16 domain API services, an AI worker embedded in ai-service, shared packages, a React SPA and a Traefik gateway. The Hermes client and FreeSWITCH media stack run separately; external providers require user configuration.
+GopherForge splits its backend into 16 domain API services with an AI worker embedded in `ai-service`, a standalone `migrator` runner for database migrations and rehearsals, `shared` packages (including unified `bootstrap` and `middleware`), a React 19 SPA and a Traefik gateway. The FreeSWITCH media stack (`freeswitch-cc/`) runs separately; Hermes control-plane endpoints in `ai-service` are soft-decommissioned (`clients/hermes-manager` remains standalone daemon source), and external providers require user configuration.
 
 ## Interactive platform subset
 
@@ -27,7 +35,7 @@ This retained diagram shows the seven foundation services, not the added busines
     allowfullscreen
   />
   <div class="architecture-demo__actions">
-    <a :href="architectureDemoUrl" target="_blank" rel="noopener noreferrer">Open full screen</a>
+    <a :href="architectureFullUrl" target="_blank" rel="noopener noreferrer">Open full screen</a>
   </div>
 </div>
 
@@ -37,39 +45,41 @@ This retained diagram shows the seven foundation services, not the added busines
 |------|------|
 | **auth** | Login, JWT access/refresh issuing & revocation, captcha, TOTP, OAuth, gateway ForwardAuth verification |
 | **identity** | Users, roles, permissions, departments, positions, tenants & packages, data scopes, tenant isolation GORM plugin |
-| **system** | Menus, dictionaries, notices, hot-reloadable settings, online users, SMS, error codes, code generator |
-| **audit** | Login/operation/audit logs; consumes login events from NATS durably |
+| **system** | Menus, dictionaries, notices, hot-reloadable system & tenant settings, online users, WebSocket notifications, SMS, error codes, code generator, ACME HTTP-01 edge TLS |
+| **audit** | Login/operation/audit logs, security & risk events, outbound webhooks; consumes login events from NATS durably |
 | **file** | Upload/download with local / MinIO / any S3-compatible storage |
-| **monitor** | Server/PostgreSQL/Redis monitoring, cron jobs, health checks, Prometheus metrics; owns shared goose migrations and the gateway fallback route |
+| **monitor** | Server/PostgreSQL/Redis monitoring, Traefik gateway governance & alert replay, cron jobs, health checks, Prometheus metrics; holds the shared goose SQL source of truth and gateway fallback route |
+| **migrator** | Standalone database migration & rehearsal runner (`services/migrator`), executing versioned goose SQL from `monitor/migrations/` before services start |
 | **bpm** | Lightweight approval workflow engine — see [Workflow](/en/modules/bpm) |
-| **ai** | AI chat, knowledge, agents, seats and a separate worker |
+| **ai** | AI chat, pgvector KB RAG, AES-GCM multi-model hot-switching, Agent Kernel with embedded worker, usage & quota governance (Hermes control plane soft-decommissioned) |
 | **crm** | Customers, leads, assignment and follow-up |
 | **im** | Messaging, conversations, visitors and dictionaries |
-| **pay** | Payment configuration, orders and callbacks |
+| **pay** | Payment configuration, orders and callbacks (mock channel only) |
 | **mp** | Official-account content and messages |
 | **notify** | Channels, templates and delivery |
 | **ticket** | Tickets, events and participants |
 | **cc** | Agents, calls, billing, reporting and speech configuration |
-| **visibility** | Business visualization and dashboards |
-| **shared** | Shared packages within the same Go module, not a service |
+| **visibility** | SEO & GEO AI visibility analytics |
+| **shared** | Shared packages within the same Go module (`bootstrap`, `middleware`, `audittrail`, `tenant`, `metrics`, etc.), not a service |
 
 ## Request path
 
 ```
 Browser
   └─▶ Traefik gateway :8000
-        ├─ ForwardAuth ─▶ auth (verifies, injects X-Auth-* headers)
-        └─ routes by PathPrefix ─▶ services
-                                     └─ trust only gateway-injected
-                                        X-Auth-User-ID / X-Auth-Tenant-ID
+        ├─ auth-sanitize (always strips forged X-Auth-* headers at entrypoint)
+        ├─ auth-chain (auth-verify ForwardAuth ─▶ auth verifies & injects X-Auth-* headers)
+        └─ routes by PathPrefix ─▶ 16 API services
+                                     └─ trust gateway-injected X-Auth-* headers via
+                                        shared/pkg/middleware
 ```
 
-Security conventions: host ports bind loopback only, all external traffic goes through the gateway; services never parse JWTs themselves; internal service-to-service calls use a shared `X-Internal-Token`.
+Security conventions: host ports bind loopback only, all external traffic goes through the gateway; all protected services (including `bpm`) attach `auth-chain` (`auth-sanitize` + `auth-verify`) and share `shared/pkg/bootstrap` and `shared/pkg/middleware` (Bearer/Cookie fallback only on direct internal calls); internal service-to-service calls use a shared `X-Internal-Token`.
 
 ## Data layer
 
 - **PostgreSQL 18** (pgvector image), one shared database, tables prefixed per service.
-- **Single migration source of truth**: versioned goose SQL under `services/monitor/migrations/`, executed by the migrate container; experimental services (e.g. bpm) self-manage tables via GORM AutoMigrate.
+- **Single migration source of truth**: versioned goose SQL under `services/monitor/migrations/`, executed by the standalone `migrator` (`migrate` container); experimental services (e.g. bpm) self-manage tables via GORM AutoMigrate.
 - **Redis 8**: rate limiting, online users, token blacklist, permission cache.
 - **NATS JetStream**: decouples login events from auth to audit (durable consumption).
 
@@ -87,8 +97,8 @@ Per-service `go test` + `go vet`, frontend lint/build/audit, plus three distinct
 .architecture-demo {
   margin: 24px 0 40px;
   overflow: hidden;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
+  border: 1px solid var(--gf-glass-border);
+  border-radius: 16px;
   background: var(--vp-c-bg-soft);
 }
 
@@ -119,18 +129,18 @@ Per-service `go test` + `go vet`, frontend lint/build/audit, plus three distinct
   color: var(--vp-c-brand-2);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 639px) {
   .architecture-demo {
-    margin-right: -16px;
-    margin-left: -16px;
+    margin-right: -20px;
+    margin-left: -20px;
     border-right: 0;
     border-left: 0;
     border-radius: 0;
   }
 
   .architecture-demo__frame {
-    height: 580px;
-    min-height: 580px;
+    height: 540px;
+    min-height: 540px;
   }
 }
 </style>

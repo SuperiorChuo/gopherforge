@@ -19,28 +19,42 @@ const (
 	DefaultMaxSteps      = 8
 	DefaultTimeoutSecond = 120
 
-	maxModelToolCalls     = 8
-	maxToolArgumentsBytes = 16 * 1024
-	maxModelContentBytes  = 128 * 1024
-	maxCheckpointBytes    = 512 * 1024
-	maxToolResultBytes    = 64 * 1024
+	maxModelToolCalls      = 8
+	maxToolArgumentsBytes  = 16 * 1024
+	maxModelContentBytes   = 128 * 1024
+	maxCheckpointBytes     = 512 * 1024
+	maxToolResultBytes     = 64 * 1024
+	maxSessionHistoryTurns = 20
+	maxSessionHistoryBytes = 128 * 1024
+	maxSessionTitleRunes   = 80
+	maxSessionListedRuns   = 50
 )
 
 const (
 	DefinitionActive   = "active"
 	DefinitionDisabled = "disabled"
 
-	RunQueued     = "queued"
-	RunRunning    = "running"
-	RunCancelling = "cancelling"
-	RunSucceeded  = "succeeded"
-	RunFailed     = "failed"
-	RunCancelled  = "cancelled"
+	SessionActive   = "active"
+	SessionArchived = "archived"
 
-	StepRunning   = "running"
-	StepSucceeded = "succeeded"
-	StepFailed    = "failed"
-	StepCancelled = "cancelled"
+	RunQueued          = "queued"
+	RunRunning         = "running"
+	RunCancelling      = "cancelling"
+	RunWaitingApproval = "waiting_approval"
+	RunSucceeded       = "succeeded"
+	RunFailed          = "failed"
+	RunCancelled       = "cancelled"
+
+	StepRunning         = "running"
+	StepWaitingApproval = "waiting_approval"
+	StepSucceeded       = "succeeded"
+	StepFailed          = "failed"
+	StepCancelled       = "cancelled"
+
+	ApprovalPending   = "pending"
+	ApprovalApproved  = "approved"
+	ApprovalRejected  = "rejected"
+	ApprovalCancelled = "cancelled"
 
 	StepKindModel = "model"
 	StepKindTool  = "tool"
@@ -226,19 +240,37 @@ func NewCheckpoint(input string) Checkpoint {
 	return Checkpoint{Schema: CheckpointSchema, NextOrdinal: 1, Messages: []Message{{Role: "user", Content: input}}}
 }
 
+type AgentSession struct {
+	ID                uint64    `gorm:"primaryKey" json:"id"`
+	TenantID          uint      `gorm:"column:tenant_id;not null;index" json:"tenant_id"`
+	AgentDefinitionID uint64    `gorm:"column:agent_definition_id;not null;index" json:"agent_definition_id"`
+	CreatedBy         uint64    `gorm:"column:created_by;not null" json:"created_by"`
+	Title             string    `gorm:"column:title;size:200;not null" json:"title"`
+	Status            string    `gorm:"column:status;size:16;not null" json:"status"`
+	LastRunID         *uint64   `gorm:"column:last_run_id" json:"last_run_id,omitempty"`
+	TurnCount         int       `gorm:"column:turn_count;not null" json:"turn_count"`
+	CreatedAt         time.Time `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt         time.Time `gorm:"column:updated_at" json:"updated_at"`
+}
+
+func (AgentSession) TableName() string { return "agent_sessions" }
+
 type AgentRun struct {
 	ID                uint64     `gorm:"primaryKey" json:"id"`
 	TenantID          uint       `gorm:"column:tenant_id;not null;index" json:"tenant_id"`
 	AgentDefinitionID uint64     `gorm:"column:agent_definition_id;not null;index" json:"agent_definition_id"`
 	AgentVersionID    uint64     `gorm:"column:agent_version_id;not null;index" json:"agent_version_id"`
+	SessionID         *uint64    `gorm:"column:session_id;index" json:"session_id,omitempty"`
+	ParentRunID       *uint64    `gorm:"column:parent_run_id" json:"parent_run_id,omitempty"`
 	RequestedBy       uint64     `gorm:"column:requested_by;not null" json:"requested_by"`
 	IdempotencyKey    string     `gorm:"column:idempotency_key;size:128;not null" json:"idempotency_key"`
 	RequestSHA256     string     `gorm:"column:request_sha256;size:64;not null" json:"request_sha256"`
 	Input             string     `gorm:"column:input;type:text;not null" json:"input"`
-	Status            string     `gorm:"column:status;size:16;not null" json:"status"`
+	Status            string     `gorm:"column:status;size:24;not null" json:"status"`
 	Attempt           int        `gorm:"column:attempt;not null" json:"attempt"`
 	MaxSteps          int        `gorm:"column:max_steps;not null" json:"max_steps"`
 	TimeoutSeconds    int        `gorm:"column:timeout_seconds;not null" json:"timeout_seconds"`
+	PausedMS          int64      `gorm:"column:paused_ms;not null;default:0" json:"paused_ms,omitempty"`
 	Checkpoint        JSONValue  `gorm:"column:checkpoint;type:jsonb;not null" json:"checkpoint"`
 	Output            string     `gorm:"column:output;type:text;not null" json:"output"`
 	ErrorCode         string     `gorm:"column:error_code;size:64;not null" json:"error_code"`
@@ -347,7 +379,7 @@ type AgentStep struct {
 	RunID        uint64     `gorm:"column:run_id;not null;index" json:"run_id"`
 	Ordinal      int        `gorm:"column:ordinal;not null" json:"ordinal"`
 	Kind         string     `gorm:"column:kind;size:16;not null" json:"kind"`
-	Status       string     `gorm:"column:status;size:16;not null" json:"status"`
+	Status       string     `gorm:"column:status;size:24;not null" json:"status"`
 	Name         string     `gorm:"column:name;size:100;not null" json:"name"`
 	Request      JSONValue  `gorm:"column:request;type:jsonb;not null" json:"request"`
 	Response     JSONValue  `gorm:"column:response;type:jsonb;not null" json:"response"`
@@ -373,7 +405,7 @@ type AgentToolCall struct {
 	ToolName        string     `gorm:"column:tool_name;size:64;not null" json:"tool_name"`
 	Arguments       JSONValue  `gorm:"column:arguments;type:jsonb;not null" json:"arguments"`
 	ArgumentsSHA256 string     `gorm:"column:arguments_sha256;size:64;not null" json:"arguments_sha256"`
-	Status          string     `gorm:"column:status;size:16;not null" json:"status"`
+	Status          string     `gorm:"column:status;size:24;not null" json:"status"`
 	Result          JSONValue  `gorm:"column:result;type:jsonb;not null" json:"result"`
 	ErrorCode       string     `gorm:"column:error_code;size:64;not null" json:"error_code"`
 	ErrorMessage    string     `gorm:"column:error_message;size:500;not null" json:"error_message"`
@@ -438,16 +470,88 @@ type ModelPort interface {
 	Complete(ctx context.Context, request ModelRequest) (ModelResponse, error)
 }
 
+// StreamingModelPort is an optional extension of ModelPort that streams
+// incremental text deltas while producing the final ModelResponse.
+type StreamingModelPort interface {
+	ModelPort
+	CompleteStream(ctx context.Context, request ModelRequest, onDelta func(string)) (ModelResponse, error)
+}
+
+type AgentToolApproval struct {
+	ID             uint64     `gorm:"primaryKey" json:"id"`
+	TenantID       uint       `gorm:"column:tenant_id;not null;index" json:"tenant_id"`
+	RunID          uint64     `gorm:"column:run_id;not null;index" json:"run_id"`
+	StepID         uint64     `gorm:"column:step_id;not null" json:"step_id"`
+	ToolCallID     uint64     `gorm:"column:tool_call_id;not null" json:"tool_call_id"`
+	ToolName       string     `gorm:"column:tool_name;size:64;not null" json:"tool_name"`
+	Arguments      JSONValue  `gorm:"column:arguments;type:jsonb;not null" json:"arguments"`
+	Status         string     `gorm:"column:status;size:24;not null" json:"status"`
+	RequestedBy    uint64     `gorm:"column:requested_by;not null" json:"requested_by"`
+	DecidedBy      *uint64    `gorm:"column:decided_by" json:"decided_by,omitempty"`
+	DecisionReason string     `gorm:"column:decision_reason;size:500;not null" json:"decision_reason"`
+	DecidedAt      *time.Time `gorm:"column:decided_at" json:"decided_at,omitempty"`
+	CreatedAt      time.Time  `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at" json:"updated_at"`
+}
+
+func (AgentToolApproval) TableName() string { return "agent_tool_approvals" }
+
+type ApprovalListItem struct {
+	AgentToolApproval
+	AgentDefinitionID uint64 `json:"agent_definition_id"`
+	AgentName         string `json:"agent_name"`
+	RunStatus         string `json:"run_status"`
+	RunInput          string `json:"run_input"`
+}
+
 type ToolDefinition struct {
-	Schema      string    `json:"schema"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	ReadOnly    bool      `json:"read_only"`
-	TimeoutMS   int       `json:"timeout_ms"`
-	InputSchema JSONValue `json:"input_schema"`
+	Schema           string    `json:"schema"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	ReadOnly         bool      `json:"read_only"`
+	RequiresApproval bool      `json:"requires_approval,omitempty"`
+	TimeoutMS        int       `json:"timeout_ms"`
+	InputSchema      JSONValue `json:"input_schema"`
+}
+
+// ToolExecutionMeta provides execution-scoped identity to tool implementations
+// (for example, forwarding idempotency keys and human requester IDs on write tools).
+type ToolExecutionMeta struct {
+	RunID          uint64
+	ActorID        uint64
+	IdempotencyKey string
+}
+
+type toolExecMetaKey struct{}
+
+func WithToolExecutionMeta(ctx context.Context, meta ToolExecutionMeta) context.Context {
+	return context.WithValue(ctx, toolExecMetaKey{}, meta)
+}
+
+func ToolExecutionMetaFromContext(ctx context.Context) (ToolExecutionMeta, bool) {
+	if ctx == nil {
+		return ToolExecutionMeta{}, false
+	}
+	meta, ok := ctx.Value(toolExecMetaKey{}).(ToolExecutionMeta)
+	return meta, ok
 }
 
 type ToolExecutor func(ctx context.Context, arguments JSONValue) (JSONValue, error)
+
+type SessionRunItem struct {
+	ID           uint64     `json:"id"`
+	Status       string     `json:"status"`
+	Input        string     `json:"input"`
+	Output       string     `json:"output"`
+	ErrorMessage string     `json:"error_message,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+}
+
+type SessionDetails struct {
+	Session AgentSession     `json:"session"`
+	Runs    []SessionRunItem `json:"runs"`
+}
 
 type RunDetails struct {
 	Run        AgentRun        `json:"run"`
@@ -457,6 +561,9 @@ type RunDetails struct {
 	ToolCalls  []AgentToolCall `json:"tool_calls"`
 	Events     []RunEvent      `json:"events"`
 	// 事件按ID升序每批最多200条；after_id=EventsNextCursor读取下一批。
-	EventsHasMore    bool   `json:"events_has_more"`
-	EventsNextCursor uint64 `json:"events_next_cursor"`
+	EventsHasMore    bool                `json:"events_has_more"`
+	EventsNextCursor uint64              `json:"events_next_cursor"`
+	Session          *AgentSession       `json:"session,omitempty"`
+	SessionRuns      []SessionRunItem    `json:"session_runs,omitempty"`
+	Approvals        []AgentToolApproval `json:"approvals,omitempty"`
 }

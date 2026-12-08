@@ -14,11 +14,11 @@ audit 服务集中记录三类日志：**操作日志**（每个 API 请求）�
 
 **操作日志——HTTP 中间件异步落库。** 中间件拦截请求后缓存请求/响应体，先对 `password`、`token` 等敏感字段做脱敏，再写入进程内缓冲队列（容量 1000），由后台协程异步持久化（写库超时 2 秒）。**写库失败不影响业务请求**，仅记错误日志（可用 request_id 追踪）；`/api/v1/health`、`/api/v1/captcha` 等高频路径不记录。
 
-**登录日志——NATS JetStream 事件。** auth 服务在登录成功/失败时向 `auth.login.success` / `auth.login.failed` 主题发布事件（异步 best-effort，2 秒超时不阻塞登录）；audit 服务用持久化消费者（`AUTH_EVENTS` 流，事件保留 7 天，失败 Nak 重试最多 5 次）落库。这也是脚手架**必须带 NATS** 的原因。
+**登录日志——NATS JetStream 事件。** auth 服务在登录成功/失败时向 `auth.login.success` / `auth.login.failed` 主题发布事件（异步 best-effort，2 秒超时不阻塞登录）；audit 服务用持久化消费者（`AUTH_EVENTS` 流，事件保留 7 天，失败 Nak 重试最多 5 次）落库。这也是平台**必须带 NATS** 的原因。
 
 ## 核心权限表事务审计（默认开启）
 
-`users`、`roles`、`departments`、`menus` 四张核心权限表的**单行增删改**自动接入业务审计：脚手架通过 GORM 插件（`shared/pkg/audittrail`）在写事务内生成变更前后快照，**审计与业务变更同一事务提交——审计写入失败则业务一并回滚**（fail closed），不会出现"权限改了但没留痕"的窗口。
+`users`、`roles`、`departments`、`menus` 四张核心权限表的**单行增删改**自动接入业务审计：平台通过 GORM 插件（`shared/pkg/audittrail`）在写事务内生成变更前后快照，**审计与业务变更同一事务提交——审计写入失败则业务一并回滚**（fail closed），不会出现"权限改了但没留痕"的窗口。
 
 - **范围**：四张表本体的单行增删改；关联表与 Raw SQL 不在本批覆盖范围。
 - **脱敏**：密码、TOTP、恢复码等敏感字段在快照里**递归脱敏**，不落明文。

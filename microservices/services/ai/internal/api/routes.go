@@ -94,9 +94,14 @@ func SetupRoutesWithDeps(
 		protected.GET("/agent-kernel/agents/:id/versions", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentVersions)
 		protected.POST("/agent-kernel/agents/:id/versions", middleware.PermissionMiddleware("ai:agent:write"), handler.PublishAgentVersion)
 		protected.POST("/agent-kernel/agents/:id/runs", middleware.PermissionMiddleware("ai:agent:run"), handler.CreateAgentRun)
+		protected.GET("/agent-kernel/sessions", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentSessions)
+		protected.GET("/agent-kernel/sessions/:id", middleware.PermissionMiddleware("ai:agent:list"), handler.GetAgentSession)
+		protected.GET("/agent-kernel/approvals", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentApprovals)
 		protected.GET("/agent-kernel/runs", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentRuns)
 		protected.GET("/agent-kernel/runs/:id", middleware.PermissionMiddleware("ai:agent:list"), handler.GetAgentRun)
 		protected.POST("/agent-kernel/runs/:id/cancel", middleware.PermissionMiddleware("ai:agent:run"), handler.CancelAgentRun)
+		protected.POST("/agent-kernel/runs/:id/approve", middleware.PermissionMiddleware("ai:agent:run"), handler.ApproveAgentRun)
+		protected.POST("/agent-kernel/runs/:id/reject", middleware.PermissionMiddleware("ai:agent:run"), handler.RejectAgentRun)
 		// 事件流是长连接且按 run 状态周期轮询：限的是**新建连接**频率，
 		// 防疯狂重连/并发建连打爆事件表；正常开关抽屉远低于该阈值。
 		// 配置提成变量是为了让测试针对**同一份**阈值断言，而不是另写一遍字面量。

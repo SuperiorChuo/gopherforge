@@ -132,26 +132,41 @@ func (h *Handler) ListDocumentChunks(c *gin.Context) {
 type searchRequest struct {
 	Query string `json:"query" binding:"required"`
 	TopK  int    `json:"top_k"`
+	Mode  string `json:"mode"`
 }
 
-// SearchDocuments runs a cosine similarity search over embedded chunks.
+// SearchDocuments runs hybrid (pgvector + keyword RRF), vector, or keyword
+// search over the current tenant's knowledge-base chunks and returns matches
+// with structured citations. Hybrid queries degrade cleanly to keyword search
+// when embeddings are unconfigured or unavailable.
 func (h *Handler) SearchDocuments(c *gin.Context) {
-	if !h.requireConfigured(c) {
-		return
-	}
-
 	var req searchRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "query is required")
 		return
 	}
 
-	matches, err := h.knowledge.Search(c.Request.Context(), req.Query, req.TopK)
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "vector" && !h.requireConfigured(c) {
+		return
+	}
+
+	skipVector := false
+	if mode == "" || mode == "hybrid" {
+		skipVector = !h.status(c.Request.Context()).Configured
+	}
+
+	res, err := h.knowledge.SearchWithOptions(c.Request.Context(), aisvc.HybridSearchRequest{
+		Query:      req.Query,
+		TopK:       req.TopK,
+		Mode:       req.Mode,
+		SkipVector: skipVector,
+	})
 	if err != nil {
 		writeAIServiceError(c, "knowledge base search failed", err)
 		return
 	}
-	response.Success(c, matches)
+	response.Success(c, res)
 }
 
 // internalSearchRequest is the body for service-to-service KB search (IM bot RAG).
@@ -159,6 +174,7 @@ type internalSearchRequest struct {
 	Query    string `json:"query" binding:"required"`
 	TopK     int    `json:"top_k"`
 	TenantID uint   `json:"tenant_id"`
+	Mode     string `json:"mode"`
 }
 
 // InternalSearchDocuments is called by im-service over the docker network.
@@ -193,12 +209,24 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 		tenantID = 1
 	}
 	ctx := context.WithValue(c.Request.Context(), middleware.TenantIDContextKey, tenantID)
-	matches, err := h.knowledge.Search(ctx, req.Query, req.TopK)
+	res, err := h.knowledge.SearchWithOptions(ctx, aisvc.HybridSearchRequest{
+		Query: req.Query,
+		TopK:  req.TopK,
+		Mode:  req.Mode,
+	})
 	if err != nil {
 		writeAIServiceError(c, "knowledge base search failed", err)
 		return
 	}
-	response.Success(c, gin.H{"list": matches, "source": "vector"})
+	response.Success(c, gin.H{
+		"list":            res.Matches,
+		"source":          res.EffectiveMode,
+		"mode":            res.Mode,
+		"effective_mode":  res.EffectiveMode,
+		"degraded":        res.Degraded,
+		"degraded_reason": res.DegradedReason,
+		"citations":       res.Citations,
+	})
 }
 
 // insightRequest is the POST /ai/logs/insight body.
@@ -296,6 +324,8 @@ func paginationFromQuery(c *gin.Context) pagination.PageRequest {
 // writeAIServiceError maps service errors onto the shared response envelope.
 func writeAIServiceError(c *gin.Context, operation string, err error) {
 	switch {
+	case errors.Is(err, aisvc.ErrInvalidSearchMode):
+		response.BadRequest(c, err.Error())
 	case errors.Is(err, aisvc.ErrConversationNotFound):
 		response.NotFoundWithCode(c, response.ErrorCodeAIConversationNotFound, aisvc.ErrConversationNotFound.Error())
 	case errors.Is(err, aisvc.ErrDocumentNotFound):

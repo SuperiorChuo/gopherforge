@@ -1,13 +1,13 @@
 # 生产部署（Linux + Docker Compose + HTTPS）
 
-完整产品包含 16 个 API 服务、AI worker 和前端，媒体与客户端另行部署。建议至少 8C16G 起步，具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
+完整产品包含 16 个 API 服务、独立迁移器 `migrator`、内嵌 AI worker 和前端，媒体与客户端另行部署。建议至少 8C16G 起步，具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
 
-> 本指南使用 `v0.9.0` 标签部署。源码提交和镜像清单见 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
+> 本指南使用 `v1.0.0` 标签部署。源码提交和镜像清单见 [v1.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0)。
 
 ## 配置与安全
 
 ```bash
-git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v1.0.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge/microservices
 cp .env.example .env
 chmod 600 .env
@@ -18,7 +18,7 @@ chmod 600 .env
 - `APP_ENV=production`。
 - `JWT_SECRET`：至少 32 位、非占位随机密钥，例如 `openssl rand -base64 48`。
 - PostgreSQL、Redis、内部服务令牌、MinIO/Grafana（启用时）使用独立强密码，禁止示例值。
-- 保持 `SERVICES_BIND_IP=127.0.0.1`，业务端口不得直接暴露给公网。
+- 保持 `SERVICES_BIND_IP=127.0.0.1`，业务端口不得直接暴露给公网；或由 `system-service` 内置 ACME HTTP-01（`/.well-known/acme-challenge`）为 Traefik `:443` 热加载边缘证书。
 - `CORS_ALLOW_ORIGINS=https://admin.example.com` 替换为实际来源；带凭据时禁止 `*`。
 - 持久化上传和数据库；需要 S3/MinIO 时配置存储端点、桶和凭据。
 - AI、公众号、短信、语音供应商按需配置；未配置链路不视为可用。
@@ -43,12 +43,12 @@ docker compose --profile compose-fallback ps
 
 ```bash
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0
+export IMAGE_TAG=v1.0.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
-发布矩阵从 Compose 动态生成：完整主应用有 17 个唯一镜像（16 API + frontend）；worker 复用 AI 镜像，migrate 复用 monitor 镜像。媒体与客户端不在此矩阵。历史版本自 v0.3.0 起支持双架构；每次发行仍须核对实际 `linux/amd64`、`linux/arm64` 镜像与发布 SHA，不能仅凭文档判断。
+发布矩阵从 Compose 动态生成：完整主应用有 **18 个唯一镜像**（16 个 API 服务 + 独立 `migrate`（`services/migrator`）+ `frontend`；AI worker 内嵌于 `ai-service`；`v0.9.0` 时曾为 17 个，拆分独立 `migrator` 后增至 18 个）。媒体与客户端不在此矩阵。历史版本自 v0.3.0 起支持双架构；每次发行仍须核对实际 `linux/amd64`、`linux/arm64` 镜像与发布 SHA，不能仅凭文档判断。
 
 ## HTTPS 入口
 
@@ -80,7 +80,7 @@ server {
 }
 ```
 
-证书路径和域名需替换为实际配置。访问 `https://admin.example.com`；首次账号 `admin` / `admin123`，立即改密。Traefik dashboard、Prometheus 和 Grafana 只允许可信网络访问。
+证书路径和域名需替换为实际配置。访问 `https://admin.example.com`；首次账号 `admin` / `admin123`，立即改密。Traefik dashboard、Prometheus 和 Grafana 只允许可信网络访问；零停机滚动更新见 `microservices/docker-stack.yml`。
 
 ## 可选组件
 
@@ -94,13 +94,13 @@ docker compose --profile compose-fallback --profile monitoring up -d
 docker compose --profile compose-fallback --profile tracing up -d
 ```
 
-[媒体栈](../freeswitch-cc/README.md)和 [Hermes 客户端](../clients/hermes-manager/README.md)分别部署。网络可达、供应商配置和 SIP/RTP/WebRTC 验收不能由 HTTP 健康检查替代。
+[媒体栈](../freeswitch-cc/README.md)和 [Hermes 客户端](../clients/hermes-manager/README.md)分别部署（`ai-service` 中的 Hermes 控制面已在 `1.0.0` 软下线）。网络可达、供应商配置和 SIP/RTP/WebRTC 验收不能由 HTTP 健康检查替代。
 
 ## 升级、恢复与验收
 
 1. 固定目标版本及完整公开 commit SHA，核对镜像和构建来源。
 2. 备份数据库、上传、配置和密钥；在隔离副本演练升级与恢复。
-3. 0.8.0 → 0.9.0 保留全部公开历史 SQL 原路径、原字节：monitor 已发布的 **84 份 SQL、最高编号 `000113`** 冻结，仅追加 `000114_gateway_governance.sql`、`000115_gateway_alerting.sql` 和 `000116_gateway_alert_replay.sql`，分别承载网关治理、告警投递与事件回放。升级为 forward-only；新增迁移的 `Down` 会拒绝执行，禁止 `goose down/reset`。
+3. 0.9.0 → 1.0.0 保留全部既有公开 SQL（最高编号 `000116`）原路径、原字节不变，仅按 `release-map.json` 顺延追加 Hermes 软下线及 Agent Kernel v1/v2/v3 迁移（`decommission_hermes_menus_permissions`、`agent_kernel_sessions`、`agent_kernel_hitl`、`agent_kernel_hybrid_rag`）。升级为 forward-only；新增迁移的 `Down` 会拒绝执行，禁止 `goose down/reset`。
 4. 应用回退不等于数据库回退。不得仅切旧镜像继续使用不兼容新 schema；按演练方案恢复匹配的数据库和应用。
 5. 检查全部服务、API、worker、UI、监控抓取及所需外部集成；健康接口通过只是其中一项。
 

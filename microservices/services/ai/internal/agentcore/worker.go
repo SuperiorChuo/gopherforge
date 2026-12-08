@@ -18,13 +18,16 @@ type WorkerConfig struct {
 	ID            string
 	PollInterval  time.Duration
 	LeaseDuration time.Duration
+	StreamHub     *RunStreamHub
 	OnError       func(error)
+	Now           func() time.Time
 }
 
 type Worker struct {
 	repository *Repository
 	models     ModelPort
 	tools      *ToolRegistry
+	streamHub  *RunStreamHub
 	config     WorkerConfig
 }
 
@@ -39,7 +42,23 @@ func NewWorker(repository *Repository, models ModelPort, tools *ToolRegistry, co
 	if config.LeaseDuration <= 0 {
 		config.LeaseDuration = 30 * time.Second
 	}
-	return &Worker{repository: repository, models: models, tools: tools, config: config}
+	return &Worker{repository: repository, models: models, tools: tools, streamHub: config.StreamHub, config: config}
+}
+
+func (w *Worker) currentTime() time.Time {
+	if w.config.Now != nil {
+		return w.config.Now().UTC()
+	}
+	if w.repository != nil && w.repository.now != nil {
+		return w.repository.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (w *Worker) notifyStream(run AgentRun) {
+	if w.streamHub != nil {
+		w.streamHub.Notify(run.TenantID, run.ID)
+	}
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -74,6 +93,7 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	if run == nil {
 		return false, nil
 	}
+	w.notifyStream(*run)
 	return true, w.processRun(ctx, *run)
 }
 
@@ -90,15 +110,20 @@ func (w *Worker) failOwnedRun(parent context.Context, run AgentRun, code, messag
 		return ErrLeaseLost
 	}
 	if cancelRequested {
-		return w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+		w.notifyStream(run)
+		return err
 	}
 	failureErr := w.repository.FailOwnedRun(parent, run, w.config.ID, code, message, step)
 	if !errors.Is(failureErr, ErrLeaseLost) {
+		w.notifyStream(run)
 		return failureErr
 	}
 	owned, cancelRequested, checkErr := w.repository.RenewLease(parent, run, w.config.ID, w.config.LeaseDuration)
 	if checkErr == nil && owned && cancelRequested {
-		return w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+		w.notifyStream(run)
+		return err
 	}
 	return failureErr
 }
@@ -115,7 +140,9 @@ func (w *Worker) completeOwnedRun(parent context.Context, run AgentRun, monitor 
 		return ErrLeaseLost
 	case monitor.cancelRequested.Load():
 		// 取消请求与最终完成并发：取消胜出，不把 run 标成 succeeded。
-		return w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+		w.notifyStream(run)
+		return err
 	}
 	if err := w.repository.CompleteRun(parent, run, w.config.ID, output); err != nil {
 		if errors.Is(err, ErrRunTimeout) {
@@ -125,11 +152,14 @@ func (w *Worker) completeOwnedRun(parent context.Context, run AgentRun, monitor 
 			// DB 层兜底：CompleteRun 被并发取消抢先拒绝时，确认取消请求
 			// 后收敛为 cancelled，不把 run 留在中间态。
 			if ok, cancelRequested, checkErr := w.repository.RenewLease(parent, run, w.config.ID, w.config.LeaseDuration); checkErr == nil && ok && cancelRequested {
-				return w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+				cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+				w.notifyStream(run)
+				return cancelErr
 			}
 		}
 		return err
 	}
+	w.notifyStream(run)
 	return nil
 }
 
@@ -240,7 +270,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	if err != nil {
 		return w.failOwnedRun(parent, run, "invalid_checkpoint", "run checkpoint is invalid", nil)
 	}
-	remaining := runTimeoutRemaining(run, time.Now().UTC())
+	remaining := runTimeoutRemaining(run, w.currentTime())
 	if remaining <= 0 {
 		return w.failOwnedRun(parent, run, "run_timeout", "run timeout exceeded", nil)
 	}
@@ -309,10 +339,85 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 				return fail("tool_start_failed", "tool call could not start", step)
 			}
 			result := persistedCall.Result.Clone()
+			recoveredCode, recoveredMsg := "", ""
 			if !cached {
-				result, err = w.tools.Execute(runCtx, call.Name, call.Arguments)
-				if err != nil {
-					return fail("tool_execution_failed", "tool execution failed", step)
+				if w.tools.RequiresApproval(call.Name) {
+					approval, appErr := w.repository.LookupToolApproval(runCtx, run.TenantID, persistedCall.ID)
+					if appErr != nil {
+						return fail("approval_lookup_failed", "approval lookup failed", step)
+					}
+					if approval == nil || approval.Status == ApprovalPending {
+						monitor.stop()
+						if monitorErr := monitor.error(); monitorErr != nil {
+							_ = w.repository.ReleaseLease(parent, run, w.config.ID)
+							return monitorErr
+						}
+						if monitor.lost.Load() {
+							return ErrLeaseLost
+						}
+						if monitor.cancelRequested.Load() {
+							cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+							w.notifyStream(run)
+							return cancelErr
+						}
+						if _, pauseErr := w.repository.PauseForApproval(parent, run, w.config.ID, *step, *persistedCall); pauseErr != nil {
+							if errors.Is(pauseErr, ErrCancelled) {
+								cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+								w.notifyStream(run)
+								return cancelErr
+							}
+							return fail("approval_pause_failed", "run could not pause for approval", step)
+						}
+						w.notifyStream(run)
+						return nil
+					}
+					if approval.Status == ApprovalRejected {
+						rejectedPayload, payloadErr := NewJSONValue(map[string]any{
+							"ok":         false,
+							"status":     ApprovalRejected,
+							"error_code": "approval_rejected",
+							"reason":     approval.DecisionReason,
+							"message":    "Tool call was rejected by human reviewer. Adapt your response or choose another approach without repeating the exact rejected request.",
+						})
+						if payloadErr != nil {
+							return fail("tool_result_encode_failed", "tool rejection could not be encoded", step)
+						}
+						result = rejectedPayload
+						recoveredCode = "approval_rejected"
+						recoveredMsg = approval.DecisionReason
+						if recoveredMsg == "" {
+							recoveredMsg = "tool call rejected by human reviewer"
+						}
+					} else if approval.Status != ApprovalApproved {
+						return fail("approval_invalid_state", "tool approval is not in actionable state", step)
+					}
+				}
+				if recoveredCode == "" {
+					execCtx := WithToolExecutionMeta(runCtx, ToolExecutionMeta{
+						RunID:          run.ID,
+						ActorID:        run.RequestedBy,
+						IdempotencyKey: idempotencyKey,
+					})
+					result, err = w.tools.Execute(execCtx, call.Name, call.Arguments)
+					if err != nil {
+						if recErr, ok := AsRecoverableToolError(err); ok && runCtx.Err() == nil {
+							obs, obsErr := NewJSONValue(map[string]any{
+								"ok":          false,
+								"recoverable": true,
+								"error_code":  truncate(recErr.Code, 64),
+								"error":       truncate(recErr.Message, 500),
+								"hint":        "Inspect the error and retry with corrected parameters or pick an alternative.",
+							})
+							if obsErr != nil || len(obs) > maxToolResultBytes {
+								return fail("tool_execution_failed", "tool execution failed", step)
+							}
+							result = obs
+							recoveredCode = recErr.Code
+							recoveredMsg = recErr.Message
+						} else {
+							return fail("tool_execution_failed", "tool execution failed", step)
+						}
+					}
 				}
 			}
 			checkpoint.Messages = append(checkpoint.Messages, Message{
@@ -328,9 +433,14 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			if err := validateCheckpointSize(checkpoint); err != nil {
 				return fail("checkpoint_too_large", "run checkpoint exceeds limit", step)
 			}
-			if err := w.repository.CompleteToolStep(runCtx, run, w.config.ID, *step, *persistedCall, result, checkpoint, cached); err != nil {
+			if recoveredCode != "" {
+				if err := w.repository.RecoverToolStep(runCtx, run, w.config.ID, *step, *persistedCall, result, recoveredCode, recoveredMsg, checkpoint); err != nil {
+					return fail("tool_commit_failed", "tool result could not be committed", step)
+				}
+			} else if err := w.repository.CompleteToolStep(runCtx, run, w.config.ID, *step, *persistedCall, result, checkpoint, cached); err != nil {
 				return fail("tool_commit_failed", "tool result could not be committed", step)
 			}
+			w.notifyStream(run)
 			continue
 		}
 
@@ -340,10 +450,18 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 		if startErr != nil {
 			return fail("step_start_failed", "model step could not start", nil)
 		}
+		w.notifyStream(run)
+		var onDelta func(string)
+		if w.streamHub != nil {
+			stepOrdinal := step.Ordinal
+			onDelta = func(delta string) {
+				w.streamHub.PublishDelta(run.TenantID, run.ID, stepOrdinal, delta)
+			}
+		}
 		response, completeErr := completeModelSafely(w.models, runCtx, ModelRequest{
 			ModelID: version.ModelID, ActorID: run.RequestedBy, RunID: run.ID,
 			Messages: cloneMessages(checkpoint.Messages), Tools: cloneToolDefinitions(toolDefinitions),
-		})
+		}, onDelta)
 		if completeErr != nil {
 			return fail("model_call_failed", "model call failed: "+completeErr.Error(), step)
 		}
@@ -366,13 +484,14 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 		if err := w.repository.CompleteModelStep(runCtx, run, w.config.ID, *step, response, checkpoint); err != nil {
 			return fail("model_commit_failed", "model response could not be committed", step)
 		}
+		w.notifyStream(run)
 		if len(response.ToolCalls) == 0 {
 			return w.completeOwnedRun(parent, run, monitor, response.Content)
 		}
 	}
 }
 
-func completeModelSafely(models ModelPort, ctx context.Context, request ModelRequest) (response ModelResponse, err error) {
+func completeModelSafely(models ModelPort, ctx context.Context, request ModelRequest, onDelta func(string)) (response ModelResponse, err error) {
 	defer func() {
 		if recover() != nil {
 			response = ModelResponse{}
@@ -381,6 +500,9 @@ func completeModelSafely(models ModelPort, ctx context.Context, request ModelReq
 	}()
 	if models == nil {
 		return ModelResponse{}, fmt.Errorf("model adapter is not configured")
+	}
+	if streaming, ok := models.(StreamingModelPort); ok && onDelta != nil {
+		return streaming.CompleteStream(ctx, request, onDelta)
 	}
 	return models.Complete(ctx, request)
 }
@@ -397,7 +519,7 @@ func checkpointFinalOutput(checkpoint Checkpoint) (string, bool) {
 }
 
 func runTimeoutRemaining(run AgentRun, now time.Time) time.Duration {
-	timeout := time.Duration(run.TimeoutSeconds) * time.Second
+	timeout := effectiveRunTimeout(run)
 	start := now
 	if run.StartedAt != nil && !run.StartedAt.IsZero() {
 		start = run.StartedAt.UTC()

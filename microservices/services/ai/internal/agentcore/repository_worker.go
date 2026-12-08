@@ -594,9 +594,8 @@ func (r *Repository) finishOwnedRun(ctx context.Context, run AgentRun, owner, st
 				}
 			}
 		}
-		if status == RunSucceeded && run.StartedAt != nil && run.TimeoutSeconds > 0 && !now.Before(run.StartedAt.UTC().Add(time.Duration(run.TimeoutSeconds)*time.Second)) {
-			// 终态成功也必须受持久化总超时约束；仅依赖 runCtx 会让
-			// 忽略 context 的 Provider 在 deadline 后仍把 Run 标成成功。
+		if status == RunSucceeded && run.StartedAt != nil && run.TimeoutSeconds > 0 && !now.Before(run.StartedAt.UTC().Add(effectiveRunTimeout(run))) {
+			// 终态成功也必须受持久化总超时约束；等待人工审批的暂停耗时不计入执行超时预算。
 			return ErrRunTimeout
 		}
 		result := tx.Model(&AgentRun{}).

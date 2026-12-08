@@ -5,6 +5,7 @@ monitor 服务 + platform/deploy 配置，提供从健康检查到告警闭环�
 ## 控制台内置监控页
 
 - **服务器监控**：CPU/内存/磁盘/负载实时图表 + **微服务健康总览**（并发探测各服务 `/ready`，不健康的排最前，10 秒自刷）
+- **网关管理（`/monitor/gateway`）**：Traefik 路由与服务健康总览、QPS/5xx/P99 流量趋势、路由诊断、按路由动态策略与网关告警回放（见下）
 - **数据库监控**：PostgreSQL 连接、慢查询、表体积
 - **Redis 监控**：内存、命中率、键空间
 - **定时任务**：cron 任务注册表与执行状态 + **服务任务心跳**（见下）
@@ -28,7 +29,15 @@ Prometheus 抓取各服务 metrics（`shared/pkg/metrics` 零依赖指标包：H
 
 1. **Prometheus 告警规则**（`platform/deploy/prometheus/rules/`）：服务 down、磁盘不足、内存过高、5xx 陡增——滚动更新场景用 `for` 持续窗口吸收抖动。
 2. **Alertmanager**：分组、去抖、恢复通知、宕机时抑制衍生的错误率告警；内部 token 启动时从环境注入模板，不进 git。
-3. **投递到站内信**：Alertmanager webhook 打到 notify 接收端（`/internal/alerts`），按 fingerprint 去重后落站内信——值班人在控制台铃铛里直接看到。脚手架未启 notify 时投递失败仅记日志，不影响其余组件。
+3. **投递到站内信**：Alertmanager webhook 打到 notify 接收端（`/internal/alerts`），按 fingerprint 去重后落站内信——值班人在控制台铃铛里直接看到。未启用 notify 时投递失败仅记日志，不影响其余组件。
+
+## 网关治理与网关告警（`/monitor/gateway`）
+
+面向平台管理员（同时校验平台管理员身份与 `system:gateway:*` / `system:alert:*` 权限），为 Traefik 网关提供运行态可观测与按路由策略治理：
+
+- **路由总览与诊断**：汇总 Traefik 运行时路由规则、中间件链、后端状态与近 5 分钟 Prometheus QPS / 5xx / P99 指标；支持对 `Host` / `Path` / `PathPrefix` / `Method` 组合执行静态路由命中诊断与歧义识别。
+- **动态策略发布与回滚**：可对非受保护业务路由下发每 IP 限流、IPv4/IPv6 黑白名单与维护模式（503），原子写入 Traefik file provider 策略子目录并校验运行时加载确认；每次变更落 `gateway_revisions` 不可变版本快照，支持按版本回滚（基于版本号防并发覆盖 409）。
+- **网关告警与回放**：支持 `gateway.service.unavailable`、`gateway.service.error_percent`、`gateway.service.p99_ms`、`gateway.policy.failed` 四类网关指标（带最小样本门槛与 `no_data` 状态，不误发虚假恢复）；事件保留目标与渠道快照，支持失败退避重试与详情现场回放（触发前后 30 分钟时间线、历史阈值与同次恢复对比）。
 
 ## 内置告警规则引擎（monitor 服务自带，SMTP 邮件通知）
 

@@ -11,6 +11,7 @@ export const runStatusMeta: Record<AgentRunStatus, { label: string; tone: Status
   queued: { label: '排队中', tone: 'warning' },
   running: { label: '运行中', tone: 'info' },
   cancelling: { label: '取消中', tone: 'warning' },
+  waiting_approval: { label: '待审批', tone: 'warning' },
   succeeded: { label: '已成功', tone: 'success' },
   failed: { label: '已失败', tone: 'danger' },
   cancelled: { label: '已取消', tone: 'muted' },
@@ -18,6 +19,7 @@ export const runStatusMeta: Record<AgentRunStatus, { label: string; tone: Status
 
 export const stepStatusMeta: Record<AgentStepStatus, { label: string; tone: StatusTone }> = {
   running: { label: '进行中', tone: 'info' },
+  waiting_approval: { label: '待审批', tone: 'warning' },
   succeeded: { label: '成功', tone: 'success' },
   failed: { label: '失败', tone: 'danger' },
   cancelled: { label: '已取消', tone: 'muted' },
@@ -27,7 +29,7 @@ export function runStatusTone(status: string): StatusTone {
   return runStatusMeta[status as AgentRunStatus]?.tone ?? 'muted'
 }
 
-/** 排队/运行中才允许取消，与后端 CancelRun 的状态校验一致。 */
+/** 排队/运行中/等待审批均允许取消，与后端 CancelRun 的状态校验一致。 */
 export function canCancelRun(status: string): boolean {
-  return status === 'queued' || status === 'running'
+  return status === 'queued' || status === 'running' || status === 'waiting_approval'
 }

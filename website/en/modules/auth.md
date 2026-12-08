@@ -14,7 +14,7 @@ The **auth service** owns the whole chain from login to gateway verification.
 
 ## ForwardAuth: authenticate once
 
-Protected routes attach Traefik's ForwardAuth middleware. The auth service verifies and injects identity headers — `X-Auth-User-ID`, `X-Auth-Username`, `X-Auth-Tenant-ID`, `X-Auth-Platform-Admin` — and downstream services **trust only these headers**, so new services get auth for free.
+Protected routes attach Traefik's `auth-chain` (`auth-sanitize` strips forged headers first, then `auth-verify` ForwardAuth). The auth service verifies and injects identity headers — `X-Auth-User-ID`, `X-Auth-Username`, `X-Auth-Tenant-ID`, `X-Auth-Platform-Admin` — which downstream services read via `shared/pkg/middleware` (Bearer JWT / Cookie fallback only on direct internal calls), so new services get auth for free. Optional console cookie sessions (`console_sessions`) use `HttpOnly` + `SameSite=Lax`.
 
 ## Password policy
 
@@ -22,7 +22,7 @@ bcrypt storage, password-history reuse limits and max-age forced rotation, all h
 
 ## OAuth2 authorization server + OIDC
 
-Beyond being an OAuth *client* ("login with GitHub"), the scaffold is a full **OAuth2 authorization server** — third-party apps can "login with your platform account":
+Beyond being an OAuth *client* ("login with GitHub"), GopherForge is a full **OAuth2 authorization server** — third-party apps can "login with your platform account":
 
 - **Grant types**: `authorization_code` (+ PKCE, enforced for public clients) and `client_credentials` (service-to-service).
 - **Protocol endpoints**: `/oauth2/authorize` (consent page), `/oauth2/token`, `/oauth2/introspect`, `/oauth2/revoke`, `/oauth2/userinfo`.

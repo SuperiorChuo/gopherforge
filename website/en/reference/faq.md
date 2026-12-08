@@ -4,6 +4,8 @@ description: Common questions about GopherForge startup, ports, Apple Silicon, m
 
 # FAQ
 
+## Startup & Runtime
+
 ### Where is my database container after `make compose-up`?
 
 The stack is split in two: stateful services (PostgreSQL/Redis/NATS/MinIO) live in a separate infra stack under the fixed project name `go-admin-kit-infra`. `docker compose down` only stops the app stack — data is never touched. Inspect or reset the data stack explicitly:
@@ -25,11 +27,13 @@ Local builds fully support arm64 — set `DOCKER_SOCK=/var/run/docker.sock.raw` 
 
 ### The migrate container exited — is that normal?
 
-Yes. It's a one-shot job: wait for PG (up to 30 retries) → run goose migrations → exit 0. Services wait for it via `service_completed_successfully`. A non-zero exit is the actual failure signal.
+Yes. It's a one-shot job using the standalone `migrator` image (`services/migrator`): wait for PG (up to 30 retries) → run goose migrations from `monitor/migrations/` → exit 0. Services wait for it via `service_completed_successfully`. A non-zero exit is the actual failure signal.
 
 ### Is NATS optional?
 
 No — login audit logging depends on it (auth publishes login events; audit consumes them durably).
+
+## Production
 
 ### Production startup is rejected with a config error?
 
@@ -41,14 +45,18 @@ Download the offline IP database: `scripts/download-ip2region.sh`, then restart 
 
 ### CSRF protection?
 
-**Not implemented** — a documented boundary. The SPA sends `Authorization: Bearer` headers, which narrows the CSRF surface; if you switch tokens into cookies (especially `SameSite=None`), add CSRF tokens or Origin checks yourself.
-
-### BPM internal endpoints return 503?
-
-`BPM_INTERNAL_TOKEN` is unset or still a placeholder — fail-closed by design. Configure a strong random token on both sides.
+**No general CSRF-token layer** — a documented boundary. The SPA primarily uses `Authorization: Bearer` headers, and optional console cookie sessions (`console_sessions`) use `HttpOnly` + `SameSite=Lax`. Assess cookie-authenticated write operations for your deployment and add explicit CSRF tokens or Origin checks if needed.
 
 ### Where is `/metrics`?
 
 Reachable only inside the container network (the gateway does not route it). Enable the monitoring profile for Prometheus/Grafana; `METRICS_ENABLED=false` turns it off.
 
-More: [Deployment](/en/reference/deployment) · [Upgrading](/en/reference/upgrade) · [GitHub Issues](https://github.com/SuperiorChuo/gopherforge/issues)
+## Features & Testing
+
+### BPM internal endpoints return 503?
+
+`BPM_INTERNAL_TOKEN` is unset or still a placeholder — fail-closed by design. Configure a strong random token on both sides.
+
+### Looking for more?
+
+More: [Deployment](/en/reference/deployment) · [Upgrading](/en/reference/upgrade) · [Extending](/en/guide/extend) · [GitHub Issues](https://github.com/SuperiorChuo/gopherforge/issues)

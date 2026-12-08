@@ -60,7 +60,7 @@
 依赖 **Docker Desktop / Docker Engine 24+**。克隆仓库后一条命令拉起共享网络、有状态数据栈与应用栈（数据栈与应用栈分离，重建应用不会触碰数据库与缓存卷）：
 
 ```bash
-git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v1.0.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env
 cd .. && make compose-up
 ```
@@ -71,7 +71,7 @@ cd .. && make compose-up
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0
+export IMAGE_TAG=v1.0.0
 docker compose pull && docker compose up -d --no-build
 ```
 
@@ -223,7 +223,7 @@ gopherforge/
 | **搜索与 AI 可见度** | 品牌竞品管理、SEO 排名监测、GEO 大模型提及分析与批次对比 | `Experimental` |
 | **支付中心** | 订单/退款状态机、幂等建单、独立收银台与回调重推（**仅内置 mock 渠道，微信/支付宝适配器尚未实现**） | `Mock only` |
 
-> 本项目处于 `0.x` 阶段，`Experimental` 业务域的 API 与表结构仍可能调整；上线生产前请单独评估并按 [升级指南](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade) 完成隔离演练。
+> **v1.0.0 兼容边界**：核心平台底座与稳定 API 自 `1.0.0` 起遵循 SemVer 向后兼容约定；上表 `Experimental` 业务域及 `Mock only` 支付渠道仍可能随版本演进，上线生产前请单独评估并按 [升级指南](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade) 完成隔离演练。
 
 ---
 

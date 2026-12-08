@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Space, Tag, Input, Select, Form, Descriptions, Tooltip,
@@ -22,6 +22,7 @@ interface SearchParams {
   keyword?: string
   action?: string
   target_type?: string
+  target_id?: string
   page: number
   page_size: number
 }
@@ -38,14 +39,21 @@ function JsonBlock({ title, data }: { title: string; data?: Record<string, unkno
 
 export default function AuditLogPage() {
   const [params, setParams] = useUrlParams<SearchParams>({ page: 1, page_size: 10 })
-  const [facets, setFacets] = useState<AuditLogListResult['facets'] | null>(null)
+  const [facets, setFacets] = useState<AuditLogListResult['facets']>()
+  const facetsFor = useRef<string | null>(null)
+  const listRequest = useRef(0)
   const detailModal = useCrudModal<AuditLog>()
   const [searchForm] = Form.useForm()
   const { t } = useTranslation()
 
   const fetchList = useCallback(async (p: SearchParams) => {
-    const res = await getAuditLogList(p)
-    if (res.facets) setFacets(res.facets)
+    const request = ++listRequest.current
+    const key = JSON.stringify([p.action, p.target_type, p.target_id, p.keyword])
+    const res = await getAuditLogList({ ...p, metadata: facetsFor.current === key ? 'none' : 'facets' })
+    if (res.facets && request === listRequest.current) {
+      facetsFor.current = key
+      setFacets(res.facets)
+    }
     return {
       list: res.items ?? [],
       total: res.pagination?.total ?? 0,
@@ -166,7 +174,7 @@ export default function AuditLogPage() {
         <TableToolbar
           title="审计日志"
           total={total}
-          extra={<Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>}
+          extra={<Button icon={<ReloadOutlined />} onClick={() => { facetsFor.current = null; void reload() }}>{t('刷新')}</Button>}
         />
       )}
     >

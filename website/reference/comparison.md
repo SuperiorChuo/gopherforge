@@ -4,7 +4,7 @@ description: 按架构、技术栈、业务范围与运维成本选择 GopherFor
 
 # 选型与同类项目
 
-GopherForge 包含 16 个 Go API 服务、AI worker 和 React 管理台，也提供独立部署的媒体栈和客户端源码。查看 [v0.9.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v0.9.0)。
+GopherForge 包含 16 个 Go API 服务、独立迁移器 `migrator`、内嵌 AI worker 和 React 管理台，底座与可插拔业务域清晰分层，也提供独立部署的媒体栈（`freeswitch-cc/`）与客户端源码。查看 [v1.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0)。
 
 适合 Go + React 团队，需要多租户、RBAC、审计和监控，同时希望复用 AI、CRM、通信、支付、工单等业务实现。多服务运维、外部供应商配置、升级演练和生产容量仍需自行负责。
 

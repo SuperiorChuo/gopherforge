@@ -216,3 +216,54 @@ func TestKnowledgeSearchRejectsUnknownFieldsBeforeCallingBackend(t *testing.T) {
 		t.Fatalf("result=%s calls=%d", result, calls.Load())
 	}
 }
+
+func TestModelPortCompleteStreamForwardsDeltasAndRecordsUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, strings.Join([]string{
+			`data: {"choices":[{"delta":{"content":"Hello "}}]}`,
+			``,
+			`data: {"choices":[{"delta":{"content":"Kernel"}}]}`,
+			``,
+			`data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14}}`,
+			``,
+			`data: [DONE]`,
+			``,
+		}, "\n"))
+	}))
+	defer server.Close()
+
+	var recorded UsageRecord
+	port := NewModelPort(
+		func(context.Context, uint64) (*ModelConfig, error) {
+			return &ModelConfig{
+				ID: 2, Name: "gpt-stream", Provider: "openai", BaseURL: server.URL, APIKey: "sk-test",
+				Enabled: true, CostPer1KInput: 0.01, CostPer1KOutput: 0.02,
+			}, nil
+		},
+		nil,
+		func(_ context.Context, record UsageRecord) error {
+			recorded = record
+			return nil
+		},
+		nil,
+	)
+
+	var deltas []string
+	ctx := tenant.WithContext(context.Background(), 7)
+	resp, err := port.CompleteStream(ctx, agentcore.ModelRequest{
+		ModelID: 2, ActorID: 9, RunID: 33,
+		Messages: []agentcore.Message{{Role: "user", Content: "hi"}},
+	}, func(delta string) {
+		deltas = append(deltas, delta)
+	})
+	if err != nil {
+		t.Fatalf("CompleteStream: %v", err)
+	}
+	if strings.Join(deltas, "|") != "Hello |Kernel" || resp.Content != "Hello Kernel" {
+		t.Fatalf("deltas=%v resp=%+v", deltas, resp)
+	}
+	if recorded.Status != "success" || recorded.TotalTokens != 14 || recorded.RunID != 33 {
+		t.Fatalf("unexpected usage record: %+v", recorded)
+	}
+}

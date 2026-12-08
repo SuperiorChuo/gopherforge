@@ -24,13 +24,14 @@ class WorkflowTests(unittest.TestCase):
         def run(command, **kwargs):
             if command[:2] == ["docker", "compose"]:
                 self.assertEqual(command[2:], ["--env-file", ".env.example", "config", "--format", "json"])
-                # 与 Compose JSON 同形；排除 migrate，两个真实应用镜像不得丢失。
+                # 与 Compose JSON 同形；独立 migrate 镜像与真实应用镜像都应保留，共享镜像仓库的别名自动去重。
                 services = {
                     name: {"image": image, "build": {"context": str(ROOT / "microservices")}}
                     for name, image in [
                         ("monitor-service", "go-admin-kit-monitor-service:latest"),
                         ("ai-service", "go-admin-kit-ai-service:latest"),
-                        ("migrate", "go-admin-kit-monitor-service:latest"),
+                        ("migrate", "go-admin-kit-migrate:latest"),
+                        ("monitor-shadow", "go-admin-kit-monitor-service:latest"),
                     ]
                 }
                 return subprocess.CompletedProcess(command, 0, json.dumps({"services": services}))
@@ -47,7 +48,7 @@ class WorkflowTests(unittest.TestCase):
         entries = dict(line.split("=", 1) for line in output.getvalue().splitlines())
         self.assertEqual(json.loads(entries["modules"]), ["services", "tools/dbdoc"])
         images = json.loads(entries["services"])["include"]
-        self.assertEqual({image["service"] for image in images}, {"monitor-service", "ai-service"})
+        self.assertEqual({image["service"] for image in images}, {"monitor-service", "ai-service", "migrate"})
 
     def test_security_matrix_runs_real_tracked_module_discovery(self):
         source = (ROOT / ".github/workflows/security-scan.yml").read_text()

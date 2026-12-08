@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Button, Drawer, Form, Input, InputNumber, Modal, Progress, Space, Table, Tag,
+  Alert, Button, Drawer, Form, Input, InputNumber, Modal, Progress, Radio, Space, Table, Tag, Typography,
   Grid,
 } from 'antd'
 import {
@@ -10,7 +10,8 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
 import * as AiAPI from '@/api/ai'
-import type { AiKbDocument, AiKbDocumentChunk, AiKbSearchResult } from '@/types'
+import type { AiKbDocument, AiKbDocumentChunk, AiKbSearchResponse, AiKbSearchResult } from '@/types'
+import { HighlightedText } from '@/components/common/HighlightedText'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
@@ -40,6 +41,8 @@ export default function AiKnowledgePage() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<AiKbSearchResult[] | null>(null)
+  const [searchMeta, setSearchMeta] = useState<Omit<AiKbSearchResponse, 'list'> | null>(null)
+  const [expandedChunks, setExpandedChunks] = useState<Record<string, boolean>>({})
   const [searchForm] = Form.useForm()
 
   const [editOpen, setEditOpen] = useState(false)
@@ -94,11 +97,25 @@ export default function AiKnowledgePage() {
     const values = await searchForm.validateFields().catch(() => null)
     if (!values) return
     setSearching(true)
+    setExpandedChunks({})
     try {
-      const res = await AiAPI.searchKb({ query: values.query, top_k: values.top_k || undefined })
-      setSearchResults(res.list)
+      const res = await AiAPI.searchKb({
+        query: values.query,
+        top_k: values.top_k || undefined,
+        mode: values.mode || undefined,
+      })
+      setSearchResults(res.list ?? [])
+      setSearchMeta({
+        mode: res.mode,
+        effective_mode: res.effective_mode,
+        degraded: res.degraded,
+        degraded_reason: res.degraded_reason,
+        terms: res.terms,
+        citations: res.citations,
+      })
     } catch {
       setSearchResults(null)
+      setSearchMeta(null)
     } finally {
       setSearching(false)
     }
@@ -204,6 +221,8 @@ export default function AiKnowledgePage() {
                 icon={<SearchOutlined />}
                 onClick={() => {
                   setSearchResults(null)
+                  setSearchMeta(null)
+                  setExpandedChunks({})
                   searchForm.resetFields()
                   setSearchOpen(true)
                 }}
@@ -294,16 +313,25 @@ export default function AiKnowledgePage() {
         title={t('知识库检索测试')}
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        width={560}
+        width={620}
         destroyOnHidden
       >
         <Form form={searchForm} layout="vertical" onFinish={handleSearch}>
           <Form.Item name="query" label={t('查询语句')} rules={[{ required: true, message: t('请输入查询内容') }]}>
             <Input.TextArea rows={2} placeholder={t('输入一句话，检索最相关的文档分块')} />
           </Form.Item>
-          <Form.Item name="top_k" label={t('返回条数 (top_k)')} initialValue={5}>
-            <InputNumber min={1} max={20} style={{ width: 140 }} />
-          </Form.Item>
+          <Space size={16} wrap align="start">
+            <Form.Item name="mode" label={t('检索模式')} initialValue="hybrid">
+              <Radio.Group optionType="button" buttonStyle="solid" size="small">
+                <Radio.Button value="hybrid">{t('混合召回 RRF')}</Radio.Button>
+                <Radio.Button value="vector">{t('向量语义')}</Radio.Button>
+                <Radio.Button value="keyword">{t('关键词')}</Radio.Button>
+              </Radio.Group>
+            </Form.Item>
+            <Form.Item name="top_k" label={t('返回条数 (top_k)')} initialValue={5}>
+              <InputNumber min={1} max={20} style={{ width: 120 }} />
+            </Form.Item>
+          </Space>
           <Form.Item>
             <Space>
               <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={searching}>
@@ -313,30 +341,94 @@ export default function AiKnowledgePage() {
           </Form.Item>
         </Form>
 
+        {searchMeta?.degraded && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t('已自动降级为关键词检索')}
+            description={t('嵌入模型当前不可用（{{reason}}），本次已通过分词与标题关键词完成召回。', {
+              reason: searchMeta.degraded_reason || t('未配置'),
+            })}
+          />
+        )}
+
+        {searchMeta?.terms && searchMeta.terms.length > 0 && (
+          <Space size={[6, 6]} wrap style={{ marginBottom: 12 }}>
+            <Typography.Text type="secondary">{t('提取检索词：')}</Typography.Text>
+            {searchMeta.terms.map((term) => (
+              <Tag key={term}>{term}</Tag>
+            ))}
+          </Space>
+        )}
+
         {searchResults !== null && (
           searchResults.length === 0 ? (
             <GlassEmpty text="没有命中任何分块" compact />
           ) : (
             <div className="ai-kb-results">
-              {searchResults.map((r, idx) => (
-                <div key={`${r.document_id}-${r.chunk_index}-${idx}`} className="ai-kb-result glass-well">
-                  <div className="ai-kb-result-head">
-                    <span className="ai-kb-result-title">
-                      {r.title}
-                      <Tag style={{ marginLeft: 8 }}>{t('分块 #{{n}}', { n: r.chunk_index })}</Tag>
-                    </span>
-                    <span className="ai-kb-result-score">
-                      <Progress
-                        type="circle"
-                        size={36}
-                        percent={Math.round(Math.max(0, Math.min(1, r.score)) * 100)}
-                        format={(p) => `${p}`}
-                      />
-                    </span>
+              {searchResults.map((r, idx) => {
+                const key = `${r.document_id}-${r.chunk_index}-${idx}`
+                const matchLabel = r.match_type === 'hybrid'
+                  ? t('混合 RRF')
+                  : r.match_type === 'keyword'
+                    ? t('关键词')
+                    : t('向量')
+                const matchColor = r.match_type === 'hybrid'
+                  ? 'purple'
+                  : r.match_type === 'keyword'
+                    ? 'gold'
+                    : 'blue'
+                const hasLongContent = Boolean(r.snippet && r.snippet !== r.content)
+                const isExpanded = Boolean(expandedChunks[key])
+                const displayedText = hasLongContent && !isExpanded ? (r.snippet ?? r.content) : r.content
+                const highlightTerms = r.matched_terms ?? searchMeta?.terms
+                return (
+                  <div key={key} className="ai-kb-result glass-well">
+                    <div className="ai-kb-result-head">
+                      <span className="ai-kb-result-title">
+                        <Tag color={matchColor} style={{ marginRight: 6 }}>{matchLabel}</Tag>
+                        {r.title}
+                        <Tag style={{ marginLeft: 8 }}>{t('分块 #{{n}}', { n: r.chunk_index })}</Tag>
+                      </span>
+                      <span className="ai-kb-result-score">
+                        <Progress
+                          type="circle"
+                          size={36}
+                          percent={Math.round(Math.max(0, Math.min(1, r.score)) * 100)}
+                          format={(p) => `${p}`}
+                        />
+                      </span>
+                    </div>
+                    {(r.citation || (typeof r.vector_score === 'number' && r.vector_score > 0) || (typeof r.keyword_score === 'number' && r.keyword_score > 0)) && (
+                      <div className="ai-kb-result-meta">
+                        <Space size={[6, 4]} wrap>
+                          {r.citation && <Typography.Text code>{r.citation}</Typography.Text>}
+                          {typeof r.vector_score === 'number' && r.vector_score > 0 && (
+                            <Tag color="blue">{t('向量 {{p}}%', { p: Math.round(r.vector_score * 100) })}</Tag>
+                          )}
+                          {typeof r.keyword_score === 'number' && r.keyword_score > 0 && (
+                            <Tag color="gold">{t('词法 {{p}}%', { p: Math.round(r.keyword_score * 100) })}</Tag>
+                          )}
+                        </Space>
+                      </div>
+                    )}
+                    <div className="ai-kb-result-content">
+                      <HighlightedText text={displayedText} terms={highlightTerms} />
+                    </div>
+                    {hasLongContent && (
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0, marginTop: 4 }}
+                        onClick={() => setExpandedChunks((prev) => ({ ...prev, [key]: !prev[key] }))}
+                      >
+                        {isExpanded ? t('仅看高亮摘要') : t('展开完整分块')}
+                      </Button>
+                    )}
                   </div>
-                  <div className="ai-kb-result-content">{r.content}</div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )
         )}

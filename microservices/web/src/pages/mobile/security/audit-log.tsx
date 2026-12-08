@@ -7,7 +7,7 @@ import LogListPage from './LogListPage'
 export default function MobileAuditLogPage() {
   const { t } = useTranslation()
   const load = useCallback(async () => {
-    const res = await getAuditLogList({ page: 1, page_size: 30 })
+    const res = await getAuditLogList({ page: 1, page_size: 30, metadata: 'none' })
     return { list: res.items ?? [], total: res.pagination?.total ?? 0 }
   }, [])
 

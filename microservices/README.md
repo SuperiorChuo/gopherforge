@@ -1,6 +1,6 @@
-# 微服务版（Go Admin Kit Microservices）
+# 微服务中台（Go Admin Kit Microservices）
 
-本目录是**可独立运行的微服务产品线**，与 `../monolith/` 业务零调用。
+本目录是唯一活跃的微服务主仓（架构与目录边界由 `services/shared/arch_guard_test.go` 与 `scripts/check-repo-guards.py` 强制）。
 
 ## 包含内容
 
@@ -14,7 +14,7 @@
 | `go.work` | 本线 Go 工作区 |
 | `tests/` / `scripts/` | 冒烟与契约 |
 
-能力对照见 [`../docs/PRODUCT_LINES.md`](../docs/PRODUCT_LINES.md)。生产部署（单机 Compose）见 [`../docs/deployment.md`](../docs/deployment.md)，Kubernetes 部署见 [`../docs/deploy-k8s.md`](../docs/deploy-k8s.md)。
+生产部署（单机 Compose）见 [`../docs/deployment.md`](../docs/deployment.md)，Kubernetes 部署见 [`../docs/deploy-k8s.md`](../docs/deploy-k8s.md)。
 
 ## 快速启动
 

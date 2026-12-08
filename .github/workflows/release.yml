@@ -223,14 +223,13 @@ jobs:
           conf = json.loads(raw)
           root = os.getcwd()
 
-          # migrate 是一次性迁移 job，跑的就是 monitor 镜像，不单独出镜像。
+          # migrate 已从 monitor 拆出为独立 migrator 镜像（16 个 API 服务 + migrate + frontend = 18 个镜像）。
           # services/shared（库）与 tools/dbdoc（工具）不是 compose 服务，天然不在这里。
-          SKIP = {"migrate"}
-
+          # 若多个 compose 服务共用同一镜像仓库，按 seen 去重。
           include, seen = [], set()
           for name, svc in sorted(conf.get("services", {}).items()):
               build = svc.get("build")
-              if not build or name in SKIP:
+              if not build:
                   continue
               image = svc.get("image") or f"go-admin-kit-{name}"
               last = image.rsplit("/", 1)[-1]
@@ -381,7 +380,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      # 17 个服务并行会顶满并发额度，留点余量给别的流水线
+      # 18 个服务并行会顶满并发额度，留点余量给别的流水线
       max-parallel: 6
       matrix: ${{ fromJson(needs.meta.outputs.services) }}
     steps:

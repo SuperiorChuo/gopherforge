@@ -29,5 +29,56 @@ func (r *Repository) findRunByIdempotencyKey(ctx context.Context, actorID uint64
 // 无需回写账本；事务内竞争与预查命中采用同一判据。
 func sameRunRequest(existing, incoming AgentRun) bool {
 	return existing.AgentDefinitionID == incoming.AgentDefinitionID &&
-		existing.RequestedBy == incoming.RequestedBy && existing.Input == incoming.Input
+		existing.RequestedBy == incoming.RequestedBy && existing.Input == incoming.Input &&
+		sameOptionalUint64(existing.SessionID, incoming.SessionID) &&
+		sameOptionalUint64(existing.ParentRunID, incoming.ParentRunID)
+}
+
+type runIdempotencySpec struct {
+	DefinitionID  uint64
+	RequestedBy   uint64
+	Input         string
+	SessionID     *uint64
+	ParentRunID   *uint64
+	CreateSession bool
+}
+
+func sameRunRequestSpec(existing AgentRun, spec runIdempotencySpec) bool {
+	if existing.AgentDefinitionID != spec.DefinitionID ||
+		existing.RequestedBy != spec.RequestedBy ||
+		existing.Input != spec.Input {
+		return false
+	}
+	if spec.SessionID != nil {
+		if existing.SessionID == nil || *existing.SessionID != *spec.SessionID {
+			return false
+		}
+		if spec.ParentRunID != nil && !sameOptionalUint64(existing.ParentRunID, spec.ParentRunID) {
+			return false
+		}
+		return true
+	}
+	if spec.ParentRunID != nil {
+		if existing.ParentRunID == nil || *existing.ParentRunID != *spec.ParentRunID {
+			return false
+		}
+		if spec.CreateSession {
+			return existing.SessionID != nil
+		}
+		return true
+	}
+	if spec.CreateSession {
+		return existing.SessionID != nil && existing.ParentRunID == nil
+	}
+	return existing.SessionID == nil && existing.ParentRunID == nil
+}
+
+func sameOptionalUint64(a, b *uint64) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }

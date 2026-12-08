@@ -21,7 +21,7 @@ const isEnglish = computed(() => lang.value.startsWith('en'))
           <img :src="withBase('/brand/gopherforge-mark.svg')" alt="" width="62" height="62" />
           <div>
             <span>{{ isEnglish ? 'REFERENCE STACK' : '参考架构' }}</span>
-            <strong>{{ isEnglish ? `${SITE_META.architecture.goServices} Go services · 1 gateway` : `${SITE_META.architecture.goServices} 个 Go 服务 · 1 个网关` }}</strong>
+            <strong>{{ isEnglish ? `${SITE_META.architecture.goServices} API services + migrator · 1 gateway` : `${SITE_META.architecture.goServices} 个 API 服务 + migrator · 1 个网关` }}</strong>
           </div>
         </div>
 

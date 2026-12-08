@@ -22,7 +22,7 @@ GopherForge 前端是**单页应用**（SPA），与后端 16 个 API 服务经 
 | `demo/` | 演示模式（`VITE_DEMO=1`）假数据 adapter，正常构建静态消除 |
 | `hooks/` | 自定义 Hooks（`usePermission`、`useCountUp`、`useUrlParams`、typed store hooks …） |
 | `layouts/` | `MainLayout`：侧栏、顶栏、主题切换、路由守卫 |
-| `pages/` | 按模块的页面：`dashboard` / `login` / `system` / `monitor` / `bpm` / `oauth` / `profile` / `result` |
+| `pages/` | 底座与业务域页面：核心 `dashboard` / `login` / `system` / `monitor` / `bpm` / `oauth` / `profile` / `mobile` / `result`，及业务域 `ai` / `im` / `cc` / `crm` / `mp` / `ticket` / `visibility` / `pay` / `cashier` |
 | `router/` | 静态路由表 `index.tsx` + 路由↔权限码映射 `route-permissions.ts` |
 | `store/` | Redux Toolkit store 与 slices（`slices/authSlice.ts`） |
 | `theme/` | 双主题上下文 `ThemeContext.ts` |

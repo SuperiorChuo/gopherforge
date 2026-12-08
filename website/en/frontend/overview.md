@@ -22,7 +22,7 @@ GopherForge's frontend is a **single-page application** that talks to the 16 Go 
 | `demo/` | Demo-mode (`VITE_DEMO=1`) fake-data adapter; statically eliminated from normal builds |
 | `hooks/` | Custom hooks (`usePermission`, `useCountUp`, `useUrlParams`, typed store hooks …) |
 | `layouts/` | `MainLayout`: sidebar, header, theme toggle, route guard |
-| `pages/` | Feature pages: `dashboard` / `login` / `system` / `monitor` / `bpm` / `oauth` / `profile` / `result` |
+| `pages/` | Core pages (`dashboard` / `login` / `system` / `monitor` / `bpm` / `oauth` / `profile` / `mobile` / `result`) and business domains (`ai` / `im` / `cc` / `crm` / `mp` / `ticket` / `visibility` / `pay` / `cashier`) |
 | `router/` | Static route table `index.tsx` + route↔permission map `route-permissions.ts` |
 | `store/` | Redux Toolkit store and slices (`slices/authSlice.ts`) |
 | `theme/` | Theme context `ThemeContext.ts` (dark/light) |

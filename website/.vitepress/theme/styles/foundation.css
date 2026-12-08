@@ -3,6 +3,8 @@
  */
 
 :root {
+  --gf-home-max: 1200px;
+  --gf-home-pad: 64px;
   --gf-indigo-soft: #818cf8;
   --gf-success: #34d399;
   --gf-glass-blur: blur(26px) saturate(1.75) brightness(1.05);
@@ -24,11 +26,12 @@
   --vp-c-border: rgba(79, 70, 229, 0.13);
   --vp-c-gutter: rgba(79, 70, 229, 0.09);
   --vp-code-block-color: rgba(226, 232, 240, 0.88);
-  --vp-code-copy-code-border-color: rgba(99, 102, 241, 0.22);
-  --vp-code-copy-code-bg: rgba(255, 255, 255, 0.55);
-  --vp-code-copy-code-hover-border-color: rgba(99, 102, 241, 0.42);
-  --vp-code-copy-code-hover-bg: rgba(99, 102, 241, 0.14);
-  --vp-code-copy-code-active-text: #4f46e5;
+  --vp-code-lang-color: rgba(148, 163, 184, 0.78);
+  --vp-code-copy-code-border-color: rgba(148, 163, 184, 0.24);
+  --vp-code-copy-code-bg: rgba(15, 23, 42, 0.72);
+  --vp-code-copy-code-hover-border-color: rgba(129, 140, 248, 0.55);
+  --vp-code-copy-code-hover-bg: rgba(30, 35, 66, 0.92);
+  --vp-code-copy-code-active-text: #e0e7ff;
   --vp-c-text-1: #172033;
   --vp-c-text-2: #526078;
   --vp-c-text-3: #7c8aa2;
@@ -66,11 +69,12 @@
   --vp-c-border: rgba(148, 163, 184, 0.14);
   --vp-c-gutter: rgba(148, 163, 184, 0.1);
   --vp-code-block-color: rgba(226, 232, 240, 0.88);
-  --vp-code-copy-code-border-color: rgba(148, 163, 184, 0.18);
-  --vp-code-copy-code-bg: rgba(255, 255, 255, 0.05);
-  --vp-code-copy-code-hover-border-color: rgba(99, 102, 241, 0.4);
-  --vp-code-copy-code-hover-bg: rgba(99, 102, 241, 0.16);
-  --vp-code-copy-code-active-text: #c7d2fe;
+  --vp-code-lang-color: rgba(148, 163, 184, 0.78);
+  --vp-code-copy-code-border-color: rgba(148, 163, 184, 0.22);
+  --vp-code-copy-code-bg: rgba(15, 23, 42, 0.64);
+  --vp-code-copy-code-hover-border-color: rgba(129, 140, 248, 0.5);
+  --vp-code-copy-code-hover-bg: rgba(30, 35, 66, 0.92);
+  --vp-code-copy-code-active-text: #e0e7ff;
   --vp-c-text-1: rgba(244, 247, 255, 0.94);
   --vp-c-text-2: rgba(203, 213, 225, 0.72);
   --vp-c-text-3: rgba(148, 163, 184, 0.62);
@@ -247,6 +251,12 @@ html:not(.dark) .glass-aurora { opacity: 0.34; }
 .VPNavBar .divider-line,
 .VPNavBar:not(.home) .divider-line { background: transparent !important; }
 
+/* 消除 272px 侧栏边界处的双层半透明背景接缝（底色统一由 VPNav 承载） */
+@media (min-width: 960px) {
+  .VPNavBar:not(.home.top) .content-body { background-color: transparent !important; }
+  .VPNavBarTitle.has-sidebar .title { border-bottom-color: transparent !important; }
+}
+
 .gopherforge-nav-mark {
   flex: 0 0 auto;
   margin-right: 10px;
@@ -254,22 +264,10 @@ html:not(.dark) .glass-aurora { opacity: 0.34; }
   filter: drop-shadow(0 7px 13px rgba(79, 70, 229, 0.28));
 }
 
-.VPNavBarTitle .title > span:not(.gopherforge-nav-badge) {
+.VPNavBarTitle .title > span {
   font-size: 16px;
   font-weight: 720;
-  letter-spacing: -0.02em;
-}
-
-.gopherforge-nav-badge {
-  margin-left: 8px;
-  border: 1px solid rgba(99, 102, 241, 0.22);
-  border-radius: 999px;
-  padding: 3px 7px;
-  color: var(--vp-c-brand-1);
-  background: rgba(99, 102, 241, 0.09);
-  font-size: 9px;
-  font-weight: 760;
-  letter-spacing: 0.12em;
+  letter-spacing: -0.015em;
 }
 
 .VPNavBarMenuLink,

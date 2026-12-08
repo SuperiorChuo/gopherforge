@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Descriptions, Drawer, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
-import { ReloadOutlined, StopOutlined } from '@ant-design/icons'
+import { Alert, Button, Collapse, Descriptions, Drawer, Input, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
+import { CheckOutlined, CloseOutlined, MessageOutlined, ReloadOutlined, SendOutlined, StopOutlined, ToolOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
+  approveAgentRun,
   cancelAgentRun,
+  createAgentRun,
   getAgentRun,
+  rejectAgentRun,
   watchAgentRunEvents,
+  type AgentModelDelta,
   type AgentRunDetails,
   type AgentStep,
+  type AgentToolApproval,
+  type AgentToolCall,
 } from '@/api/ai/agent'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
@@ -16,29 +22,68 @@ import { usePermission } from '@/hooks/usePermission'
 import { formatDateTime } from '@/utils/format'
 import { message } from '@/utils/feedback'
 import { canCancelRun, runStatusMeta, stepStatusMeta } from './_shared'
+import AgentCitationsPanel from './citations'
+import { extractRunCitations } from './citation-utils'
 import RunEvents from './run-events'
 
-const ACTIVE_STATUSES = new Set(['queued', 'running', 'cancelling'])
+const ACTIVE_STATUSES = new Set(['queued', 'running', 'cancelling', 'waiting_approval'])
 
 /** 事件流驱动的详情刷新最小间隔：后端单轮可推 200 条事件，逐帧刷新会变成请求风暴。 */
 const SSE_REFRESH_MIN_INTERVAL_MS = 1000
+
+const newFollowUpIdempotencyKey = () => `web-followup-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+
+function formatJSONBlock(value: unknown): string {
+  if (value === undefined || value === null) return '{}'
+  if (typeof value === 'string') {
+    try {
+      return JSON.stringify(JSON.parse(value), null, 2)
+    } catch {
+      return value
+    }
+  }
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+
+function durationLabel(startedAt?: string, finishedAt?: string): string | null {
+  if (!startedAt || !finishedAt) return null
+  const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime()
+  if (!Number.isFinite(ms) || ms < 0) return null
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`
+}
+
+const approvalStatusColor: Record<AgentToolApproval['status'], string> = {
+  pending: 'gold',
+  approved: 'success',
+  rejected: 'error',
+  cancelled: 'default',
+}
 
 interface RunDrawerProps {
   runId: number | null
   open: boolean
   onClose: () => void
   onChanged?: () => void
+  onSelectRun?: (runId: number) => void
 }
 
 /**
- * Run 详情抽屉：基本信息 + 步骤表 + 事件时间线。
- * 活跃 Run 挂一条 SSE 长流（服务端 500ms 轮询账本，done 后关流）；
+ * Run 详情抽屉：基本信息 + HITL 人工审批确认 + 实时流式输出 + 多轮会话上下文/追问 +
+ * 工具调用参数/结果观测 + 步骤表 + 事件时间线。
+ * 活跃 Run 挂一条 SSE 长流（实时接收 model.delta 增量帧与持久化事件，done 后关流）；
  * 断线不自动重连，回落到手动刷新，避免前端重连风暴。
  */
-export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawerProps) {
+export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun }: RunDrawerProps) {
   const { t } = useTranslation()
   const { hasPerm } = usePermission()
   const canRun = hasPerm('ai:agent:run')
+
+  const [overrideRunId, setOverrideRunId] = useState<number | null>(null)
+  const effectiveRunId = overrideRunId ?? runId
 
   const [details, setDetails] = useState<AgentRunDetails | null>(null)
   const [loading, setLoading] = useState(false)
@@ -46,10 +91,30 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
   const refreshIDRef = useRef(0)
   const [live, setLive] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [approvalReason, setApprovalReason] = useState('')
+  const [deciding, setDeciding] = useState(false)
+  const [streamText, setStreamText] = useState('')
+  const streamStepRef = useRef<number | null>(null)
+  const [followUpInput, setFollowUpInput] = useState('')
+  const [followUpSubmitting, setFollowUpSubmitting] = useState(false)
+  const followUpKeyRef = useRef<{ draft: string; key: string } | null>(null)
   const streamRef = useRef<AbortController | null>(null)
   // 事件流刷新节流的计时器与上次刷新时刻（声明在使用它们的 stopStream 之前，避免阅读时误判先后）。
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastRefreshAtRef = useRef(0)
+
+  const selectRun = useCallback((nextId: number) => {
+    if (onSelectRun) {
+      setOverrideRunId(null)
+      onSelectRun(nextId)
+    } else {
+      setOverrideRunId(nextId)
+    }
+  }, [onSelectRun])
+
+  useEffect(() => {
+    setOverrideRunId(null)
+  }, [runId, open])
 
   const stopStream = useCallback(() => {
     streamRef.current?.abort()
@@ -70,6 +135,10 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
       if (requestID === refreshIDRef.current) {
         setDetails(next)
         setLoadError(false)
+        if (next.run.output || !ACTIVE_STATUSES.has(next.run.status)) {
+          setStreamText('')
+          streamStepRef.current = null
+        }
       }
       // 迟到详情不能为已关闭或已切换的Run重新打开SSE。
       return requestID === refreshIDRef.current ? next : null
@@ -112,8 +181,22 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
         : undefined
       void watchAgentRunEvents(runDetails.run.id, lastEventId, controller.signal, (frame) => {
         if (streamRef.current !== controller) return
+        if (frame.event === 'model.delta') {
+          const payload = frame.data as Partial<AgentModelDelta>
+          if (typeof payload.delta === 'string' && payload.delta.length > 0) {
+            const ordinal = typeof payload.step_ordinal === 'number' ? payload.step_ordinal : null
+            if (ordinal !== null && streamStepRef.current !== null && streamStepRef.current !== ordinal) {
+              streamStepRef.current = ordinal
+              setStreamText(payload.delta)
+            } else {
+              if (ordinal !== null) streamStepRef.current = ordinal
+              setStreamText((prev) => prev + payload.delta)
+            }
+          }
+          return
+        }
         if (frame.event === 'error') {
-          message.warning(t('事件流中断，可手动刷新查看最新状态'))
+          message?.warning?.(t('事件流中断，可手动刷新查看最新状态'))
           stopStream()
           return
         }
@@ -140,35 +223,102 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
   )
 
   useEffect(() => {
-    if (!open || runId === null) {
+    if (!open || effectiveRunId === null) {
       stopStream()
       setDetails(null)
       setLoadError(false)
+      setStreamText('')
+      streamStepRef.current = null
+      setFollowUpInput('')
+      setApprovalReason('')
+      followUpKeyRef.current = null
       refreshIDRef.current += 1
       return
     }
     stopStream()
     setDetails(null)
     setLoadError(false)
-    void refresh(runId).then((next) => {
+    setStreamText('')
+    streamStepRef.current = null
+    setFollowUpInput('')
+    setApprovalReason('')
+    followUpKeyRef.current = null
+    void refresh(effectiveRunId).then((next) => {
       if (next) ensureStream(next)
     })
     return () => { refreshIDRef.current += 1; stopStream() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, runId])
+  }, [open, effectiveRunId])
 
   const handleCancel = async () => {
-    if (runId === null) return
+    if (effectiveRunId === null) return
     setCancelling(true)
     try {
-      await cancelAgentRun(runId)
-      message.success(t('已请求取消'))
-      await refresh(runId, true)
+      await cancelAgentRun(effectiveRunId)
+      await refresh(effectiveRunId, true)
       onChanged?.()
+      message?.success?.(t('已请求取消'))
     } catch {
       // Request layer already reports the server message.
     } finally {
       setCancelling(false)
+    }
+  }
+
+  const handleApprovalDecision = async (approve: boolean, approvalID: number) => {
+    if (effectiveRunId === null || deciding) return
+    setDeciding(true)
+    try {
+      const payload = { approval_id: approvalID, reason: approvalReason.trim() || undefined }
+      if (approve) {
+        await approveAgentRun(effectiveRunId, payload)
+      } else {
+        await rejectAgentRun(effectiveRunId, payload)
+      }
+      setApprovalReason('')
+      const next = await refresh(effectiveRunId, true)
+      if (next) ensureStream(next)
+      onChanged?.()
+      if (approve) {
+        message?.success?.(t('审批已通过，Agent 将继续执行'))
+      } else {
+        message?.success?.(t('已拒绝本次工具调用'))
+      }
+    } catch {
+      // Request layer already reports the server message.
+    } finally {
+      setDeciding(false)
+    }
+  }
+
+  const handleFollowUp = async () => {
+    if (!details || followUpSubmitting) return
+    const trimmed = followUpInput.trim()
+    if (!trimmed) {
+      message?.warning?.(t('请输入追问内容'))
+      return
+    }
+    setFollowUpSubmitting(true)
+    try {
+      // 同一追问草稿失败重试复用同一幂等键，防止网络超时重试产生双倍扣费。
+      let key = followUpKeyRef.current?.draft === trimmed ? followUpKeyRef.current.key : ''
+      if (!key) {
+        key = newFollowUpIdempotencyKey()
+        followUpKeyRef.current = { draft: trimmed, key }
+      }
+      const options = details.run.session_id
+        ? { session_id: details.run.session_id }
+        : { parent_run_id: details.run.id, create_session: true }
+      const result = await createAgentRun(details.definition.id, trimmed, key, options)
+      setFollowUpInput('')
+      followUpKeyRef.current = null
+      onChanged?.()
+      selectRun(result.run.id)
+      message?.success?.(result.reused ? t('复用同幂等键的运行') : t('已发起新一轮追问'))
+    } catch {
+      // Request layer already reports the server message.
+    } finally {
+      setFollowUpSubmitting(false)
     }
   }
 
@@ -210,19 +360,30 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
 
   const run = details?.run
   const statusMeta = run ? runStatusMeta[run.status as keyof typeof runStatusMeta] : undefined
+  const pendingApproval = details?.approvals?.find((item) => item.status === 'pending')
+  const toolCalls: AgentToolCall[] = details?.tool_calls ?? []
+  const canFollowUp = Boolean(
+    run &&
+    details &&
+    canRun &&
+    !ACTIVE_STATUSES.has(run.status) &&
+    details.definition?.status === 'active' &&
+    (run.session_id || run.status === 'succeeded'),
+  )
+  const sessionRuns = details?.session_runs ?? []
 
   return (
     <Drawer
       title={run ? t('Run #{{id}}', { id: run.id }) : t('Run 详情')}
       open={open}
       onClose={onClose}
-      width={820}
+      width={840}
       extra={
         <Space>
           {run && ACTIVE_STATUSES.has(run.status) && (
             <span className="cell-muted">{live ? t('实时跟踪中…') : t('未连接实时流')}</span>
           )}
-          <Button icon={<ReloadOutlined />} onClick={() => runId !== null && void refresh(runId)} loading={loading} />
+          <Button icon={<ReloadOutlined />} onClick={() => effectiveRunId !== null && void refresh(effectiveRunId)} loading={loading} />
           {run && canCancelRun(run.status) && canRun && (
             <Tooltip title={t('请求取消该 Run')}>
               <Button danger icon={<StopOutlined />} loading={cancelling} onClick={() => void handleCancel()}>
@@ -239,7 +400,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
           type="error"
           showIcon
           message={t('运行详情加载失败')}
-          action={<Button size="small" onClick={() => runId !== null && void refresh(runId)}>{t('重试')}</Button>}
+          action={<Button size="small" onClick={() => effectiveRunId !== null && void refresh(effectiveRunId)}>{t('重试')}</Button>}
         />
       )}
       {loadError && details && (
@@ -250,7 +411,15 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
           <Space size={12} wrap style={{ marginBottom: 16 }}>
             {statusMeta && <StatusPill tone={statusMeta.tone} label={statusMeta.label} pulse={ACTIVE_STATUSES.has(run.status)} />}
             <Tag>{t('版本 v{{v}}', { v: details.version.version })}</Tag>
+            {details.session && (
+              <Tag color="purple" icon={<MessageOutlined />}>
+                {t('会话 #{{id}} · {{n}} 轮', { id: details.session.id, n: details.session.turn_count })}
+              </Tag>
+            )}
             {run.attempt > 1 && <Tag color="orange">{t('第 {{n}} 次尝试', { n: run.attempt })}</Tag>}
+            {Boolean(run.paused_ms && run.paused_ms > 0) && (
+              <Tag color="gold">{t('审批等待 {{s}}s', { s: Math.round((run.paused_ms ?? 0) / 1000) })}</Tag>
+            )}
             {run.error_code && <Tag color="red">{run.error_code}</Tag>}
           </Space>
           <Descriptions
@@ -264,9 +433,122 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
               { key: 'finished', label: t('结束'), children: run.finished_at ? formatDateTime(run.finished_at) : '—' },
             ]}
           />
+
+          {sessionRuns.length > 1 && (
+            <div style={{ marginBottom: 16 }}>
+              <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+                {t('会话轮次（点击切换查看）')}
+              </Typography.Text>
+              <Space size={[8, 8]} wrap>
+                {sessionRuns.map((item, idx) => {
+                  const isCurrent = item.id === run.id
+                  const itemMeta = runStatusMeta[item.status]
+                  return (
+                    <Button
+                      key={item.id}
+                      size="small"
+                      type={isCurrent ? 'primary' : 'default'}
+                      onClick={() => { if (!isCurrent) selectRun(item.id) }}
+                    >
+                      {t('第 {{n}} 轮', { n: idx + 1 })}
+                      {itemMeta ? ` · ${t(itemMeta.label)}` : ''}
+                    </Button>
+                  )
+                })}
+              </Space>
+            </div>
+          )}
+
           <Typography.Paragraph copyable style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }} className="cell-muted">
             {run.input}
           </Typography.Paragraph>
+
+          {pendingApproval && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message={t('等待人工审批 · {{tool}}', { tool: pendingApproval.tool_name })}
+              description={
+                <div>
+                  <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
+                    {t('即将执行的操作参数')}
+                  </Typography.Text>
+                  <pre
+                    style={{
+                      margin: '0 0 12px 0',
+                      padding: 10,
+                      borderRadius: 6,
+                      maxHeight: 220,
+                      overflow: 'auto',
+                      fontSize: 12,
+                      background: 'rgba(15, 23, 42, 0.06)',
+                    }}
+                  >
+                    {formatJSONBlock(pendingApproval.arguments)}
+                  </pre>
+                  {canRun && (
+                    <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                      <Input
+                        value={approvalReason}
+                        onChange={(e) => setApprovalReason(e.target.value)}
+                        maxLength={500}
+                        disabled={deciding}
+                        placeholder={t('审批备注或拒绝原因（可选）…')}
+                      />
+                      <Space wrap>
+                        <Button
+                          type="primary"
+                          icon={<CheckOutlined />}
+                          loading={deciding}
+                          onClick={() => void handleApprovalDecision(true, pendingApproval.id)}
+                        >
+                          {t('批准并继续')}
+                        </Button>
+                        <Button
+                          danger
+                          icon={<CloseOutlined />}
+                          loading={deciding}
+                          onClick={() => void handleApprovalDecision(false, pendingApproval.id)}
+                        >
+                          {t('拒绝调用')}
+                        </Button>
+                      </Space>
+                    </Space>
+                  )}
+                </div>
+              }
+            />
+          )}
+
+          {Boolean(details.approvals?.length) && !pendingApproval && (
+            <Space size={[8, 8]} wrap style={{ marginBottom: 16 }}>
+              {details.approvals!.map((item) => (
+                <Tag key={item.id} color={approvalStatusColor[item.status]}>
+                  {t('审批 #{{id}} {{tool}} · {{status}}', {
+                    id: item.id,
+                    tool: item.tool_name,
+                    status: t(
+                      item.status === 'approved' ? '已批准'
+                        : item.status === 'rejected' ? '已拒绝'
+                          : item.status === 'cancelled' ? '已取消' : '待审批',
+                    ),
+                  })}
+                  {item.decision_reason ? `（${item.decision_reason}）` : ''}
+                </Tag>
+              ))}
+            </Space>
+          )}
+
+          {streamText && !run.output && !run.error_message && (
+            <Alert
+              type="info"
+              showIcon
+              message={t('实时生成中…')}
+              description={<div style={{ whiteSpace: 'pre-wrap' }}>{streamText}</div>}
+              style={{ marginBottom: 16 }}
+            />
+          )}
           {(run.output || run.error_message) && (
             <Alert
               type={run.status === 'failed' ? 'error' : 'success'}
@@ -275,6 +557,86 @@ export default function RunDrawer({ runId, open, onClose, onChanged }: RunDrawer
               description={<div style={{ whiteSpace: 'pre-wrap' }}>{run.output || run.error_message}</div>}
               style={{ marginBottom: 16 }}
             />
+          )}
+
+          <AgentCitationsPanel summary={extractRunCitations(details.tool_calls, run.output)} />
+
+          {canFollowUp && (
+            <div style={{ marginBottom: 20 }}>
+              <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
+                {t('继续追问（继承当前会话上下文）')}
+              </Typography.Text>
+              <Space.Compact style={{ width: '100%' }}>
+                <Input.TextArea
+                  value={followUpInput}
+                  onChange={(e) => setFollowUpInput(e.target.value)}
+                  onPressEnter={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && !followUpSubmitting) {
+                      e.preventDefault()
+                      void handleFollowUp()
+                    }
+                  }}
+                  autoSize={{ minRows: 2, maxRows: 5 }}
+                  maxLength={20000}
+                  disabled={followUpSubmitting}
+                  placeholder={t('输入下一轮追问（Ctrl/Cmd + Enter 发送）…')}
+                />
+              </Space.Compact>
+              <div style={{ marginTop: 8, textAlign: 'right' }}>
+                <Button
+                  type="primary"
+                  icon={<SendOutlined />}
+                  loading={followUpSubmitting}
+                  disabled={!followUpInput.trim()}
+                  onClick={() => void handleFollowUp()}
+                >
+                  {t('发送追问')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {toolCalls.length > 0 && (
+            <>
+              <Typography.Title level={5}>{t('工具调用明细 ({{n}})', { n: toolCalls.length })}</Typography.Title>
+              <Collapse
+                size="small"
+                style={{ marginBottom: 16 }}
+                items={toolCalls.map((call, idx) => {
+                  const callMeta = stepStatusMeta[call.status]
+                  const dur = durationLabel(call.started_at, call.finished_at)
+                  return {
+                    key: String(call.id),
+                    label: (
+                      <Space size={8} wrap>
+                        <ToolOutlined />
+                        <span className="cell-mono">#{idx + 1} {call.tool_name}</span>
+                        {callMeta && <StatusPill tone={callMeta.tone} label={callMeta.label} />}
+                        {call.attempt > 1 && <Tag color="orange">{t('第 {{n}} 次尝试', { n: call.attempt })}</Tag>}
+                        {call.error_code && <Tag color="red">{call.error_code}</Tag>}
+                        {dur && <span className="cell-muted">{dur}</span>}
+                      </Space>
+                    ),
+                    children: (
+                      <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                        <div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('调用入参')}</Typography.Text>
+                          <pre style={{ margin: '4px 0 0 0', padding: 8, borderRadius: 6, maxHeight: 180, overflow: 'auto', fontSize: 12, background: 'rgba(15, 23, 42, 0.05)' }}>
+                            {formatJSONBlock(call.arguments)}
+                          </pre>
+                        </div>
+                        <div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('返回观测')}</Typography.Text>
+                          <pre style={{ margin: '4px 0 0 0', padding: 8, borderRadius: 6, maxHeight: 220, overflow: 'auto', fontSize: 12, background: 'rgba(15, 23, 42, 0.05)' }}>
+                            {formatJSONBlock(call.result)}
+                          </pre>
+                        </div>
+                      </Space>
+                    ),
+                  }
+                })}
+              />
+            </>
           )}
 
           <Typography.Title level={5}>{t('步骤')}</Typography.Title>

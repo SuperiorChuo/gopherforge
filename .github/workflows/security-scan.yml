@@ -289,7 +289,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "### npm audit（完整依赖，全等级）"
+            echo "### npm audit（${{ matrix.directory }} · 完整依赖，全等级）"
             echo ""
             echo '```'
             npm audit || true

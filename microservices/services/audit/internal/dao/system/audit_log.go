@@ -27,6 +27,7 @@ func (d *AuditLogDAO) dbWithContext(ctx context.Context) *gorm.DB {
 }
 
 type AuditLogListQuery struct {
+	Metadata   string // Empty or "all" preserves the original full response.
 	Page       int
 	PageSize   int
 	Action     string
@@ -40,8 +41,8 @@ type AuditLogListQuery struct {
 type AuditLogListResult struct {
 	Items      []localmodel.AuditLog `json:"items"`
 	Pagination AuditLogPagination    `json:"pagination"`
-	Summary    AuditLogSummary       `json:"summary"`
-	Facets     AuditLogFacets        `json:"facets"`
+	Summary    *AuditLogSummary      `json:"summary,omitempty"`
+	Facets     *AuditLogFacets       `json:"facets,omitempty"`
 }
 
 type AuditLogPagination struct {
@@ -110,17 +111,20 @@ func (d *AuditLogDAO) ListLogsContext(ctx context.Context, req AuditLogListQuery
 		return result, err
 	}
 
-	// The list and the summary count the same filtered set, so the count above is
-	// reused instead of issuing a second, byte-identical COUNT over the tenant's
-	// whole audit_logs table. Should the list ever gain a filter the summary does
-	// not share, BuildSummary must go back to counting for itself.
-	summary, err := d.BuildSummary(baseQuery.Session(&gorm.Session{}), result.Pagination.Total)
-	if err != nil {
-		return result, err
+	if req.Metadata == "" || req.Metadata == "all" {
+		// Summary and pagination describe the same filtered set.
+		summary, err := d.BuildSummary(baseQuery.Session(&gorm.Session{}), result.Pagination.Total)
+		if err != nil {
+			return result, err
+		}
+		result.Summary = &summary
 	}
-	facets, err := d.BuildFacets(baseQuery.Session(&gorm.Session{}))
-	if err != nil {
-		return result, err
+	if req.Metadata != "none" {
+		facets, err := d.BuildFacets(baseQuery.Session(&gorm.Session{}))
+		if err != nil {
+			return result, err
+		}
+		result.Facets = &facets
 	}
 
 	result.Pagination = AuditLogPagination{
@@ -131,8 +135,6 @@ func (d *AuditLogDAO) ListLogsContext(ctx context.Context, req AuditLogListQuery
 		HasPrev:    page > 1,
 		HasNext:    page < totalPages,
 	}
-	result.Summary = summary
-	result.Facets = facets
 	return result, nil
 }
 

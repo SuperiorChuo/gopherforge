@@ -35,6 +35,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/redis"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
 	tenantscope "github.com/go-admin-kit/services/shared/pkg/tenant"
@@ -264,9 +265,82 @@ func run(ctx context.Context) error {
 	// 适配；agentcore 不导入 Hermes、供应商协议或具体 Runtime。
 	agentTools := agentcore.NewToolRegistry()
 	if err := agentadapter.RegisterKnowledgeSearch(agentTools, func(ctx context.Context, query string, topK int) (any, error) {
-		return knowledgeSvc.Search(ctx, query, topK)
+		res, err := knowledgeSvc.SearchWithOptions(ctx, aisvc.HybridSearchRequest{
+			Query: query,
+			TopK:  topK,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return agentadapter.KnowledgeHybridOutput{
+			Matches:        res.Matches,
+			Mode:           res.Mode,
+			EffectiveMode:  res.EffectiveMode,
+			Degraded:       res.Degraded,
+			DegradedReason: res.DegradedReason,
+			Terms:          res.Terms,
+			Citations:      res.Citations,
+		}, nil
 	}); err != nil {
 		return fmt.Errorf("agent knowledge tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterKnowledgeListDocuments(agentTools, func(ctx context.Context, page, pageSize int) ([]agentadapter.KnowledgeDocumentSummary, int64, error) {
+		docs, total, err := knowledgeSvc.ListDocuments(ctx, pagination.PageRequest{Page: page, PageSize: pageSize})
+		if err != nil {
+			return nil, 0, err
+		}
+		summaries := make([]agentadapter.KnowledgeDocumentSummary, 0, len(docs))
+		for _, doc := range docs {
+			summaries = append(summaries, agentadapter.KnowledgeDocumentSummary{
+				ID: doc.ID, Title: doc.Title, ChunkCount: doc.ChunkCount, UpdatedAt: doc.UpdatedAt,
+			})
+		}
+		return summaries, total, nil
+	}); err != nil {
+		return fmt.Errorf("agent kb_list_documents tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterKnowledgeGetDocument(agentTools, func(ctx context.Context, documentID uint) (*agentadapter.KnowledgeDocumentDetail, error) {
+		doc, err := knowledgeSvc.GetDocument(ctx, documentID)
+		if err != nil {
+			return nil, err
+		}
+		return &agentadapter.KnowledgeDocumentDetail{
+			ID: doc.ID, Title: doc.Title, Content: doc.Content, ChunkCount: doc.ChunkCount, UpdatedAt: doc.UpdatedAt,
+		}, nil
+	}); err != nil {
+		return fmt.Errorf("agent kb_get_document tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterAIUsageSummary(agentTools, func(ctx context.Context, startTime, endTime time.Time, tenantID uint64) (*agentadapter.TenantUsageSummary, error) {
+		summary, err := usageService.GetUsageSummary(ctx, startTime, endTime, nil, &tenantID)
+		if err != nil {
+			return nil, err
+		}
+		if summary == nil {
+			return &agentadapter.TenantUsageSummary{}, nil
+		}
+		return &agentadapter.TenantUsageSummary{
+			TotalRequests:   summary.TotalRequests,
+			SuccessRequests: summary.SuccessRequests,
+			TotalTokens:     summary.TotalTokens,
+			TotalCost:       summary.TotalCost,
+		}, nil
+	}, time.Now); err != nil {
+		return fmt.Errorf("agent ai_usage_summary tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterCurrentTime(agentTools, time.Now); err != nil {
+		return fmt.Errorf("agent current_time tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterCalculator(agentTools); err != nil {
+		return fmt.Errorf("agent calculate tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterKnowledgeSaveDocument(agentTools, func(ctx context.Context, title, content string, uploaderID uint) (*agentadapter.KnowledgeDocumentSaveResult, error) {
+		res, err := knowledgeSvc.CreateDocument(ctx, title, content, uploaderID)
+		if err != nil {
+			return nil, err
+		}
+		return &agentadapter.KnowledgeDocumentSaveResult{ID: res.ID, ChunkCount: res.ChunkCount}, nil
+	}); err != nil {
+		return fmt.Errorf("agent kb_save_document tool registration failed: %w", err)
 	}
 	agentModels := agentadapter.NewModelPort(
 		func(ctx context.Context, modelID uint64) (*agentadapter.ModelConfig, error) {
@@ -296,11 +370,13 @@ func run(ctx context.Context) error {
 		},
 		func(err error) { logger.Warn("agent usage record failed", logger.Err(err)) },
 	)
+	agentStreamHub := agentcore.NewRunStreamHub()
 	agentRepository := agentcore.NewRepository(database.DB)
 	agentService := agentcore.NewService(agentRepository, agentModels, agentTools)
+	agentService.SetStreamHub(agentStreamHub)
 	handler.SetAgentService(agentService)
 	agentWorker := agentcore.NewWorker(agentRepository, agentModels, agentTools, agentcore.WorkerConfig{
-		PollInterval: 2 * time.Second, LeaseDuration: 30 * time.Second,
+		PollInterval: 2 * time.Second, LeaseDuration: 30 * time.Second, StreamHub: agentStreamHub,
 		OnError: func(err error) { logger.Warn("agent worker iteration failed", logger.Err(err)) },
 	})
 	go agentWorker.Run(lifecycleCtx)

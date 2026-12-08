@@ -31,6 +31,7 @@ func NewAuditLogServiceWithDB(db *gorm.DB) AuditLogService {
 }
 
 type AuditLogListRequest struct {
+	Metadata   string `form:"metadata" json:"metadata" binding:"omitempty,oneof=all facets none"`
 	Page       int    `form:"page" json:"page"`
 	PageSize   int    `form:"page_size" json:"page_size"`
 	Limit      int    `form:"limit" json:"limit"`
@@ -78,6 +79,7 @@ func (s *AuditLogService) RecordContext(ctx context.Context, c *gin.Context, req
 func (s *AuditLogService) ListLogsContext(ctx context.Context, req AuditLogListRequest) (dao.AuditLogListResult, error) {
 	normalized := NormalizeAuditLogListRequest(req)
 	return s.logDAO.ListLogsContext(ctx, dao.AuditLogListQuery{
+		Metadata:   normalized.Metadata,
 		Page:       normalized.Page,
 		PageSize:   normalized.PageSize,
 		Action:     normalized.Action,

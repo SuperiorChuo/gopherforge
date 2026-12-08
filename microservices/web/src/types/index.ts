@@ -341,10 +341,41 @@ export interface AiKbDocumentChunk {
   content: string
 }
 
+export type AiKbSearchMode = 'hybrid' | 'vector' | 'keyword'
+export type AiKbMatchType = 'hybrid' | 'vector' | 'keyword'
+
 export interface AiKbSearchResult {
   document_id: number
   title: string
+  chunk_id?: number
   chunk_index: number
   content: string
   score: number
+  match_type?: AiKbMatchType
+  vector_score?: number
+  keyword_score?: number
+  snippet?: string
+  matched_terms?: string[]
+  citation?: string
+}
+
+export interface AiKbCitation {
+  document_id: number
+  title: string
+  chunk_index: number
+  score: number
+  match_type: AiKbMatchType
+  citation: string
+  snippet: string
+  matched_terms?: string[]
+}
+
+export interface AiKbSearchResponse {
+  list: AiKbSearchResult[]
+  mode?: AiKbSearchMode
+  effective_mode?: AiKbSearchMode
+  degraded?: boolean
+  degraded_reason?: string
+  terms?: string[]
+  citations?: AiKbCitation[]
 }

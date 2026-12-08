@@ -53,7 +53,7 @@ Approval nodes can hide specific form fields (e.g. salary) — filtered **server
 
 ## Endpoint quick reference
 
-Definitions `GET/POST /api/v1/bpm/definitions` (+ `/publish`, `/new-version`, `/suspend`) · start `GET /startable`, `POST /instances` · mine `GET /instances/my`, `/tasks/todo`, `/tasks/done` · instance detail with `/timeline` and `/diagram` · admin `GET /instances`, `POST /instances/:id/terminate`, `GET /stats`. BPM validates Bearer JWTs itself (no ForwardAuth); menu visibility uses `bpm:definition:*` permission codes.
+Definitions `GET/POST /api/v1/bpm/definitions` (+ `/publish`, `/new-version`, `/suspend`) · start `GET /startable`, `POST /instances` · mine `GET /instances/my`, `/tasks/todo`, `/tasks/done` · instance detail with `/timeline` and `/diagram` · admin `GET /instances`, `POST /instances/:id/terminate`, `GET /stats`. BPM uses the same Traefik `auth-chain` (`auth-sanitize` + ForwardAuth) as other protected services, with Bearer JWT fallback on direct internal calls; menu visibility uses `bpm:definition:*` permission codes.
 
 ## Data model
 

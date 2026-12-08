@@ -36,7 +36,7 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml down -v   # ⚠
 
 ### migrate 容器退出了，正常吗？
 
-正常。`migrate` 是一次性任务：等 PG 就绪（最多重试 30 次）→ 跑 goose 迁移 → 以 0 退出；业务服务通过 `service_completed_successfully` 等它完成后才启动。它以非零码退出才是问题——看 `docker compose logs migrate`。
+正常。`migrate` 是基于独立 `migrator` 镜像（`services/migrator`）的一次性任务：等 PG 就绪（最多重试 30 次）→ 执行 `monitor/migrations/` 中的 goose 迁移 → 以 0 退出；业务服务通过 `service_completed_successfully` 等它完成后才启动。它以非零码退出才是问题——看 `docker compose logs migrate`。
 
 ### 健康检查端点是哪个？
 
@@ -73,7 +73,7 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml down -v   # ⚠
 
 ### 有 CSRF 防护吗？
 
-**没有实现**，这是文档化的已知边界：前端是纯 SPA + `Authorization: Bearer` 头，天然把 CSRF 面收得很窄。但如果你二开时改成 cookie 承载 token（尤其 `SameSite=None`），必须自行补 CSRF token 或 Origin 校验。
+**没有实现通用 CSRF-token 层**，这是文档化的已知边界：前端 SPA 默认走 `Authorization: Bearer` 请求头，天然把 CSRF 面收得很窄；可选的控制台 Cookie 会话（`console_sessions`）使用 `HttpOnly` + `SameSite=Lax`。若部署或二开依赖 Cookie 承载的写操作（尤其放宽跨站策略时），请按部署拓扑自行评估并补齐 CSRF token 或 Origin 校验。
 
 ### `/metrics` 怎么访问不到？
 

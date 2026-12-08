@@ -29,4 +29,4 @@ Platform admins can act as a tenant via the `X-Act-Tenant-ID` header (console "a
 
 ## Known limits
 
-The plugin does not cover raw SQL (`Raw`/`Exec`) — in-repo DAOs are pure ORM; add tenant predicates yourself if you write raw SQL. The monolith product line is single-tenant.
+The plugin does not cover raw SQL (`Raw`/`Exec`) — in-repo DAOs are pure ORM; add tenant predicates yourself if you write raw SQL.

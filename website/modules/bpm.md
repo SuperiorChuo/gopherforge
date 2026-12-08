@@ -88,7 +88,7 @@ GopherForge 内置一套**自研轻量审批流引擎**——不引入 Flowable/
 | 管理 | `GET /instances`（全部）· `POST /instances/:id/terminate` · `GET /stats` —— 仅平台管理员 |
 | 内部 | `POST /internal/instances` · `GET /internal/instances/by-biz` —— `X-Internal-Token` |
 
-BPM 走 Bearer JWT 自校验（不挂 ForwardAuth，与其它业务路由一致）；菜单可见性由 `bpm:definition:*` 等权限点控制。
+BPM 与其他受保护业务路由一致，在 Traefik 网关挂 `auth-chain`（`auth-sanitize` + `auth-verify` ForwardAuth）统一鉴权，内网直连场景走 Bearer JWT 兜底；菜单可见性由 `bpm:definition:*` 等权限点控制。
 
 ## 审批统计
 
@@ -100,4 +100,4 @@ BPM 走 Bearer JWT 自校验（不挂 ForwardAuth，与其它业务路由一致�
 
 ## 通知与站内信
 
-新待办、抄送、超时提醒、终态结果均对接通知模板（脚手架默认无通知服务时静默跳过，配置 `NOTIFY_API_BASE` + token 即启用）。
+新待办、抄送、超时提醒、终态结果均对接通知模板（未配置通知服务时静默跳过，配置 `NOTIFY_API_BASE` + token 即启用）。

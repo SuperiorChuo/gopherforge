@@ -12,7 +12,7 @@ GopherForge 的 API 全部走 **Traefik 网关统一入口**，形态一致、�
 |------|------|
 | 入口 | 一律经网关：`http://<网关>/api/v1/...`（本地默认 `localhost:8000`），不要直连服务端口 |
 | 认证 | `Authorization: Bearer <access_token>`；登录 `POST /api/v1/login`（用户名/密码/验证码，租户码可选），刷新走 refresh token 轮转 |
-| 鉴权 | 网关 ForwardAuth 校验后注入 `X-Auth-*` 头；接口级权限由各服务按权限码中间件校验（bpm 例外：Bearer JWT 自校验） |
+| 鉴权 | 网关 `auth-chain`（`auth-sanitize` 剥离外部头 + `auth-verify` ForwardAuth 校验后注入 `X-Auth-*` 头）；接口级权限由各服务按权限码中间件校验（内网直连兜底 Bearer JWT） |
 | 响应信封 | 统一 `{ "code": 200, "message": "success", "data": ... }`；列表类 `data` 为 `{ list, total }` |
 | 分页 | `page` / `page_size` 查询参数（默认 1 / 10） |
 | 错误码 | `code` 非 200 即业务错误；对外文案可在「错误码管理」在线热改 |
@@ -28,7 +28,9 @@ GopherForge 的 API 全部走 **Traefik 网关统一入口**，形态一致、�
 | [审批流 BPM](/modules/bpm) | 流程定义 / 实例 / 任务 / 抄送 / internal 业务接入 |
 | [代码生成器](/modules/codegen) | 表反射 / 预览 / 下载 |
 | [审计日志](/modules/audit) | 操作日志 / 登录日志 / 业务审计日志 |
-| [认证与安全](/modules/auth) | 登录 / 刷新 / TOTP / OAuth / OAuth2 服务端 |
+| [系统配置与边缘 TLS](/modules/system) | 字典 / 公告 / 热配置 / 短信 / 错误码 / 边缘 TLS |
+| [监控与网关治理](/modules/observability) | 路由健康 / 网关策略发布回滚 / 网关告警回放 / 主机与 DB 监控 |
+| [AI 与智能体](/modules/ai) | AI 对话 / pgvector 知识库 / 多模型 / 用量与配额 / Agent Kernel |
 
 ## 机器可读契约（OpenAPI 3.1）
 

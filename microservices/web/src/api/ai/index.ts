@@ -8,7 +8,8 @@ import type {
   AiChatMessage,
   AiKbDocument,
   AiKbDocumentChunk,
-  AiKbSearchResult,
+  AiKbSearchMode,
+  AiKbSearchResponse,
 } from '@/types'
 
 // ===== 状态 =====
@@ -79,8 +80,8 @@ export const updateKbDocument = (id: number, data: { title: string; content: str
 export const getKbDocumentChunks = (id: number) =>
   request.get<unknown, AiKbDocumentChunk[]>(`/api/v1/ai/kb/documents/${id}/chunks`)
 
-export const searchKb = (data: { query: string; top_k?: number }) =>
-  request.post<unknown, { list: AiKbSearchResult[] }>('/api/v1/ai/kb/search', data)
+export const searchKb = (data: { query: string; top_k?: number; mode?: AiKbSearchMode }) =>
+  request.post<unknown, AiKbSearchResponse>('/api/v1/ai/kb/search', data)
 
 // ===== 日志洞察 / 文案生成 =====
 

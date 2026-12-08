@@ -60,7 +60,7 @@ Most Go admin scaffolds stop at monoliths and Vue templates. **GopherForge** (fo
 Requires **Docker Desktop / Docker Engine 24+**. One command brings up the shared network, stateful data stack, and application stack (data and app stacks are isolated so rebuilding services never touches database volumes):
 
 ```bash
-git clone --branch v0.9.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v1.0.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env
 cd .. && make compose-up
 ```
@@ -71,7 +71,7 @@ cd .. && make compose-up
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v0.9.0
+export IMAGE_TAG=v1.0.0
 docker compose pull && docker compose up -d --no-build
 ```
 
@@ -176,7 +176,7 @@ flowchart LR
 | **SEO & AI Visibility** | Brand/competitor tracking, SERP monitoring, GEO LLM mention & recommendation analysis | `Experimental` |
 | **Payments** | Order/refund state machine, idempotent creation, hosted cashier & webhook retry (**mock channel only — WeChat/Alipay adapters are not implemented**) | `Mock only` |
 
-> `0.x` project: `Experimental` APIs and schemas may still evolve. Rehearse upgrades on an isolated copy before upgrading production — see [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
+> **v1.0.0 compatibility**: Core platform modules and stable APIs follow SemVer backward compatibility from `1.0.0` onward; `Experimental` domains and the `Mock only` payment channel may still evolve. Rehearse upgrades on an isolated copy before upgrading production — see [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
 
 ---
 

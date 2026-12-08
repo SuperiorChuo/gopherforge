@@ -44,3 +44,15 @@ type ToolChatResponse struct {
 type ToolCallingProvider interface {
 	CompleteTools(ctx context.Context, request ToolChatRequest) (ToolChatResponse, error)
 }
+
+// ToolChatDelta is one incremental text fragment emitted during streaming
+// tool-capable completion.
+type ToolChatDelta struct {
+	Content string
+}
+
+// StreamingToolCallingProvider is an optional capability implemented by
+// providers that stream text deltas while assembling structured tool calls.
+type StreamingToolCallingProvider interface {
+	StreamTools(ctx context.Context, request ToolChatRequest, onDelta func(ToolChatDelta) error) (ToolChatResponse, error)
+}

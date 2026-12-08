@@ -2,8 +2,9 @@ import request from '@/utils/request'
 import { sseGet, type SseFrame } from '@/utils/sse'
 
 export type AgentDefinitionStatus = 'active' | 'disabled'
-export type AgentRunStatus = 'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled'
-export type AgentStepStatus = 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type AgentRunStatus = 'queued' | 'running' | 'cancelling' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+export type AgentStepStatus = 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+export type AgentApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
 
 export interface AgentDefinition {
   id: number
@@ -34,11 +35,47 @@ export interface AgentVersion {
   created_at: string
 }
 
+export interface AgentSession {
+  id: number
+  tenant_id: number
+  agent_definition_id: number
+  created_by: number
+  title: string
+  status: 'active' | 'archived'
+  last_run_id?: number
+  turn_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentSessionRunItem {
+  id: number
+  status: AgentRunStatus
+  input: string
+  output: string
+  error_message?: string
+  created_at: string
+  finished_at?: string
+}
+
+export interface AgentSessionDetails {
+  session: AgentSession
+  runs: AgentSessionRunItem[]
+}
+
+export interface AgentModelDelta {
+  run_id: number
+  step_ordinal: number
+  delta: string
+}
+
 export interface AgentRun {
   id: number
   tenant_id: number
   agent_definition_id: number
   agent_version_id: number
+  session_id?: number
+  parent_run_id?: number
   requested_by: number
   idempotency_key: string
   input: string
@@ -46,6 +83,7 @@ export interface AgentRun {
   attempt: number
   max_steps: number
   timeout_seconds: number
+  paused_ms?: number
   output: string
   error_code: string
   error_message: string
@@ -86,9 +124,35 @@ export interface AgentToolCall {
   arguments: unknown
   status: AgentStepStatus
   result: unknown
+  error_code?: string
+  error_message?: string
   attempt: number
   started_at: string
   finished_at?: string
+}
+
+export interface AgentToolApproval {
+  id: number
+  tenant_id: number
+  run_id: number
+  step_id: number
+  tool_call_id: number
+  tool_name: string
+  arguments: unknown
+  status: AgentApprovalStatus
+  requested_by: number
+  decided_by?: number
+  decision_reason: string
+  decided_at?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentApprovalListItem extends AgentToolApproval {
+  agent_definition_id: number
+  agent_name: string
+  run_status: AgentRunStatus
+  run_input: string
 }
 
 export interface AgentRunEvent {
@@ -111,6 +175,9 @@ export interface AgentRunDetails {
   events: AgentRunEvent[]
   events_has_more: boolean
   events_next_cursor: number
+  session?: AgentSession
+  session_runs?: AgentSessionRunItem[]
+  approvals?: AgentToolApproval[]
 }
 
 export interface AgentToolDefinition {
@@ -118,6 +185,7 @@ export interface AgentToolDefinition {
   name: string
   description: string
   read_only: boolean
+  requires_approval?: boolean
   timeout_ms: number
   input_schema: Record<string, unknown>
 }
@@ -150,15 +218,43 @@ export const publishAgentVersion = (id: number, data: {
 export const listAgentTools = () =>
   request.get<unknown, AgentToolDefinition[]>('/api/v1/ai/agent-kernel/tools')
 
-export const createAgentRun = (agentID: number, input: string, idempotencyKey: string) =>
+export interface CreateAgentRunOptions {
+  session_id?: number
+  parent_run_id?: number
+  create_session?: boolean
+}
+
+export const createAgentRun = (
+  agentID: number,
+  input: string,
+  idempotencyKey: string,
+  options?: CreateAgentRunOptions,
+) =>
   request.post<unknown, { run: AgentRun; reused: boolean }>(
     `/api/v1/ai/agent-kernel/agents/${agentID}/runs`,
-    { input },
+    {
+      input,
+      ...(options?.session_id ? { session_id: options.session_id } : {}),
+      ...(options?.parent_run_id ? { parent_run_id: options.parent_run_id } : {}),
+      ...(options?.create_session ? { create_session: true } : {}),
+    },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   )
 
-export const listAgentRuns = (params: { agent_id?: number; status?: AgentRunStatus; page: number; page_size: number }) =>
+export const listAgentRuns = (params: {
+  agent_id?: number
+  session_id?: number
+  status?: AgentRunStatus
+  page: number
+  page_size: number
+}) =>
   request.get<unknown, PageResult<AgentRun>>('/api/v1/ai/agent-kernel/runs', { params })
+
+export const listAgentSessions = (params: { agent_id?: number; page: number; page_size: number }) =>
+  request.get<unknown, PageResult<AgentSession>>('/api/v1/ai/agent-kernel/sessions', { params })
+
+export const getAgentSession = (id: number) =>
+  request.get<unknown, AgentSessionDetails>(`/api/v1/ai/agent-kernel/sessions/${id}`)
 
 // after_id是已展示的末条事件ID，不以数组长度或页码替代全局账本游标。
 export const getAgentRun = (id: number, afterID = 0) =>
@@ -167,7 +263,16 @@ export const getAgentRun = (id: number, afterID = 0) =>
 export const cancelAgentRun = (id: number) =>
   request.post<unknown, AgentRun>(`/api/v1/ai/agent-kernel/runs/${id}/cancel`)
 
-export type AgentEventStreamPayload = AgentRunEvent | { run_id: number } | { message: string }
+export const listAgentApprovals = (params: { status?: AgentApprovalStatus; page: number; page_size: number }) =>
+  request.get<unknown, PageResult<AgentApprovalListItem>>('/api/v1/ai/agent-kernel/approvals', { params })
+
+export const approveAgentRun = (id: number, data?: { approval_id?: number; reason?: string }) =>
+  request.post<unknown, { run: AgentRun; approval: AgentToolApproval }>(`/api/v1/ai/agent-kernel/runs/${id}/approve`, data ?? {})
+
+export const rejectAgentRun = (id: number, data?: { approval_id?: number; reason?: string }) =>
+  request.post<unknown, { run: AgentRun; approval: AgentToolApproval }>(`/api/v1/ai/agent-kernel/runs/${id}/reject`, data ?? {})
+
+export type AgentEventStreamPayload = AgentRunEvent | AgentModelDelta | { run_id: number } | { message: string }
 
 export const watchAgentRunEvents = (
   id: number,

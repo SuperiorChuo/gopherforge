@@ -81,6 +81,24 @@ func (p *ModelPort) Validate(ctx context.Context, modelID uint64, requiresTools 
 }
 
 func (p *ModelPort) Complete(ctx context.Context, request agentcore.ModelRequest) (agentcore.ModelResponse, error) {
+	return p.complete(ctx, request, nil)
+}
+
+// CompleteStream executes the model step while forwarding incremental text
+// deltas via onDelta when the underlying provider supports streaming.
+func (p *ModelPort) CompleteStream(
+	ctx context.Context,
+	request agentcore.ModelRequest,
+	onDelta func(string),
+) (agentcore.ModelResponse, error) {
+	return p.complete(ctx, request, onDelta)
+}
+
+func (p *ModelPort) complete(
+	ctx context.Context,
+	request agentcore.ModelRequest,
+	onDelta func(string),
+) (agentcore.ModelResponse, error) {
 	tenantID, err := tenant.Require(ctx)
 	if err != nil {
 		return agentcore.ModelResponse{}, fmt.Errorf("agent model call requires tenant context")
@@ -126,12 +144,21 @@ func (p *ModelPort) Complete(ctx context.Context, request agentcore.ModelRequest
 				Name: tool.Name, Description: tool.Description, InputSchema: json.RawMessage(tool.InputSchema.Clone()),
 			})
 		}
-		providerResponse, providerErr = toolProvider.CompleteTools(ctx, providerRequest)
+		if streamToolProvider, canStream := provider.(aiclient.StreamingToolCallingProvider); canStream && onDelta != nil {
+			providerResponse, providerErr = streamToolProvider.StreamTools(ctx, providerRequest, func(delta aiclient.ToolChatDelta) error {
+				if delta.Content != "" {
+					onDelta(delta.Content)
+				}
+				return nil
+			})
+		} else {
+			providerResponse, providerErr = toolProvider.CompleteTools(ctx, providerRequest)
+		}
 	} else {
 		if len(request.Tools) > 0 {
 			return agentcore.ModelResponse{}, fmt.Errorf("model %s does not support structured tool calls", config.Name)
 		}
-		providerResponse, providerErr = completePlainChat(ctx, provider, request)
+		providerResponse, providerErr = completePlainChatStream(ctx, provider, request, onDelta)
 	}
 	callErr := providerErr
 	if callErr == nil {
@@ -170,6 +197,15 @@ func (p *ModelPort) Complete(ctx context.Context, request agentcore.ModelRequest
 }
 
 func completePlainChat(ctx context.Context, provider aiclient.Provider, request agentcore.ModelRequest) (aiclient.ToolChatResponse, error) {
+	return completePlainChatStream(ctx, provider, request, nil)
+}
+
+func completePlainChatStream(
+	ctx context.Context,
+	provider aiclient.Provider,
+	request agentcore.ModelRequest,
+	onDelta func(string),
+) (aiclient.ToolChatResponse, error) {
 	messages := make([]aiclient.ChatMessage, 0, len(request.Messages))
 	for _, message := range request.Messages {
 		if len(message.ToolCalls) > 0 || message.ToolCallID != "" {
@@ -183,7 +219,12 @@ func completePlainChat(ctx context.Context, provider aiclient.Provider, request 
 		if content.Len()+len(delta.Content) > maxAgentModelContentBytes {
 			return fmt.Errorf("model response exceeds content limit")
 		}
-		content.WriteString(delta.Content)
+		if delta.Content != "" {
+			content.WriteString(delta.Content)
+			if onDelta != nil {
+				onDelta(delta.Content)
+			}
+		}
 		if delta.Usage != nil {
 			usage = *delta.Usage
 		}

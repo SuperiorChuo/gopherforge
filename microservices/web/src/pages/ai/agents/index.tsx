@@ -34,8 +34,8 @@ import DefinitionEditor from './definition-editor'
 import { canRunDefinition } from './definition-form'
 import { canCancelRun, defStatusMeta, runStatusMeta } from './_shared'
 
-/** 最近运行固定拉 20 条，不再分页筛选（管理页最小闭环）。 */
-const RUNS_PARAMS = { page: 1, page_size: 20 }
+/** 仅状态筛选变化时传 status；默认不传参数，保持初始查询形状。 */
+type RunsFilterStatus = '' | AgentRunStatus
 
 /** 幂等键客户端生成：失败重试同键复用，避免重复扣模型账。 */
 const newIdempotencyKey = () => `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
@@ -191,13 +191,14 @@ export default function AgentKernelPage() {
       // 用户再次提交也只会复用原 Run，不重复扣模型账。
       const idempotencyKey = runIdempotencyKey ?? newIdempotencyKey()
       if (!runIdempotencyKey) setRunIdempotencyKey(idempotencyKey)
-      const result = await createAgentRun(runTarget.id, values.input, idempotencyKey)
+      const result = await createAgentRun(runTarget.id, values.input, idempotencyKey, { create_session: true })
       message.success(result.reused ? t('复用同幂等键的运行') : t('运行已提交'))
       setRunTarget(null)
       setRunIdempotencyKey(null)
       setDrawerRunId(result.run.id)
       setDrawerOpen(true)
       void reload()
+      void reloadRuns()
     } catch {
       // Request layer already reports the server message.
     } finally {
@@ -215,13 +216,17 @@ export default function AgentKernelPage() {
     }
   }
 
-  // Run 列表：复用 useTableQuery，固定拉最近 20 条（管理页最小闭环）。
-  const runsFetcher = useCallback(async () => {
-    const result = await listAgentRuns(RUNS_PARAMS)
+  const [runStatusFilter, setRunStatusFilter] = useState<RunsFilterStatus>('')
+  const runsParams = useMemo(
+    () => (runStatusFilter ? { page: 1, page_size: 20, status: runStatusFilter } : { page: 1, page_size: 20 }),
+    [runStatusFilter],
+  )
+  const runsFetcher = useCallback(async (p: typeof runsParams) => {
+    const result = await listAgentRuns(p)
     return { list: result.list ?? [], total: result.total ?? 0 }
   }, [])
   const { list: runs, loading: runsLoading, error: runsError, reload: reloadRuns } = useTableQuery({
-    params: RUNS_PARAMS,
+    params: runsParams,
     fetcher: runsFetcher,
   })
 
@@ -290,7 +295,17 @@ export default function AgentKernelPage() {
         return meta ? <StatusPill tone={meta.tone} label={meta.label} pulse={canCancelRun(v) && v !== 'cancelling'} /> : v
       },
     },
-    { title: t('输入'), dataIndex: 'input', ellipsis: true, render: (v: string) => <span className="cell-muted">{v}</span> },
+    {
+      title: t('输入'),
+      dataIndex: 'input',
+      ellipsis: true,
+      render: (v: string, record) => (
+        <Space size={6}>
+          {record.session_id ? <Tag color="purple">S#{record.session_id}</Tag> : null}
+          <span className="cell-muted">{v}</span>
+        </Space>
+      ),
+    },
     {
       title: t('输出'),
       dataIndex: 'output',
@@ -307,7 +322,12 @@ export default function AgentKernelPage() {
         <TableRowActions
           maxInline={2}
           actions={[
-            { key: 'detail', label: t('详情'), icon: <EyeOutlined />, onClick: () => openRunDrawer(record.id) },
+            {
+              key: 'detail',
+              label: record.status === 'waiting_approval' ? t('审批') : t('详情'),
+              icon: <EyeOutlined />,
+              onClick: () => openRunDrawer(record.id),
+            },
             { key: 'cancel', label: t('取消'), icon: <StopOutlined />, danger: true, show: canRun && canCancelRun(record.status), onClick: () => { void cancelRun(record) } },
           ]}
         />
@@ -372,7 +392,27 @@ export default function AgentKernelPage() {
         style={{ marginBottom: 24 }}
       />
 
-      <TableToolbar title={t('最近运行')} total={runs.length} icon={<ThunderboltOutlined />} />
+      <TableToolbar
+        title={t('最近运行')}
+        total={runs.length}
+        icon={<ThunderboltOutlined />}
+        extra={
+          <Select<RunsFilterStatus>
+            size="small"
+            style={{ width: 132 }}
+            aria-label={t('运行状态筛选')}
+            value={runStatusFilter}
+            onChange={(value) => setRunStatusFilter(value)}
+            options={[
+              { value: '', label: t('全部状态') },
+              { value: 'waiting_approval', label: t('待审批') },
+              { value: 'running', label: t('运行中') },
+              { value: 'succeeded', label: t('已成功') },
+              { value: 'failed', label: t('已失败') },
+            ]}
+          />
+        }
+      />
       <Table
         rowKey="id"
         size="middle"
@@ -467,13 +507,18 @@ export default function AgentKernelPage() {
           <Form.Item
             name="tools"
             label={t('工具（只读）')}
-            extra={t('仅服务端登记的只读工具可选；knowledge_search 复用租户隔离知识库。')}
+            extra={t('仅服务端登记工具可选；标注【需审批】的工具在运行前会暂停并等待人工批准。')}
           >
             <Select
               mode="multiple"
               allowClear
               placeholder={t('可多选')}
-              options={tools.map((tool) => ({ value: tool.name, label: `${tool.name} · ${tool.description}` }))}
+              options={tools.map((tool) => ({
+                value: tool.name,
+                label: tool.requires_approval
+                  ? `【${t('需审批')}】${tool.name} · ${tool.description}`
+                  : `${tool.name} · ${tool.description}`,
+              }))}
               notFoundContent={
                 optionsError
                   ? <span>{t('工具加载失败')} <Button type="link" size="small" onClick={() => void loadRuntimeOptions()}>{t('重试')}</Button></span>
@@ -563,6 +608,7 @@ export default function AgentKernelPage() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         onChanged={() => void reloadRuns()}
+        onSelectRun={(nextId) => setDrawerRunId(nextId)}
       />
     </ListPageShell>
   )

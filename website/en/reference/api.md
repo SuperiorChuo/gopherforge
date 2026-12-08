@@ -12,13 +12,13 @@ All GopherForge APIs go through the **Traefik gateway** with uniform conventions
 |------------|--------|
 | Entry point | Always via the gateway: `http://<gateway>/api/v1/...` (local default `localhost:8000`) — never call service ports directly |
 | Auth | `Authorization: Bearer <access_token>`; login via `POST /api/v1/login` (username/password/captcha, optional tenant code), refresh-token rotation |
-| Authorization | Gateway ForwardAuth injects `X-Auth-*` headers; per-endpoint permission codes enforced by service middleware (bpm validates Bearer JWTs itself) |
+| Authorization | Gateway `auth-chain` (`auth-sanitize` + ForwardAuth) injects `X-Auth-*` headers; per-endpoint permission codes enforced by service middleware (Bearer JWT fallback on direct calls) |
 | Response envelope | Uniform `{ "code": 200, "message": "success", "data": ... }`; list payloads are `{ list, total }` |
 | Pagination | `page` / `page_size` query params (default 1 / 10) |
 
 ## Per-module endpoint tables
 
-Module docs maintain **endpoint tables with permission codes**, extracted from route registrations: [RBAC](/en/modules/rbac) · [Multi-tenancy](/en/modules/tenant) · [Workflow BPM](/en/modules/bpm) · [Code Generator](/en/modules/codegen) · [Audit Logs](/en/modules/audit) · [Auth & Security](/en/modules/auth).
+Module docs maintain **endpoint tables with permission codes**, extracted from route registrations: [RBAC](/en/modules/rbac) · [Multi-tenancy](/en/modules/tenant) · [Workflow BPM](/en/modules/bpm) · [Code Generator](/en/modules/codegen) · [System & Edge TLS](/en/modules/system) · [Audit Logs](/en/modules/audit) · [Gateway & Observability](/en/modules/observability) · [AI & Agents](/en/modules/ai) · [Auth & Security](/en/modules/auth).
 
 ## Machine-readable contract (OpenAPI 3.1)
 
