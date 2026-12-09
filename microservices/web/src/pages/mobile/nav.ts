@@ -1,4 +1,4 @@
-export type MobileTileStatus = 'ready' | 'soon'
+export type MobileTileStatus = 'ready'
 
 export type MobileTile = {
   key: string
@@ -107,13 +107,6 @@ export function mobileTitleKey(path: string): string {
     if (path.startsWith('/m/catalog/')) return '系统（只读）'
     if (path.startsWith('/m/notices')) return '公告'
     return path.startsWith('/m/security/') ? '安全' : '运行'
-  }
-  if (path.startsWith('/m/soon/')) {
-    for (const group of WORKBENCH_GROUPS) {
-      const tile = group.tiles.find((item) => item.to === path)
-      if (tile) return tile.label
-    }
-    return '即将开通'
   }
   return '态势'
 }

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">GopherForge</title>
-  <desc id="desc">Open-source Go microservices and operations platform</desc>
+  <desc id="desc">Open-source Go microservices and horizontal engines scaffold</desc>
   <defs>
     <linearGradient id="bg" x1="60" y1="30" x2="1140" y2="600" gradientUnits="userSpaceOnUse">
       <stop stop-color="#070815"/>
@@ -54,15 +54,15 @@
   <path d="M134 174 176 149l42 25v48l-42 25-42-25v-48Z" fill="#090a16" fill-opacity=".84" stroke="#fff" stroke-opacity=".32" stroke-width="3.8"/>
   <path d="M200 180a29 29 0 1 0 0 38h-21v-13h37v34h-14l-1-8a42 42 0 1 1 9-59l-10 8Z" fill="#fff"/>
   <text x="304" y="212" fill="url(#word)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', sans-serif" font-size="84" font-weight="800" letter-spacing="-3">GopherForge</text>
-  <text x="306" y="276" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', sans-serif" font-size="30" font-weight="600">Enterprise Go Microservices &amp; Operations Platform</text>
-  <text x="306" y="328" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif" font-size="22">16 API Services · Standalone Migrator · React 19 · PostgreSQL 18</text>
+  <text x="306" y="276" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', sans-serif" font-size="30" font-weight="600">Go Microservices &amp; Horizontal Engines Scaffold</text>
+  <text x="306" y="328" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif" font-size="22">12 API Services · Standalone Migrator · React 19 · PostgreSQL 18</text>
   <!-- Feature pills -->
   <rect x="306" y="378" width="212" height="44" rx="22" fill="#6366f1" fill-opacity=".16" stroke="#818cf8" stroke-opacity=".36"/>
   <circle cx="332" cy="400" r="5" fill="#34d399"/>
   <text x="348" y="406" fill="#e0e7ff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600">Traefik + NATS</text>
   <rect x="534" y="378" width="214" height="44" rx="22" fill="#06b6d4" fill-opacity=".12" stroke="#22d3ee" stroke-opacity=".32"/>
   <text x="641" y="406" fill="#cffafe" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600" text-anchor="middle">RBAC · OIDC · BPM</text>
-  <rect x="764" y="378" width="224" height="44" rx="22" fill="#8b5cf6" fill-opacity=".14" stroke="#a78bfa" stroke-opacity=".34"/>
-  <text x="876" y="406" fill="#ede9fe" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600" text-anchor="middle">AI · IM · CC · CRM</text>
+  <rect x="764" y="378" width="256" height="44" rx="22" fill="#8b5cf6" fill-opacity=".14" stroke="#a78bfa" stroke-opacity=".34"/>
+  <text x="892" y="406" fill="#ede9fe" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600" text-anchor="middle">AI · IM · CC · Ticket</text>
   <text x="1086" y="534" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" text-anchor="end">MIT License · Open Source</text>
 </svg>

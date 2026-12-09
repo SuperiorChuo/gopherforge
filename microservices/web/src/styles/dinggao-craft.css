@@ -351,72 +351,6 @@
   gap: 8px;
 }
 
-.crm-paid-panel {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-
-.crm-paid-meta {
-  flex: 1 1 200px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.crm-paid-rows {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  border-radius: 10px;
-  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
-  background: var(--border-hairline, rgba(148, 163, 184, 0.14));
-  overflow: hidden;
-}
-
-.crm-paid-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
-  background: var(--surface-subtle, rgba(148, 163, 184, 0.04));
-}
-
-.crm-paid-row strong {
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-}
-
-.crm-paid-track {
-  width: 100%;
-  height: 4px;
-  border-radius: 9999px;
-  background: var(--surface-subtle, rgba(148, 163, 184, 0.14));
-  overflow: hidden;
-}
-
-.crm-paid-fill {
-  height: 100%;
-  border-radius: 9999px;
-  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (max-width: 575px) {
-  .crm-paid-panel {
-    justify-content: center;
-    gap: 16px;
-  }
-
-  .crm-paid-rows {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ===== 11. BPM 精密点阵画布、呼叫中心队列卡与表格轻量开关光学精修 ===== */
 .bpm-designer-toolbar {
   display: flex;
@@ -479,13 +413,11 @@
   box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.4);
 }
 
-.cc-monitor-queue-card,
-.hermes-bucket-card {
+.cc-monitor-queue-card {
   transition: border-color var(--dur-fast, 0.18s) ease;
 }
 
-.cc-monitor-queue-card:hover,
-.hermes-bucket-card:hover {
+.cc-monitor-queue-card:hover {
   border-color: rgba(56, 189, 248, 0.36) !important;
 }
 
@@ -525,8 +457,7 @@
   box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35), 0 4px 12px rgba(37, 99, 235, 0.08);
 }
 
-[data-theme='light'] .cc-monitor-queue-card:hover,
-[data-theme='light'] .hermes-bucket-card:hover {
+[data-theme='light'] .cc-monitor-queue-card:hover {
   border-color: rgba(37, 99, 235, 0.3) !important;
 }
 

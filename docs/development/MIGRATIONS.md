@@ -4,7 +4,7 @@
 
 ## 真源路径
 
-- SQL 迁移文件：`microservices/services/monitor/migrations/`
+- SQL 迁移文件：`microservices/services/monitor/migrations/`（`v2.0.0` 起为 4 份干净基线 SQL：`000001_init_core_schema.sql` ~ `000004_init_seed_data.sql`，覆盖 `public` + 8 个服务 Schema 共 73 张表，由 `scripts/release-migrations.py` 冻结 SHA-256 基线）
 - 执行与演练入口：`microservices/services/migrator/`
 
 Docker 启动时由独立一次性 `migrate` 容器幂等执行 `./migrate up`，业务服务通过 `depends_on: service_completed_successfully` 等待迁移完成。

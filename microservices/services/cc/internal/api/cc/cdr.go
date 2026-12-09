@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -113,63 +112,7 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 		s.syncVoiceFromCall(c.Request.Context(), "cdr.json", saved, vid)
 	}
 	s.maybeEnqueueVoiceQC(c.Request.Context(), saved)
-	// 挂机留痕：号码命中 CRM 客户则写一条通话跟进；失败只 log 不影响 CDR 响应。
-	s.writeCRMFollowUp(c, saved)
 	ok(c, gin.H{"accepted": true, "stored": true, "call_id": saved.CallID})
-}
-
-// writeCRMFollowUp 挂机后给命中的 CRM 客户写一条通话跟进（呼入/呼出方向任意）。
-// 号码取向：outbound 取被叫 callee，其它取主叫 caller。经 crmclient 内部 HTTP
-// 端点识客再写跟进——未接 CRM、未命中客户、任一步失败，都只 log、不影响 CDR。
-// 归因坐席用户：rec.AgentUserID（分机绑定用户）带上，无绑定则 0=系统。
-func (s *Server) writeCRMFollowUp(c *gin.Context, rec *store.Call) {
-	if !s.CRM.Enabled() {
-		return
-	}
-	number := rec.Caller
-	if strings.EqualFold(rec.Direction, "outbound") {
-		number = rec.Callee
-	}
-	if number == "" {
-		return
-	}
-	ctx := c.Request.Context()
-	res, err := s.CRM.Lookup(ctx, rec.TenantID, number)
-	if err != nil {
-		log.Printf("cdr crm follow: lookup failed call=%s number=%s: %v", rec.CallID, number, err)
-		return
-	}
-	// 只给已建档的 CRM 客户留痕（线索尚未成客户，跟进挂客户维度）。
-	if res == nil || res.Matched != "customer" || res.Customer == nil {
-		return
-	}
-	var byUserID uint64
-	if rec.AgentUserID != nil {
-		byUserID = *rec.AgentUserID
-	}
-	content := crmFollowContent(rec)
-	if err := s.CRM.CreateFollowUp(ctx, rec.TenantID, "customer", res.Customer.ID, byUserID, content); err != nil {
-		log.Printf("cdr crm follow: create failed call=%s customer=%d: %v", rec.CallID, res.Customer.ID, err)
-		return
-	}
-	log.Printf("cdr crm follow: call=%s customer=%d agent=%s written", rec.CallID, res.Customer.ID, rec.AgentExt)
-}
-
-// crmFollowContent 拼跟进正文：「[通话] 呼入/呼出 · 时长 X 秒 · 坐席分机 Y · 挂断原因 Z」。
-func crmFollowContent(rec *store.Call) string {
-	dir := "呼入"
-	if strings.EqualFold(rec.Direction, "outbound") {
-		dir = "呼出"
-	}
-	ext := rec.AgentExt
-	if ext == "" {
-		ext = "-"
-	}
-	cause := rec.HangupCause
-	if cause == "" {
-		cause = "-"
-	}
-	return fmt.Sprintf("[通话] %s · 时长 %d 秒 · 坐席分机 %s · 挂断原因 %s", dir, rec.DurationSec, ext, cause)
 }
 
 // resolveCDRTenant 解析一通话单的租户归属，优先级：

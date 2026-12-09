@@ -301,7 +301,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_DB: ${REDIS_DB:-0}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      # B2：Hermes 显示名/用户存在性经 identity owner API（禁止 JOIN users）
+      # 跨服务用户显示名/存在性查询经 identity owner API（禁止 JOIN users）
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
@@ -315,9 +315,6 @@ services:
       AI_EMBED_API_KEY: ${AI_EMBED_API_KEY:-}
       # AI provider API key 落库前 AES-256 加密的密钥；生产必须恰好 32 字节
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-      # Hermes 策略独立 Ed25519 信任根；base64 seed/private key，留空仅禁用 Hermes 签名接口
-      HERMES_POLICY_SIGNING_KEY: ${HERMES_POLICY_SIGNING_KEY:-}
-      HERMES_VERIFICATION_URI: ${HERMES_VERIFICATION_URI:-/hermes/mine}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
@@ -364,79 +361,6 @@ services:
         traefik.http.routers.ai.priority: '100'
         traefik.http.routers.ai.middlewares: auth-chain@docker
         traefik.http.services.ai.loadbalancer.server.port: '8087'
-  mp-service:
-    image: ${IMAGE_PREFIX:-go-admin-kit}-mp-service:${IMAGE_TAG:-latest}
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "3"
-    environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8092
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      DB_SEARCH_PATH: mp_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
-      TRACING_SERVICE_NAME: go-admin-kit-mp
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - wget -qO- http://127.0.0.1:8092/api/v1/mp/health/live >/dev/null || exit 1
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-      start_interval: 1s
-    networks:
-      go-admin-kit-net:
-        aliases:
-        - go-admin-kit-mp
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 256M
-        reservations:
-          cpus: '0.10'
-          memory: 32M
-      replicas: 1
-      update_config:
-        order: start-first
-        parallelism: 2
-        monitor: 5s
-        failure_action: rollback
-      rollback_config:
-        order: start-first
-      restart_policy:
-        condition: any
-        delay: 3s
-      labels:
-        traefik.enable: 'true'
-        traefik.http.routers.mp.rule: PathPrefix(`/api/v1/mp`) || PathPrefix(`/api/v1/social`)
-        traefik.http.routers.mp.entrypoints: web,websecure
-        traefik.http.routers.mp.priority: '100'
-        traefik.http.routers.mp.middlewares: auth-chain@docker
-        traefik.http.routers.mp-open.rule: PathPrefix(`/api/v1/mp/callback`) || PathPrefix(`/api/v1/mp/health`)
-        traefik.http.routers.mp-open.entrypoints: web,websecure
-        traefik.http.routers.mp-open.priority: '110'
-        traefik.http.services.mp.loadbalancer.server.port: '8092'
   notify-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-notify-service:${IMAGE_TAG:-latest}
     logging:
@@ -458,6 +382,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
+      DB_SEARCH_PATH: notify_svc,public
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
@@ -1016,8 +941,6 @@ services:
       CC_FS_TOKEN: ${CC_FS_TOKEN:-}
       CC_RECORDING_PUBLIC_BASE: ${CC_RECORDING_PUBLIC_BASE:-}
       CC_CDR_AUTH: ${CC_CDR_AUTH:-}
-      CC_CRM_API_BASE: ${CC_CRM_API_BASE:-http://go-admin-kit-crm:8091}
-      CC_CRM_INTERNAL_TOKEN: ${CRM_INTERNAL_TOKEN:-}
       CC_INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
       CC_TTS_URL: ${CC_TTS_URL:-}
       CC_TTS_KEY: ${CC_TTS_KEY:-}
@@ -1078,164 +1001,6 @@ services:
         traefik.http.routers.cc-open.entrypoints: web,websecure
         traefik.http.routers.cc-open.priority: '110'
         traefik.http.services.cc.loadbalancer.server.port: '8089'
-  crm-service:
-    image: ${IMAGE_PREFIX:-go-admin-kit}-crm-service:${IMAGE_TAG:-latest}
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "3"
-    environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8091
-      NATS_URL: nats://go-admin-kit-nats:4222
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      DB_SEARCH_PATH: crm_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      CRM_INTERNAL_TOKEN: ${CRM_INTERNAL_TOKEN:-}
-      IDENTITY_API_BASE: http://go-admin-kit-identity:8083
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
-      NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
-      BPM_ENABLE: ${BPM_ENABLE:-false}
-      BPM_API_BASE: ${BPM_API_BASE:-http://go-admin-kit-bpm:8096}
-      BPM_INTERNAL_TOKEN: ${BPM_INTERNAL_TOKEN:-}
-      BPM_CONTRACT_FLOW_KEY: ${BPM_CONTRACT_FLOW_KEY:-crm_contract_approval}
-      BPM_PAYMENT_FLOW_KEY: ${BPM_PAYMENT_FLOW_KEY:-crm_payment_approval}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
-      TRACING_SERVICE_NAME: go-admin-kit-crm
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - wget -qO- http://127.0.0.1:8091/api/v1/crm/health/live >/dev/null || exit 1
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-      start_interval: 1s
-    networks:
-      go-admin-kit-net:
-        aliases:
-        - go-admin-kit-crm
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 256M
-        reservations:
-          cpus: '0.10'
-          memory: 32M
-      replicas: 1
-      update_config:
-        order: start-first
-        parallelism: 2
-        monitor: 5s
-        failure_action: rollback
-      rollback_config:
-        order: start-first
-      restart_policy:
-        condition: any
-        delay: 3s
-      labels:
-        traefik.enable: 'true'
-        traefik.http.routers.crm.rule: PathPrefix(`/api/v1/crm`)
-        traefik.http.routers.crm.entrypoints: web,websecure
-        traefik.http.routers.crm.priority: '100'
-        traefik.http.routers.crm.middlewares: auth-chain@docker
-        traefik.http.routers.crm-open.rule: PathPrefix(`/api/v1/crm/health`)
-        traefik.http.routers.crm-open.entrypoints: web,websecure
-        traefik.http.routers.crm-open.priority: '110'
-        traefik.http.services.crm.loadbalancer.server.port: '8091'
-  visibility-service:
-    image: ${IMAGE_PREFIX:-go-admin-kit}-visibility-service:${IMAGE_TAG:-latest}
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "3"
-    environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8093
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      DB_SEARCH_PATH: vis_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com}
-      AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
-      SERP_ENGINES: ${SERP_ENGINES:-bing,baidu,google,sogou,so360,github}
-      GEO_CRON: ${GEO_CRON:-43 4 * * 1}
-      NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
-      NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
-      IDENTITY_API_BASE: http://go-admin-kit-identity:8083
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
-      TRACING_SERVICE_NAME: go-admin-kit-visibility
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - wget -qO- http://127.0.0.1:8093/api/v1/visibility/health/live >/dev/null || exit 1
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-      start_interval: 1s
-    networks:
-      go-admin-kit-net:
-        aliases:
-        - go-admin-kit-visibility
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 256M
-        reservations:
-          cpus: '0.10'
-          memory: 32M
-      replicas: 1
-      update_config:
-        order: start-first
-        parallelism: 2
-        monitor: 5s
-        failure_action: rollback
-      rollback_config:
-        order: start-first
-      restart_policy:
-        condition: any
-        delay: 3s
-      labels:
-        traefik.enable: 'true'
-        traefik.http.routers.visibility.rule: PathPrefix(`/api/v1/visibility`)
-        traefik.http.routers.visibility.entrypoints: web,websecure
-        traefik.http.routers.visibility.priority: '100'
-        traefik.http.routers.visibility.middlewares: auth-chain@docker
-        traefik.http.routers.visibility-open.rule: PathPrefix(`/api/v1/visibility/health`)
-        traefik.http.routers.visibility-open.entrypoints: web,websecure
-        traefik.http.routers.visibility-open.priority: '110'
-        traefik.http.services.visibility.loadbalancer.server.port: '8093'
   ticket-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-ticket-service:${IMAGE_TAG:-latest}
     logging:
@@ -1307,80 +1072,6 @@ services:
         traefik.http.routers.ticket-open.entrypoints: web,websecure
         traefik.http.routers.ticket-open.priority: '110'
         traefik.http.services.ticket.loadbalancer.server.port: '8094'
-  pay-service:
-    image: ${IMAGE_PREFIX:-go-admin-kit}-pay-service:${IMAGE_TAG:-latest}
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "3"
-    environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8097
-      NATS_URL: nats://go-admin-kit-nats:4222
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      DB_SEARCH_PATH: pay_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      PAY_INTERNAL_TOKEN: ${PAY_INTERNAL_TOKEN:-}
-      PAY_CALLBACK_TOKEN: ${PAY_CALLBACK_TOKEN:-}
-      PAY_ORDER_TTL_MINUTES: ${PAY_ORDER_TTL_MINUTES:-30}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
-      TRACING_SERVICE_NAME: go-admin-kit-pay
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - wget -qO- http://127.0.0.1:8097/api/v1/pay/health/live >/dev/null || exit 1
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-      start_interval: 1s
-    networks:
-      go-admin-kit-net:
-        aliases:
-        - go-admin-kit-pay
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 256M
-        reservations:
-          cpus: '0.10'
-          memory: 32M
-      # 1 副本起步（钱上先保守）；代码已按多副本安全写（SKIP LOCKED 抢单），扩副本零障碍
-      replicas: 1
-      update_config:
-        order: start-first
-        parallelism: 2
-        monitor: 5s
-        failure_action: rollback
-      rollback_config:
-        order: start-first
-      restart_policy:
-        condition: any
-        delay: 3s
-      labels:
-        traefik.enable: 'true'
-        traefik.http.routers.pay.rule: Path(`/api/v1/pay`) || PathPrefix(`/api/v1/pay/`)
-        traefik.http.routers.pay.entrypoints: web,websecure
-        traefik.http.routers.pay.priority: '100'
-        traefik.http.routers.pay.middlewares: auth-chain@docker
-        traefik.http.routers.pay-open.rule: PathPrefix(`/api/v1/pay/cashier/`) || PathPrefix(`/api/v1/pay/health`)
-        traefik.http.routers.pay-open.entrypoints: web,websecure
-        traefik.http.routers.pay-open.priority: '110'
-        traefik.http.services.pay.loadbalancer.server.port: '8097'
   bpm-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-bpm-service:${IMAGE_TAG:-latest}
     logging:
@@ -1408,9 +1099,7 @@ services:
       BPM_INTERNAL_TOKEN: ${BPM_INTERNAL_TOKEN:-}
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      BPM_CALLBACK_TOKEN: ${CRM_INTERNAL_TOKEN:-}
-      BPM_CALLBACK_CRM_CONTRACT: ${BPM_CALLBACK_CRM_CONTRACT:-http://go-admin-kit-crm:8091/api/v1/crm/internal/bpm/callback}
-      BPM_CALLBACK_CRM_PAYMENT: ${BPM_CALLBACK_CRM_PAYMENT:-http://go-admin-kit-crm:8091/api/v1/crm/internal/bpm/callback}
+      BPM_CALLBACK_TOKEN: ${BPM_CALLBACK_TOKEN:-}
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       BPM_TIMEOUT_SCAN_INTERVAL: ${BPM_TIMEOUT_SCAN_INTERVAL:-5m}

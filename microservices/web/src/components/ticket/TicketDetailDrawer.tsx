@@ -242,10 +242,8 @@ export default function TicketDetailDrawer({
               </Descriptions.Item>
             ) : null}
             {detail.customer_id ? (
-              <Descriptions.Item label={t('CRM 客户')}>
-                <a href={`/crm/customers?keyword=${detail.customer_id}`} target="_blank" rel="noreferrer">
-                  #{detail.customer_id}
-                </a>
+              <Descriptions.Item label={t('关联客户 ID')}>
+                <span className="cell-mono">#{detail.customer_id}</span>
               </Descriptions.Item>
             ) : null}
             {detail.due_at ? (

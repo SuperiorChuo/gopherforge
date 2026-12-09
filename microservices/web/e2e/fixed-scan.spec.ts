@@ -1,6 +1,6 @@
 import { test } from '@playwright/test'
 import { STORAGE_STATE } from './global-setup'
-const PAGES = ['/system/user', '/system/tenant', '/system/login-log', '/ticket', '/crm/customers', '/cc/queues', '/dashboard', '/system/setting']
+const PAGES = ['/system/user', '/system/tenant', '/system/login-log', '/ticket', '/bpm/tasks', '/cc/queues', '/dashboard', '/system/setting']
 test.describe('固定元素扫描', () => {
   test.use({ storageState: STORAGE_STATE, viewport: { width: 1440, height: 900 } })
   for (const path of PAGES) {

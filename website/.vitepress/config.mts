@@ -7,8 +7,8 @@ import { SITE_META } from './site-meta'
 // Demo 在 /gopherforge/，文档在 /gopherforge/docs/（deploy-demo 工作流合并产物）。
 // 双语：根路径中文，/en/ 英文。
 
-const zhDescription = 'GopherForge 开源 Go 微服务管理与业务平台：完整产品部署、AI、CRM、通信、RBAC、多租户、审批流与二次开发指南'
-const enDescription = 'GopherForge Go microservices and business platform: complete-product deployment, AI, CRM, messaging, RBAC, tenancy, workflows and extension guides'
+const zhDescription = 'GopherForge 开源 Go 微服务与横向引擎脚手架：12 个独立微服务、AI Agent、BPM 审批流、FreeSWITCH 呼叫中心、IM 实时消息、RBAC、多租户与生产部署指南'
+const enDescription = 'GopherForge Go microservices and horizontal engines scaffold: 12 microservices, AI Agent Infra, BPM workflow, FreeSWITCH CC, IM messaging, RBAC, multi-tenancy and deployment guides'
 // Algolia DocSearch 公开只读搜索公钥（打包进静态前端，支持环境变量覆盖）
 const algoliaPublicSearchId = process.env.ALGOLIA_SEARCH_KEY || '299b2c1413f745126387be19bd58553f'
 
@@ -65,18 +65,14 @@ const zhSidebar = {
       ],
     },
     {
-      text: '业务域（实验 / 可选）',
+      text: '横向基础引擎',
       collapsed: false,
       items: [
-        { text: 'AI 与智能体', link: '/modules/ai' },
-        { text: 'IM 智能客服', link: '/modules/im' },
-        { text: '呼叫中心', link: '/modules/cc' },
-        { text: '销售 CRM', link: '/modules/crm' },
-        { text: '公众号运营', link: '/modules/mp' },
-        { text: '工单', link: '/modules/ticket' },
-        { text: 'AI 可见度', link: '/modules/visibility' },
+        { text: 'AI Agent 基座', link: '/modules/ai' },
+        { text: 'IM 实时消息', link: '/modules/im' },
+        { text: 'FreeSWITCH 呼叫中心', link: '/modules/cc' },
+        { text: '工单与 SLA 引擎', link: '/modules/ticket' },
         { text: '通知中心', link: '/modules/notify' },
-        { text: '支付中心（mock）', link: '/modules/pay' },
       ],
     },
   ],
@@ -138,18 +134,14 @@ const enSidebar = {
       ],
     },
     {
-      text: 'Business Domains (Experimental)',
+      text: 'Horizontal Engines',
       collapsed: false,
       items: [
-        { text: 'AI & Agents', link: '/en/modules/ai' },
-        { text: 'IM Customer Support', link: '/en/modules/im' },
-        { text: 'Call Center', link: '/en/modules/cc' },
-        { text: 'Sales CRM', link: '/en/modules/crm' },
-        { text: 'WeChat Official Accounts', link: '/en/modules/mp' },
-        { text: 'Tickets', link: '/en/modules/ticket' },
-        { text: 'AI Visibility', link: '/en/modules/visibility' },
+        { text: 'AI Agent Infra', link: '/en/modules/ai' },
+        { text: 'IM Real-Time Messaging', link: '/en/modules/im' },
+        { text: 'FreeSWITCH Call Center', link: '/en/modules/cc' },
+        { text: 'Ticket & SLA Engine', link: '/en/modules/ticket' },
         { text: 'Notifications', link: '/en/modules/notify' },
-        { text: 'Payments (mock)', link: '/en/modules/pay' },
       ],
     },
   ],
@@ -275,7 +267,7 @@ export default defineConfig({
           text: '在 GitHub 上编辑此页',
         },
         footer: {
-          message: 'MIT Licensed · 开源 Go 微服务管理与业务平台',
+          message: 'MIT Licensed · 开源 Go 微服务与横向引擎脚手架',
           copyright: 'Copyright © 2026 GopherForge',
         },
       },
@@ -303,7 +295,7 @@ export default defineConfig({
           text: 'Edit this page on GitHub',
         },
         footer: {
-          message: 'MIT Licensed · Go microservices & business platform',
+          message: 'MIT Licensed · Go microservices & horizontal engines scaffold',
           copyright: 'Copyright © 2026 GopherForge',
         },
       },

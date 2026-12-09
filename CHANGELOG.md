@@ -7,6 +7,28 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-09
+
+### 破坏性变更（Breaking Changes）
+
+- **聚焦通用微服务脚手架（12 微服务架构收口）**：
+  - 将仓库定位正式收口为纯净的 **企业级 Go 微服务平台底座 + 5 大横向基础设施引擎脚手架**，保留 **7 个平台核心服务**（`auth`、`identity`、`system`、`audit`、`file`、`monitor`、`notify`）+ **5 个横向引擎服务**（`ai` Agent Infra、`bpm` 审批与表单引擎、`cc` + `freeswitch-cc` 呼叫中心、`im` 实时消息、`ticket` 工单与 SLA 参考模板）+ 独立 `migrator` 与可选双模高密度 `allinone-core`。
+  - 彻底移除 **4 个垂直行业业务域**（`crm` 销售管理、`mp` / `social` 公众号与社媒中台、`pay` / `cashier` Mock 支付中心、`visibility` SEO/GEO 可见度监测）及 `api/proto/crm`、`api/gen/crm` 与其前后端页面、路由、菜单、权限与 Demo 模拟数据。
+  - 彻底清理已软下线的 **legacy Hermes** 遗留资产：`clients/hermes-manager`、`.github/workflows/hermes-e2e.yml`、`services/ai` 内全部 `hermes*` 死代码、前端 `pages/hermes/` 与 6 个 Three.js/React-Three 依赖包（精简 60 个 npm 传递包）。
+  - 历史完整业务版本永久保留在 [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0) 标签，供需要垂直业务参考的团队按需检出。
+- **v2.0.0 干净数据库基线重置**：
+  - 将 `microservices/services/monitor/migrations/` 历史 89 份演化 SQL 归并重置为 **4 份干净的 v2.0.0 基线 SQL**（`000001_init_core_schema.sql`、`000002_init_audit_monitor_schema.sql`、`000003_init_ai_agent_schema.sql`、`000004_init_seed_data.sql`），完整覆盖全部 9 个 PostgreSQL schema（`public` + 8 个 `*_svc`）与 73 张表并纳入 SHA-256 冻结门禁；`v2.0.0` 面向全新数据库部署，不提供从 `v1.x` 既有业务库原地迁移路径。
+
+### 解耦与精简
+
+- **横向引擎彻底去垂直耦合**：
+  - `cc-service` 移除 `crmclient`、`CC_CRM_*` 配置与挂机回写 CRM 逻辑，号码识客与全局来电弹屏（`CcCallNotifier`）完全收敛至本地 `cc_contacts` 与近期话单。
+  - `im` 坐席工作台移除 CRM 转线索与 `Customer360Panel`，保留完整的访客卡片、技能组排队与「一键转工单」闭环；`ticket` 详情抽屉移除 CRM 跳转链接；`bpm` 移除 CRM 合同反查代理；`notify-service` 补齐 `DB_SEARCH_PATH=notify_svc,public` 支持并收敛默认通知模板至平台与 5 大引擎。
+  - 精简前端国际化词典 `en.json`（移除 1,457 条下线页面死词条）、清理 `dashboard.css` / `dinggao-craft.css` 遗留垂直样式。
+- **编排、监控、CI 与文档同步**：
+  - 同步更新 `docker-compose.yml`、`docker-stack.yml`、`docker-stack.allinone.yml`、Prometheus（Compose & Swarm 双配置）与 CI/Release/Dependabot 矩阵，官方 GHCR 多架构发布镜像精简为 **15 个**（12 API + `migrate` + `frontend` + `allinone`）。
+  - 同步更新中英文 README、VitePress 双语文档站（移除 4 个下线模块页、重塑「横向基础引擎」导航与 `v2.0.0` 升级说明）。
+
 ## [1.1.0] - 2026-12-09
 
 ### 新增

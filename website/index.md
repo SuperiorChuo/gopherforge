@@ -4,8 +4,8 @@ pageClass: gopherforge-home
 
 hero:
   name: GopherForge
-  text: 开源 Go 微服务管理与运营中台
-  tagline: 双模架构（经典 16 微服务 / 高密度 allinone-core）+ React 19 液态玻璃管理台，交付 RBAC、多租户、OAuth2/OIDC、审批流、Traefik 零停机治理与可插拔业务域。
+  text: 开源 Go 微服务架构脚手架与横向引擎底座
+  tagline: 双模架构（经典 12 微服务 / 高密度 allinone-core）+ React 19 液态玻璃管理台，专注交付 7 项核心平台底座与 5 大可插拔横向引擎（AI Agent Infra / BPM / FreeSWITCH CC / IM / Ticket）。
   actions:
     - theme: brand
       text: 15 分钟快速上手
@@ -19,13 +19,13 @@ hero:
 
 features:
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8.5 9.2 3.5 2 3.5-2M12 11.2V16"/></svg>'
-    title: 底座与业务域清晰分层
-    details: 平台底座与 AI、IM、呼叫中心、CRM、公众号、工单、可见度、支付（mock）松耦合解耦；Experimental 与外部依赖边界明确。
+    title: 纯净平台底座与 5 大横向引擎
+    details: 7 个核心平台服务（Auth/Identity/System/Audit/File/Monitor/Notify）与 AI Agent Infra、BPM、FreeSWITCH 呼叫中心、IM、工单 5 大横向引擎清晰解耦，零垂直行业业务包袱。
     link: /guide/architecture
     linkText: 查看架构边界
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 11h6l-1 9 9-12h-6V2Z"/></svg>'
     title: 双模高密度部署与真·零停机
-    details: 支持经典 16 微服务或 6 核合一 allinone-core（容器 -80%、内存 -65%、L1 缓存免 ForwardAuth 跳）；5s 优雅排空 + Traefik 1s 探活实现零 502 滚动发布。
+    details: 支持经典 12 微服务或 6 核合一 allinone-core（容器 -80%、内存 -65%、L1 缓存免 ForwardAuth 跳）；5s 优雅排空 + Traefik 1s 探活实现零 502 滚动发布。
     link: /reference/deployment
     linkText: 查看双模部署
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5H6zM4 16h6v5H4zM14 16h6v5h-6zM12 8v4M7 16v-4h10v4"/></svg>'

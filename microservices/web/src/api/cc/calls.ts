@@ -65,24 +65,6 @@ export function listCcCalls(params: CcCallListParams) {
 
 // ---- 号码识客聚合（坐席工作台来电弹屏）----
 
-// 识客卡里的 CRM 客户子集（cc lookup 聚合的 crm_customer 字段，对齐 crm 模型）
-export type CcLookupCrmCustomer = {
-  id: number
-  name: string
-  phone: string
-  level?: string
-  industry?: string
-  owner_user_id?: number
-}
-
-// 识客卡里的 CRM 线索子集
-export type CcLookupCrmLead = {
-  id: number
-  name: string
-  phone: string
-  status?: string
-}
-
 // 近 5 通历史精简行
 export type CcLookupRecentCall = {
   call_id: string
@@ -97,13 +79,10 @@ export type CcLookupRecentCall = {
 export type CcLookup = {
   number: string
   contact: { name: string; remark: string } | null
-  crm_customer: CcLookupCrmCustomer | null
-  crm_lead: CcLookupCrmLead | null
-  has_crm: boolean
   recent_calls: CcLookupRecentCall[]
 }
 
-// 号码识客：cc 联系人备注 + CRM 客户/线索归属 + 近 5 通历史，一次聚合返回
+// 号码识客：cc 本地联系人备注 + 近 5 通历史
 export function lookupCcNumber(number: string) {
   return request.get('/api/v1/cc/lookup', { params: { number } }) as Promise<CcLookup>
 }

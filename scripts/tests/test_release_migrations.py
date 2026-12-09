@@ -98,33 +98,13 @@ class MigrationHistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "基线为空"):
             MIGRATIONS.check_history(self.directory, {})
 
-    def test_v080_history_is_frozen_including_full_product_appendices(self):
-        expected = MIGRATIONS.load_baseline(ROOT)
-        self.assertEqual(len(expected), 84)
-        self.assertEqual(max(int(name.split("_", 1)[0]) for name in expected), 113)
-        self.assertEqual(MIGRATIONS.check_history(ROOT / MIGRATIONS.MIGRATION_PATH, expected), [])
-
-        # Mutate real released appendices in a disposable copy; old synthetic
-        # fixtures alone cannot prove that versions 82–113 belong to the freeze.
-        actual = self.directory / "released"
-        actual.mkdir()
-        for name in expected:
-            (actual / name).write_bytes((ROOT / MIGRATIONS.MIGRATION_PATH / name).read_bytes())
-        for version in (82, 113):
-            name = next(name for name in expected if name.startswith(f"{version:06d}_"))
-            path = actual / name
-            original = path.read_bytes()
-            with self.subTest(version=version, operation="change"):
-                path.write_bytes(original + b"-- forbidden historical edit\n")
-                self.assertIn(f"changed: {name!r}", MIGRATIONS.check_history(actual, expected))
-            with self.subTest(version=version, operation="delete"):
-                path.unlink()
-                self.assertIn(f"missing: {name!r}", MIGRATIONS.check_history(actual, expected))
-            path.write_bytes(original)
-
     def test_missing_git_object_fails_without_fetching(self):
         with self.assertRaisesRegex(ValueError, "基线 Git 对象不可读取"):
             MIGRATIONS.load_baseline(ROOT, "0" * 40)
+
+    def test_live_v2_baseline_matches_frozen_digests(self):
+        issues = MIGRATIONS.check_history(ROOT / MIGRATIONS.MIGRATION_PATH, MIGRATIONS.V2_BASELINE_SHA256)
+        self.assertEqual(issues, [])
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ set -euo pipefail
 [[ $(uname -s) == Linux ]] || { echo 'Linux disposable test host required' >&2; exit 2; }
 [[ ${GAK_RELEASE_TEST_CONFIRM:-} == isolated-release-database ]] || { echo 'Explicit isolated harness confirmation required' >&2; exit 2; }
 BUNDLE=$(cd "${1:?usage: test-fullread-postgres.sh BUNDLE}" && pwd -P)
-BINS=(fullread ai ai-document ai-auth ai-system cc cc-config crm im mp notify visibility system ticket media)
+BINS=(fullread ai ai-document ai-auth ai-system cc cc-config im notify system ticket media)
 for name in "${BINS[@]}"; do
   [[ -f "$BUNDLE/$name-tests" && ! -L "$BUNDLE/$name-tests" && -x "$BUNDLE/$name-tests" ]]
   sha256sum "$BUNDLE/$name-tests"
@@ -45,4 +45,4 @@ for name in "${BINS[@]}"; do
     -e 'GAK_FULLREAD_TEST_DSN=host=127.0.0.1 port=5432 user=postgres password=isolated-test-only dbname=release_fullread sslmode=disable' \
     "$CID" "/tmp/$name-tests" -test.run '^(TestCompleteSet|TestReleaseFullread|TestSpeechSettings)' -test.v -test.timeout 90s
 done
-echo 'PASS: bounded complete-set reads on real isolated PostgreSQL (fifteen packages)'
+echo 'PASS: bounded complete-set reads on real isolated PostgreSQL (twelve packages)'

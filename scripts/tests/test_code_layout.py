@@ -35,7 +35,7 @@ class LayoutFixture(unittest.TestCase):
             self.services = self.root / "microservices/services"
             self.go_root = self.services / "cc/internal/api"
             for directory in [self.go_root / "cc", self.services / "cc/internal/store/cc",
-                              self.services / "ai/internal/service/hermes"]:
+                              self.services / "ai/internal/service/ai"]:
                 directory.mkdir(parents=True)
             (self.go_root / "cc/valid.go").write_text("package cc\n")
         else:
@@ -123,8 +123,8 @@ if MICRO:
             self.assert_blocked(self.run_guard(), 1)
 
         def test_old_ai_import_is_rejected(self):
-            (self.services / "ai/internal/service/hermes/valid.go").write_text(
-                'package hermes\nimport "github.com/go-admin-kit/services/ai/internal/service"\n')
+            (self.services / "ai/internal/service/ai/valid.go").write_text(
+                'package ai\nimport "github.com/go-admin-kit/services/ai/internal/service"\n')
             self.assert_blocked(self.run_guard(), 1)
 
         def test_search_failures_are_not_no_matches(self):

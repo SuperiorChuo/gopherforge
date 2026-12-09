@@ -38,11 +38,6 @@ type Config struct {
 	// CDRAuth mod_json_cdr Basic 凭据 "user:pass"（与 FS 侧 CC_CDR_CRED 一致）
 	CDRAuth string
 
-	// CRMAPIBase 是 crm-service 内网基址（如 http://go-admin-kit-crm:8091）；
-	// CRMInternalToken 是内部端点共享密钥（X-Internal-Token）。任一为空=不接 CRM：
-	// 号码识客只返回 cc 侧数据，挂机不写 CRM 跟进。
-	CRMAPIBase       string
-	CRMInternalToken string
 	// InternalToken 给 notify-service 调语音通知内部端点。空=关闭。
 	InternalToken string
 
@@ -102,9 +97,7 @@ func build() Config {
 		RecordingPublicBase: getenv("CC_RECORDING_PUBLIC_BASE", ""),
 		CDRAuth:             getenv("CC_CDR_AUTH", ""),
 
-		CRMAPIBase:       strings.TrimRight(getenv("CC_CRM_API_BASE", ""), "/"),
-		CRMInternalToken: getSecret("CC_CRM_INTERNAL_TOKEN", ""),
-		InternalToken:    getSecret("CC_INTERNAL_TOKEN", ""),
+		InternalToken: getSecret("CC_INTERNAL_TOKEN", ""),
 
 		TTSURL:   strings.TrimRight(getenv("CC_TTS_URL", ""), "/"),
 		TTSKey:   getenv("CC_TTS_KEY", ""),
@@ -181,9 +174,6 @@ func sanitize(c *Config) []string {
 	blank("CC_CDR_AUTH", &c.CDRAuth, "POST /api/v1/cc/cdr is refused (503) until real credentials are configured")
 	if c.FSAPIBase != "" {
 		blank("CC_FS_TOKEN", &c.FSAPIToken, "freeswitch control-api calls stay unauthenticated")
-	}
-	if c.CRMAPIBase != "" {
-		blank("CC_CRM_INTERNAL_TOKEN", &c.CRMInternalToken, "CRM integration is disabled")
 	}
 	if c.NotifyAPIBase != "" {
 		blank("CC_NOTIFY_INTERNAL_TOKEN", &c.NotifyInternalToken, "balance-warning inbox push is disabled")

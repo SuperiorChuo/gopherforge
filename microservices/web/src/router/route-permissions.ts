@@ -51,12 +51,6 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
 	'/im/low-ratings': 'im:agent:access',
 	'/im/sensitive': 'im:admin:manage',
 	'/ticket': 'ticket:read',
-	'/crm/dashboard': 'crm:read',
-	'/crm/leads': 'crm:read',
-	'/crm/customers': 'crm:read',
-	'/crm/pipeline': 'crm:read',
-	'/crm/contracts': 'crm:read',
-	'/crm/pool-rules': 'crm:read',
 	'/cc/workbench': 'cc:read',
 	'/cc/calls': 'cc:read',
 	'/cc/console': 'cc:read',
@@ -77,18 +71,6 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
 	'/cc/billing': 'cc:read',
 	'/cc/qc': 'cc:read',
 	'/cc/voice': 'cc:read',
-	'/visibility/overview': 'visibility:read',
-	'/visibility/brands': 'visibility:read',
-	'/visibility/seo': 'visibility:read',
-	'/visibility/geo': 'visibility:read',
-	'/visibility/geo-compare': 'visibility:read',
-	'/mp/accounts': 'social:read',
-	'/mp/articles': 'social:read',
-	'/mp/messages': 'social:read',
-	'/mp/fans': 'social:read',
-	'/mp/menu': 'social:read',
-	'/social/content': 'social:read',
-	'/social/publish': 'social:read',
   // 监控（/monitor/grafana 种子无权限码，不拦）
   '/monitor/server': 'system:monitor:server',
   '/monitor/mysql': 'system:monitor:mysql',
@@ -98,11 +80,6 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
   '/monitor/gateway': 'system:gateway:list',
   // 审批流：只有流程定义（设计器入口）要权限，我的待办/发起等不拦
   '/bpm/definitions': 'bpm:definition:list',
-  // 支付中心：种子里是「/pay 容器 + /pay/index 单子项」，MainLayout 会把这种
-  // 单子项容器折叠成叶子，实际落地路由是 /pay。两个键都留：守卫按真实路径 /pay
-  // 生效，/pay/index 则保证折叠逻辑失效（管理员给 /pay 加第二个子菜单）时不裸奔。
-	'/pay': 'pay:read',
-	'/pay/index': 'pay:read',
   // Agent Kernel 管理页
   '/ai/agents': 'ai:agent:list',
 }

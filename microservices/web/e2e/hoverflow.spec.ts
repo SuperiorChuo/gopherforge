@@ -1,8 +1,8 @@
 import { test } from '@playwright/test'
 import { STORAGE_STATE } from './global-setup'
 const PAGES = ['/system/user', '/system/role', '/system/tenant', '/system/menu', '/system/login-log', '/system/audit-log',
-  '/system/notice', '/system/file', '/system/sms', '/monitor/server', '/monitor/job', '/bpm/tasks', '/crm/customers',
-  '/ticket', '/pay', '/cc/queues', '/mp/fans']
+  '/system/notice', '/system/file', '/system/sms', '/monitor/server', '/monitor/job', '/bpm/tasks',
+  '/ticket', '/cc/queues', '/im/sites']
 test.describe('横向溢出扫描', () => {
   test.use({ storageState: STORAGE_STATE, viewport: { width: 1440, height: 900 } })
   for (const path of PAGES) {

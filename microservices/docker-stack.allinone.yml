@@ -5,8 +5,8 @@
 # 0 Traefik ForwardAuth sub-requests on core domains, 0 Redis RTTs on L1 auth cache hits,
 # -80% core containers & PG connection pools).
 #
-# Compatibility guarantees for the remaining 10 business microservices (ai/im/cc/crm/
-# mp/visibility/ticket/notify/bpm/pay), Traefik auth-verify, Prometheus, and monitor probes:
+# Compatibility guarantees for the remaining 6 standalone microservices (ai/im/cc/
+# ticket/notify/bpm), Traefik auth-verify, Prometheus, and monitor probes:
 #   - Network aliases: go-admin-kit-{allinone,auth,identity,system,audit,file,monitor}
 #   - Compat HTTP listeners: 8081 (monitor), 8082 (auth + /internal/verify), 8083 (identity),
 #     8084 (system), 8085 (audit), 8086 (file), plus primary :8080

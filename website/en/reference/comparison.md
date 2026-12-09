@@ -1,10 +1,10 @@
 # Choosing a platform
 
-GopherForge includes 16 Go API services, standalone `migrator`, an embedded AI worker and the React 19 console with clear separation between the platform core and pluggable business domains. The call-center media stack (`freeswitch-cc/`) runs separately. See the [v1.0.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0).
+GopherForge v2.0.0 is a clean **Go Microservices & Horizontal Engines Scaffold**: **12 Go API services** (7 platform core + 5 horizontal engines: AI Agent Infra, BPM, FreeSWITCH CC, IM, Ticket), standalone `migrator`, optional dual-mode `allinone-core`, embedded AI worker, React 19 Liquid Glass console, and a separate FreeSWITCH media stack (`freeswitch-cc/`). See the [v2.0.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0).
 
-It suits Go + React teams seeking RBAC, tenancy, audit and monitoring alongside AI, CRM, messaging, payment and ticket implementations. You remain responsible for multi-service operations, provider configuration, upgrade rehearsals and production capacity.
+It suits Go + React teams seeking RBAC, multi-tenancy, OAuth2/OIDC, audit, observability, and reusable AI/BPM/CC/IM/Ticket horizontal engines without vertical industry business baggage. You remain responsible for multi-service operations, provider configuration, upgrade rehearsals and production capacity.
 
-Reconsider the fit if you need a small monolith, require Vue/MySQL, or expect real payments, SMS and telephone calls without provider accounts.
+Reconsider the fit if you need a small monolith, require Vue/MySQL, or expect live LLM, SMS, or telephone calls without external provider accounts.
 
 ## Comparison sources
 

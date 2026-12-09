@@ -4,8 +4,6 @@ import { useSearchParams } from 'react-router-dom'
 import { Button, Card, Layout, Select, Space, Tag, Tooltip, Typography } from 'antd'
 import { FileAddOutlined, IdcardOutlined, SearchOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
-import { createLead as createCrmLead, lookupPhone } from '@/api/crm'
-import Customer360Panel from '@/components/customer360/Customer360Panel'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import StatusPill from '@/components/common/StatusPill'
 import {
@@ -53,7 +51,7 @@ import { playDingSound, PRESENCE_PILL, type SavedContacts, type Scope } from './
 import MessageStream from './MessageStream'
 import { useImDeskSocket } from './useImDeskSocket'
 
-const { Sider, Content } = Layout
+const { Content } = Layout
 const { Text } = Typography
 
 export default function ImDeskPage() {
@@ -92,12 +90,6 @@ export default function ImDeskPage() {
     title: '',
     desc: '',
   })
-  const [panelRefresh, setPanelRefresh] = useState(0)
-  const [panelCollapsed, setPanelCollapsed] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth < 1280,
-  )
-  const prevXlBroken = useRef<boolean | null>(null)
-  const [convertingLead, setConvertingLead] = useState(false)
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem('im_desk_sound') !== 'off')
 
   const playDing = useCallback(() => playDingSound(), [])
@@ -255,63 +247,6 @@ export default function ImDeskPage() {
     if (!visitorCard) void openVisitorCard()
   }, [active, messages, openVisitorCard, t, visitorCard])
 
-  const convertVisitorToLead = useCallback(
-    async (card: ImVisitorCard) => {
-      const v = card.visitor
-      const phone = (v.phone || '').trim()
-      setConvertingLead(true)
-      try {
-        if (phone) {
-          const hit = await lookupPhone(phone)
-          if (hit.matched === 'customer' && hit.customer) {
-            message.info(t('该号码已是客户「{{name}}」，为您跳转', { name: hit.customer.name }))
-            window.open(`/crm/customers?keyword=${encodeURIComponent(phone)}`, '_blank')
-            return
-          }
-          if (hit.matched === 'lead' && hit.lead) {
-            message.info(t('该号码已有线索「{{name}}」，为您跳转', { name: hit.lead.name }))
-            window.open(`/crm/leads?keyword=${encodeURIComponent(phone)}`, '_blank')
-            return
-          }
-        }
-        const name = v.display_name || t('IM访客 #{{id}}', { id: v.id })
-        const notePieces = [`IM 访客 guest_key=${v.guest_key}`]
-        if (v.note) notePieces.push(`坐席备注：${v.note}`)
-        await createCrmLead({
-          name,
-          phone,
-          source: 'im',
-          im_visitor_id: v.id,
-          note: notePieces.join('；'),
-        })
-        message.success(t('已转入销售线索'))
-        setPanelRefresh((n) => n + 1)
-        window.open(`/crm/leads?keyword=${encodeURIComponent(phone || name)}`, '_blank')
-      } catch (e: unknown) {
-        message.error(e instanceof Error ? e.message : t('转入失败'))
-      } finally {
-        setConvertingLead(false)
-      }
-    },
-    [t],
-  )
-
-  const onConvertToLeadFromPanel = useCallback(async () => {
-    if (!active) return
-    let card = visitorCard
-    if (!card) {
-      try {
-        card = await getConversationVisitor(active.public_id)
-        setVisitorCard(card)
-        applySavedFromVisitor(card.visitor)
-      } catch (e: unknown) {
-        message.error(e instanceof Error ? e.message : t('加载访客失败'))
-        return
-      }
-    }
-    await convertVisitorToLead(card)
-  }, [active, applySavedFromVisitor, convertVisitorToLead, t, visitorCard])
-
   const onQuickSaveContact = useCallback(
     async (hit: ContactHit) => {
       if (!active || !hit.value) return
@@ -328,7 +263,6 @@ export default function ImDeskPage() {
         setVisitorCard((prev) =>
           prev ? { ...prev, visitor: { ...prev.visitor, ...res.visitor } } : prev,
         )
-        setPanelRefresh((n) => n + 1)
         message.success(
           t('已保存{{label}} {{value}}', { label: contactKindLabel(hit.kind), value: hit.value }),
         )
@@ -607,11 +541,6 @@ export default function ImDeskPage() {
                   {t('访客')}
                 </Button>
               </Tooltip>
-              <Tooltip title={panelCollapsed ? t('展开客户 360') : t('收起客户 360')}>
-                <Button onClick={() => setPanelCollapsed((c) => !c)}>
-                  {panelCollapsed ? t('客户360') : t('收起360')}
-                </Button>
-              </Tooltip>
               <Tooltip title={t('从队列手动接入')}>
                 <Button
                   disabled={!active || active.status === 'assigned' || active.status === 'closed'}
@@ -681,9 +610,7 @@ export default function ImDeskPage() {
           />
 
           <div className="im-desk-hint">
-            {t(
-              '提示：机器人接待中可点「小结」；访客「转人工」后进入排队。右侧客户 360 聚合 CRM / 工单 / 历史 / 通话。',
-            )}{' '}
+            {t('提示：机器人接待中可点「小结」；访客「转人工」后进入排队，可一键转工单跟进。')}{' '}
             ·{' '}
             <a href="/im/visitor" target="_blank" rel="noreferrer">
               {t('访客 H5')}
@@ -694,36 +621,6 @@ export default function ImDeskPage() {
             </a>
           </div>
         </Content>
-
-        <Sider
-          width={280}
-          collapsible
-          collapsed={panelCollapsed}
-          onCollapse={setPanelCollapsed}
-          onBreakpoint={(broken) => {
-            if (prevXlBroken.current === null) {
-              prevXlBroken.current = broken
-              if (broken) setPanelCollapsed(true)
-              return
-            }
-            prevXlBroken.current = broken
-            setPanelCollapsed(broken || (typeof window !== 'undefined' && window.innerWidth < 1280))
-          }}
-          breakpoint="xl"
-          collapsedWidth={0}
-          trigger={null}
-          className="im-desk-360-sider"
-          style={panelCollapsed ? { borderInlineStart: 0 } : undefined}
-        >
-          <Customer360Panel
-            conversation={active}
-            refreshToken={panelRefresh}
-            onJumpConversation={(pid) => void jumpToConversation(pid)}
-            onCreateTicket={openCreateTicket}
-            onConvertLead={() => void onConvertToLeadFromPanel()}
-            onEditVisitor={() => void openVisitorCard()}
-          />
-        </Sider>
       </Layout>
 
       <TransferModal
@@ -743,15 +640,10 @@ export default function ImDeskPage() {
         active={active}
         visitorCard={visitorCard}
         visitorHistory={visitorHistory}
-        convertingLead={convertingLead}
         onClose={() => setVisitorOpen(false)}
         onVisitorCardUpdated={(card) => setVisitorCard(card)}
         onSavedContactsUpdated={(v) => {
           applySavedFromVisitor(v)
-          setPanelRefresh((n) => n + 1)
-        }}
-        onConvertToLead={async () => {
-          if (visitorCard) await convertVisitorToLead(visitorCard)
         }}
         onOpenCreateTicket={openCreateTicket}
         onJumpConversation={(pid) => void jumpToConversation(pid)}
@@ -773,7 +665,6 @@ export default function ImDeskPage() {
         onCancel={() => setTicketModal((prev) => ({ ...prev, open: false }))}
         onCreated={() => {
           setTicketModal((prev) => ({ ...prev, open: false }))
-          setPanelRefresh((n) => n + 1)
         }}
       />
     </Card>

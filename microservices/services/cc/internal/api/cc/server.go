@@ -19,7 +19,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/authjwt"
 	"github.com/go-admin-kit/services/cc/internal/config"
-	"github.com/go-admin-kit/services/cc/internal/crmclient"
 	"github.com/go-admin-kit/services/cc/internal/fsclient"
 	"github.com/go-admin-kit/services/cc/internal/hub"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
@@ -40,9 +39,6 @@ type Server struct {
 	// Hub 把话务事件实时推坐席浏览器（来电弹屏底座）。为空时推送静默跳过，
 	// 便于单测复用 newTestServer 不必装 hub。
 	Hub *hub.Hub
-	// CRM 是 crm-service 内网客户端（号码识客聚合、挂机写跟进）。未配置时
-	// CRM.Enabled()==false，识客只返回 cc 侧数据、挂机不写 CRM。
-	CRM *crmclient.Client
 
 	// Speech TTS/ASR 运行时配置：system_settings（cc.tts/cc.asr）热生效，
 	// CC_TTS_*/CC_ASR_* 环境变量兜底（控制台「系统设置→呼叫中心」页配置）。

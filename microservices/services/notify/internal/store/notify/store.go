@@ -147,18 +147,6 @@ func (s *Store) seedTemplates() error {
 			LinkTpl:  "/ticket?id={{ticket_id}}",
 		},
 		{
-			TenantID: 1, Code: "crm.followup_due", Channel: "inbox", Channels: "inbox", Enabled: true,
-			TitleTpl: "回访提醒：{{target_name}}",
-			BodyTpl:  "约定跟进时间已到（{{target_type}} #{{target_id}}）：{{snippet}}",
-			LinkTpl:  "{{link}}",
-		},
-		{
-			TenantID: 1, Code: "crm.customer_recycled", Channel: "inbox", Channels: "inbox", Enabled: true,
-			TitleTpl: "客户已回收公海：{{name}}",
-			BodyTpl:  "客户「{{name}}」因超期未跟进已自动回公海，可重新领取。",
-			LinkTpl:  "/crm/customers?scope=pool",
-		},
-		{
 			TenantID: 1, Code: "im.low_rating", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "访客低分评价 ★{{score}}",
 			BodyTpl:  "会话 {{public_id}} 获评 {{score}} 星：{{snippet}}",
@@ -169,12 +157,6 @@ func (s *Store) seedTemplates() error {
 			TitleTpl: "工单即将超时：{{ticket_no}}",
 			BodyTpl:  "工单「{{title}}」将在 {{hours_left}} 小时内到期，请尽快处理。",
 			LinkTpl:  "/ticket?id={{ticket_id}}",
-		},
-		{
-			TenantID: 1, Code: "visibility.geo_weekly", Channel: "inbox", Channels: "inbox", Enabled: true,
-			TitleTpl: "GEO 检测完成：提及率 {{rate}}%（{{delta}}）",
-			BodyTpl:  "「{{brand}}」AI 提及检测：{{mentions}}/{{total}} 题提及{{highlight}}。优化建议已自动更新，点击查看。",
-			LinkTpl:  "/visibility/geo",
 		},
 		// bpm 审批流（M2 补种；发送侧带直发标题兜底，模板缺失也不阻断）
 		{

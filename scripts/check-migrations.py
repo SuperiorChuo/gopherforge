@@ -3,10 +3,10 @@
 
 强制校验：
 1. 文件名必须符合 ^[0-9]{6}_[a-z0-9_]+\\.sql$ 且无重复 6 位版本号。
-2. 禁止回填历史空洞编号（000023 / 000051 / 000052）。
-3. 每份迁移必须包含 `-- +goose Up` 指令。
-4. Phase 2 / B1 之后（编号 > 000073）新建业务表（ai_/agent_/cc_/crm_/im_/mp_/notify_/pay_/ticket_/vis_）
+2. 每份迁移必须包含 `-- +goose Up` 指令。
+3. v2.0.0 干净基线后（编号 > 000001）新建业务/引擎表（ai_/agent_/bpm_/cc_/im_/notify_/ticket_）
    必须显式限定业务 schema（`<domain>_svc.`），禁止裸表或 `public.`。
+4. 编号 > 000004 的新增表强制审计/审批表 reason 非空默认与 tenant_id 索引约束。
 """
 
 from __future__ import annotations
@@ -17,21 +17,18 @@ import re
 import sys
 
 MIGRATION_NAME_RE = re.compile(r"^([0-9]{6})_([a-z0-9_]+)\.sql$")
-RESERVED_GAPS = {"000023", "000051", "000052"}
-SCHEMA_CUTOFF = 73
-STRICT_TABLE_CUTOFF = 90
+RESERVED_GAPS: set[str] = set()
+SCHEMA_CUTOFF = 1
+STRICT_TABLE_CUTOFF = 4
 
 BUSINESS_TABLE_PREFIXES = (
     ("ai_", "ai_svc"),
     ("agent_", "ai_svc"),
+    ("bpm_", "bpm_svc"),
     ("cc_", "cc_svc"),
-    ("crm_", "crm_svc"),
     ("im_", "im_svc"),
-    ("mp_", "mp_svc"),
     ("notify_", "notify_svc"),
-    ("pay_", "pay_svc"),
     ("ticket_", "ticket_svc"),
-    ("vis_", "visibility_svc"),
 )
 
 CREATE_TABLE_RE = re.compile(
@@ -64,12 +61,9 @@ def check_migrations_dir(mig_dir: Path) -> list[str]:
     if not sql_files:
         return [f"迁移目录为空：{mig_dir}"]
 
-    # 公开仓历史基线经重排（000107_business_schema_split.sql / 000120 基线），
-    # 与主仓（000073 / 000090 + 历史空洞 000023/000051/000052）采用各自精确基线分界。
-    is_public_track = (mig_dir / "000107_business_schema_split.sql").is_file()
-    reserved_gaps = set() if is_public_track else RESERVED_GAPS
-    schema_cutoff = 107 if is_public_track else SCHEMA_CUTOFF
-    strict_table_cutoff = 120 if is_public_track else STRICT_TABLE_CUTOFF
+    reserved_gaps = RESERVED_GAPS
+    schema_cutoff = SCHEMA_CUTOFF
+    strict_table_cutoff = STRICT_TABLE_CUTOFF
 
     seen_versions: dict[str, list[str]] = {}
     for path in sql_files:

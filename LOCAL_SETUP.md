@@ -1,6 +1,6 @@
 # 本地联调
 
-本仓为完整微服务产品；不包含单体目录。客户端与媒体栈的独立启动方式见[产品范围](docs/PRODUCT_LINES.md)。
+本仓为纯净 Go 微服务脚手架与横向引擎底座（12 微服务 + 独立 migrator）；不包含单体目录。FreeSWITCH 媒体栈的独立启动方式见[产品范围](docs/PRODUCT_LINES.md)。
 
 ## 环境
 

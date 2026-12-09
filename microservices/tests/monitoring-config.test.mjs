@@ -9,8 +9,7 @@ const swarm = read('../../platform/deploy/prometheus/prometheus.swarm.yml')
 const dashboards = '../../platform/deploy/grafana/provisioning/dashboards/'
 const services = {
   auth: 8082, identity: 8083, system: 8084, audit: 8085, file: 8086,
-  ai: 8087, im: 8088, cc: 8089, crm: 8091, mp: 8092, visibility: 8093,
-  ticket: 8094, notify: 8095, bpm: 8096, pay: 8097,
+  ai: 8087, im: 8088, cc: 8089, ticket: 8094, notify: 8095, bpm: 8096,
 }
 
 test('default monitoring targets actual Compose names with stable service labels', () => {
@@ -52,14 +51,4 @@ test('public dashboard UID and all application metric panels remain usable', () 
   assert.equal(errors.fieldConfig.defaults.unit, 'percent')
   assert.match(errors.targets[0].expr, /^100 \* .* \/ .*http_requests_total/)
   assert.ok(expressions.some(expr => expr.includes('histogram_quantile(0.95')))
-})
-
-test('platform dashboard retains infrastructure panels and correct runtime metric names', () => {
-  const dashboard = JSON.parse(read(`${dashboards}platform-overview.json`))
-  const expressions = dashboard.panels.flatMap(panel => panel.targets.map(target => target.expr)).join('\n')
-  assert.notEqual(dashboard.uid, 'gak-services')
-  for (const prefix of ['pg_', 'redis_', 'node_', 'ALERTS']) assert.ok(expressions.includes(prefix), prefix)
-  assert.match(expressions, /go_admin_kit_go_goroutines/)
-  assert.match(expressions, /go_admin_kit_go_memory_alloc_bytes/)
-  assert.doesNotMatch(expressions, /\bgo_goroutines\b|\bgo_memstats_/)
 })

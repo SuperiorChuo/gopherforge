@@ -30,7 +30,7 @@ GopherForge 的 API 全部走 **Traefik 网关统一入口**，形态一致、�
 | [审计日志](/modules/audit) | 操作日志 / 登录日志 / 业务审计日志 |
 | [系统配置与边缘 TLS](/modules/system) | 字典 / 公告 / 热配置 / 短信 / 错误码 / 边缘 TLS |
 | [监控与网关治理](/modules/observability) | 路由健康 / 网关策略发布回滚 / 网关告警回放 / 主机与 DB 监控 |
-| [AI 与智能体](/modules/ai) | AI 对话 / pgvector 知识库 / 多模型 / 用量与配额 / Agent Kernel |
+| [AI Agent Infra](/modules/ai) | AI 对话 / pgvector Hybrid RAG 知识库 / 多模型 / 用量与配额 / Agent Kernel |
 
 ## 机器可读契约（OpenAPI 3.1）
 

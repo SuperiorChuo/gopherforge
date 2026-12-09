@@ -15,7 +15,6 @@
     "e2e:api": "node tests/api-smoke.mjs",
     "e2e:frontend": "cd web && npm run build",
     "smoke:cc": "node tests/cc-smoke.mjs",
-    "smoke:cc-wss": "node ../freeswitch-cc/scripts/check-wss.mjs",
-    "smoke:pay": "node tests/pay-smoke.mjs"
+    "smoke:cc-wss": "node ../freeswitch-cc/scripts/check-wss.mjs"
   }
 }

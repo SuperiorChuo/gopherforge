@@ -223,7 +223,7 @@ jobs:
           conf = json.loads(raw)
           root = os.getcwd()
 
-          # migrate 已从 monitor 拆出为独立 migrator 镜像（16 个 API 服务 + migrate + frontend + allinone = 19 个镜像）。
+          # migrate 已从 monitor 拆出为独立 migrator 镜像（12 个 API 服务 + migrate + frontend + allinone = 15 个镜像）。
           # services/shared（库）与 tools/dbdoc（工具）不是 compose 服务，天然不在这里。
           # 若多个 compose 服务共用同一镜像仓库，按 seen 去重。
           include, seen = [], set()
@@ -393,7 +393,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      # 18 个服务 9 路并发，2 批即可完成（builder 已原生 $BUILDPLATFORM 交叉编译，免 QEMU CPU 瓶颈）
+      # 15 个服务 9 路并发，2 批即可完成（builder 已原生 $BUILDPLATFORM 交叉编译，免 QEMU CPU 瓶颈）
       max-parallel: 9
       matrix: ${{ fromJson(needs.meta.outputs.services) }}
     steps:

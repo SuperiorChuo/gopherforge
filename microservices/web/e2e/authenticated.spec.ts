@@ -14,30 +14,6 @@ test.describe('认证后应用', () => {
     await expect(page.getByRole('menuitem', { name: /系统管理/ }).first()).toBeVisible()
   })
 
-  test('客户查重失败显示错误态并支持重试', async ({ page }) => {
-    let attempts = 0
-    await page.route('**/api/v1/crm/dup-groups*', async (route) => {
-      attempts += 1
-      if (attempts === 1) {
-        await route.abort('failed')
-        return
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ code: 200, data: { groups: [], total: 0 } }),
-      })
-    })
-
-    await page.goto('/crm/customers')
-    await page.getByRole('button', { name: '查重合并' }).click()
-    await expect(page.getByText('无法加载重复客户，请重试。')).toBeVisible()
-    await expect(page.getByText('未发现重复客户（按号码尾 11 位与同名检测）')).not.toBeVisible()
-
-    await page.getByRole('button', { name: '重试' }).click()
-    await expect(page.getByText('未发现重复客户（按号码尾 11 位与同名检测）')).toBeVisible()
-  })
-
   test('登录日志地域分布地图渲染真实数据', async ({ page }) => {
     const geoResponsePromise = page.waitForResponse(
       (response) =>
@@ -76,7 +52,7 @@ test.describe('认证后应用', () => {
     { path: '/system/user', expect: /用户管理|用户/ },
     { path: '/system/menu', expect: /菜单/ },
     { path: '/monitor/server', expect: /服务器|监控/ },
-    { path: '/social/content', expect: /内容中心|内容/ },
+    { path: '/ticket', expect: /工单/ },
   ]
 
   for (const p of pages) {

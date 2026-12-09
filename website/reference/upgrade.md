@@ -8,15 +8,15 @@
 
 ## 通用升级步骤
 
-升级时，源码和镜像使用同一版本标签。本例使用 [v1.1.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0)。
+升级时，源码和镜像使用同一版本标签。本例使用 [v2.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0)。
 
-**使用镜像升级（v0.2.0 起）**
+**使用镜像部署 / 升级（v0.2.0 起）**
 
 ```bash
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.1.0
+export IMAGE_TAG=v2.0.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -25,6 +25,17 @@ docker compose --profile compose-fallback ps
 应用回退不等于数据库回退。先验证 schema 兼容性；不兼容时按演练方案恢复匹配的数据库备份与应用，不能仅切旧镜像。
 
 从源码构建时，先检出目标版本标签，再运行 `make compose-up`。
+
+## v2.0.0 破坏性大版本（纯净 12 微服务脚手架 + 4 份干净基线 SQL）
+
+**`v2.0.0` 是破坏性架构重塑大版本（Breaking Major Release），面向纯净数据库实例全新初始化，不支持从 `v1.x` 原地增量迁移：**
+
+- **纯净脚手架定位（12 微服务 = 7 核心底座 + 5 横向引擎）**：移除 4 个垂直行业业务域（`crm` / `mp` / `pay` / `visibility`）与历史 Hermes（`clients/hermes-manager`、3D 办公室与 Three.js 依赖），保留全部 7 项核心平台服务（`auth`/`identity`/`system`/`audit`/`file`/`monitor`/`notify`）与 5 大可插拔横向引擎（`ai` / `bpm` / `cc`+`freeswitch-cc` / `im` / `ticket`）。
+- **数据库重置为 4 份干净基线 SQL**：`microservices/services/monitor/migrations/` 由历史 89 份补丁重置为 4 份干净基线文件（`000001_init_core_schema.sql` ~ `000004_init_seed_data.sql`），覆盖 `public` + 8 个服务专属 Schema 共 73 张 SQL 管理表，并由 `scripts/release-migrations.py` 冻结 SHA-256 基线。
+- **GHCR 镜像矩阵收口为 15 个多架构镜像**：12 个 API 服务 + 独立 `migrate` + `frontend`（Compose 14 个核心编排镜像）+ 可选双模 `allinone`（6 核合一 2×HA + 6 独立微服务）。
+- **如何选择版本**：
+  - 全新项目、专注微服务底座 + AI/BPM/CC/IM/Ticket 横向引擎 → 直接使用 **`v2.0.0`**（全新空库启动，`migrate` 自动初始化 4 份基线 SQL）。
+  - 现有 `v1.x` 生产环境、依赖旧 CRM / 公众号 / 支付 mock / AI 可见度业务表 → 停留在 **`v1.1.0`** 历史完整快照；如需迁移至 `v2.0.0`，请在隔离环境初始化新库后按表迁移核心身份与配置数据。
 
 ## 从 1.0.0 升级到 1.1.0
 

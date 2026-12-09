@@ -63,12 +63,6 @@ const routes: RouteObject[] = [
     element: lazyLoad(() => import('@/pages/oauth/authorize'), [routeStyles.auth]),
   },
   {
-    // 收银台：匿名支付页（order_token 即凭据），面向付款用户，
-    // 刻意放在 MainLayout 之外（付款人不应看到管理台骨架）
-    path: '/cashier/:token',
-    element: lazyLoad(() => import('@/pages/cashier')),
-  },
-  {
     // 管理员移动端登录：复用桌面登录页（账密 / 验证码 / TOTP），
     // 默认回跳 /m，不预取桌面 MainLayout。
     path: '/m/login',
@@ -103,7 +97,6 @@ const routes: RouteObject[] = [
       { path: 'me/password', element: lazyLoad(() => import('@/pages/mobile/me/password')) },
       { path: 'me/totp', element: lazyLoad(() => import('@/pages/mobile/me/totp')) },
       { path: 'me/logins', element: lazyLoad(() => import('@/pages/mobile/me/logins')) },
-      { path: 'soon/:key', element: lazyLoad(() => import('@/pages/mobile/soon')) },
       { path: '*', element: <Navigate to="/m" replace /> },
     ],
   },
@@ -166,8 +159,6 @@ const routes: RouteObject[] = [
       { path: 'ai/knowledge', element: lazyLoad(() => import('@/pages/ai/knowledge'), [routeStyles.ai]) },
       { path: 'ai/agents', element: lazyLoad(() => import('@/pages/ai/agents'), [routeStyles.ai]) },
 
-      // Hermes 模块已软下线：停止挂载 /hermes/* 路由，保留源码目录供后续参考。
-
       // IM (im-service)
       { path: 'im/desk', element: lazyLoad(() => import('@/pages/im/desk'), [routeStyles.im]) },
       { path: 'im/sites', element: lazyLoad(() => import('@/pages/im/sites')) },
@@ -179,11 +170,6 @@ const routes: RouteObject[] = [
 
       // Ticket (ticket-service) 工单 · 挂智能客服闭环
       { path: 'ticket', element: lazyLoad(() => import('@/pages/ticket'), [routeStyles.ticket]) },
-
-      // Pay (pay-service) 支付中心
-      { path: 'pay', element: lazyLoad(() => import('@/pages/pay')) },
-      // 同 dashboard：种子子项为 /pay/index，折叠失效时才会走到，补齐防 404
-      { path: 'pay/index', element: lazyLoad(() => import('@/pages/pay')) },
 
       // CC (cc-service)
       { path: 'cc/workbench', element: lazyLoad(() => import('@/pages/cc/workbench'), [routeStyles.cc, routeStyles.im]) },
@@ -212,36 +198,6 @@ const routes: RouteObject[] = [
       { path: 'bpm/definitions', element: lazyLoad(() => import('@/pages/bpm/definitions')) },
       { path: 'bpm/tasks', element: lazyLoad(() => import('@/pages/bpm/tasks')) },
       { path: 'bpm/instances', element: lazyLoad(() => import('@/pages/bpm/instances')) },
-
-      // CRM (crm-service)
-      { path: 'crm/dashboard', element: lazyLoad(() => import('@/pages/crm/dashboard'), [routeStyles.dashboard]) },
-      { path: 'crm/tags', element: lazyLoad(() => import('@/pages/crm/tags')) },
-      { path: 'crm/leads', element: lazyLoad(() => import('@/pages/crm/leads')) },
-      { path: 'crm/customers', element: lazyLoad(() => import('@/pages/crm/customers')) },
-      { path: 'crm/pipeline', element: lazyLoad(() => import('@/pages/crm/pipeline')) },
-      { path: 'crm/contracts', element: lazyLoad(() => import('@/pages/crm/contracts')) },
-      { path: 'crm/pool-rules', element: lazyLoad(() => import('@/pages/crm/pool-rules')) },
-
-      // Visibility SEO + GEO
-      // 菜单种子里概览页是 /visibility/overview（与容器 /visibility 区分）；
-      // 旧路径保留为重定向，老书签与外链不断。
-      { path: 'visibility', element: <Navigate to="/visibility/overview" replace /> },
-      { path: 'visibility/overview', element: lazyLoad(() => import('@/pages/visibility/overview')) },
-      { path: 'visibility/brands', element: lazyLoad(() => import('@/pages/visibility/brands'), [routeStyles.aiContent]) },
-      { path: 'visibility/seo', element: lazyLoad(() => import('@/pages/visibility/seo')) },
-      { path: 'visibility/geo', element: lazyLoad(() => import('@/pages/visibility/geo'), [routeStyles.aiContent]) },
-      { path: 'visibility/geo-compare', element: lazyLoad(() => import('@/pages/visibility/geo-compare')) },
-
-      // MP (mp-service) 公众号运营
-      { path: 'mp/accounts', element: lazyLoad(() => import('@/pages/mp/accounts')) },
-      { path: 'mp/articles', element: lazyLoad(() => import('@/pages/mp/articles')) },
-      { path: 'mp/messages', element: lazyLoad(() => import('@/pages/mp/messages')) },
-      { path: 'mp/fans', element: lazyLoad(() => import('@/pages/mp/fans')) },
-      { path: 'mp/menu', element: lazyLoad(() => import('@/pages/mp/menu')) },
-
-      // Social 社媒内容中台
-      { path: 'social/content', element: lazyLoad(() => import('@/pages/social/content')) },
-      { path: 'social/publish', element: lazyLoad(() => import('@/pages/social/publish')) },
 
       // Error pages
       { path: '403', element: lazyLoad(() => import('@/pages/result/403')) },

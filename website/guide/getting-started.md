@@ -1,10 +1,10 @@
 ---
-description: 用 Docker Compose 拉起 GopherForge 网关、16 个 API 服务、独立迁移器 migrator、内嵌 AI worker、React 前端及 PostgreSQL、Redis、NATS。
+description: 用 Docker Compose 拉起 GopherForge 网关、12 个 API 服务、独立迁移器 migrator、内嵌 AI worker、React 前端及 PostgreSQL、Redis、NATS。
 ---
 
 # 快速上手
 
-GopherForge 是开源 Go 微服务管理与运营中台。主应用包括 Traefik 网关、16 个 API 服务、独立迁移器（`migrator`）、内嵌于 `ai-service` 的 AI worker、React 19 管理台和 PostgreSQL/Redis/NATS；呼叫媒体栈（`freeswitch-cc`）另行启动（Hermes 控制面接口已软下线）。外部供应商需用户自行配置。
+GopherForge 是开源 Go 微服务架构脚手架与横向引擎底座。主应用包括 Traefik 网关、12 个 API 服务（7 核心平台 + 5 横向引擎）、独立迁移器（`migrator`）、内嵌于 `ai-service` 的 AI worker、React 19 管理台和 PostgreSQL/Redis/NATS；呼叫媒体栈（`freeswitch-cc`）另行启动。外部供应商需用户自行配置。
 
 ## 环境要求
 

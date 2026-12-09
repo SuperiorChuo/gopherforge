@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/verify-ancillary-go.py'
 MODULES = {
     'microservices/services': 'github.com/go-admin-kit/services',
-    'clients/hermes-manager': 'github.com/go-admin-kit/clients/hermes-manager',
     'freeswitch-cc/control-api': 'github.com/SuperiorChuo/go-freeswitch-cc/control-api',
     'microservices/tools/dbdoc': 'github.com/go-admin-kit/tools/dbdoc',
 }
@@ -47,7 +46,7 @@ if args[0]==os.getenv('HOLD_STAGE'):
 if args[0]==os.getenv('FAIL_STAGE'):sys.exit(7)
 if args[0]!='test':sys.exit(0)
 module=Path('go.mod').read_text().split()[1]
-package=module+('/internal/adapter' if 'hermes-manager' in module else '/internal/api' if 'control-api' in module else '')
+package=module+('/internal/api' if 'control-api' in module else '')
 def emit(action,test=None):
  event={'Action':action,'Package':package}
  if test:event['Test']=test
@@ -57,19 +56,11 @@ if module.endswith('/dbdoc'):
  emit('skip');sys.exit(0)
 emit('run','TestWorks')
 emit('skip' if os.getenv('FAKE_MODE')=='skip' else 'pass','TestWorks')
-if 'hermes-manager' in module:
- for name in ['TestLifecycleUpgradeAndRollback','TestLifecycleExplicitRetry',
-              'TestLifecycleRollbackStartFailureKeepsTargetQuarantined','TestLifecycleInterruptedRecovery']:
-  if name==os.getenv('MISSING_LIFECYCLE'):continue
-  emit('run',name)
-  emit('skip' if name==os.getenv('SKIP_LIFECYCLE') else 'pass',name)
-if os.getenv('FAKE_MODE')=='allowed-skip':
- emit('run','TestE2EInstallRealArtifact');emit('skip','TestE2EInstallRealArtifact')
 emit('pass')
 ''')
         binary.chmod(0o755)
         self.env = os.environ | {'PATH': str(self.bin) + os.pathsep + os.environ['PATH'],
-                                 'FAKE_CALLS': str(self.calls), 'GAK_HERMES_E2E': '0',
+                                 'FAKE_CALLS': str(self.calls),
                                  'GOWORK': '/must/not/use/parent/go.work'}
         self.output = Path(self.tmp.name) / 'results with spaces'
 
@@ -89,14 +80,12 @@ emit('pass')
                                '--output-dir', str(self.output), *args],
                               env=self.env | changes, text=True, capture_output=True, timeout=15)
 
-    def test_matrix_covers_every_ancillary_module_and_hermes_platform(self):
+    def test_matrix_covers_every_ancillary_module(self):
         result = self.run_check('--matrix')
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = json.loads(result.stdout)['include']
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 2)
         self.assertEqual({r['module'] for r in rows}, set(MODULES) - {'microservices/services'})
-        self.assertEqual({r['os'] for r in rows if r['module']=='clients/hermes-manager'},
-                         {'ubuntu-24.04', 'macos-15', 'windows-2022'})
         self.assertFalse(self.calls.exists())
 
     def test_unassigned_missing_and_untracked_modules(self):
@@ -117,7 +106,7 @@ emit('pass')
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
-        self.assertEqual([c['args'][0] for c in calls], ['build', 'vet', 'test'] * 3)
+        self.assertEqual([c['args'][0] for c in calls], ['build', 'vet', 'test'] * 2)
         self.assertTrue(all(c['gowork']=='off' for c in calls))
         for call in calls:
             if call['args'][0]=='test':
@@ -125,16 +114,16 @@ emit('pass')
         summaries = list(self.output.glob('go-validation-*/summary.json'))
         self.assertEqual(len(summaries), 1)
         runs = json.loads(summaries[0].read_text())
-        self.assertEqual(len(runs), 3)
+        self.assertEqual(len(runs), 2)
         self.assertTrue(all(r['verification']=='PASSED' for r in runs))
-        self.assertEqual(len(list(self.output.rglob('tests.jsonl'))), 3)
+        self.assertEqual(len(list(self.output.rglob('tests.jsonl'))), 2)
         self.assertIn('0 test items passed, 0 tests skipped, 1 packages without tests', result.stdout)
 
     def test_build_and_vet_failure_stop_tests_and_preserve_failed_stage(self):
         for stage, count in [('build', 1), ('vet', 2)]:
             with self.subTest(stage=stage):
                 self.calls.unlink(missing_ok=True)
-                result = self.run_check('--module', 'clients/hermes-manager', FAIL_STAGE=stage)
+                result = self.run_check('--module', 'freeswitch-cc/control-api', FAIL_STAGE=stage)
                 self.assertEqual(result.returncode, 7, result.stderr)
                 self.assertNotIn('verification=PASSED', result.stdout)
                 self.assertEqual(len(self.calls.read_text().splitlines()), count)
@@ -144,32 +133,10 @@ emit('pass')
                 self.assertEqual(run['steps'][-1]['stage'], stage)
                 self.assertEqual(run['steps'][-1]['exit'], 7)
 
-    def test_unexpected_skip_is_rejected_but_exact_opt_in_skip_is_reported(self):
-        result = self.run_check('--module', 'clients/hermes-manager', FAKE_MODE='skip')
+    def test_unexpected_skip_is_rejected(self):
+        result = self.run_check('--module', 'freeswitch-cc/control-api', FAKE_MODE='skip')
         self.assertEqual(result.returncode, 1)
         self.assertNotIn('verification=PASSED', result.stdout)
-        result = self.run_check('--module', 'clients/hermes-manager', FAKE_MODE='allowed-skip')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('ALLOWED SKIP', result.stdout)
-        result = self.run_check('--module', 'freeswitch-cc/control-api', FAKE_MODE='allowed-skip')
-        self.assertEqual(result.returncode, 1)
-
-    def test_required_lifecycle_cases_cannot_be_missing_or_skipped(self):
-        for name in ['TestLifecycleUpgradeAndRollback', 'TestLifecycleExplicitRetry',
-                     'TestLifecycleRollbackStartFailureKeepsTargetQuarantined',
-                     'TestLifecycleInterruptedRecovery']:
-            for variable in ['MISSING_LIFECYCLE', 'SKIP_LIFECYCLE']:
-                with self.subTest(test=name, mutation=variable):
-                    result = self.run_check('--module', 'clients/hermes-manager', **{variable:name})
-                    self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-                    self.assertIn('required test did not pass', result.stdout)
-                    self.assertNotIn('verification=PASSED', result.stdout)
-
-    def test_real_install_opt_in_is_rejected_before_go(self):
-        result = self.run_check(GAK_HERMES_E2E='1')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('use hermes-e2e explicitly', result.stderr)
-        self.assertFalse(self.calls.exists())
 
     def test_same_output_parent_preserves_earlier_runs(self):
         for _ in range(2):
@@ -185,7 +152,7 @@ emit('pass')
                 pid_file.unlink(missing_ok=True)
                 process = subprocess.Popen(
                     [sys.executable, '-B', str(SCRIPT), '--root', str(self.root),
-                     '--module', 'clients/hermes-manager', '--output-dir', str(self.output)],
+                     '--module', 'freeswitch-cc/control-api', '--output-dir', str(self.output)],
                     env=self.env | {'HOLD_STAGE': stage, 'HOLD_PID': str(pid_file)},
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
                 child = None
@@ -225,7 +192,7 @@ emit('pass')
         scripts.mkdir()
         for name in ['verify-product.sh', 'verify-ancillary-go.py', 'scan-go-modules.py', 'verify-go-tests.py']:
             shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
-        for target in ['ancillary-go', 'hermes-lifecycle']:
+        for target in ['ancillary-go']:
             result = subprocess.run(['bash', str(scripts/'verify-product.sh'), target],
                                     env=self.env | {'FAIL_STAGE':'vet'}, text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 7, result.stderr)
@@ -247,26 +214,11 @@ class WorkflowWiringTests(unittest.TestCase):
         for required in ['needs: ancillary-discover', 'runs-on: ${{ matrix.os }}',
                          'matrix: ${{ fromJson(needs.ancillary-discover.outputs.matrix) }}',
                          'scripts/verify-ancillary-go.py --module "$GO_MODULE"',
-                         "GAK_HERMES_E2E: '0'", 'cache-dependency-path: ${{ matrix.module }}/go.*',
+                         'cache-dependency-path: ${{ matrix.module }}/go.*',
                          'if: always()', 'actions/upload-artifact@v4']:
             self.assertIn(required, runner)
         self.assertNotIn('continue-on-error:', discovery + runner)
         self.assertNotRegex(runner, re.compile(r'^    if:', re.M), 'ordinary coverage must not be conditional')
-
-    def test_real_installation_is_explicit_strict_and_has_failure_cleanup(self):
-        text = (ROOT/'.github/workflows/hermes-e2e.yml').read_text()
-        self.assertIn('  workflow_dispatch:', text)
-        self.assertNotRegex(text, re.compile(r'^  (push|pull_request|schedule):', re.M))
-        runner = self.job(text, 'hermes-e2e')
-        self.assertIn('runs-on: macos-15', runner)
-        self.assertIn('bash scripts/verify-product.sh hermes-e2e', runner)
-        self.assertIn('shell: bash', runner)
-        self.assertIn("GAK_HERMES_E2E: '1'", runner)
-        self.assertIn('GO_TEST_JSON_OUTPUT:', runner)
-        self.assertIn('actions/upload-artifact@v4', runner)
-        self.assertEqual(runner.count('if: always()'), 2)
-        self.assertIn('rm -rf -- "${RUNNER_TEMP:?}/hermes-e2e-installations"', runner)
-        self.assertNotIn('continue-on-error:', runner)
 
 
 if __name__ == '__main__':

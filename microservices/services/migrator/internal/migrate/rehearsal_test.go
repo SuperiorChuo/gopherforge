@@ -1,10 +1,8 @@
 package migrate
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -53,86 +51,25 @@ func TestValidateRehearsalDatabaseName(t *testing.T) {
 	}
 }
 
-// 公开仓以向前追加方式维护新迁移而非改写历史 SQL，因此按文件名排序取最新版本校验。
-func latestMigration(t *testing.T, slug string) string {
-	t.Helper()
-	paths, err := filepath.Glob("../../../monitor/migrations/*_" + slug + ".sql")
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("find migration %s: %v", slug, err)
-	}
-	content, err := os.ReadFile(paths[len(paths)-1])
+func TestV2BaselineMigrationsCoverAllServiceSchemas(t *testing.T) {
+	coreSQL, err := os.ReadFile("../../../monitor/migrations/000001_init_core_schema.sql")
 	if err != nil {
-		t.Fatalf("read migration: %v", err)
+		t.Fatalf("read core schema baseline: %v", err)
 	}
-	return string(content)
-}
-
-func TestBusinessSchemaSplitAllowsFreshDatabase(t *testing.T) {
-	migration := latestMigration(t, "business_schema_split")
-	if !strings.Contains(migration, "gak_copy_public_table_if_exists") && !strings.Contains(migration, "gak_move_public_table_if_exists") {
-		t.Fatal("migration must guard copies of service-owned AutoMigrate tables")
-	}
-	if !strings.Contains(migration, "-- +goose StatementBegin\nCREATE OR REPLACE FUNCTION") ||
-		!strings.Contains(migration, "$$;\n-- +goose StatementEnd") {
-		t.Fatal("PL/pgSQL helper must be wrapped in goose statement markers")
-	}
-	if strings.Contains(migration, "(LIKE public.") {
-		t.Fatal("migration contains an unconditional public-table copy that breaks fresh databases")
-	}
-	if strings.Contains(migration, "gak_move_public_table_if_exists") {
-		for _, required := range []string{"SET SCHEMA", "IS NULL THEN", "IS NOT NULL THEN", "RAISE EXCEPTION"} {
-			if !strings.Contains(migration, required) {
-				t.Fatalf("public migration missing data preservation guard %q", required)
-			}
-		}
-		if strings.Contains(migration, "DROP TABLE") || strings.Contains(migration, "INCLUDING ALL") {
-			t.Fatal("public migration must preserve table identity and foreign keys")
-		}
-	}
-}
-
-func TestCRMTagsMigrationAllowsFreshDatabase(t *testing.T) {
-	migration := latestMigration(t, "crm_tags")
-	if !strings.Contains(migration, "to_regclass('public.crm_customers')") && !strings.Contains(migration, "to_regclass('crm_svc.crm_customers')") {
-		t.Fatal("CRM tag migration must skip fresh databases before crm-service AutoMigrate")
-	}
-	if !strings.Contains(migration, "-- +goose StatementBegin") ||
-		!strings.Contains(migration, "-- +goose StatementEnd") {
-		t.Fatal("guarded CRM migration must use goose statement markers")
-	}
-}
-
-func TestServiceIDSequenceRepairCoversSchemaSplitTables(t *testing.T) {
-	split := latestMigration(t, "business_schema_split")
-	repairText := latestMigration(t, "repair_service_id_sequences")
-	callPattern := regexp.MustCompile(`gak_(?:copy|move)_public_table_if_exists\('([^']+)', '([^']+)'(?:, TRUE)?\)`)
-	matches := callPattern.FindAllStringSubmatch(split, -1)
-	if len(matches) == 0 {
-		t.Fatal("schema split contains no verifiable table inventory")
-	}
-	for _, match := range matches {
-		if match[2] == "im_agent_presence" {
-			continue
-		}
-		entry := fmt.Sprintf("('%s', '%s')", match[1], match[2])
-		if !strings.Contains(repairText, entry) {
-			t.Errorf("sequence repair is missing %s.%s", match[1], match[2])
-		}
-	}
-	for _, required := range []string{
-		"CREATE SEQUENCE IF NOT EXISTS", "OWNED BY", "ALTER COLUMN id SET DEFAULT",
-		"COALESCE(MAX(id), 0)",
+	text := string(coreSQL)
+	for _, schema := range []string{
+		"audit_svc",
+		"monitor_svc",
+		"notify_svc",
+		"ai_svc",
+		"bpm_svc",
+		"cc_svc",
+		"im_svc",
+		"ticket_svc",
 	} {
-		if !strings.Contains(repairText, required) {
-			t.Errorf("sequence repair is missing contract %q", required)
-		}
-	}
-	// 公开升级单向收敛（down fail-closed）；仅源仓开发态检查回滚段。
-	if !strings.Contains(repairText, "Full product upgrade is forward-only") {
-		for _, required := range []string{"ALTER COLUMN id DROP DEFAULT", "DROP SEQUENCE IF EXISTS"} {
-			if !strings.Contains(repairText, required) {
-				t.Errorf("sequence rollback is missing %q", required)
-			}
+		want := "CREATE SCHEMA IF NOT EXISTS " + schema
+		if !strings.Contains(text, want) {
+			t.Fatalf("core baseline missing %q", want)
 		}
 	}
 }

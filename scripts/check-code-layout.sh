@@ -51,15 +51,14 @@ check_no_root_go() {
   done <<< "$files"
 }
 
-# 这些业务服务的 API/Store 已按服务域下沉；保留完整 package，避免跨 package
-# 改造未导出符号。服务在下游脚手架不存在时跳过，不把业务服务引入下游。
-for service in ai cc crm im mp notify pay ticket visibility; do
+# 这些引擎服务的 API/Store 已按服务域下沉；保留完整 package，避免跨 package
+# 改造未导出符号。服务在下游脚手架不存在时跳过。
+for service in ai cc im notify ticket; do
   service_dir="$SERVICES_DIR/$service"
   [[ -d "$service_dir" ]] || continue
   case "$service" in
     ai)
       check_no_root_go "$service_dir/internal/service"
-      [[ -d "$service_dir/internal/service/hermes" ]] || report "$service_dir/internal/service/hermes/ 缺失"
       ;;
     *)
       check_no_root_go "$service_dir/internal/api"
@@ -72,7 +71,7 @@ done
 
 # 旧 import 路径一旦重新出现，说明新代码绕过了域目录守卫。
 if [[ -d "$SERVICES_DIR" ]]; then
-  check_imports '发现已下沉业务包的旧 Go import 路径' 'github\.com/go-admin-kit/services/(cc|crm|im|mp|notify|pay|ticket|visibility)/internal/(api|store)"' "$SERVICES_DIR"
+  check_imports '发现已下沉业务包的旧 Go import 路径' 'github\.com/go-admin-kit/services/(cc|im|notify|ticket)/internal/(api|store)"' "$SERVICES_DIR"
 fi
 if [[ -d "$SERVICES_DIR/ai" ]]; then
   check_imports '发现 AI service 根包的旧 Go import 路径' 'github\.com/go-admin-kit/services/ai/internal/service"' "$SERVICES_DIR/ai"

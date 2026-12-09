@@ -197,8 +197,12 @@ var (
 )
 
 func (c Config) DSN() string {
-	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s TimeZone=Asia/Shanghai",
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s TimeZone=Asia/Shanghai",
 		c.DBHost, c.DBPort, c.DBUser, c.DBPassword, c.DBName, c.DBSSLMode)
+	if sp := os.Getenv("DB_SEARCH_PATH"); sp != "" {
+		dsn += " search_path=" + sp
+	}
+	return dsn
 }
 
 func getSecret(key, fallback string) string {

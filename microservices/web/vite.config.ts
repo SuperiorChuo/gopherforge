@@ -75,10 +75,6 @@ export default defineConfig({
           groups: [
             { name: 'geo-data', test: /src[\\/]assets[\\/](china-provinces|world-countries)\.json/, priority: 40 },
             { name: 'sip', test: /node_modules[\\/]sip\.js[\\/]/, priority: 30 },
-            // 刻意不给 three/@react-three 分组：实测加 { name:'three' } 组后
-            // rolldown 会把该组的共享依赖（react、react-dom）一并并入，导致所有
-            // chunk 都静态引用这个 1.1MB 的块，它进而被 modulepreload 进首屏，
-            // 懒加载完全失效。交给自动拆分即可——three 只会落在 office 路由块里。
             // 图标不分组时被自动拆成 86 个 1-3KB 碎片，进管理台一次触发
             // ~46 个请求；并成单块后是一个长缓存文件（gzip 后 ~35KB）。
             // 取舍：登录页原本只拉自己用的两三个图标碎片，现在也拉整块——

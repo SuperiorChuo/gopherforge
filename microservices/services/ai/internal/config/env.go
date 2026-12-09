@@ -81,9 +81,6 @@ func applyEnv(config *Config) {
 	config.AI.EmbedAPIKey = getSecretString("AI_EMBED_API_KEY", config.AI.EmbedAPIKey)
 
 	config.Encryption.Key = getSecretString("ENCRYPTION_KEY", config.Encryption.Key)
-	config.Hermes.PolicySigningKey = getSecretString("HERMES_POLICY_SIGNING_KEY", config.Hermes.PolicySigningKey)
-	config.Hermes.SkillSigningPublicKey = getSecretString("HERMES_SKILL_SIGNING_PUBLIC_KEY", config.Hermes.SkillSigningPublicKey)
-	config.Hermes.VerificationURI = getEnvString("HERMES_VERIFICATION_URI", config.Hermes.VerificationURI)
 }
 
 // getSecretString reads sensitive config: Swarm secrets first, then env.

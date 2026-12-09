@@ -15,7 +15,6 @@ updates:
       - /microservices/services
       - /microservices/tools/dbdoc
       - /freeswitch-cc/control-api
-      - /clients/hermes-manager
     schedule:
       interval: weekly
       day: monday
@@ -78,17 +77,13 @@ updates:
       - /microservices/services/auth
       - /microservices/services/bpm
       - /microservices/services/cc
-      - /microservices/services/crm
       - /microservices/services/file
       - /microservices/services/identity
       - /microservices/services/im
       - /microservices/services/monitor
-      - /microservices/services/mp
       - /microservices/services/notify
-      - /microservices/services/pay
       - /microservices/services/system
       - /microservices/services/ticket
-      - /microservices/services/visibility
       - /microservices/web
     schedule:
       interval: weekly

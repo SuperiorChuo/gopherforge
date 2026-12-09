@@ -69,7 +69,6 @@ const USER_AVATAR_ICON = <UserOutlined />
 const WORKSPACE_PATHS = new Set([
   '/im/desk',
   '/ai/assistant',
-  '/crm/pipeline',
   '/bpm/designer',
   '/monitor/grafana',
   '/monitor/jaeger',

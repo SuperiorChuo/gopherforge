@@ -11,12 +11,12 @@
 | `release-tools` | 发布矩阵与 SHA/tag 绑定的真实 Git 调用链、workspace 解析、迁移身份与公开内容正负例、依赖缓存路径 |
 | `public-migrations` | 仅公开候选：已公开 SQL 的完整文件名、编号、原文不变；拒绝旧缺号补填与编号冲突 |
 | `public-hygiene` | 仅公开候选：检查已提交 Git 对象中的内部资料、敏感路径与密钥形态；不读取真实环境文件 |
-| `all-go` | workspace 全部服务及公共库、dbdoc、媒体 control-api、Hermes 客户端的 build / vet / test -race |
+| `all-go` | workspace 全部 12 个微服务、migrator、cmd/allinone 及公共库、dbdoc、媒体 control-api 的 build / vet / test -race |
 | `frontend` | i18n、lint、单元测试、TypeScript 与生产构建 |
 | `contract` | OpenAPI 与类型重生成无漂移、代码生成编译、冒烟工具、运行配置、WSS 工具、Buf lint / breaking |
 | `compose` | 使用示例配置解析 Compose 并核对服务与部署入口；需要 Docker Compose CLI，不启动容器 |
 | `checks` | 目录、扫描和部署事务的正负控；使用隔离命令替身，不执行真实部署 |
-| `ancillary-go` / `hermes-lifecycle` | 附属模块严格策略 / Hermes 持久升级回滚必需用例 |
+| `ancillary-go` | 附属 Go 模块（`freeswitch-cc/control-api`、`microservices/tools/dbdoc`）严格构建/vet/race 验收 |
 | `frontend-components` | 独立 Agent 浏览器组件，18 项均须实际通过 |
 | `auth-api` | 独立 SQLite/miniredis 夹具的注册与登录 API 严格验收 |
 | `integration` / `object-storage` | 预先配置独占 PostgreSQL/JetStream / 对象存储的严格验收 |
@@ -50,7 +50,7 @@ bash scripts/verify-product.sh compose
 
 Release 使用 `scripts/release-workspace.py`，由 `go work edit -json` 解析 `microservices/go.work`；安全扫描通过 `scripts/scan-go-modules.py` 独立枚举所有已跟踪模块。当前 workspace 包含 `services` 与 `tools/dbdoc`。所有微服务和 `shared` 都属于 `services`，不能再把每个服务目录当成独立 go.mod/go.sum；在 `microservices/tools/dbdoc` 中可直接运行 `go run .`，无需关闭 workspace。
 
-模块目录必须位于 workspace 内，必须存在 go.mod；空模块清单、无效语法、重复模块、越界路径及符号链接逃逸均阻止生成矩阵。媒体 control-api 与 Hermes 客户端等附属模块不属于 workspace，产品全量验证显式以 `GOWORK=off` 单独验证，Dependabot 也单独追踪。
+模块目录必须位于 workspace 内，必须存在 go.mod；空模块清单、无效语法、重复模块、越界路径及符号链接逃逸均阻止生成矩阵。媒体 control-api 等附属模块不属于 workspace，产品全量验证显式以 `GOWORK=off` 单独验证，Dependabot 也单独追踪。
 
 ## 公开迁移历史身份
 
@@ -60,40 +60,11 @@ Release 使用 `scripts/release-workspace.py`，由 `go work edit -json` 解析 
 bash scripts/verify-product.sh public-migrations
 ```
 
-`scripts/release-migrations.py` 从固定公共提交 `c25fcf7c39ccbbc06a941b79ee6fb9c8810ce500` 读取 v0.8.0 已发布的全部 84 份 monitor SQL（最高 `000113`），不依赖可移动的 tag。候选必须保留完整公开 Git 历史；CI checkout 应使用 `fetch-depth: 0`。基线对象缺失会失败，检查器不会自动下载或改写任何文件。
+`scripts/release-migrations.py` 冻结 `v2.0.0` 干净基线的 4 份 SQL（`000001_init_core_schema.sql` ~ `000004_init_seed_data.sql`）的精确文件名与 SHA-256 摘要，不依赖可移动的 tag。基线对象缺失或被篡改会直接失败，检查器不会自动下载或改写任何文件。
 
-历史文件删除、改名、原文变化、重用版本号、补填低于公开最高版本的缺号、SQL 软链均被拒绝；新迁移只能追加更高的唯一编号。检查另一目录可用 `python3 -B scripts/release-migrations.py --directory <候选迁移目录>`，仍从脚本所属仓库读取固定基线。开发源仓的分叉历史预期被拒绝，不能整体覆盖到公开候选；因此 `all` 不自动包含此目标。
+基线文件删除、改名、原文变化、重用版本号、补填低于当前最高版本的缺号、SQL 软链均被拒绝；未来 `2.x` 新迁移只能追加更高的唯一编号。检查另一目录可用 `python3 -B scripts/release-migrations.py --directory <候选迁移目录>`。
 
 此检查不解析新 SQL 的业务语义、不核对运行中数据库的版本表，也不证明数据安全；仍须执行下面的真实演练。不要以身份通过替代升级测试。
-
-## 完整产品前向升级
-
-v0.9.0 保留公开的 84 份 monitor 历史 SQL 和其他 3 份公开 SQL，新增网关迁移为 `000114`–`000116`；不要把不同发行线的同号文件互相覆盖。源版本号与发行版本号通过 `migrations/release-map.json` 映射，不能只比较最大版本号。历史 32 条映射继续保留，源码网关 `000084`–`000086` 的 Up 原文分别进入新编号，Down 延续公开拒绝回退契约。
-
-- PostgreSQL 必须安装 **pgvector**；普通 PostgreSQL 镜像不能运行 AI 建表迁移。示例基础设施使用 `pgvector/pgvector:0.8.6-pg18`。
-- 新业务表通过 `ALTER TABLE ... SET SCHEMA` 移动，保留 OID、外键和序列；同一表在两端同时存在时拒绝升级，先人工核对数据。保留旧公开版已有的 `public` 核心兼容副本，不做级联清表。
-- 旧公开版 `public.ops_task_runs` 原表移动到 `monitor_svc`，不以少量日志回填代替完整执行历史。序列只能前进，不能倒退到已删除记录的 ID；旧兼容副本仍使用的共享序列也须保留。
-- AI seed 使用固定菜单身份 `900–902`。如旧库自定义菜单占用这些 ID，或相同名称/路径对应其他身份，升级会明确拒绝；先备份并人工核对菜单与角色关联，禁止以删除菜单或吞掉冲突绕过。
-- 启动默认菜单以唯一的 `name + path` 完整身份匹配存量 ID；没有完整匹配时，仅允许唯一的名称或路径匹配，以保留管理员编辑。旧版 SQL/启动种子可能留下 `Tenant`/`tenant` 同路由双记录，完整身份可区分时保留两条旧行及所有关联，不自动合并/删除。另一个明确的历史兼容项仅限 `setting`/`/system/setting` 的 ID 22（公开 `000005`）与 23（公开 Go 默认集合）这对记录：两行/关联全部保留，新增子项沿用公开 Go 的父 ID 23。不同 ID、第三条重复、其他重复完整身份或无完整匹配的分裂身份会明确拒绝，需要人工核对。不同种子也不得共用同一存量 ID：例如把旧 BPM 的名称改成 `crm` 而保留 `/bpm`，会同时命中两个种子；启动在插入或序列调整之前明确拒绝，保留原菜单及关联，禁止静默合并两棵树。
-- 新装先执行迁移，再由各业务服务初始化自管表。仅迁移成功不能证明所有服务已完成初始化。
-- 完整产品的追加迁移禁止 `down`，避免“回滚”删掉业务数据。升级前备份数据库、对象存储和配置；回退须停应用并恢复同一时点备份。
-
-使用 `scripts/build-upgrade-bundle.py` 生成输入和产物均带 SHA-256 的 Linux amd64 验收包。它要求已安装 Go 1.27.4 和完整依赖缓存，全程 `GOPROXY=off`、`GOSUMDB=off`、`-mod=readonly`；缺少依赖会失败，不会自动联网。输出须为仓库外尚不存在的目录：
-
-```bash
-python3 -B scripts/build-upgrade-bundle.py \
-  --go /path/to/go1.27.4/bin/go --output /path/to/new-upgrade-bundle
-# 将整个验收包传到独占 Linux Docker 测试主机后执行：
-bash /path/to/new-upgrade-bundle/test-public-upgrade.sh /path/to/new-upgrade-bundle
-```
-
-包内包含候选 `migrate`、`migration-rehearsal`、`menu-seed-tests`、实际 v0.8.0 生产代码编译的 `v080-menu-seed-tests`，以及候选 SQL、固定 Git 对象提取的 `v070/`、`public-main/`、`v080/` SQL、旧菜单 fixture、输入清单和 `bundle-receipt.json`。v0.8.0 固定提交为 `93bcedb456e5d2c13c36d83747ee93e503928bce`；只为旧版叠加明确记录哈希的测试入口，初始化仍使用旧版生产实现。构建记录候选 HEAD/tree、工作区状态、实际内容快照和每个产物哈希；脏工作区构建不能表述为 HEAD 对应产物。交叉编译成功也不代表数据库专项已运行。
-
-`scripts/tests/test-public-upgrade.sh` 仅在隔离 Linux Docker 主机运行，先校验验收包收据和全部文件，再启动独占 PostgreSQL 容器：无宿主端口、无既有网络与数据库挂载，使用临时内存数据目录并在退出时清理。测试须明确提供隔离环境确认与测试 DSN，缺少参数会失败，不会 skip。
-
-专项覆盖空库、v0.7.0、旧公开 main、v0.8.0 四条路线，包括重复 up、表 OID/外键、删除历史后的序列高水位、三个菜单 ID 冲突拒绝，以及拒绝 down 后的数据和序列不变。v0.8.0 路线先用真实旧版代码启动播种，再插入用户、租户、权限、AI 消息、任务历史和告警哨兵；升级后逐项核对旧列值、菜单编辑与关联、历史告警不自动重放，以及候选代码并发和重复补种均不改动旧数据。旧路线继续覆盖菜单模型 AutoMigrate、父子 ID 重映射、歧义及跨种子身份复用拒绝，正例断言种子与存量 ID 一对一。这些数据库专项不包含完整业务服务启动，仍须补真实 API/worker/UI 验收。
-
-公开候选的 `migration-rehearsal` 使用 `-forward-only`：重复 up、精确匹配 PostgreSQL 的预期拒绝（连接失败/其他 SQL 错误不算通过）、核对迁移账本未变，再次 up。默认开发模式仍要求 tip down/up 成功；CI 根据发行映射选择模式，专项须实跑两个模式。
 
 ## 公开内容与推送历史
 

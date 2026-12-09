@@ -20,7 +20,6 @@ type Config struct {
 	NATS          NATSConfig
 	AI            AIConfig
 	Encryption    EncryptionConfig
-	Hermes        HermesConfig
 }
 
 type AppCfg struct {
@@ -180,17 +179,6 @@ type AIConfig struct {
 type EncryptionConfig struct {
 	// Key 32字节密钥（AES-256）
 	Key string
-}
-
-// HermesConfig is intentionally separate from EncryptionConfig. Policy
-// signing is an Ed25519 trust root shared with enrolled managers, not a use of
-// the AES key that protects provider credentials at rest.
-type HermesConfig struct {
-	PolicySigningKey string
-	// SkillSigningPublicKey 是技能供应链验签信任根（base64 Ed25519 公钥）。
-	// 配置后手动上传技能必须带有效签名；未配置则降级不验签（同 policy signer）。
-	SkillSigningPublicKey string
-	VerificationURI       string
 }
 
 // Configured reports whether the primary provider has credentials.

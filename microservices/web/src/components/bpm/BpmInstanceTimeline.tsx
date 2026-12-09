@@ -8,7 +8,6 @@ import {
   formFieldLabels,
   BPM_INSTANCE_STATUS_META,
   collectNodeNames,
-  findContractApprovalInstance,
   getInstance,
   getInstanceDiagram,
   getInstanceTimeline,
@@ -46,8 +45,7 @@ interface BpmInstanceTimelineProps {
   /**
    * 业务侧嵌入时按业务对象反查实例（在途优先）。
    * bpm 的 by-biz 仅有 internal 端点，反查须经业务后端代理；
-   * M1 支持 bizType='crm_contract'（走 GET /api/v1/crm/contracts/:id/approval），
-   * 其余 bizType 暂无代理端点，直接走 onUnavailable 降级。
+   * 暂无代理端点时直接走 onUnavailable 降级。
    */
   bizType?: string
   bizId?: string | number
@@ -57,7 +55,7 @@ interface BpmInstanceTimelineProps {
   showForm?: boolean
   /** 实例解析成功回调（业务侧可据此联动展示） */
   onLoaded?: (instance: BpmInstance) => void
-  /** BPM 服务不可用 / 查无实例时回调 —— 业务侧（CRM）据此隐藏审批区块，不破坏现有页面 */
+  /** BPM 服务不可用 / 查无实例时回调 —— 业务侧据此隐藏审批区块，不破坏现有页面 */
   onUnavailable?: () => void
 }
 
@@ -100,9 +98,6 @@ export default function BpmInstanceTimeline({
         let inst: BpmInstance | null = null
         if (instanceId) {
           inst = await getInstance(instanceId, true)
-        } else if (bizType === 'crm_contract' && bizId !== undefined && bizId !== null && bizId !== '') {
-          // 经 CRM 后端代理反查（bpm by-biz 为 internal-only），拿到实例后再直查 timeline/diagram
-          inst = await findContractApprovalInstance(bizId)
         }
         if (!alive) return
         if (!inst) {

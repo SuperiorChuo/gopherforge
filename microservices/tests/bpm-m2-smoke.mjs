@@ -235,49 +235,6 @@ async function main() {
     if (!acts.has(a)) throw new Error(`时间线缺动作 ${a}（有：${[...acts].join(',')}）`);
   }
 
-  step('回款审批：建支付流程定义（key=crm_payment_approval）');
-  const existing = await req('GET', '/bpm/definitions/keys/crm_payment_approval/active', null, 200)
-    .catch(() => null);
-  if (!existing?.data?.data?.id) {
-    const pd = await req('POST', '/bpm/definitions', {
-      key: 'crm_payment_approval', name: '回款审批', biz_type: 'crm_payment',
-      node_tree: {
-        version: 1,
-        start: {
-          id: 'p-start', name: '发起', type: 'start', formFields: ['amount_cents'],
-          next: {
-            id: 'p-a1', name: '财务确认', type: 'approval', multiMode: 'OR',
-            assignee: { type: 'users', userIds: [adminId] },
-          },
-        },
-      },
-    });
-    state.created.payDefId = pd.data?.data?.id;
-    await req('POST', `/bpm/definitions/${state.created.payDefId}/publish`, null);
-  }
-
-  step('回款审批：登记回款（拒绝路径，不污染统计）');
-  const contracts = await req('GET', '/crm/contracts?status=active&page=1&page_size=1');
-  const contract = (contracts.data?.data?.list ?? [])[0];
-  if (!contract) {
-    console.log('[bpm-m2] 无 active 合同，回款段跳过（引擎链路已由前序覆盖）');
-  } else {
-    const before = await req('GET', `/crm/contracts/${contract.id}`);
-    const paidBefore = before.data?.data?.paid_cents ?? 0;
-    const pay = await req('POST', `/crm/contracts/${contract.id}/payments`, {
-      amount_cents: 1, paid_at: new Date().toISOString(), method: 'other', note: 'smoke-m2 回款审批冒烟（将拒绝）',
-    });
-    const payData = pay.data?.data ?? {};
-    if (payData.status !== 'pending_approval') throw new Error(`回款未进入审批态: ${JSON.stringify(payData).slice(0, 200)}`);
-    const mid = await req('GET', `/crm/contracts/${contract.id}`);
-    if ((mid.data?.data?.paid_cents ?? 0) !== paidBefore) throw new Error('审批中回款不应计入统计');
-    const pt = await findTodo(state.token, (t) => t.node_id === 'p-a1', '回款审批任务');
-    await req('POST', `/bpm/tasks/${pt.id}/reject`, { comment: 'smoke 拒绝，勿计入' });
-    const after = await req('GET', `/crm/contracts/${contract.id}`);
-    if ((after.data?.data?.paid_cents ?? 0) !== paidBefore) throw new Error('拒绝后回款不应计入统计');
-    console.log('[bpm-m2] 回款审批链路 OK（pending_approval → rejected，统计未变）');
-  }
-
   console.log('\n[bpm-m2] 全部通过 ✅');
 }
 
@@ -289,7 +246,6 @@ async function cleanup() {
   try {
     if (state.created.smokeUserId) await req('DELETE', `/users/${state.created.smokeUserId}`, null);
   } catch (e) { console.warn('删除冒烟用户失败（不影响结果）:', String(e).slice(0, 120)); }
-  // crm_payment_approval 定义保留：即是生产所需的回款审批流程
 }
 
 main().then(cleanup).catch(async (e) => { fail(e.message || String(e)); await cleanup().catch(() => {}); });

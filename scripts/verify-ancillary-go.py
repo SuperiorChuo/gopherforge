@@ -16,20 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Services retain their existing service jobs. Every other tracked module must
 # have an explicit CI assignment here; newly added or missing modules fail closed.
 SERVICE_MODULE = 'microservices/services'
-HERMES_PACKAGE = 'github.com/go-admin-kit/clients/hermes-manager/internal/adapter'
 CONTROL_PACKAGE = 'github.com/SuperiorChuo/go-freeswitch-cc/control-api'
 POLICY = {
-    'clients/hermes-manager': {
-        'runners': ['ubuntu-24.04', 'macos-15', 'windows-2022'],
-        'allow_skip': [HERMES_PACKAGE + '::' + name for name in (
-            'TestE2EInstallRealArtifact', 'TestE2EManagedProfileAcceptedByHermes',
-            'TestE2EModelTokenActuallyResolves')],
-        'allow_empty': [],
-        'require_tests': [HERMES_PACKAGE + '::' + name for name in (
-            'TestLifecycleUpgradeAndRollback', 'TestLifecycleExplicitRetry',
-            'TestLifecycleRollbackStartFailureKeepsTargetQuarantined',
-            'TestLifecycleInterruptedRecovery')],
-    },
     'freeswitch-cc/control-api': {
         'runners': ['ubuntu-24.04'], 'allow_skip': [],
         'allow_empty': [CONTROL_PACKAGE + '/' + package for package in (
@@ -85,9 +73,6 @@ def run_stage(command, directory, env, log):
 
 def verify(root, modules, destination):
     env = os.environ | {'GOWORK': 'off', 'PYTHONUTF8': '1'}
-    # Ordinary CI must never accidentally trigger the opt-in installer.
-    if env.get('GAK_HERMES_E2E') == '1':
-        raise ValueError('ordinary module checks reject GAK_HERMES_E2E=1; use hermes-e2e explicitly')
     runs = []
     for module in modules:
         policy = POLICY[module]

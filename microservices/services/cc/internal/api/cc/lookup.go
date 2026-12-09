@@ -1,8 +1,6 @@
 package api
 
-// 号码识客聚合（坐席工作台来电弹屏）：一个端点把 cc 侧联系人备注、CRM 客户/
-// 线索归属、近 5 通历史合到一起返回，前端识客卡直接渲染。CRM 部分经内部
-// HTTP 端点（crmclient）取，未接 CRM 时 has_crm=false、字段留空，不影响其余。
+// 号码识客聚合（坐席工作台来电弹屏）：把 cc 侧联系人备注与近 5 通历史合到一起返回。
 
 import (
 	"net/http"
@@ -46,28 +44,7 @@ func (s *Server) Lookup(c *gin.Context) {
 		contact = &lookupContact{Name: name}
 	}
 
-	// 2) CRM 客户/线索归属（内部 HTTP；未接 CRM 或查失败=留空，不阻塞识客）
-	var crmCustomer any
-	var crmLead any
-	hasCRM := false
-	if s.CRM.Enabled() {
-		if res, err := s.CRM.Lookup(ctx, agent.TenantID, number); err == nil && res != nil {
-			switch res.Matched {
-			case "customer":
-				if res.Customer != nil {
-					crmCustomer = res.Customer
-					hasCRM = true
-				}
-			case "lead":
-				if res.Lead != nil {
-					crmLead = res.Lead
-					hasCRM = true
-				}
-			}
-		}
-	}
-
-	// 3) 近 5 通历史（caller 或 callee 命中 number）
+	// 2) 近 5 通历史（caller 或 callee 命中 number）
 	calls, _, err := s.Store.ListCalls(ctx, store.ListCallsQuery{
 		TenantID: agent.TenantID,
 		Number:   number,
@@ -96,9 +73,6 @@ func (s *Server) Lookup(c *gin.Context) {
 	ok(c, gin.H{
 		"number":       number,
 		"contact":      contact,
-		"crm_customer": crmCustomer,
-		"crm_lead":     crmLead,
-		"has_crm":      hasCRM,
 		"recent_calls": recent,
 	})
 }

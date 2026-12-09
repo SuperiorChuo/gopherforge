@@ -46,45 +46,42 @@ type domain struct {
 	Prefixes []string // 前缀或全名匹配，按声明顺序优先
 }
 
-// 域清单与 docs/PRODUCT_LINES.md 的基础设施/业务边界保持一致：
-// 基础设施 = auth/identity/system/audit/file/monitor(+tenant/bpm)；业务 = ai/cc/crm/im/mp/visibility 等。
-// 未匹配任何前缀的表落入 unclassified，且**默认不进公开版**（default-deny，防业务表泄漏）。
+// 域清单与 docs/PRODUCT_LINES.md 保持一致：12 个核心平台与横向引擎微服务全部公开。
+// 未匹配任何前缀的表落入 unclassified（default-deny）。
 var domains = []domain{
 	{Key: "identity", ZH: "身份与权限", EN: "Identity & RBAC", Public: true, Prefixes: []string{
 		"users", "roles", "permissions", "menus", "menu_permissions", "role_permissions",
 		"user_roles", "role_data_scope_departments", "departments", "sys_posts", "sys_user_posts",
 	}},
 	{Key: "auth", ZH: "认证与安全", EN: "Auth & Security", Public: true, Prefixes: []string{
-		"oauth_bindings", "password_history", "totp_recovery_codes", "console_sessions", "console_routes",
+		"oauth_bindings", "oauth2_", "password_history", "password_resets", "totp_recovery_codes",
+		"console_sessions", "console_routes", "invites",
 	}},
 	{Key: "tenant", ZH: "多租户", EN: "Multi-tenancy", Public: true, Prefixes: []string{
-		"tenants", "tenant_packages",
+		"tenants", "tenant_packages", "tenant_settings",
 	}},
 	{Key: "system", ZH: "系统运营", EN: "System Ops", Public: true, Prefixes: []string{
 		"dict_", "notices", "error_codes", "system_settings", "sms_", "mail_",
-		"scheduled_", "codegen_",
+		"edge_", "codegen_", "outbox_events", "gateway_",
 	}},
-	{Key: "audit", ZH: "审计日志", EN: "Audit Logs", Public: true, Prefixes: []string{
-		"login_logs", "operation_logs", "audit_logs",
+	{Key: "monitor", ZH: "监控与调度", EN: "Monitor & Jobs", Public: true, Prefixes: []string{
+		"monitor_", "ops_", "scheduled_",
+	}},
+	{Key: "audit", ZH: "审计与安全", EN: "Audit & Security", Public: true, Prefixes: []string{
+		"login_logs", "operation_logs", "audit_logs", "security_events", "login_risk_events", "webhook_",
 	}},
 	{Key: "file", ZH: "文件服务", EN: "File Service", Public: true, Prefixes: []string{
-		"files", "file_",
+		"files", "file_", "upload_sessions",
 	}},
-	{Key: "bpm", ZH: "审批流（BPM）", EN: "Workflow (BPM)", Public: true, Prefixes: []string{
-		"bpm_",
-	}},
+	{Key: "notify", ZH: "通知中心", EN: "Notification Center", Public: true, Prefixes: []string{"notify_"}},
+	{Key: "ai", ZH: "AI Agent 基座", EN: "AI Agent Infra", Public: true, Prefixes: []string{"ai_", "agent_"}},
+	{Key: "bpm", ZH: "审批流引擎（BPM）", EN: "Workflow Engine (BPM)", Public: true, Prefixes: []string{"bpm_"}},
+	{Key: "cc", ZH: "语音通信（FreeSWITCH CC）", EN: "Telephony (FreeSWITCH CC)", Public: true, Prefixes: []string{"cc_"}},
+	{Key: "im", ZH: "实时消息（IM）", EN: "Realtime Messaging (IM)", Public: true, Prefixes: []string{"im_"}},
+	{Key: "ticket", ZH: "工单与 SLA", EN: "Ticket & SLA", Public: true, Prefixes: []string{"ticket_"}},
 	{Key: "meta", ZH: "迁移框架", EN: "Migration Meta", Public: true, Prefixes: []string{
 		"schema_migrations", "goose_db_version",
 	}},
-	// —— 以下为业务域，永不进公开版 ——
-	{Key: "ai", ZH: "AI（业务）", EN: "AI (business)", Public: false, Prefixes: []string{"ai_"}},
-	{Key: "im", ZH: "IM（业务）", EN: "IM (business)", Public: false, Prefixes: []string{"im_"}},
-	{Key: "crm", ZH: "CRM（业务）", EN: "CRM (business)", Public: false, Prefixes: []string{"crm_"}},
-	{Key: "cc", ZH: "呼叫中心（业务）", EN: "Call Center (business)", Public: false, Prefixes: []string{"cc_"}},
-	{Key: "mp", ZH: "公众号（业务）", EN: "WeChat MP (business)", Public: false, Prefixes: []string{"mp_", "posts", "post_publications", "channel_accounts"}},
-	{Key: "visibility", ZH: "Visibility（业务）", EN: "Visibility (business)", Public: false, Prefixes: []string{"vis_"}},
-	{Key: "ticket", ZH: "工单（业务）", EN: "Ticket (business)", Public: false, Prefixes: []string{"ticket_"}},
-	{Key: "notify", ZH: "通知（业务）", EN: "Notify (business)", Public: false, Prefixes: []string{"notify_"}},
 }
 
 var unclassified = domain{Key: "unclassified", ZH: "未分类（请补充 dbdoc 域清单）", EN: "Unclassified (extend dbdoc domain list)", Public: false}

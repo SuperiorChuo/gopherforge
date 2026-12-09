@@ -5,12 +5,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = {
-    "ai": "ai_svc", "mp": "mp_svc", "im": "im_svc",
-    "monitor": "monitor_svc", "audit": "audit_svc", "cc": "cc_svc",
-    "crm": "crm_svc", "visibility": "vis_svc", "ticket": "ticket_svc",
-    "pay": "pay_svc", "bpm": "bpm_svc",
+    "ai": "ai_svc", "im": "im_svc", "monitor": "monitor_svc",
+    "audit": "audit_svc", "cc": "cc_svc", "ticket": "ticket_svc",
+    "notify": "notify_svc", "bpm": "bpm_svc",
 }
-IDENTITY_CLIENTS = ("ai", "notify", "crm", "visibility", "bpm")
+IDENTITY_CLIENTS = ("ai", "notify", "bpm")
 IM_VISITOR_PREFIXES = (
     "/api/v1/im/visitor", "/api/v1/im/conversations",
     "/api/v1/im/widget", "/api/v1/im/attachments",
@@ -18,10 +17,6 @@ IM_VISITOR_PREFIXES = (
 
 
 def environment(source, service):
-    # These manifests use service-local, six-space scalar environment maps.
-    # Reject missing/duplicate blocks or keys rather than accepting a comment
-    # or a value attached to a different service. The release matrix additionally
-    # parses the complete manifests as YAML.
     blocks = re.findall(
         rf"^  {re.escape(service)}-service:\n(.*?)(?=^  \S|\Z)",
         source, re.M | re.S,
@@ -54,14 +49,11 @@ class ComposeRuntimeContracts(unittest.TestCase):
             for name in ("identity", *IDENTITY_CLIENTS):
                 with self.subTest(service=name, mode=mode):
                     env = environment(source, name)
-                    # Empty remains fail-closed; never add a public default secret.
                     self.assertEqual(env.get("INTERNAL_TOKEN"), "${INTERNAL_TOKEN:-}")
                     if name != "identity":
                         self.assertEqual(env.get("IDENTITY_API_BASE"), "http://go-admin-kit-identity:8083")
 
     def test_audit_delivery_has_event_bus_and_authenticated_notify(self):
-        # The migrated outbox requires the Audit worker's NATS connection;
-        # Notify's client is disabled unless both endpoint and token are set.
         expected = {
             ("audit", "NOTIFY_API_BASE"): "${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}",
             ("audit", "NOTIFY_INTERNAL_TOKEN"): "${NOTIFY_INTERNAL_TOKEN:-}",
@@ -88,8 +80,6 @@ class ComposeRuntimeContracts(unittest.TestCase):
             rules = re.findall(r"^ +traefik\.http\.routers\.im\.rule: ([^\n]+)$", blocks[0], re.M)
             self.assertEqual(len(rules), 1)
             terms = []
-            # Validate the actual, intentionally simple OR-only Traefik rule;
-            # unsupported matcher syntax must fail, not silently be ignored.
             for term in rules[0].strip("\"'").split(" || "):
                 match = re.fullmatch(r"(Path|PathPrefix)\(`([^`]+)`\)", term)
                 self.assertIsNotNone(match, term)
@@ -105,12 +95,8 @@ class ComposeRuntimeContracts(unittest.TestCase):
             for path in (*admin_paths, "/im/widget-settings", "/im/visitor-admin", "/im/ws-debug", "/im/uploads-manager"):
                 with self.subTest(mode=mode, frontend=path):
                     self.assertFalse(matches(path))
+
     def test_im_visitor_router_skips_access_token_but_strips_client_identity(self):
-        # Guest tokens are IM-issued Bearer credentials, not auth JWTs, so the
-        # gateway must route these REST paths without access-token verification
-        # (Compose used to reject every legitimate guest). The shared bypass
-        # must never skip auth-sanitize: identity headers stay authoritative
-        # only if the gateway cleared client-supplied X-Auth-* values first.
         for mode, source in (("compose", self.compose), ("stack", self.stack)):
             blocks = re.findall(r"^  im-service:\n(.*?)(?=^  \S|\Z)", source, re.M | re.S)
             self.assertEqual(len(blocks), 1)
@@ -124,7 +110,7 @@ class ComposeRuntimeContracts(unittest.TestCase):
             priorities = re.findall(
                 r"^ +traefik\.http\.routers\.im-open\.priority: ['\"]?(\d+)['\"]?$", blocks[0], re.M)
             self.assertEqual(len(priorities), 1)
-            self.assertGreater(int(priorities[0]), 100)  # must win over the auth-chain router
+            self.assertGreater(int(priorities[0]), 100)
             middlewares = re.findall(
                 r"^ +traefik\.http\.routers\.im-open\.middlewares: ([^\n]+)$", blocks[0], re.M)
             self.assertEqual(middlewares, ["auth-sanitize@docker" if mode == "stack" else "auth-sanitize"])
@@ -146,9 +132,6 @@ class ComposeRuntimeContracts(unittest.TestCase):
                     self.assertFalse(matches(path))
 
     def test_im_service_verifies_agent_tokens_with_their_owner(self):
-        # Mixed visitor/agent endpoints cannot trust gateway headers alone;
-        # im-service must reach auth-service's /internal/verify for revocation
-        # and current IM permissions.
         for mode, source in (("compose", self.compose), ("stack", self.stack)):
             with self.subTest(mode=mode):
                 self.assertEqual(

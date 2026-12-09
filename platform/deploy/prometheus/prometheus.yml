@@ -59,20 +59,12 @@ scrape_configs:
         labels: { service: im }
       - targets: ["go-admin-kit-cc:8089"]
         labels: { service: cc }
-      - targets: ["go-admin-kit-crm:8091"]
-        labels: { service: crm }
-      - targets: ["go-admin-kit-mp:8092"]
-        labels: { service: mp }
-      - targets: ["go-admin-kit-visibility:8093"]
-        labels: { service: visibility }
       - targets: ["go-admin-kit-ticket:8094"]
         labels: { service: ticket }
       - targets: ["go-admin-kit-notify:8095"]
         labels: { service: notify }
       - targets: ["go-admin-kit-bpm:8096"]
         labels: { service: bpm }
-      - targets: ["go-admin-kit-pay:8097"]
-        labels: { service: pay }
 
   # Optional FreeSWITCH control-api lives in a separate deployment. Add an
   # fscc-control-api job with your reachable endpoint only when it is deployed.

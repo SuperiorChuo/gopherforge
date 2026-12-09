@@ -116,8 +116,5 @@ func Defaults() Config {
 			// 开发环境都起不来（曾因 29 字节的默认值导致 ai-service 启动失败）。
 			Key: "dev-only-key-32-bytes-padding!!!",
 		},
-		Hermes: HermesConfig{
-			VerificationURI: "/hermes/mine",
-		},
 	}
 }

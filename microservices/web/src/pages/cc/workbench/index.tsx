@@ -6,14 +6,13 @@ import {
 } from 'antd'
 import {
   PhoneOutlined, LoginOutlined, PauseCircleOutlined, LogoutOutlined, ReloadOutlined,
-  UserOutlined, ContactsOutlined, LinkOutlined, DashboardOutlined,
+  UserOutlined, ContactsOutlined, DashboardOutlined,
 } from '@ant-design/icons'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { message } from '@/utils/feedback'
 import { useAppSelector } from '@/hooks/store'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import WebPhone from '../console/WebPhone'
-import Customer360Panel from '@/components/customer360/Customer360Panel'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
@@ -43,7 +42,6 @@ function dirTag(direction: string, t: TFunction) {
 
 export default function CcWorkbenchPage() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const userId = userInfo?.id ?? 0
@@ -60,7 +58,6 @@ export default function CcWorkbenchPage() {
   const [lookup, setLookup] = useState<CcLookup | null>(null)
   const [lookupLoading, setLookupLoading] = useState(false)
   const [calling, setCalling] = useState(false)
-  const [panelRefresh, setPanelRefresh] = useState(0)
 
   const [myAnswered, setMyAnswered] = useState<number | null>(null)
   const [myAvgSec, setMyAvgSec] = useState<number | null>(null)
@@ -126,7 +123,6 @@ export default function CcWorkbenchPage() {
     setLookupLoading(true)
     try {
       setLookup(await lookupCcNumber(n))
-      setPanelRefresh((x) => x + 1)
       // 同步 URL，便于弹屏深链
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev)
@@ -251,7 +247,6 @@ export default function CcWorkbenchPage() {
     return m > 0 ? t('{{m}}分{{s}}秒', { m, s: sec }) : t('{{s}}秒', { s: sec })
   }
 
-  const focusPhone = lookupNumber || dialNumber.trim()
   const workbenchTone: DynamicIslandTone = !myExt
     ? 'loading'
     : presenceValue === 'available'
@@ -263,8 +258,8 @@ export default function CcWorkbenchPage() {
   return (
     <div className="page-list cc-workbench-page">
       <Row gutter={[16, 16]}>
-        {/* 左栏：操作台（状态 + 拨号识客） */}
-        <Col xs={24} lg={14}>
+        {/* 左栏：操作台（分机状态 + WebPhone） */}
+        <Col xs={24} lg={12}>
           <Card
             title={<Space><UserOutlined />{t('我的状态')}</Space>}
             extra={
@@ -353,8 +348,11 @@ export default function CcWorkbenchPage() {
               </div>
             </Space>
           </Card>
+        </Col>
 
-          <Card title={<Space><ContactsOutlined />{t('当前通话 · 识客')}</Space>} variant="borderless" styles={{ body: { paddingTop: 12 } }} style={{ marginTop: 16 }}>
+        {/* 右栏：拨号识客与最近话单 */}
+        <Col xs={24} lg={12}>
+          <Card title={<Space><ContactsOutlined />{t('当前通话 · 识客')}</Space>} variant="borderless" styles={{ body: { paddingTop: 12 } }}>
             <Space.Compact style={{ width: '100%' }}>
               <Input
                 value={dialNumber}
@@ -370,47 +368,29 @@ export default function CcWorkbenchPage() {
 
             <div style={{ marginTop: 16 }}>
               {!lookup && !lookupLoading && (
-                <GlassEmpty text="输入号码或等待来电；右侧展示客户 360" compact />
+                <GlassEmpty text="输入号码或等待来电查询通讯录与近期通话" compact />
               )}
               {lookup && (
                 <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                   <Space wrap>
                     <Text strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{lookupNumber}</Text>
                     {lookup.contact && <Tag color="blue" variant="filled">{t('备注：{{name}}', { name: lookup.contact.name })}</Tag>}
-                    {!lookup.has_crm && !lookup.contact && <Tag variant="filled">{t('陌生号码')}</Tag>}
+                    {!lookup.contact && <Tag variant="filled">{t('陌生号码')}</Tag>}
                   </Space>
 
-                  {lookup.crm_customer && (
+                  {lookup.recent_calls && lookup.recent_calls.length > 0 && (
                     <div className="cc-workbench-inset">
-                      <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                        <Space orientation="vertical" size={2}>
-                          <Space size={6}>
-                            <Text strong>{lookup.crm_customer.name}</Text>
-                            {lookup.crm_customer.level && <Tag color="gold" variant="filled">{t('{{level}} 级', { level: lookup.crm_customer.level })}</Tag>}
-                          </Space>
-                          <Text type="secondary" style={{ fontSize: 12 }}>
-                            {[lookup.crm_customer.industry, lookup.crm_customer.phone].filter(Boolean).join(' · ') || t('CRM 客户')}
-                          </Text>
-                        </Space>
-                        <Button type="link" icon={<LinkOutlined />}
-                          onClick={() => navigate(`/crm/customers?keyword=${encodeURIComponent(lookup.crm_customer!.phone || lookup.crm_customer!.name)}`)}>
-                          CRM
-                        </Button>
-                      </Space>
-                    </div>
-                  )}
-                  {lookup.crm_lead && !lookup.crm_customer && (
-                    <div className="cc-workbench-inset">
-                      <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                        <Space orientation="vertical" size={2}>
-                          <Space size={6}><Text strong>{lookup.crm_lead.name}</Text><Tag color="orange" variant="filled">{t('线索')}</Tag></Space>
-                          <Text type="secondary" style={{ fontSize: 12 }}>{lookup.crm_lead.phone || t('未留电话')}</Text>
-                        </Space>
-                        <Button type="link" icon={<LinkOutlined />}
-                          onClick={() => navigate(`/crm/leads?keyword=${encodeURIComponent(lookup.crm_lead!.phone || lookup.crm_lead!.name)}`)}>
-                          CRM
-                        </Button>
-                      </Space>
+                      <Text type="secondary" style={{ fontSize: 12 }}>{t('该号码最近通话')}</Text>
+                      <List size="small" style={{ marginTop: 4, maxHeight: 200, overflow: 'auto' }} dataSource={lookup.recent_calls}
+                        renderItem={(call) => (
+                          <List.Item style={{ padding: '4px 0' }}>
+                            <Space size={6}>
+                              {dirTag(call.direction, t)}
+                              <span className="cell-mono" style={{ fontSize: 12 }}>{call.agent_ext || '—'}</span>
+                            </Space>
+                            <Text type="secondary" style={{ fontSize: 12 }}>{fmtSec(call.duration_sec)}</Text>
+                          </List.Item>
+                        )} />
                     </div>
                   )}
 
@@ -442,27 +422,6 @@ export default function CcWorkbenchPage() {
                 </Space>
               )}
             </div>
-          </Card>
-        </Col>
-
-        {/* 右栏：客户 360（电话模式） */}
-        <Col xs={24} lg={10}>
-          <Card
-            title={<Space><ContactsOutlined />{t('客户 360')}</Space>}
-            variant="borderless"
-            styles={{ body: { padding: 0 } }}
-            className="cc-workbench-360-card"
-          >
-            <Customer360Panel
-              phone={focusPhone || null}
-              displayName={
-                lookup?.crm_customer?.name ||
-                lookup?.crm_lead?.name ||
-                lookup?.contact?.name
-              }
-              refreshToken={panelRefresh}
-              compact
-            />
           </Card>
         </Col>
       </Row>

@@ -6,7 +6,7 @@ The **cc service** (call control plane) plus `freeswitch-cc/` (FreeSWITCH media 
 
 - **Architecture**: the `cc` service drives FreeSWITCH control-api over HTTP; the media plane runs its own compose stack for independent upgrades.
 - **Agents & queues**: agents, skill groups, queue strategies (ring-all …), demo queues and load scripts.
-- **Blacklist & contacts**: number blacklist, contact lookup wired to CRM (`lookup has_crm`).
+- **Blacklist & contacts**: number blacklist and local contact directory (`cc_contacts`) screen-pop lookup with zero vertical business coupling.
 - **Reporting**: totals / answered / answer rate / agent leaderboards, prefix-based rate tables.
 - **Media**: SIP and browser WSS calls, recordings and media files (separate media component).
 

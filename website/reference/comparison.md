@@ -4,11 +4,11 @@ description: 按架构、技术栈、业务范围与运维成本选择 GopherFor
 
 # 选型与同类项目
 
-GopherForge 包含 16 个 Go API 服务、独立迁移器 `migrator`、内嵌 AI worker 和 React 管理台，底座与可插拔业务域清晰分层，也提供独立部署的媒体栈（`freeswitch-cc/`）与客户端源码。查看 [v1.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0)。
+GopherForge v2.0.0 聚焦**纯净 Go 微服务架构脚手架 + 横向基础设施引擎**：包含 **12 个 Go API 服务**（7 核心平台底座 + 5 横向引擎：AI Agent Infra / BPM / FreeSWITCH CC / IM / Ticket）、独立迁移器 `migrator`、可选双模高密度 `allinone-core`、内嵌 AI worker 与 React 19 液态玻璃管理台，以及独立部署的 FreeSWITCH 媒体栈（`freeswitch-cc/`）。查看 [v2.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0)。
 
-适合 Go + React 团队，需要多租户、RBAC、审计和监控，同时希望复用 AI、CRM、通信、支付、工单等业务实现。多服务运维、外部供应商配置、升级演练和生产容量仍需自行负责。
+适合 Go + React 团队，需要多租户、RBAC、OAuth2/OIDC、审计、监控与边缘 TLS 底座，同时希望直接复用 AI 智能体、审批流、呼叫中心、即时通讯与工单等横向引擎，而不被特定行业业务表绑架。多服务运维、外部供应商配置、升级演练和生产容量仍需自行负责。
 
-如果只需要单体原型、团队限定 Vue/MySQL，或期望无需供应商账户即可真实支付、发短信和打电话，应重新评估匹配度。
+如果只需要单体原型、团队限定 Vue/MySQL，或期望无需供应商账户即可真实发短信、调用大模型和打电话，应重新评估匹配度。
 
 ## 核对入口
 

@@ -52,7 +52,6 @@ import {
   EditOutlined,
   ShareAltOutlined,
   SwapOutlined,
-  TagsOutlined,
 } from '@ant-design/icons'
 
 export interface MenuDef {
@@ -259,20 +258,6 @@ export const MENU_DEFS: MenuDef[] = [
     ],
   },
   {
-    label: '销售 CRM',
-    key: '/crm',
-    icon: <FundOutlined />,
-    children: [
-      { label: '销售看板', key: '/crm/dashboard', icon: <FundOutlined /> },
-      { label: '所有名片', key: '/crm/leads', icon: <UserOutlined /> },
-      { label: '客户管理', key: '/crm/customers', icon: <TeamOutlined /> },
-      { label: '商机管道', key: '/crm/pipeline', icon: <ForkOutlined /> },
-      { label: '合同回款', key: '/crm/contracts', icon: <FileOutlined /> },
-      { label: '回收规则', key: '/crm/pool-rules', icon: <SettingOutlined /> },
-      { label: '客户标签', key: '/crm/tags', icon: <TagsOutlined /> },
-    ],
-  },
-  {
     label: '审批中心',
     key: '/bpm',
     icon: <AuditOutlined />,
@@ -283,44 +268,6 @@ export const MENU_DEFS: MenuDef[] = [
       { label: '流程定义', key: '/bpm/definitions', icon: <ForkOutlined /> },
     ],
   },
-  {
-    label: '搜索与 AI 可见度',
-    key: '/visibility',
-    icon: <AimOutlined />,
-    children: [
-      // 概览子项不能与容器同 key（/visibility），否则 antd Menu 重复 key
-      { label: '可见度概览', key: '/visibility/overview', icon: <AimOutlined /> },
-      { label: '品牌与竞品', key: '/visibility/brands', icon: <TeamOutlined /> },
-      { label: '搜索排名', key: '/visibility/seo', icon: <SearchOutlined /> },
-      { label: 'AI 提及检测', key: '/visibility/geo', icon: <ThunderboltOutlined /> },
-      { label: '跨引擎对比', key: '/visibility/geo-compare', icon: <SwapOutlined /> },
-    ],
-  },
-  {
-    label: '社媒中心',
-    key: '/social',
-    icon: <ShareAltOutlined />,
-    children: [
-      { label: '内容中心', key: '/social/content', icon: <EditOutlined /> },
-      { label: '发布中心', key: '/social/publish', icon: <ShareAltOutlined /> },
-    ],
-  },
-  {
-    // 后端菜单里 /mp 是 /social 的子分组（三级）；静态兜底拍平成同级分组，
-    // 保持与历史渲染一致（展开已改为菜单树驱动，拍平不再是必须，但无害）。
-    label: '公众号运营',
-    key: '/mp',
-    icon: <WechatOutlined />,
-    children: [
-      { label: '公众号账号', key: '/mp/accounts', icon: <WechatOutlined /> },
-      { label: 'AI 文章', key: '/mp/articles', icon: <EditOutlined /> },
-      { label: '消息记录', key: '/mp/messages', icon: <MessageOutlined /> },
-      { label: '粉丝管理', key: '/mp/fans', icon: <TeamOutlined /> },
-      { label: '自定义菜单', key: '/mp/menu', icon: <AppstoreOutlined /> },
-    ],
-  },
-  // 支付中心：后端是「/pay 容器 + 单子项」，apiMenusToDefs 会折叠成叶子，这里直接对齐
-  { label: '支付中心', key: '/pay', icon: <PayCircleOutlined /> },
 ]
 
 export const pathBreadcrumbMap: Record<string, string> = {
@@ -375,23 +322,10 @@ export const pathBreadcrumbMap: Record<string, string> = {
   '/im/low-ratings': '低分会话',
   '/im/sensitive': '敏感词',
   '/ticket': '工单中心',
-  '/pay': '支付中心',
-  '/crm/dashboard': '销售看板',
-  '/crm/leads': '所有名片',
-  '/crm/customers': '客户管理',
-  '/crm/pipeline': '商机管道',
-  '/crm/contracts': '合同回款',
   '/bpm/start': '发起申请',
   '/bpm/tasks': '待办中心',
   '/bpm/instances': '我发起的',
   '/bpm/definitions': '流程定义',
-  '/crm/pool-rules': '回收规则',
-  '/crm/tags': '客户标签',
-  '/visibility/overview': '可见度概览',
-  '/visibility/brands': '品牌与竞品',
-  '/visibility/seo': '搜索排名',
-  '/visibility/geo': 'AI 提及检测',
-  '/visibility/geo-compare': '跨引擎对比',
   '/cc/workbench': '坐席工作台',
   '/cc/calls': '呼叫话单',
   '/cc/console': '呼叫控制台',
@@ -412,13 +346,6 @@ export const pathBreadcrumbMap: Record<string, string> = {
   '/cc/reports': '呼叫报表',
   '/cc/billing': '计费管理',
   '/cc/qc': '质检中心',
-  '/mp/accounts': '公众号账号',
-  '/mp/articles': 'AI 文章',
-  '/mp/messages': '消息记录',
-  '/mp/fans': '粉丝管理',
-  '/mp/menu': '自定义菜单',
-  '/social/content': '内容中心',
-  '/social/publish': '发布中心',
 }
 
 // 分组 key（含前导 /）→ 面包屑上的分组名和图标
@@ -431,10 +358,6 @@ export const GROUP_META: Record<string, { label: string; icon: React.ReactNode }
   '/ai': { label: 'AI 智能', icon: <RobotOutlined /> },
   '/im': { label: '智能客服', icon: <MessageOutlined /> },
   '/cc': { label: '呼叫中心', icon: <PhoneOutlined /> },
-  '/crm': { label: '销售 CRM', icon: <FundOutlined /> },
   '/bpm': { label: '审批中心', icon: <AuditOutlined /> },
-  '/visibility': { label: '搜索与 AI 可见度', icon: <AimOutlined /> },
-  '/social': { label: '社媒中心', icon: <ShareAltOutlined /> },
-  '/mp': { label: '公众号运营', icon: <WechatOutlined /> },
 }
 

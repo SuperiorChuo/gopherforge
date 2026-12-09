@@ -1,6 +1,6 @@
 # 前端架构总览
 
-GopherForge 前端是**单页应用**（SPA），与后端 16 个 API 服务经 Traefik 网关统一交互。本组文档只讲前端：技术栈、目录结构、请求层、路由权限、页面规范、状态与主题，以及演示模式。后端模块见[功能模块](/modules/auth)。
+GopherForge 前端是**单页应用**（SPA），与后端 12 个 API 服务经 Traefik 网关统一交互。本组文档只讲前端：技术栈、目录结构、请求层、路由权限、页面规范、状态与主题，以及演示模式。后端模块见[功能模块](/modules/auth)。
 
 ## 技术栈
 
@@ -22,7 +22,7 @@ GopherForge 前端是**单页应用**（SPA），与后端 16 个 API 服务经 
 | `demo/` | 演示模式（`VITE_DEMO=1`）假数据 adapter，正常构建静态消除 |
 | `hooks/` | 自定义 Hooks（`usePermission`、`useCountUp`、`useUrlParams`、typed store hooks …） |
 | `layouts/` | `MainLayout`：侧栏、顶栏、主题切换、路由守卫 |
-| `pages/` | 底座与业务域页面：核心 `dashboard` / `login` / `system` / `monitor` / `bpm` / `oauth` / `profile` / `mobile` / `result`，及业务域 `ai` / `im` / `cc` / `crm` / `mp` / `ticket` / `visibility` / `pay` / `cashier` |
+| `pages/` | 底座与横向引擎页面：核心 `dashboard` / `login` / `system` / `monitor` / `oauth` / `profile` / `mobile` / `result`，及横向引擎 `ai` / `bpm` / `cc` / `im` / `ticket` |
 | `router/` | 静态路由表 `index.tsx` + 路由↔权限码映射 `route-permissions.ts` |
 | `store/` | Redux Toolkit store 与 slices（`slices/authSlice.ts`） |
 | `theme/` | 双主题上下文 `ThemeContext.ts` |

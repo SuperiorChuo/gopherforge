@@ -13,7 +13,7 @@ import (
 // 本测试在 shared 模块内扫兄弟服务目录，命中 JOIN/Table("users") 即失败。
 
 var businessServices = []string{
-	"ai", "bpm", "cc", "crm", "im", "mp", "notify", "pay", "ticket", "visibility",
+	"ai", "bpm", "cc", "im", "notify", "ticket",
 }
 
 var forbiddenUsersSQL = regexp.MustCompile(`(?i)(JOIN\s+users\b|Table\(\s*"users"\s*\)|FROM\s+users\b)`)

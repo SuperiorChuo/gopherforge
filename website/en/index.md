@@ -4,8 +4,8 @@ pageClass: gopherforge-home
 
 hero:
   name: GopherForge
-  text: Open-Source Enterprise Go Microservices & Operations Platform
-  tagline: Dual-mode architecture (16 microservices or high-density allinone-core) + React 19 Liquid Glass console — delivering RBAC, tenancy, OAuth2/OIDC, workflows, zero-downtime Traefik governance and pluggable domains.
+  text: Open-Source Go Microservices & Horizontal Engines Scaffold
+  tagline: Dual-mode architecture (12 microservices or high-density allinone-core) + React 19 Liquid Glass console — delivering 7 core platform services and 5 pluggable horizontal engines (AI Agent Infra, BPM, FreeSWITCH CC, IM, Ticket).
   actions:
     - theme: brand
       text: Get Started in 15 Minutes
@@ -19,13 +19,13 @@ hero:
 
 features:
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8.5 9.2 3.5 2 3.5-2M12 11.2V16"/></svg>'
-    title: Layered core & trimmable domains
-    details: Clean separation between the platform core and AI, IM, call center, CRM, WeChat OA, tickets, visibility and mock payments — explicit Experimental boundaries.
+    title: Clean core & 5 horizontal engines
+    details: Clean separation between 7 platform core services and 5 horizontal infrastructure engines — AI Agent Infra, BPM, FreeSWITCH CC, IM, and Ticket — with zero vertical business baggage.
     link: /en/guide/architecture
     linkText: Explore the boundaries
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 11h6l-1 9 9-12h-6V2Z"/></svg>'
     title: Dual-mode core & zero-502 rollouts
-    details: Run as 16 services or consolidate the 6 core domains into 2×HA allinone-core (-80% core containers, -65% RSS, zero ForwardAuth hop via L1 cache) with 5s pre-drain + 1s Traefik active probes.
+    details: Run as 12 services or consolidate the 6 core domains into 2×HA allinone-core (-80% core containers, -65% RSS, zero ForwardAuth hop via L1 cache) with 5s pre-drain + 1s Traefik active probes.
     link: /en/reference/deployment
     linkText: Explore dual-mode deploy
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5H6zM4 16h6v5H4zM14 16h6v5h-6zM12 8v4M7 16v-4h10v4"/></svg>'

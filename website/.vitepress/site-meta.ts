@@ -1,9 +1,9 @@
 export const SITE_META = {
   name: 'GopherForge',
   release: {
-    version: '1.0.0',
-    tag: 'v1.0.0',
-    url: 'https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0',
+    version: '2.0.0',
+    tag: 'v2.0.0',
+    url: 'https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0',
   },
   urls: {
     repository: 'https://github.com/SuperiorChuo/gopherforge',
@@ -11,8 +11,8 @@ export const SITE_META = {
     docs: 'https://superiorchuo.github.io/gopherforge/docs',
   },
   architecture: {
-    goServices: 16,
-    releaseImages: 18,
+    goServices: 12,
+    releaseImages: 14,
   },
   stack: {
     go: '1.27.4',

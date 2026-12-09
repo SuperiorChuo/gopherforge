@@ -34,7 +34,6 @@ var defaultDNSTargets = map[string]string{
 	"notify-service":   "go-admin-kit-notify:9085",
 	"bpm-service":      "go-admin-kit-bpm:9086",
 	"ai-service":       "go-admin-kit-ai:9087",
-	"crm-service":      "go-admin-kit-crm:9081",
 }
 
 type Resolver struct {

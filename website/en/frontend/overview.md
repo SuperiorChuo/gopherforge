@@ -1,6 +1,6 @@
 # Frontend Overview
 
-GopherForge's frontend is a **single-page application** that talks to the 16 Go API services through the Traefik gateway. This group of docs covers the frontend only: stack, directory layout, request layer, routing & permissions, page conventions, state & theme, and demo mode. Backend modules live under [Modules](/en/modules/auth).
+GopherForge's frontend is a **single-page application** that talks to the 12 Go API services through the Traefik gateway. This group of docs covers the frontend only: stack, directory layout, request layer, routing & permissions, page conventions, state & theme, and demo mode. Backend modules live under [Modules](/en/modules/auth).
 
 ## Tech Stack
 
@@ -22,7 +22,7 @@ GopherForge's frontend is a **single-page application** that talks to the 16 Go 
 | `demo/` | Demo-mode (`VITE_DEMO=1`) fake-data adapter; statically eliminated from normal builds |
 | `hooks/` | Custom hooks (`usePermission`, `useCountUp`, `useUrlParams`, typed store hooks …) |
 | `layouts/` | `MainLayout`: sidebar, header, theme toggle, route guard |
-| `pages/` | Core pages (`dashboard` / `login` / `system` / `monitor` / `bpm` / `oauth` / `profile` / `mobile` / `result`) and business domains (`ai` / `im` / `cc` / `crm` / `mp` / `ticket` / `visibility` / `pay` / `cashier`) |
+| `pages/` | Core pages (`dashboard` / `login` / `system` / `monitor` / `oauth` / `profile` / `mobile` / `result`) and horizontal engines (`ai` / `bpm` / `cc` / `im` / `ticket`) |
 | `router/` | Static route table `index.tsx` + route↔permission map `route-permissions.ts` |
 | `store/` | Redux Toolkit store and slices (`slices/authSlice.ts`) |
 | `theme/` | Theme context `ThemeContext.ts` (dark/light) |

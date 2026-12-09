@@ -15,8 +15,6 @@ func prodConfig() Config {
 		CDRAuth:             "fsuser:9c2e7a41f0",
 		FSAPIBase:           "http://control-api:8090",
 		FSAPIToken:          "test-fs-api-token",
-		CRMAPIBase:          "http://go-admin-kit-crm:8091",
-		CRMInternalToken:    "test-crm-internal-token",
 		NotifyAPIBase:       "http://go-admin-kit-notify:8095",
 		NotifyInternalToken: "test-notify-internal-token",
 	}
@@ -112,7 +110,6 @@ func TestSanitizeIsNoopOutsideProduction(t *testing.T) {
 func TestSanitizeSkipsTokensForDisabledIntegrations(t *testing.T) {
 	c := prodConfig()
 	c.FSAPIBase, c.FSAPIToken = "", ""
-	c.CRMAPIBase, c.CRMInternalToken = "", ""
 	c.NotifyAPIBase, c.NotifyInternalToken = "", ""
 	if warnings := sanitize(&c); len(warnings) != 0 {
 		t.Fatalf("warnings = %v, want none when integrations are disabled", warnings)
@@ -126,7 +123,6 @@ func TestSanitizeWarnsForEnabledIntegrationsMissingTokens(t *testing.T) {
 		want   string
 	}{
 		{"fs", func(c *Config) { c.FSAPIToken = "" }, "CC_FS_TOKEN"},
-		{"crm", func(c *Config) { c.CRMInternalToken = "change-me" }, "CC_CRM_INTERNAL_TOKEN"},
 		{"notify", func(c *Config) { c.NotifyInternalToken = "" }, "CC_NOTIFY_INTERNAL_TOKEN"},
 	}
 	for _, tc := range cases {

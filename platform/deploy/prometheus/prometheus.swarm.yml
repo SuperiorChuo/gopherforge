@@ -23,6 +23,7 @@ scrape_configs:
 
   # Redis 指标（内存/命中率/连接数/慢查询等，redis_exporter 采集）
   - job_name: redis
+    scrape_interval: 60s
     static_configs:
       - targets:
           - go-admin-kit-redis-exporter:9121
@@ -62,13 +63,9 @@ scrape_configs:
       - { names: ["tasks.gak_ai-service"], type: A, port: 8087 }
       - { names: ["tasks.gak_im-service"], type: A, port: 8088 }
       - { names: ["tasks.gak_cc-service"], type: A, port: 8089 }
-      - { names: ["tasks.gak_crm-service"], type: A, port: 8091 }
-      - { names: ["tasks.gak_mp-service"], type: A, port: 8092 }
-      - { names: ["tasks.gak_visibility-service"], type: A, port: 8093 }
       - { names: ["tasks.gak_ticket-service"], type: A, port: 8094 }
       - { names: ["tasks.gak_notify-service"], type: A, port: 8095 }
       - { names: ["tasks.gak_bpm-service"], type: A, port: 8096 }
-      - { names: ["tasks.gak_pay-service"], type: A, port: 8097 }
     relabel_configs:
       - source_labels: [__meta_dns_name]
         regex: tasks\.gak_(.+)-service

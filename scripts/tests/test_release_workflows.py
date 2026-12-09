@@ -59,7 +59,7 @@ class WorkflowTests(unittest.TestCase):
                            env={**os.environ, "GITHUB_OUTPUT": str(output)}, check=True)
             name, value = output.read_text().strip().split("=", 1)
         self.assertEqual(name, "modules")
-        self.assertEqual(json.loads(value), ["clients/hermes-manager", "freeswitch-cc/control-api",
+        self.assertEqual(json.loads(value), ["freeswitch-cc/control-api",
                                              "microservices/services", "microservices/tools/dbdoc"])
         self.assertIn("working-directory: ${{ matrix.module }}\n", source)
         self.assertIn("cache-dependency-path: ${{ matrix.module }}/go.*\n", source)
@@ -88,7 +88,7 @@ class WorkflowTests(unittest.TestCase):
                     self.assertFalse(output.exists(), "失败不得发布空矩阵或部分矩阵")
 
     def test_fixed_cache_paths_exist(self):
-        for name in ["ci", "release", "security-scan", "hermes-e2e"]:
+        for name in ["ci", "release", "security-scan"]:
             source = (ROOT / f".github/workflows/{name}.yml").read_text()
             for path in re.findall(r"cache-dependency-path: ([^\n]+)", source):
                 paths = [path]
@@ -115,20 +115,20 @@ class WorkflowTests(unittest.TestCase):
     def test_missing_ancillary_cache_path_is_rejected(self):
         original_glob = Path.glob
 
-        def missing_hermes(path, pattern):
-            if path == ROOT and pattern == "clients/hermes-manager/go.*":
+        def missing_dbdoc(path, pattern):
+            if path == ROOT and pattern == "microservices/tools/dbdoc/go.*":
                 return iter(())
             return original_glob(path, pattern)
 
-        with patch.object(Path, "glob", missing_hermes):
-            with self.assertRaisesRegex(AssertionError, r"ci: .*clients/hermes-manager/go\.\*"):
+        with patch.object(Path, "glob", missing_dbdoc):
+            with self.assertRaisesRegex(AssertionError, r"ci: .*microservices/tools/dbdoc/go\.\*"):
                 self.test_fixed_cache_paths_exist()
 
     def test_dependabot_tracks_real_product_modules(self):
         source = (ROOT / ".github/dependabot.yml").read_text()
         block = source.split("package-ecosystem: gomod", 1)[1].split("schedule:", 1)[0]
         paths = set(re.findall(r"- /([^\n]+)", block))
-        expected = {"microservices/services", "microservices/tools/dbdoc", "freeswitch-cc/control-api", "clients/hermes-manager"}
+        expected = {"microservices/services", "microservices/tools/dbdoc", "freeswitch-cc/control-api"}
         self.assertEqual(paths, expected)
         for path in paths:
             self.assertTrue((ROOT / path / "go.mod").is_file(), path)
@@ -177,7 +177,7 @@ class WorkflowTests(unittest.TestCase):
         for job in ["integration", "e2e"]:
             with self.subTest(job=job):
                 block = re.search(r"(?ms)^  " + job + r":.*?(?=^  [\w-]+:|\Z)", workflow).group()
-                setup = block.split("- uses: docker/setup-buildx-action@v3", 1)[1].split("- name: Build all 16 backend images and frontend", 1)[0]
+                setup = block.split("- uses: docker/setup-buildx-action@v3", 1)[1].split("- name: Build all 12 backend images and frontend", 1)[0]
                 self.assertIn("buildkitd-config-inline: |", setup)
                 self.assertRegex(setup, r"\[worker\.oci\]\s+max-parallelism = 2")
                 self.assertNotIn("continue-on-error", block)
@@ -191,7 +191,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("path: microservices/web/test-results/", artifact)
         integration = workflow.split("  integration:", 1)[1].split("  e2e:", 1)[0]
         job_limit = int(re.search(r"^    timeout-minutes: (\d+)$", integration, re.M).group(1))
-        build = integration.split("name: Build all 16 backend images and frontend", 1)[1].split("name: Start isolated dependencies, migrate, and deploy all Swarm services", 1)[0]
+        build = integration.split("name: Build all 12 backend images and frontend", 1)[1].split("name: Start isolated dependencies, migrate, and deploy all Swarm services", 1)[0]
         build_limit = int(re.search(r"timeout-minutes: (\d+)", build).group(1))
         self.assertGreater(build_limit, 0)
         self.assertGreaterEqual(job_limit - build_limit, 5)

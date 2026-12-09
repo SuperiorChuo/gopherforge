@@ -47,7 +47,6 @@ jobs:
     env:
       GOWORK: 'off'
       CGO_ENABLED: '1'
-      GAK_HERMES_E2E: '0'
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6
@@ -248,7 +247,6 @@ jobs:
           docker exec -i '${{ job.services.postgres.id }}' psql -v ON_ERROR_STOP=1 -U regression -d postgres <<'SQL'
           CREATE DATABASE notify_regression_ci;
           CREATE DATABASE ticket_regression_ci;
-          CREATE DATABASE visibility_regression_ci;
           SQL
       - name: Start isolated JetStream
         run: |
@@ -269,7 +267,6 @@ jobs:
           NATS_TEST_URL: nats://127.0.0.1:4222
           NOTIFY_TEST_POSTGRES_DSN: postgresql://regression:integration-only@127.0.0.1:5432/notify_regression_ci?sslmode=disable
           TICKET_TEST_POSTGRES_DSN: postgresql://regression:integration-only@127.0.0.1:5432/ticket_regression_ci?sslmode=disable
-          VISIBILITY_TEST_POSTGRES_DSN: postgresql://regression:integration-only@127.0.0.1:5432/visibility_regression_ci?sslmode=disable
           GO_TEST_JSON_OUTPUT: ${{ runner.temp }}/go-integration.jsonl
         run: bash scripts/verify-product.sh integration
       - name: Preserve Go integration evidence
@@ -283,7 +280,7 @@ jobs:
         if: always()
         run: docker rm -f integration-nats || true
 
-  # shared 是 16 个服务共用的公共库（metrics/logger/response/jobbeat/mask/iploc），必须单独门禁
+  # shared 是 12 个服务共用的公共库（metrics/logger/response/jobbeat/mask/iploc），必须单独门禁
   shared-module:
     needs: go-mod-cache
     name: Shared Module
@@ -535,66 +532,6 @@ jobs:
           working-directory: microservices/services/cc
           args: --config ../../../.golangci.yml ./...
 
-  crm-service:
-    needs: go-mod-cache
-    name: CRM Service
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: microservices/services/crm
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
-        with:
-          version: v2.14.0
-          working-directory: microservices/services/crm
-          args: --config ../../../.golangci.yml ./...
-
-  visibility-service:
-    needs: go-mod-cache
-    name: Visibility Service
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: microservices/services/visibility
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
-        with:
-          version: v2.14.0
-          working-directory: microservices/services/visibility
-          args: --config ../../../.golangci.yml ./...
-
-  mp-service:
-    needs: go-mod-cache
-    name: MP Service
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: microservices/services/mp
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
-        with:
-          version: v2.14.0
-          working-directory: microservices/services/mp
-          args: --config ../../../.golangci.yml ./...
-
   bpm-service:
     needs: go-mod-cache
     name: BPM Service
@@ -633,26 +570,6 @@ jobs:
         with:
           version: v2.14.0
           working-directory: microservices/services/notify
-          args: --config ../../../.golangci.yml ./...
-
-  pay-service:
-    needs: go-mod-cache
-    name: Pay Service
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: microservices/services/pay
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
-        with:
-          version: v2.14.0
-          working-directory: microservices/services/pay
           args: --config ../../../.golangci.yml ./...
 
   ticket-service:
@@ -777,7 +694,7 @@ jobs:
           buildkitd-config-inline: |
             [worker.oci]
               max-parallelism = 2
-      - name: Build all 16 backend images and frontend
+      - name: Build all 12 backend images and frontend
         timeout-minutes: 35
         uses: docker/bake-action@v7
         with:
@@ -862,7 +779,7 @@ jobs:
           buildkitd-config-inline: |
             [worker.oci]
               max-parallelism = 2
-      - name: Build all 16 backend images and frontend
+      - name: Build all 12 backend images and frontend
         timeout-minutes: 35
         uses: docker/bake-action@v7
         with:

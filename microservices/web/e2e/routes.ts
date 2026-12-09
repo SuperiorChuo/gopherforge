@@ -48,12 +48,9 @@ const LEGACY_BASELINE = [
   '/system/errcodes', '/system/ai-models', '/system/ai-usage', '/system/ai-quotas',
   '/system/security-events', '/monitor/server', '/monitor/mysql', '/monitor/redis',
   '/monitor/job', '/monitor/alerts', '/bpm/tasks', '/bpm/start', '/bpm/instances',
-  '/bpm/definitions', '/crm/dashboard', '/crm/leads', '/crm/customers', '/crm/pipeline',
-  '/crm/contracts', '/im/desk', '/mp/accounts', '/mp/messages', '/mp/articles',
-  '/mp/menu', '/mp/fans', '/ai/assistant', '/ai/knowledge', '/ticket', '/pay',
-  '/cc/workbench', '/cc/calls', '/cc/console', '/cc/extensions', '/cc/trunks',
-  '/cc/ivr', '/cc/queues', '/cc/monitor', '/cc/billing', '/profile',
-  '/visibility/overview',
+  '/bpm/definitions', '/im/desk', '/ai/assistant', '/ai/knowledge', '/ai/agents',
+  '/ticket', '/cc/workbench', '/cc/calls', '/cc/console', '/cc/extensions',
+  '/cc/trunks', '/cc/ivr', '/cc/queues', '/cc/monitor', '/cc/billing', '/profile',
 ]
 
 function isMobileShell(p: string): boolean {

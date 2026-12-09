@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/api/cc"
 	"github.com/go-admin-kit/services/cc/internal/config"
-	"github.com/go-admin-kit/services/cc/internal/crmclient"
 	"github.com/go-admin-kit/services/cc/internal/fsclient"
 	"github.com/go-admin-kit/services/cc/internal/hub"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
@@ -63,7 +62,6 @@ func main() {
 	srv := &api.Server{
 		Store:          st,
 		FS:             fsclient.New(cfg.FSAPIBase, cfg.FSAPIToken),
-		CRM:            crmclient.New(cfg.CRMAPIBase, cfg.CRMInternalToken),
 		Secret:         cfg.JWTSecret,
 		WebhookSecret:  cfg.WebhookSecret,
 		CDRAuth:        cfg.CDRAuth,
@@ -78,7 +76,7 @@ func main() {
 		InternalToken: cfg.InternalToken,
 		WSTickets:     wsticket.NewStore(),
 	}
-	log.Printf("cc-service fs_api=%q webhook_signed=%v crm_linked=%v", cfg.FSAPIBase, cfg.WebhookSecret != "", srv.CRM.Enabled())
+	log.Printf("cc-service fs_api=%q webhook_signed=%v", cfg.FSAPIBase, cfg.WebhookSecret != "")
 
 	// OpenTelemetry tracing (noop when TRACING_ENABLED != "true").
 	shutdownTracing, err := observability.InitTracerFromEnv(context.Background(), "cc")

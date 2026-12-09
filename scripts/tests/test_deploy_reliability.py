@@ -13,8 +13,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ["deploy-lock.py", "deploy-lock.sh", "dev-sync-core.sh", "fast-deploy.sh",
-           "swarm-redeploy.sh", "deploy.sh", "redeploy-visibility.sh", "build-info.sh"]
-SERVICES = "monitor auth identity system audit file ai im cc crm mp visibility ticket notify bpm pay".split()
+           "swarm-redeploy.sh", "deploy.sh", "build-info.sh"]
+SERVICES = "monitor auth identity system audit file ai im cc ticket notify bpm".split()
 
 FAKE = r'''import json, os, pathlib, shlex, subprocess, sys, time
 name = pathlib.Path(sys.argv[0]).name
@@ -62,8 +62,6 @@ if name == 'sleep':
     block('idle'); sys.exit(0)
 if name == 'stat': print(int(time.time())); sys.exit(0)
 if name == 'curl':
-    if '/visibility/health/ready' in args[-1]:
-        block('visibility-check'); finish('VISIBILITY_STATUS')
     if '/captcha' in args[-1]:
         block('verify'); print(os.environ.get('CAPTCHA_CODE', '200'), end=''); finish('CURL_STATUS')
     if args[-1].endswith('/version.json') and (root / 'BUILD_INFO.json').exists():
@@ -97,7 +95,7 @@ if name == 'docker':
     if args[:2] in [['service', 'ls'], ['stack', 'services']]:
         if args[:2] == ['stack', 'services'] and os.environ.get('STACK_QUERY_STATUS'):
             finish('STACK_QUERY_STATUS')
-        services = 'monitor auth identity system audit file ai im cc crm mp visibility ticket notify bpm pay'.split()
+        services = 'monitor auth identity system audit file ai im cc ticket notify bpm'.split()
         for service in services: print('gak_' + service + '-service 1/1')
         print('gak-core_allinone-core 1/1')
         print('gak_frontend ' + os.environ.get('FRONTEND_REPLICAS', '1/1')); sys.exit(0)
@@ -348,16 +346,6 @@ class DeployTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("[deploy] 完成", result.stdout)
         self.assert_success(self.run_script("dev-sync-core.sh", "once"))
-
-    def test_visibility_readiness_is_part_of_remote_transaction(self):
-        first, release = self.block("redeploy-visibility.sh", "frontend", phase="visibility-check")
-        other = self.make_repo("other-source")
-        self.assertEqual(self.run_script("dev-sync-core.sh", "once", repo=other).returncode, 75)
-        release(); out, err = first.communicate(timeout=15)
-        self.assertEqual(first.returncode, 0, out + err)
-        result = self.run_script("redeploy-visibility.sh", "frontend", env={"VISIBILITY_STATUS": "7"})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("健康检查超时", result.stderr)
 
     def test_invalid_inherited_descriptor_cannot_bypass_active_lock(self):
         first, release = self.block("dev-sync-core.sh", "once", phase="receive")

@@ -283,8 +283,6 @@ func typeForCode(code string) string {
 		return "ticket"
 	case strings.HasPrefix(code, "im."):
 		return "im"
-	case strings.HasPrefix(code, "crm."):
-		return "notice"
 	default:
 		return "notice"
 	}
@@ -293,20 +291,21 @@ func typeForCode(code string) string {
 func defaultSampleVars(code string) map[string]string {
 	// enough for seeded templates
 	base := map[string]string{
-		"ticket_id":   "1",
-		"ticket_no":   "TK-DEMO",
-		"title":       "演示工单",
-		"snippet":     "这是一条测试内容",
-		"public_id":   "demo-uuid",
-		"reason":      "test",
-		"score":       "2",
-		"hours_left":  "3",
-		"target_name": "演示客户",
-		"target_type": "customer",
-		"target_id":   "1",
-		"link":        "/crm/customers",
-		"name":        "演示客户",
-		"customer_id": "1",
+		"ticket_id":      "1",
+		"ticket_no":      "TK-DEMO",
+		"title":          "演示工单",
+		"snippet":        "这是一条测试内容",
+		"public_id":      "demo-uuid",
+		"reason":         "test",
+		"score":          "2",
+		"hours_left":     "3",
+		"instance_id":    "1",
+		"instance_title": "演示审批单",
+		"node_name":      "部门主管审批",
+		"task_id":        "1",
+		"hours":          "24",
+		"result_text":    "已通过",
+		"link":           "/ticket",
 	}
 	_ = code
 	return base

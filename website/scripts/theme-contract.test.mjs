@@ -210,8 +210,8 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
 
   const images = new Set([...compose.matchAll(/^\s+image: \$\{IMAGE_PREFIX[^\n]+/gm)].map(([line]) => line.trim()))
   const apiServices = [...images].filter((image) => image.includes('-service:')).length
-  assert.equal(apiServices, 16)
-  assert.equal(images.size, 18) // 16 API services + standalone migrator + frontend (AI worker runs inside ai-service).
+  assert.equal(apiServices, 12)
+  assert.equal(images.size, 14) // 12 API services + standalone migrator + frontend (plus optional allinone in Release = 15 GHCR images).
   assert.match(siteMeta, new RegExp(`goServices: ${apiServices}`))
   assert.match(siteMeta, new RegExp(`releaseImages: ${images.size}`))
   assert.match(heroComponent, /SITE_META\.architecture\.goServices/)
@@ -231,7 +231,7 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     assert.doesNotMatch(page, /唯一硬依赖|only hard requirement/)
   }
 
-  const version = '1.0.0'
+  const version = '2.0.0'
   const tag = `v${version}`
   const url = `https://github.com/SuperiorChuo/gopherforge/releases/tag/${tag}`
   const released = siteMeta.match(/release:\s*\{([^}]+)\}/)?.[1] ?? ''
@@ -245,7 +245,7 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     const link = bar.querySelector('a.release-version')
     assert.equal(link.getAttribute('href'), url)
     assert.equal(link.textContent.trim(), `${label} ${tag}`)
-    assert.doesNotMatch(bar.textContent, /v1\.0\.0\s+(?:候选|candidate)/i)
+    assert.doesNotMatch(bar.textContent, /v2\.0\.0\s+(?:候选|candidate)/i)
   }
 })
 
@@ -272,15 +272,16 @@ test('文档站与单仓最新架构、镜像、鉴权及界面资产保持同�
     assert.match(page, /auth-chain/)
   }
   for (const page of [zhDeployment, enDeployment]) {
-    assert.match(page, /18/)
-    assert.doesNotMatch(page, /17 个唯一镜像|17 unique main-application images/)
+    assert.match(page, /14|15/)
+    assert.doesNotMatch(page, /17 个唯一镜像|17 unique main-application images|18 个唯一镜像|18 unique main-application images/)
   }
   for (const page of [zhBpm, enBpm, zhApi, enApi]) {
     assert.match(page, /auth-chain/)
     assert.doesNotMatch(page, /不挂 ForwardAuth|no ForwardAuth|bpm 例外|bpm validates Bearer JWTs itself/)
   }
   for (const page of [zhAi, enAi]) {
-    assert.match(page, /000087_decommission_hermes_menus_permissions/)
+    assert.match(page, /Agent Kernel/)
+    assert.doesNotMatch(page, /\/hermes\/|clients\/hermes-manager/)
   }
   for (const page of [zhObservability, enObservability]) {
     assert.match(page, /\/monitor\/gateway/)

@@ -46,8 +46,9 @@ const CODE_LABEL: Record<string, string> = {
   'ticket.sla_warning': 'SLA 预警',
   'im.transfer_human': 'IM 转人工',
   'im.low_rating': 'IM 低分',
-  'crm.followup_due': 'CRM 回访到期',
-  'crm.customer_recycled': '公海回收',
+  'bpm.task_assigned': '审批待办',
+  'bpm.instance_finished': '审批结束',
+  'ops_alert': '运维告警',
 }
 
 export default function NotifyTemplatesPage() {

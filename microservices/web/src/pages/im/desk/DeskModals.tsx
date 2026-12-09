@@ -13,7 +13,6 @@ import {
   Select,
   Space,
   Tag,
-  Tooltip,
   Typography,
 } from 'antd'
 import { FileAddOutlined, SearchOutlined } from '@ant-design/icons'
@@ -132,11 +131,9 @@ type VisitorDrawerProps = {
   active: ImConversation | null
   visitorCard: ImVisitorCard | null
   visitorHistory: ImConversation[]
-  convertingLead: boolean
   onClose: () => void
   onVisitorCardUpdated: (card: ImVisitorCard) => void
   onSavedContactsUpdated: (v: { phone?: string; email?: string; wechat?: string }) => void
-  onConvertToLead: () => Promise<void>
   onOpenCreateTicket: () => void
   onJumpConversation: (publicId: string) => void
 }
@@ -145,10 +142,8 @@ function VisitorDrawerContent({
   active,
   visitorCard,
   visitorHistory,
-  convertingLead,
   onVisitorCardUpdated,
   onSavedContactsUpdated,
-  onConvertToLead,
   onOpenCreateTicket,
   onJumpConversation,
 }: Omit<VisitorDrawerProps, 'open' | 'onClose'> & { visitorCard: ImVisitorCard }) {
@@ -367,22 +362,6 @@ function VisitorDrawerContent({
       </div>
 
       <Space wrap>
-        <Tooltip
-          title={
-            visitorCard.visitor.phone
-              ? t('按电话查重后转入 CRM 线索')
-              : t('访客暂无电话，将直接以昵称建线索')
-          }
-        >
-          <Button
-            type="primary"
-            ghost
-            loading={convertingLead}
-            onClick={() => void onConvertToLead()}
-          >
-            {t('转入销售线索')}
-          </Button>
-        </Tooltip>
         <Button icon={<FileAddOutlined />} onClick={onOpenCreateTicket}>
           {t('转工单')}
         </Button>
@@ -482,10 +461,8 @@ export function VisitorDrawer(props: VisitorDrawerProps) {
           active={props.active}
           visitorCard={card}
           visitorHistory={props.visitorHistory}
-          convertingLead={props.convertingLead}
           onVisitorCardUpdated={props.onVisitorCardUpdated}
           onSavedContactsUpdated={props.onSavedContactsUpdated}
-          onConvertToLead={props.onConvertToLead}
           onOpenCreateTicket={props.onOpenCreateTicket}
           onJumpConversation={props.onJumpConversation}
         />

@@ -24,12 +24,11 @@ export default function MobileWorkbenchPage() {
                 <button
                   key={tile.key}
                   type="button"
-                  className={`m-tile${tile.status === 'soon' ? ' is-soon' : ''}`}
+                  className="m-tile"
                   onClick={() => navigate(tile.to)}
                 >
                   <strong>{t(tile.label)}</strong>
                   <span>{t(tile.hint)}</span>
-                  {tile.status === 'soon' ? <em>{t('即将开通')}</em> : null}
                 </button>
               ))}
             </div>

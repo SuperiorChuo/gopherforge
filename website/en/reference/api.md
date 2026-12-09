@@ -18,7 +18,7 @@ All GopherForge APIs go through the **Traefik gateway** with uniform conventions
 
 ## Per-module endpoint tables
 
-Module docs maintain **endpoint tables with permission codes**, extracted from route registrations: [RBAC](/en/modules/rbac) · [Multi-tenancy](/en/modules/tenant) · [Workflow BPM](/en/modules/bpm) · [Code Generator](/en/modules/codegen) · [System & Edge TLS](/en/modules/system) · [Audit Logs](/en/modules/audit) · [Gateway & Observability](/en/modules/observability) · [AI & Agents](/en/modules/ai) · [Auth & Security](/en/modules/auth).
+Module docs maintain **endpoint tables with permission codes**, extracted from route registrations: [RBAC](/en/modules/rbac) · [Multi-tenancy](/en/modules/tenant) · [Workflow BPM](/en/modules/bpm) · [Code Generator](/en/modules/codegen) · [System & Edge TLS](/en/modules/system) · [Audit Logs](/en/modules/audit) · [Gateway & Observability](/en/modules/observability) · [AI Agent Infra](/en/modules/ai) · [Auth & Security](/en/modules/auth).
 
 ## Machine-readable contract (OpenAPI 3.1)
 

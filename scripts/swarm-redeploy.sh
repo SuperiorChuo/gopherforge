@@ -32,8 +32,7 @@ NETWORK_SUBNET="${NETWORK_SUBNET:-172.28.0.0/16}"
 GATEWAY_PORT="${GATEWAY_PORT:-18100}"
 FRONTEND_PORT="${FRONTEND_PORT:-13100}"
 CORE_LEGACY_SVCS=(monitor-service auth-service identity-service system-service audit-service file-service)
-BIZ_SVCS=(ai-service im-service cc-service crm-service mp-service \
-  visibility-service ticket-service notify-service bpm-service pay-service frontend)
+BIZ_SVCS=(ai-service im-service cc-service ticket-service notify-service bpm-service frontend)
 ALL=("${CORE_LEGACY_SVCS[@]}" "${BIZ_SVCS[@]}")
 cd "$MS"
 # Preserve relative MS overrides when the lock wrapper re-executes this entry.

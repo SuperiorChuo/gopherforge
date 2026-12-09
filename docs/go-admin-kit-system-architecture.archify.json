@@ -1,0 +1,256 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "go-admin-kit 系统架构",
+    "subtitle": "v2.0.0 纯净脚手架架构 · 12 个 Go 进程（7 核心 + 5 引擎）+ React 19 控制台 + 独立 FreeSWITCH 媒体面",
+    "output": "docs/go-admin-kit-system-architecture.html",
+    "animation": "none",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "engineering_profile": "deployment-ownership",
+    "viewBox": [1740, 980],
+    "views": [
+      {
+        "id": "request-path",
+        "label": "请求与鉴权",
+        "focus": ["access", "web", "gateway", "auth_iam", "platform", "business"],
+        "note": "浏览器同源访问 React；API 与 WebSocket 由 Traefik 分流，受保护路由先经 ForwardAuth 验签。"
+      },
+      {
+        "id": "runtime-ownership",
+        "label": "服务与部署边界",
+        "focus": ["web", "gateway", "auth_iam", "platform", "business", "state", "events"],
+        "note": "生产以 Swarm 承载前端和 12 个 Go 服务（或可选双模 allinone-core）；网关与持久化基础件由独立 Compose 栈托管。"
+      },
+      {
+        "id": "state-events",
+        "label": "数据与事件",
+        "focus": ["auth_iam", "platform", "business", "state", "events"],
+        "note": "单 PostgreSQL 18 划分 public + 8 个服务专属 schema；Redis 8 承载热状态，MinIO 存对象，NATS 解耦事件与跨副本广播。"
+      },
+      {
+        "id": "call-loop",
+        "label": "呼叫媒体闭环",
+        "focus": ["web", "gateway", "business", "media"],
+        "note": "cc-service 通过带令牌的 HTTP 控制 control-api；媒体事件再以 HMAC Webhook 回传 cc-service。"
+      },
+      {
+        "id": "operations",
+        "label": "可观测与外部依赖",
+        "focus": ["platform", "business", "media", "observability", "providers"],
+        "note": "服务暴露内部指标并按需发送追踪；引擎连接 AI、OAuth、SMTP/SMS 和 FreeSWITCH 等外部能力。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "access",
+      "type": "external",
+      "label": "用户与接入端",
+      "sublabel": "管理员 · 坐席 · 访客 · SIP/PSTN",
+      "tag": "outside",
+      "pos": [20, 308],
+      "size": [160, 72]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "React 控制台",
+      "sublabel": "React 19 · TypeScript · Ant Design 6",
+      "tag": "Swarm frontend",
+      "pos": [250, 308],
+      "size": [188, 72]
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Traefik 网关",
+      "sublabel": "路由 · ForwardAuth · WebSocket",
+      "tag": "Compose edge",
+      "pos": [480, 308],
+      "size": [178, 72]
+    },
+    {
+      "id": "auth_iam",
+      "type": "security",
+      "label": "认证与身份平面",
+      "sublabel": "auth · identity",
+      "tag": "2 Go processes",
+      "pos": [730, 100],
+      "size": [196, 76]
+    },
+    {
+      "id": "platform",
+      "type": "backend",
+      "label": "核心平台服务",
+      "sublabel": "system · audit · file · monitor · notify",
+      "tag": "5 Go processes",
+      "pos": [730, 304],
+      "size": [220, 80]
+    },
+    {
+      "id": "business",
+      "type": "backend",
+      "label": "横向基础设施引擎",
+      "sublabel": "ai · bpm · cc · im · ticket",
+      "tag": "5 Go processes",
+      "pos": [730, 514],
+      "size": [244, 84]
+    },
+    {
+      "id": "state",
+      "type": "database",
+      "label": "共享数据与状态平面",
+      "sublabel": "PostgreSQL 18 + pgvector · Redis 8 · MinIO/S3",
+      "tag": "infra Compose",
+      "pos": [1040, 304],
+      "size": [236, 84]
+    },
+    {
+      "id": "events",
+      "type": "messagebus",
+      "label": "NATS JetStream",
+      "sublabel": "登录/审计事件 · IM 跨副本广播",
+      "tag": "infra Compose",
+      "pos": [1040, 666],
+      "size": [210, 76]
+    },
+    {
+      "id": "observability",
+      "type": "cloud",
+      "label": "可观测与告警面",
+      "sublabel": "Prometheus · Grafana · Loki · OTel · Jaeger",
+      "tag": "optional profiles",
+      "pos": [1040, 64],
+      "size": [230, 80]
+    },
+    {
+      "id": "providers",
+      "type": "external",
+      "label": "外部能力与渠道",
+      "sublabel": "AI Provider · OAuth2/OIDC · SMTP/SMS · SIP Trunk",
+      "tag": "third party",
+      "pos": [1400, 310],
+      "size": [248, 84]
+    },
+    {
+      "id": "media",
+      "type": "external",
+      "label": "FreeSWITCH 呼叫媒体面",
+      "sublabel": "control-api · ESL · SIP/RTP · 独立 PostgreSQL/卷",
+      "tag": "independent Compose",
+      "pos": [1400, 594],
+      "size": [252, 84]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Go Admin Kit 运行区域 · go-admin-kit-net",
+      "wraps": ["web", "gateway", "auth_iam", "platform", "business", "state", "events", "observability"],
+      "pad": 30
+    },
+    {
+      "kind": "security-group",
+      "label": "接入层 · frontend + gateway",
+      "wraps": ["web", "gateway"],
+      "pad": 18
+    },
+    {
+      "kind": "security-group",
+      "label": "Swarm 后端 · 12 个 Go 服务进程",
+      "wraps": ["auth_iam", "platform", "business"],
+      "pad": 20
+    },
+    {
+      "kind": "security-group",
+      "label": "持久化 infra 栈",
+      "wraps": ["state", "events"],
+      "pad": 18
+    },
+    {
+      "kind": "security-group",
+      "label": "可选 monitoring / tracing profiles",
+      "wraps": ["observability"],
+      "pad": 16
+    },
+    {
+      "kind": "region",
+      "label": "FreeSWITCH 媒体运行区域",
+      "wraps": ["media"],
+      "pad": 28
+    },
+    {
+      "kind": "security-group",
+      "label": "freeswitch-cc/ · 独立故障域",
+      "wraps": ["media"],
+      "pad": 18
+    }
+  ],
+  "connections": [
+    { "id": "c_access_web", "from": "access", "to": "web", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "c_web_gateway", "from": "web", "to": "gateway", "variant": "emphasis" },
+    { "id": "c_gateway_auth", "from": "gateway", "to": "auth_iam", "label": "ForwardAuth", "variant": "security" },
+    { "id": "c_gateway_platform", "from": "gateway", "to": "platform", "label": "HTTP", "variant": "emphasis", "labelAt": [672, 400] },
+    { "id": "c_gateway_business", "from": "gateway", "to": "business", "label": "HTTP / WS", "variant": "emphasis" },
+    { "id": "c_platform_state", "from": "platform", "to": "state", "label": "SQL · Redis · S3", "labelAt": [974, 398] },
+    { "id": "c_business_events", "from": "business", "to": "events", "label": "NATS", "variant": "dashed" },
+    { "id": "c_platform_obs", "from": "platform", "to": "observability", "label": "metrics / OTLP", "variant": "dashed" },
+    { "id": "c_business_providers", "from": "business", "to": "providers", "label": "HTTP / Webhook", "variant": "dashed" },
+    { "id": "c_business_media", "from": "business", "to": "media", "label": "HTTP 控制 · X-CC-Token", "variant": "security", "labelAt": [1300, 619] },
+    { "id": "c_media_business", "from": "media", "to": "business", "label": "HMAC Webhook", "variant": "dashed", "labelAt": [1080, 535] }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "运行拓扑",
+      "items": [
+        "React 前端与 12 个 Go 服务可由 Swarm 滚动部署（支持可选 6 核合一 allinone-core）；Traefik 保持统一入口",
+        "PostgreSQL 18 / Redis 8 / NATS / MinIO 位于独立 infra Compose 栈",
+        "services/shared 是进程内公共库，不是第 13 个服务进程",
+        "FreeSWITCH 媒体面独立编排、独立数据卷与故障域"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "安全与租户",
+      "items": [
+        "受保护路由由 Traefik 调用 auth-service /internal/verify",
+        "验签结果以 X-Auth-User/Tenant 头传给上游，服务内仍执行权限与数据范围校验",
+        "多租户当前采用共享库 + tenant_id；公开回调各自执行签名或令牌校验",
+        "控制台不直连 ESL，cc-service 代理全部呼叫控制"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "数据与事件",
+      "items": [
+        "单 PostgreSQL 18 划分 public + 8 个服务专属 schema，严格通过 DB_SEARCH_PATH 隔离",
+        "独立 migrator 容器执行 4 份 v2.0.0 干净基线 SQL；引擎表归位各自 schema",
+        "Redis 承载会话、缓存、限流与失效广播；MinIO/S3 承载文件和附件",
+        "NATS JetStream 解耦登录/审计，并支撑 IM 多副本 WebSocket 广播"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "领域边界",
+      "items": [
+        "核心平台（7）：auth / identity / system / audit / file / monitor / notify",
+        "横向引擎（5）：ai / bpm / cc / im / ticket",
+        "v2.0.0 纯净脚手架零垂直行业业务耦合，支持按需裁剪或扩展自有业务域",
+        "外部能力集中通过服务端适配器接入，浏览器不持有供应商密钥"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "本地工作树审计依据",
+      "items": [
+        "运行编排：microservices/docker-stack.yml 与 docker-compose*.yml",
+        "进程清单：microservices/go.work 与 services/*/cmd/main.go",
+        "关键链路：auth verify、IM NATS hub、cc fsclient 与 FreeSWITCH control-api",
+        "状态和运维：data-layer-boundaries、database-schema 与 platform/deploy"
+      ]
+    }
+  ]
+}

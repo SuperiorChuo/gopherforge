@@ -4,17 +4,28 @@ SemVer applies; from **1.0.0** onward the core platform and stable public APIs r
 
 ## General procedure (image-based, v0.2.0+)
 
-Pin the source and images to the same release tag. This example uses [v1.1.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0).
+Pin the source and images to the same release tag. This example uses [v2.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0).
 
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.1.0
+export IMAGE_TAG=v2.0.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## v2.0.0 Breaking Major Release (12-Service Pure Scaffold + 4-File Clean SQL Baseline)
+
+**`v2.0.0` is a breaking major release designed for fresh database initialization and does not support in-place schema upgrades from `v1.x`:**
+
+- **Clean scaffold scope (12 microservices = 7 platform core + 5 horizontal engines)**: removes the 4 vertical business domains (`crm`, `mp`, `pay`, `visibility`) and legacy Hermes (`clients/hermes-manager`, 3D office pages, Three.js dependencies), keeping all 7 platform core services (`auth`, `identity`, `system`, `audit`, `file`, `monitor`, `notify`) and 5 pluggable horizontal engines (`ai`, `bpm`, `cc`+`freeswitch-cc`, `im`, `ticket`).
+- **4-file clean SQL baseline**: resets `microservices/services/monitor/migrations/` from 89 incremental files to 4 clean baseline files (`000001_init_core_schema.sql` through `000004_init_seed_data.sql`) covering `public` + 8 service schemas (73 SQL-managed tables), SHA-256 frozen in `scripts/release-migrations.py`.
+- **15 multi-arch GHCR images**: 12 API services + standalone `migrate` + `frontend` (14 Compose images) + optional dual-mode `allinone` (6-in-1 2×HA core + 6 independent microservices).
+- **Which version to choose**:
+  - Starting a new project on a clean microservices + AI/BPM/CC/IM/Ticket scaffold → deploy **`v2.0.0`** on a fresh database (`migrate` runs the 4 baseline SQL files automatically).
+  - Running `v1.x` in production with legacy CRM / WeChat OA / mock Payments / AI Visibility tables → remain on the **`v1.1.0`** historical snapshot, or migrate core identity/config records into a fresh `v2.0.0` database in an isolated environment.
 
 ## Upgrading from 1.0.0 to 1.1.0
 

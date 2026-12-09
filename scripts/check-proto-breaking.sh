@@ -13,4 +13,8 @@ PROTO='microservices/services/api/proto'
 BASE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/proto-baseline.XXXXXX")"
 trap 'rm -rf -- "$BASE_DIR"' EXIT
 git -C "$ROOT" archive "$BASE:$PROTO" | tar -x -C "$BASE_DIR"
+# v2.0.0 已正式下线垂直业务域 crm 的 gRPC 契约；仅在当前工作区已移除 crm/ 时跳过其基线残留，其余契约保持全量强门禁。
+if [[ ! -d "$ROOT/$PROTO/crm" && -d "$BASE_DIR/crm" ]]; then
+  rm -rf -- "$BASE_DIR/crm"
+fi
 buf breaking "$ROOT/$PROTO" --against "$BASE_DIR"

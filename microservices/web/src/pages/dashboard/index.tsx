@@ -35,7 +35,6 @@ import { usePermission } from '@/hooks/usePermission'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import CountUpValue from '@/components/common/CountUpValue'
-import CsLoopPanel from '@/components/dashboard/CsLoopPanel'
 import { GlassButton, GlassCard, type GlassOptics } from '@/components/liquid-glass'
 import { HarmonicWaveField } from '@/components/dinggao'
 import { useThemeMode } from '@/theme/ThemeContext'
@@ -769,8 +768,6 @@ export default function DashboardPage() {
           </div>
         </Col>
       </Row>
-
-      <CsLoopPanel />
     </div>
   )
 }

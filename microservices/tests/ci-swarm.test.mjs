@@ -199,9 +199,9 @@ test('monitor alert empty settings are not synthesized by CI planning', () => {
   for (const key of Object.keys(empty)) assert.equal(environment[key], '', `CI must not hide empty ${key}`);
 });
 
-test('full 17-image plan keeps routing, aliases and schema paths with isolated mounts/secrets', () => {
+test('full 13-image plan keeps routing, aliases and schema paths with isolated mounts/secrets', () => {
   const plan = makePlan(fixture());
-  assert.equal(Object.keys(plan.bake.target).length, 18); assert.equal(Object.keys(plan.stack.services).length, 17);
+  assert.equal(Object.keys(plan.bake.target).length, 14); assert.equal(Object.keys(plan.stack.services).length, 13);
   assert.equal(plan.bake.target.migrate.dockerfile, 'migrator/Dockerfile');
   assert.equal(plan.containers.find(c => c.key === 'migrate').image, 'go-admin-kit-migrate:latest');
   assert.equal(plan.stack.services['system-service'].environment.DB_SEARCH_PATH, 'owner_svc,public');
@@ -222,7 +222,7 @@ test('full 17-image plan keeps routing, aliases and schema paths with isolated m
   assert.ok(gateway.command.includes('--providers.swarm.network=ci-test-net'));
   assert.ok(gateway.command.includes('--providers.docker.network=ci-test-net'));
   assert.equal(gateway.socket, '/var/run/docker.sock');
-  assert.equal(plan.prometheus.scrape_configs.filter(c => c.dns_sd_configs).length, 16);
+  assert.equal(plan.prometheus.scrape_configs.filter(c => c.dns_sd_configs).length, 12);
   assert.equal(plan.prometheus.scrape_configs[0].dns_sd_configs[0].names[0], 'tasks.ci-test_monitor-service');
 });
 
@@ -304,7 +304,7 @@ test('invalid Swarm config is rejected before persisting a usable plan or creati
 });
 
 test('rejects incomplete apps, unknown mounts and escaped build contexts', () => {
-  const missing = fixture(); delete missing.stack.services['ai-service']; assert.throws(() => makePlan(missing), /exactly 16/);
+  const missing = fixture(); delete missing.stack.services['ai-service']; assert.throws(() => makePlan(missing), /exactly 12/);
   const mount = fixture(); mount.stack.services['auth-service'].volumes = [{ target: '/private/config' }]; assert.throws(() => makePlan(mount), /Unmapped application mount/);
   const escaped = fixture(); escaped.app.services.frontend.build.context = '/private'; assert.throws(() => makePlan(escaped), /escapes microservices/);
 });
@@ -358,7 +358,7 @@ test('full lifecycle proves healthy exact images and cleans only this run', asyn
   const { runtime, fake } = harness(t);
   const foreignID = fake.add('container', 'separate-go-postgres', { other: 'run' });
   await runtime.planRun(); await runtime.up(); assert.equal(runtime.plan.phase, 'ready');
-  assert.equal(Object.keys(runtime.plan.images).length, 18); assert.ok(runtime.healthy());
+  assert.equal(Object.keys(runtime.plan.images).length, 14); assert.ok(runtime.healthy());
   const foreignService = fake.add('service', 'unrelated-stack', { other: 'run' });
   await runtime.diagnostics(); await runtime.down(); assert.equal(runtime.plan.phase, 'removed');
   assert.deepEqual([...fake.objects.keys()].sort(), [foreignID, foreignService].sort());

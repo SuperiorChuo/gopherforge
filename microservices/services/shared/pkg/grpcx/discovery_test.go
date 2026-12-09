@@ -31,12 +31,12 @@ func TestDNSResolverMode(t *testing.T) {
 	}
 
 	// Explicit per-service override.
-	t.Setenv("GRPC_DNS_TARGET_CRM_SERVICE", "127.0.0.1:19081")
-	addr, err = r.Resolve(context.Background(), "crm-service")
+	t.Setenv("GRPC_DNS_TARGET_BPM_SERVICE", "127.0.0.1:19086")
+	addr, err = r.Resolve(context.Background(), "bpm-service")
 	if err != nil {
-		t.Fatalf("Resolve crm-service failed: %v", err)
+		t.Fatalf("Resolve bpm-service failed: %v", err)
 	}
-	if addr != "dns:///127.0.0.1:19081" {
+	if addr != "dns:///127.0.0.1:19086" {
 		t.Fatalf("unexpected override target: %s", addr)
 	}
 

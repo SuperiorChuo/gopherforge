@@ -29,13 +29,9 @@ test('示例环境默认启用完整微服务应用栈', () => {
     'ai-service',
     'im-service',
     'cc-service',
-    'crm-service',
-    'visibility-service',
     'ticket-service',
-    'pay-service',
     'bpm-service',
     'notify-service',
-    'mp-service',
   ]) {
     assert.ok(services.has(service), `Compose 未启用服务: ${service}`)
   }
@@ -184,13 +180,6 @@ test('Swarm 重部署在滚动 system 前强制检查密钥和持久目录', () 
   assert.match(rotation, /replicas:\s*1[\s\S]*?update_config:[\s\S]*?order:\s*stop-first[\s\S]*?rollback_config:[\s\S]*?order:\s*stop-first/)
 })
 
-test('visibility 重部署复用 Swarm 主入口，不启动 Compose 业务副本', () => {
-  const script = readFileSync(new URL('../../scripts/redeploy-visibility.sh', import.meta.url), 'utf8')
-
-  assert.match(script, /scripts\/swarm-redeploy\.sh/)
-  assert.doesNotMatch(script, /docker compose[\s\S]*up -d --build \$SERVICES/)
-})
-
 test('回滚入口按已存在的 Swarm 服务优先回滚，否则保留 Compose fallback', () => {
   const script = readFileSync(new URL('../../scripts/ops/rollback.sh', import.meta.url), 'utf8')
 
@@ -208,8 +197,8 @@ test('网关入口统一在 web 与 websecure 首跳剥离伪造 X-Auth 头，�
   assert.doesNotMatch(stack, /TRACING_SERVICE_NAME:.*go-admin-kit-api/)
 
   for (const svc of [
-    'auth', 'identity', 'file', 'ai', 'mp', 'notify', 'im', 'monitor',
-    'system', 'audit', 'cc', 'crm', 'visibility', 'ticket', 'pay', 'bpm',
+    'auth', 'identity', 'file', 'ai', 'notify', 'im', 'monitor',
+    'system', 'audit', 'cc', 'ticket', 'bpm',
   ]) {
     assert.match(
       stack,

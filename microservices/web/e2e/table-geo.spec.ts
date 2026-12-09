@@ -1,6 +1,6 @@
 import { test } from '@playwright/test'
 import { STORAGE_STATE } from './global-setup'
-const PAGES = ['/system/user', '/system/role', '/system/tenant', '/system/login-log', '/system/audit-log', '/ticket', '/crm/customers', '/bpm/tasks', '/monitor/job']
+const PAGES = ['/system/user', '/system/role', '/system/tenant', '/system/login-log', '/system/audit-log', '/ticket', '/im/sites', '/bpm/tasks', '/monitor/job']
 test.describe('表格几何', () => {
   test.use({ storageState: STORAGE_STATE, viewport: { width: 1440, height: 900 } })
   for (const path of PAGES) {

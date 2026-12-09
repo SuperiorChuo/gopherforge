@@ -79,7 +79,7 @@ async function main() {
 
   step('识客 lookup 聚合');
   const lk = await req('GET', '/cc/lookup?number=19999990000', null);
-  if (!('has_crm' in (lk.data?.data ?? {}))) throw new Error('lookup 返回缺 has_crm');
+  if (!('recent_calls' in (lk.data?.data ?? {}))) throw new Error('lookup 返回缺 recent_calls');
 
   step('报表字段完整');
   const rep = await req('GET', '/cc/reports/overview', null);

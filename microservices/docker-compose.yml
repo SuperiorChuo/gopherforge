@@ -548,9 +548,6 @@ services:
       AI_EMBED_API_KEY: ${AI_EMBED_API_KEY:-}
       # AI provider API key 落库前 AES-256 加密的密钥；生产必须恰好 32 字节
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-      # Hermes 策略独立 Ed25519 信任根；base64 seed/private key，留空仅禁用 Hermes 签名接口
-      HERMES_POLICY_SIGNING_KEY: ${HERMES_POLICY_SIGNING_KEY:-}
-      HERMES_VERIFICATION_URI: ${HERMES_VERIFICATION_URI:-/hermes/mine}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
@@ -692,10 +689,6 @@ services:
       CC_RECORDING_PUBLIC_BASE: ${CC_RECORDING_PUBLIC_BASE:-}
       # mod_json_cdr 话单直投 Basic 凭据（user:pass，与 FS 侧 CC_CDR_CRED 一致）
       CC_CDR_AUTH: ${CC_CDR_AUTH:-}
-      # CRM 打通：号码识客 + 挂机写跟进走 crm 内部端点（内网直连，X-Internal-Token）。
-      # 两者任一为空=不接 CRM（识客只返回 cc 侧数据，挂机不写跟进）。
-      CC_CRM_API_BASE: ${CC_CRM_API_BASE:-http://go-admin-kit-crm:8091}
-      CC_CRM_INTERNAL_TOKEN: ${CRM_INTERNAL_TOKEN:-}
       CC_INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
       # 提示音库 TTS 预生成（OpenAI 兼容 /v1/audio/speech）；CC_TTS_URL 为空=禁用 TTS
       CC_TTS_URL: ${CC_TTS_URL:-}
@@ -743,133 +736,6 @@ services:
       start_period: 20s
     networks:
       - go-admin-kit-net
-
-  crm-service:
-    profiles:
-      - compose-fallback
-    build:
-      context: ./services
-      dockerfile: Dockerfile
-      args:
-        SERVICE: crm
-    image: ${IMAGE_PREFIX:-go-admin-kit}-crm-service:${IMAGE_TAG:-latest}
-    container_name: go-admin-kit-crm
-    restart: unless-stopped
-    mem_limit: 256m
-    cpus: "0.5"
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8091
-      DB_SEARCH_PATH: crm_svc,public
-      IDENTITY_API_BASE: http://go-admin-kit-identity:8083
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      # 内部端点共享密钥（cc → crm 号码识客/挂机写跟进）；为空=禁用 /internal 端点
-      CRM_INTERNAL_TOKEN: ${CRM_INTERNAL_TOKEN:-}
-      # 回访到期 / 公海回收 → notify-service 站内信
-      NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
-      NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
-      # 合同审批流接入（BPM M1）：开关默认关闭，行为与接入前一致；
-      # 开启需同时配 BPM_INTERNAL_TOKEN（与 bpm-service 同值）
-      BPM_ENABLE: ${BPM_ENABLE:-false}
-      BPM_API_BASE: ${BPM_API_BASE:-http://go-admin-kit-bpm:8096}
-      BPM_INTERNAL_TOKEN: ${BPM_INTERNAL_TOKEN:-}
-      BPM_CONTRACT_FLOW_KEY: ${BPM_CONTRACT_FLOW_KEY:-crm_contract_approval}
-      # 回款审批（BPM M2）使用的流程定义 key
-      BPM_PAYMENT_FLOW_KEY: ${BPM_PAYMENT_FLOW_KEY:-crm_payment_approval}
-      TZ: ${TZ:-Asia/Shanghai}
-    ports:
-      - "${SERVICES_BIND_IP:-127.0.0.1}:${CRM_SERVICE_PORT:-8091}:8091"
-    labels:
-      traefik.enable: "true"
-      # 全部接口挂 ForwardAuth（无免鉴权入口）；health 单独放行
-      traefik.http.routers.crm.rule: "PathPrefix(`/api/v1/crm`)"
-      traefik.http.routers.crm.entrypoints: web,websecure
-      traefik.http.routers.crm.priority: "100"
-      traefik.http.routers.crm.middlewares: auth-chain
-      traefik.http.routers.crm-open.rule: "PathPrefix(`/api/v1/crm/health`)"
-      traefik.http.routers.crm-open.entrypoints: web,websecure
-      traefik.http.routers.crm-open.priority: "110"
-      traefik.http.services.crm.loadbalancer.server.port: "8091"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8091/api/v1/crm/health/live >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-    networks:
-      - go-admin-kit-net
-
-  visibility-service:
-    profiles:
-      - compose-fallback
-    build:
-      context: ./services
-      dockerfile: Dockerfile
-      args:
-        SERVICE: visibility
-    image: ${IMAGE_PREFIX:-go-admin-kit}-visibility-service:${IMAGE_TAG:-latest}
-    container_name: go-admin-kit-visibility
-    restart: unless-stopped
-    mem_limit: 256m
-    cpus: "0.5"
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8093
-      DB_SEARCH_PATH: vis_svc,public
-      IDENTITY_API_BASE: http://go-admin-kit-identity:8083
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com}
-      AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
-      # 排名采集平台：bing/baidu/google/sogou/so360/duckduckgo/github
-      SERP_ENGINES: ${SERP_ENGINES:-bing,baidu,google,sogou,so360,github}
-      # GEO 提及检测每周自动跑（默认周一 04:43；GEO_CRON_ENABLED=false 关闭）
-      GEO_CRON: ${GEO_CRON:-43 4 * * 1}
-      # 检测完成 → notify-service 站内信（与其余服务同默认 token 对齐）
-      NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
-      NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
-      TZ: ${TZ:-Asia/Shanghai}
-    ports:
-      - "${SERVICES_BIND_IP:-127.0.0.1}:${VISIBILITY_SERVICE_PORT:-8093}:8093"
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.visibility.rule: "PathPrefix(`/api/v1/visibility`)"
-      traefik.http.routers.visibility.entrypoints: web,websecure
-      traefik.http.routers.visibility.priority: "100"
-      traefik.http.routers.visibility.middlewares: auth-chain
-      traefik.http.routers.visibility-open.rule: "PathPrefix(`/api/v1/visibility/health`)"
-      traefik.http.routers.visibility-open.entrypoints: web,websecure
-      traefik.http.routers.visibility-open.priority: "110"
-      traefik.http.services.visibility.loadbalancer.server.port: "8093"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8093/api/v1/visibility/health/live >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-    networks:
-      - go-admin-kit-net
-
   # 工单 M1：客服闭环（IM 会话 → 工单 → 关单），AutoMigrate 自管表
   # ★ 已 swarm 化（docker-stack.yml，swarm-redeploy.sh 部署）：此处仅存
   # build 定义与回退形态，profile 门控防止 compose up 复活出双实例
@@ -924,67 +790,6 @@ services:
       start_period: 20s
     networks:
       - go-admin-kit-net
-
-  # 审批流 M2：轻量审批引擎（定义/实例/任务/日志/抄送，AutoMigrate 自管表；
-  # 终态经 HTTP 回调业务方；超时提醒 ticker 见 BPM_TIMEOUT_SCAN_INTERVAL）
-  # 支付中心 M1：渠道抽象+订单/退款状态机+收银台（mock 渠道闭环，AutoMigrate 自管表）
-  # ★ 已 swarm 化（docker-stack.yml，swarm-redeploy.sh 部署）：此处仅存
-  # build 定义与回退形态，profile 门控防止 compose up 复活出双实例
-  pay-service:
-    profiles:
-      - compose-fallback
-    build:
-      context: ./services
-      dockerfile: Dockerfile
-      args:
-        SERVICE: pay
-    image: ${IMAGE_PREFIX:-go-admin-kit}-pay-service:${IMAGE_TAG:-latest}
-    container_name: go-admin-kit-pay
-    restart: unless-stopped
-    mem_limit: 128m
-    cpus: "0.25"
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8097
-      DB_SEARCH_PATH: pay_svc,public
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      # 业务方建单/退款内部端点共享密钥；为空=禁用 /internal 端点
-      PAY_INTERNAL_TOKEN: ${PAY_INTERNAL_TOKEN:-}
-      # 终态回调业务方时携带的 X-Internal-Token（业务侧内部端点鉴权）
-      PAY_CALLBACK_TOKEN: ${PAY_CALLBACK_TOKEN:-}
-      # 回调目标按 biz_type 注册：PAY_CALLBACK_<BIZTYPE>=完整 URL（默认无，业务方自行接线）
-      PAY_ORDER_TTL_MINUTES: ${PAY_ORDER_TTL_MINUTES:-30}
-      TZ: ${TZ:-Asia/Shanghai}
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.pay.rule: "Path(`/api/v1/pay`) || PathPrefix(`/api/v1/pay/`)"
-      traefik.http.routers.pay.entrypoints: web,websecure
-      traefik.http.routers.pay.priority: "100"
-      traefik.http.routers.pay.middlewares: auth-chain
-      # 收银台（token 自校验）与 health 绕过 ForwardAuth，优先级更高；
-      # 渠道回调端点（M2 微信/支付宝）届时加入此 open 路由
-      traefik.http.routers.pay-open.rule: "PathPrefix(`/api/v1/pay/cashier/`) || PathPrefix(`/api/v1/pay/health`)"
-      traefik.http.routers.pay-open.entrypoints: web,websecure
-      traefik.http.routers.pay-open.priority: "110"
-      traefik.http.services.pay.loadbalancer.server.port: "8097"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8097/api/v1/pay/health/live >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-    networks:
-      - go-admin-kit-net
-
   bpm-service:
     profiles:
       - compose-fallback
@@ -1011,13 +816,10 @@ services:
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      # 内部端点共享密钥（crm → bpm 发起审批 / by-biz 反查）；为空=禁用 /internal 端点
+      # 内部端点共享密钥（业务方 → bpm 发起审批 / by-biz 反查）；为空=禁用 /internal 端点
       BPM_INTERNAL_TOKEN: ${BPM_INTERNAL_TOKEN:-}
-      # 终态回调业务方时携带的 X-Internal-Token（业务侧内部端点鉴权，与 CRM 同值）
-      BPM_CALLBACK_TOKEN: ${CRM_INTERNAL_TOKEN:-}
-      # 回调目标按 biz_type 注册：BPM_CALLBACK_<BIZTYPE>=完整 URL
-      BPM_CALLBACK_CRM_CONTRACT: ${BPM_CALLBACK_CRM_CONTRACT:-http://go-admin-kit-crm:8091/api/v1/crm/internal/bpm/callback}
-      BPM_CALLBACK_CRM_PAYMENT: ${BPM_CALLBACK_CRM_PAYMENT:-http://go-admin-kit-crm:8091/api/v1/crm/internal/bpm/callback}
+      # 终态回调业务方时携带的 X-Internal-Token；回调目标按 biz_type 配置 BPM_CALLBACK_<BIZTYPE>
+      BPM_CALLBACK_TOKEN: ${BPM_CALLBACK_TOKEN:-}
       # 新待办/抄送/终态结果/超时提醒 → notify-service 站内信
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
@@ -1067,6 +869,7 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8095
+      DB_SEARCH_PATH: notify_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
       DB_HOST: go-admin-kit-postgres
@@ -1114,63 +917,6 @@ services:
       start_period: 20s
     networks:
       - go-admin-kit-net
-
-  mp-service:
-    profiles:
-      - compose-fallback
-    build:
-      context: ./services
-      dockerfile: Dockerfile
-      args:
-        SERVICE: mp
-    image: ${IMAGE_PREFIX:-go-admin-kit}-mp-service:${IMAGE_TAG:-latest}
-    container_name: go-admin-kit-mp
-    restart: unless-stopped
-    mem_limit: 256m
-    cpus: "0.5"
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      APP_PORT: 8092
-      DB_SEARCH_PATH: mp_svc,public
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
-      # access_token 中控（M2）用；空则 M1 仍可跑
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      TZ: ${TZ:-Asia/Shanghai}
-    ports:
-      - "${SERVICES_BIND_IP:-127.0.0.1}:${MP_SERVICE_PORT:-8092}:8092"
-    labels:
-      traefik.enable: "true"
-      # 后台管理接口挂 ForwardAuth
-      traefik.http.routers.mp.rule: "PathPrefix(`/api/v1/mp`) || PathPrefix(`/api/v1/social`)"
-      traefik.http.routers.mp.entrypoints: web,websecure
-      traefik.http.routers.mp.priority: "100"
-      traefik.http.routers.mp.middlewares: auth-chain
-      # 微信回调（自己做微信签名校验）与 health 绕过 ForwardAuth，优先级更高
-      traefik.http.routers.mp-open.rule: "PathPrefix(`/api/v1/mp/callback`) || PathPrefix(`/api/v1/mp/health`)"
-      traefik.http.routers.mp-open.entrypoints: web,websecure
-      traefik.http.routers.mp-open.priority: "110"
-      traefik.http.services.mp.loadbalancer.server.port: "8092"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8092/api/v1/mp/health/live >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-    networks:
-      - go-admin-kit-net
-
   frontend:
     profiles:
       - compose-fallback

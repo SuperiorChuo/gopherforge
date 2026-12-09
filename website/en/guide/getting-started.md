@@ -1,10 +1,10 @@
 ---
-description: Start the GopherForge gateway, 16 API services, standalone migrator, embedded AI worker, React, PostgreSQL, Redis and NATS with Docker Compose.
+description: Start the GopherForge gateway, 12 API services, standalone migrator, embedded AI worker, React, PostgreSQL, Redis and NATS with Docker Compose.
 ---
 
 # Getting Started
 
-GopherForge is an open-source Go microservices and operations platform. The main stack includes the Traefik gateway, 16 API services, standalone `migrator`, embedded AI worker inside `ai-service`, React 19 console and PostgreSQL/Redis/NATS. Start the call-center media stack (`freeswitch-cc`) separately (Hermes control-plane endpoints are soft-decommissioned); external providers require configuration.
+GopherForge is an open-source Go microservices & horizontal engines scaffold. The main stack includes the Traefik gateway, 12 API services (7 platform core + 5 horizontal engines), standalone `migrator`, embedded AI worker inside `ai-service`, React 19 console and PostgreSQL/Redis/NATS. Start the call-center media stack (`freeswitch-cc`) separately; external providers require configuration.
 
 ## Requirements
 

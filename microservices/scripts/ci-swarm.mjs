@@ -10,7 +10,7 @@ import { resolve, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export const APP_SERVICES = ['monitor', 'auth', 'identity', 'system', 'audit', 'file', 'ai', 'im', 'cc', 'crm', 'visibility', 'mp', 'ticket', 'notify', 'pay', 'bpm'].map(x => `${x}-service`).concat('frontend');
+export const APP_SERVICES = ['monitor', 'auth', 'identity', 'system', 'audit', 'file', 'ai', 'im', 'cc', 'ticket', 'notify', 'bpm'].map(x => `${x}-service`).concat('frontend');
 export const OWNER = 'io.go-admin-kit.ci.run';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const POLICY_SUBDIRECTORY = 'traefik-dynamic/gateway';
@@ -30,8 +30,8 @@ export function syntheticEnvironment(runId) {
     APP_ENV: 'development', POSTGRES_USER: 'ci_runner', POSTGRES_DB: `ci_${runId.replaceAll('-', '_')}`,
     POSTGRES_PASSWORD: token(), REDIS_PASSWORD: token(), REDIS_DB: '0', JWT_SECRET: token(),
     ENCRYPTION_KEY: randomBytes(16).toString('hex'), INTERNAL_TOKEN: token(), NOTIFY_INTERNAL_TOKEN: token(),
-    SYSTEM_INTERNAL_TOKEN: token(), AI_INTERNAL_TOKEN: token(), CRM_INTERNAL_TOKEN: token(), BPM_INTERNAL_TOKEN: token(),
-    PAY_INTERNAL_TOKEN: token(), PAY_CALLBACK_TOKEN: token(), MINIO_ROOT_USER: 'ci_storage', MINIO_ROOT_PASSWORD: token(),
+    SYSTEM_INTERNAL_TOKEN: token(), AI_INTERNAL_TOKEN: token(), BPM_INTERNAL_TOKEN: token(), BPM_CALLBACK_TOKEN: token(),
+    MINIO_ROOT_USER: 'ci_storage', MINIO_ROOT_PASSWORD: token(),
     UPLOAD_STORAGE_TYPE: 'minio', UPLOAD_MINIO_ENDPOINT: 'go-admin-kit-minio:9000', UPLOAD_MINIO_BUCKET: 'ci-uploads',
     UPLOAD_MINIO_USE_SSL: 'false', IM_STORAGE_TYPE: 'minio', IM_MINIO_ENDPOINT: 'go-admin-kit-minio:9000', IM_MINIO_BUCKET: 'ci-im',
     IM_MINIO_USE_SSL: 'false', EDGE_CERT_CURRENT_KEY_ID: 'ci', WEBHOOK_KEY_ID: 'ci', EDGE_CERT_WORKER_ENABLED: 'false',
@@ -76,7 +76,7 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
   const baseURL = new URL(origin || `http://127.0.0.1:${port}`);
   check(['http:', 'https:'].includes(baseURL.protocol) && ['127.0.0.1', 'localhost', '[::1]'].includes(baseURL.hostname)
     && !baseURL.username && !baseURL.password && baseURL.pathname === '/' && !baseURL.search && !baseURL.hash, 'origin must be an exact loopback HTTP(S) origin');
-  check(JSON.stringify(Object.keys(stack.services).sort()) === JSON.stringify([...APP_SERVICES].sort()), 'Stack must contain exactly 16 backends and frontend');
+  check(JSON.stringify(Object.keys(stack.services).sort()) === JSON.stringify([...APP_SERVICES].sort()), 'Stack must contain exactly 12 backends and frontend');
   const labels = { [OWNER]: runId };
   const resources = [];
   const add = (kind, suffix, attributes = {}) => { const name = `${runId}-${suffix}`; resources.push({ kind, name, ...attributes }); return name; };
@@ -103,7 +103,6 @@ export function makePlan({ app, stack, infra, runId, root = ROOT, env, imagePref
     });
     // The isolated CI overlay subnet may differ from the product deployment network.
     if (name === 'monitor-service') serviceEnv.GATEWAY_POLICY_TRUSTED_PROXIES = '127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16';
-    if (name === 'pay-service') serviceEnv.PAY_DEMO_MODE = 'true';
     const aliases = Object.values(old.networks || {}).flatMap(n => n?.aliases || []);
     const deploy = structuredClone(old.deploy || {});
     // Compose renders CPU quotas as numbers; the Swarm v3 schema requires strings.
@@ -306,7 +305,7 @@ export class Runtime {
       for (const r of this.plan.resources.filter(r => r.kind === kind)) check(!current.some(x => x.Name?.replace(/^\//, '') === r.name), `Resource already exists: ${r.name}`);
     }
     check(sha(readFileSync(resolve(this.dir, 'prometheus.json'))) === sha(json(this.plan.prometheus)), 'Prometheus config differs from the reviewed manifest');
-    // Fail before creating infrastructure when any planned image (17 stack services + migrate) is absent.
+    // Fail before creating infrastructure when any planned image (13 stack services + migrate) is absent.
     const plannedImages = [
       ...APP_SERVICES.map(name => [name, this.plan.stack.services[name].image]),
       ['migrate', this.plan.containers.find(c => c.key === 'migrate').image],
@@ -357,7 +356,7 @@ export class Runtime {
     this.startContainer(this.plan.containers.find(c => c.key === 'prometheus'));
     assertNoForeignServices(this.inventory('service'), this.plan.runId);
     this.docker(['stack', 'deploy', '--resolve-image', 'never', '--compose-file', resolve(this.dir, 'stack.json'), this.plan.runId], { env: dockerEnvironment() });
-    await this.waitFor('all 17 Swarm services and healthy tasks', () => this.healthy());
+    await this.waitFor('all 13 Swarm services and healthy tasks', () => this.healthy());
     await this.waitFor('gateway', () => { exec('gateway', ['traefik', 'healthcheck', '--ping']); return true; });
     await this.waitFor('Prometheus scrape targets', () => {
       const response = JSON.parse(exec('prometheus', ['wget', '-qO-', 'http://127.0.0.1:9090/api/v1/targets?state=active']));

@@ -1,12 +1,12 @@
 ---
-description: Capability matrix of GopherForge core platform modules and pluggable experimental business domains, owning services, and production boundaries.
+description: Capability matrix of GopherForge's 7 core platform services and 5 horizontal infrastructure engines, owning services, and production boundaries.
 ---
 
 # Module Overview & Matrix
 
-GopherForge splits its capabilities into two layers: the **Platform Core** (1.x stable contract with forward-only migrations and unified gateway `auth-chain` auth) and **Pluggable Business Domains** (independently deployable domain services, most marked 🧪 Experimental or requiring external provider credentials).
+GopherForge v2.0.0 focuses cleanly on two layers: **Platform Core (7 microservices)** (stable contract with a clean 4-file v2.0.0 database baseline and unified gateway `auth-chain` auth) and **Horizontal Infrastructure Engines (5 pluggable microservices)** (composable cross-industry capabilities with zero vertical business baggage).
 
-## Platform Core
+## Platform Core (7 Microservices)
 
 | Module | Owning Service / Package | Stability | Highlights |
 |--------|--------------------------|-----------|------------|
@@ -15,27 +15,25 @@ GopherForge splits its capabilities into two layers: the **Platform Core** (1.x 
 | [Multi-tenancy & Packages](/en/modules/tenant) | `identity` + `shared` | Stable | Row-level `tenant_id` isolation, permission packages, tenant quotas & lifecycle |
 | [System Config & Ops](/en/modules/system) | `system` | Stable | Hot DB settings, dictionaries, notices, SMS, error codes, online users, WS, ACME edge TLS |
 | [Code Generator](/en/modules/codegen) | `system` | Stable | Single/tree/master-detail table reflection and full-stack CRUD export |
-| [Workflow (BPM)](/en/modules/bpm) | `bpm` | Stable | Native Go approval engine (joint/any/sequential/branches/timeouts), no-code forms, `auth-chain` |
 | [Excel Import/Export](/en/modules/excel) | `shared/pkg/excel` | Stable | Streaming export, template bulk import, partial-success row errors, `ExcelImportModal` |
 | [File Service](/en/modules/file) | `file` | Stable | Local / MinIO / S3-compatible storage abstraction, allowlists & thumbnails |
 | [Audit Logs](/en/modules/audit) | `audit` | Stable | Operation logs, durable NATS login logs, audit diffs, security events & outbound webhooks |
 | [Monitoring & Observability](/en/modules/observability) | `monitor` | Stable | Host/PG/Redis metrics, Traefik gateway governance & replay, job heartbeats, alerts, OTel |
+| [Notifications](/en/modules/notify) | `notify` | Stable / Bring your own providers | In-console inbox, multi-channel templates, delivery logs & alert webhook receiver |
 
-## Business Domains (Experimental / Optional)
+## Horizontal Infrastructure Engines (5 Microservices)
 
-Domain services are decoupled from the platform core and can be trimmed per deployment. Review API and schema stability before adopting 🧪 Experimental domains in production.
+These five engines are independently deployable horizontal capabilities that can be mixed and matched per deployment:
 
 | Module | Owning Service | Status & External Boundary | Highlights |
 |--------|----------------|----------------------------|------------|
-| [Notifications](/en/modules/notify) | `notify` | Stable / Bring your own providers | In-console inbox, multi-channel templates, delivery logs & alert webhook receiver |
-| [AI & Agents](/en/modules/ai) | `ai` (embedded worker) | 🧪 Experimental / Bring your own LLM keys | AI chat, pgvector RAG, AES-GCM multi-model switching, Agent Kernel & quota controls |
-| [IM Customer Support](/en/modules/im) | `im` | 🧪 Experimental | Visitor widget, agent desk, queue routing, KB feedback & sensitive-word filtering |
-| [Call Center](/en/modules/cc) | `cc` + `freeswitch-cc` | 🧪 Experimental / Separate media stack | Agents, CDRs, billing reports & speech config (FreeSWITCH media stack runs separately) |
-| [Sales CRM](/en/modules/crm) | `crm` | 🧪 Experimental | Leads/pools, accounts, contacts, deals, contracts, collections & BPM/IM hooks |
-| [WeChat Official Accounts](/en/modules/mp) | `mp` | 🧪 Experimental / WeChat credentials | Accounts, followers, menus, materials, broadcasts & callbacks |
-| [Tickets](/en/modules/ticket) | `ticket` | 🧪 Experimental | Ticket lifecycle, transitions, SLAs & participant event streams |
-| [AI Visibility](/en/modules/visibility) | `visibility` | 🧪 Experimental / External search sources | Brand SEO rankings & GEO AI answer visibility analytics |
-| [Payments (mock)](/en/modules/pay) | `pay` | 🧪 Mock channel only | Orders, cashier, refunds & callbacks (wire real payment gateways yourself) |
+| [AI Agent Infra](/en/modules/ai) | `ai` (embedded worker) | 🧪 Engine / Bring your own LLM keys | AES-GCM multi-model switching, usage & quotas, pgvector Hybrid RAG, Agent Kernel runtime |
+| [Workflow (BPM)](/en/modules/bpm) | `bpm` | Stable | Native Go approval engine (joint/any/sequential/branches/timeouts), no-code forms, `auth-chain` |
+| [Call Center (CC)](/en/modules/cc) | `cc` + `freeswitch-cc` | 🧪 Engine / Separate media stack | Agents, skill groups, IVR/queues, CDRs & billing reports, contacts & blacklist (separate FreeSWITCH media stack) |
+| [Instant Messaging (IM)](/en/modules/im) | `im` | 🧪 Engine | Visitor widget, agent desk, WebSocket messaging, queue routing, KB feedback & ticket handoff |
+| [Ticket Engine](/en/modules/ticket) | `ticket` | 🧪 Engine / Reference service template | Ticket lifecycle, transitions, SLAs & event streams (also serves as the reference template for new services) |
+
+> Legacy vertical business modules (CRM, WeChat OA, mock Payments, AI Visibility, and legacy Hermes) remain preserved in the [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0) milestone snapshot so `v2.0.0` stays a clean scaffold.
 
 ## Next Steps
 
