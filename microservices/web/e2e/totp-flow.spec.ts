@@ -38,15 +38,17 @@ test('2FA 启用全流程 + 登录校验 + 禁用还原', async ({ page }) => {
   await expect(page.locator('.totp-panel')).toBeVisible({ timeout: 15000 })
   await page.locator('.totp-panel button:has-text("启用 TOTP")').click()
   await page.locator('.ant-modal input[type="password"]').fill('admin123')
-  await page.locator('.ant-modal button:has-text("下一步")').click()
 
-  // 2. 拦截 setup 响应拿 secret；断言二维码真实渲染
-  page.on('response', async (r) => {
-    if (r.url().includes('/2fa/setup') && r.request().method() === 'POST') {
-      const body = await r.json().catch(() => null)
-      secret = body?.data?.secret || body?.secret || ''
-    }
-  })
+  // 2. 先挂 waitForResponse 再点击下一步，避免后端响应快于监听器注册导致漏捕 secret
+  const setupResPromise = page.waitForResponse(
+    (r) => r.url().includes('/2fa/setup') && r.request().method() === 'POST',
+    { timeout: 15000 },
+  )
+  await page.locator('.ant-modal button:has-text("下一步")').click()
+  const setupRes = await setupResPromise
+  const setupBody = await setupRes.json().catch(() => null)
+  secret = setupBody?.data?.secret || setupBody?.secret || ''
+
   await expect(page.locator('.qr-white-box img')).toBeVisible({ timeout: 15000 })
   const qrSrc = await page.locator('.qr-white-box img').getAttribute('src')
   expect(qrSrc).toMatch(/^data:image\/png;base64,/)
