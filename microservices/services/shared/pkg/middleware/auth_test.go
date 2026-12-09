@@ -54,12 +54,6 @@ func (s *stubAuthUsers) GetUserWithRolesContext(_ context.Context, _ uint) (*mod
 	return s.user, nil
 }
 
-type stubConsoleSessions struct{}
-
-func (stubConsoleSessions) ValidateActiveSessionContext(_ context.Context, sessionID, username string) (*model.ConsoleSession, error) {
-	return &model.ConsoleSession{SessionID: sessionID, Username: username}, nil
-}
-
 func TestSharedAuthMiddlewareForwardAuthFastPathAndPermissionGate(t *testing.T) {
 	setupSharedAuthTestEnv(t)
 

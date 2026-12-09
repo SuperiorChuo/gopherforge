@@ -352,7 +352,11 @@ export default function NotificationBell() {
             onAnimationEnd={() => setRinging(false)}
           />
           {unread > 0 && (
-            <span className="app-header-count-pill is-danger">
+            <span
+              className="app-header-count-pill is-danger"
+              title={String(unread)}
+              data-testid="notification-bell-count"
+            >
               {unread > 99 ? '99+' : unread}
             </span>
           )}

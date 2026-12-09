@@ -219,7 +219,7 @@ func (d *DocumentDAO) KeywordSearchChunksContext(ctx context.Context, query stri
 	tenantID := tenant.FromContextOrDefault(ctx)
 	dialect := ""
 	if d.db != nil && d.db.Dialector != nil {
-		dialect = d.db.Dialector.Name()
+		dialect = d.db.Name()
 	}
 
 	var rows []ChunkMatch

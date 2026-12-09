@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -61,6 +63,65 @@ func (d *MenuDAO) GetMenuListContext(ctx context.Context, req pagination.PageReq
 	return menus, total, result.Error
 }
 
+var (
+	enabledMenuTreeCacheMu        sync.RWMutex
+	enabledMenuTreeCacheDB        *gorm.DB
+	enabledMenuTreeCache          []model.Menu
+	enabledMenuTreeCacheExpiresAt time.Time
+)
+
+const enabledMenuTreeCacheTTL = 30 * time.Second
+
+// InvalidateEnabledMenuTreeCache clears the in-process enabled menu tree cache.
+func InvalidateEnabledMenuTreeCache() {
+	enabledMenuTreeCacheMu.Lock()
+	enabledMenuTreeCacheDB = nil
+	enabledMenuTreeCache = nil
+	enabledMenuTreeCacheExpiresAt = time.Time{}
+	enabledMenuTreeCacheMu.Unlock()
+}
+
+func cloneMenuSlice(src []model.Menu) []model.Menu {
+	if len(src) == 0 {
+		return []model.Menu{}
+	}
+	dst := make([]model.Menu, len(src))
+	for i := range src {
+		dst[i] = src[i]
+		dst[i].Children = cloneMenuSlice(src[i].Children)
+	}
+	return dst
+}
+
+// GetEnabledMenuTreeLightContext returns enabled menus without preloading the
+// Permissions association (unused by MenuUserService) and caches the tree for 30s.
+func (d *MenuDAO) GetEnabledMenuTreeLightContext(ctx context.Context) ([]model.Menu, error) {
+	now := time.Now()
+	enabledMenuTreeCacheMu.RLock()
+	if enabledMenuTreeCache != nil && enabledMenuTreeCacheDB == d.db && now.Before(enabledMenuTreeCacheExpiresAt) {
+		cached := cloneMenuSlice(enabledMenuTreeCache)
+		enabledMenuTreeCacheMu.RUnlock()
+		return cached, nil
+	}
+	enabledMenuTreeCacheMu.RUnlock()
+
+	menus, err := fullread.All[model.Menu](
+		d.dbWithContext(ctx).Model(&model.Menu{}).
+			Where("status = ?", int8(1)).
+			Order("parent_id ASC, sort ASC, created_at ASC"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	tree := buildMenuTree(menus, 0)
+	enabledMenuTreeCacheMu.Lock()
+	enabledMenuTreeCacheDB = d.db
+	enabledMenuTreeCache = cloneMenuSlice(tree)
+	enabledMenuTreeCacheExpiresAt = time.Now().Add(enabledMenuTreeCacheTTL)
+	enabledMenuTreeCacheMu.Unlock()
+	return tree, nil
+}
+
 func (d *MenuDAO) GetMenuTreeContext(ctx context.Context, status *int8) ([]model.Menu, error) {
 	var menus []model.Menu
 	err := d.dbWithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -106,32 +167,53 @@ func (d *MenuDAO) GetMenuTreeContext(ctx context.Context, status *int8) ([]model
 	return buildMenuTree(menus, 0), nil
 }
 
-func buildMenuTree(menus []model.Menu, parentID uint) []model.Menu {
-	var tree []model.Menu
-	for i := range menus {
-		if menus[i].ParentID == parentID {
-			children := buildMenuTree(menus, menus[i].ID)
-			if children == nil {
-				menus[i].Children = []model.Menu{}
-			} else {
-				menus[i].Children = children
-			}
-			tree = append(tree, menus[i])
-		}
+func buildMenuTree(menus []model.Menu, rootParentID uint) []model.Menu {
+	if len(menus) == 0 {
+		return nil
 	}
-	return tree
+	childrenByParent := make(map[uint][]model.Menu, len(menus))
+	for i := range menus {
+		childrenByParent[menus[i].ParentID] = append(childrenByParent[menus[i].ParentID], menus[i])
+	}
+	var attach func(parentID uint) []model.Menu
+	attach = func(parentID uint) []model.Menu {
+		nodes := childrenByParent[parentID]
+		if len(nodes) == 0 {
+			return nil
+		}
+		out := make([]model.Menu, len(nodes))
+		for i, node := range nodes {
+			children := attach(node.ID)
+			if children == nil {
+				node.Children = []model.Menu{}
+			} else {
+				node.Children = children
+			}
+			out[i] = node
+		}
+		return out
+	}
+	return attach(rootParentID)
 }
 
 func (d *MenuDAO) CreateMenuContext(ctx context.Context, menu *model.Menu) error {
-	return d.dbWithContext(ctx).Create(menu).Error
+	err := d.dbWithContext(ctx).Create(menu).Error
+	if err == nil {
+		InvalidateEnabledMenuTreeCache()
+	}
+	return err
 }
 
 func (d *MenuDAO) UpdateMenuContext(ctx context.Context, menu *model.Menu) error {
-	return d.dbWithContext(ctx).Save(menu).Error
+	err := d.dbWithContext(ctx).Save(menu).Error
+	if err == nil {
+		InvalidateEnabledMenuTreeCache()
+	}
+	return err
 }
 
 func (d *MenuDAO) DeleteMenuContext(ctx context.Context, id uint) error {
-	return d.dbWithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := d.dbWithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&model.Menu{}).Where("parent_id = ?", id).Count(&count).Error; err != nil {
 			return err
@@ -146,6 +228,10 @@ func (d *MenuDAO) DeleteMenuContext(ctx context.Context, id uint) error {
 
 		return tx.Delete(&model.Menu{}, id).Error
 	})
+	if err == nil {
+		InvalidateEnabledMenuTreeCache()
+	}
+	return err
 }
 
 func (d *MenuDAO) AssignPermissionsContext(ctx context.Context, menuID uint, permissionIDs []uint) error {

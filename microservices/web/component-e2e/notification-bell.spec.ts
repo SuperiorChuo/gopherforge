@@ -28,7 +28,7 @@ test('announcement unread survives inbox polls; opening only clears announcement
   })
   await page.routeWebSocket('**/api/v1/ws/notifications?*', socket => sockets.push(socket))
   await page.goto('/component-e2e/fixtures/notification-bell.html')
-  const badge = page.locator('.ant-badge-count')
+  const badge = page.locator('[data-testid="notification-bell-count"]')
   await expect(badge).toHaveAttribute('title', '2')
   await expect.poll(() => sockets.length).toBe(1)
   await page.clock.fastForward(2_000) // Leave the bounded initial announcement replay window.

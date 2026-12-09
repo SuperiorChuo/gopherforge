@@ -5,7 +5,6 @@ package identityclient
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	identityv1 "github.com/go-admin-kit/services/api/gen/identity/v1"
@@ -46,9 +45,6 @@ func (c *Client) BatchUserContacts(ctx context.Context, tenantID uint64, ids []u
 	if err == nil {
 		return resp.GetContacts(), nil
 	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
-	}
 	return c.httpContacts(ctx, tenantID, ids)
 }
 
@@ -59,9 +55,6 @@ func (c *Client) BatchUserDisplayNames(ctx context.Context, ids []uint64) (map[u
 	})
 	if err == nil {
 		return resp.GetNames(), nil
-	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
 	}
 	return c.httpDisplayNames(ctx, ids)
 }
@@ -74,9 +67,6 @@ func (c *Client) AdminUserIDs(ctx context.Context, tenantID uint64) ([]uint64, e
 	if err == nil {
 		return resp.GetIds(), nil
 	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
-	}
 	return c.httpAdminIDs(ctx, tenantID)
 }
 
@@ -87,9 +77,6 @@ func (c *Client) UserDepartment(ctx context.Context, userID, tenantID uint64) (u
 	})
 	if err == nil {
 		return resp.GetDepartmentId(), nil
-	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return 0, err
 	}
 	return c.httpUserDepartment(ctx, userID, tenantID)
 }
@@ -102,9 +89,6 @@ func (c *Client) UsersByRoles(ctx context.Context, tenantID uint64, roleIDs []ui
 	if err == nil {
 		return resp.GetIds(), nil
 	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
-	}
 	return c.httpUsersByRoles(ctx, tenantID, roleIDs)
 }
 
@@ -115,9 +99,6 @@ func (c *Client) UserDataScope(ctx context.Context, userID, tenantID uint64) (st
 	})
 	if err == nil {
 		return resp.GetDataScope(), resp.GetDepartmentId(), nil
-	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return "", 0, err
 	}
 	return c.httpUserDataScope(ctx, userID, tenantID)
 }
@@ -130,9 +111,6 @@ func (c *Client) DepartmentMembers(ctx context.Context, deptID, tenantID uint64)
 	if err == nil {
 		return resp.GetIds(), nil
 	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
-	}
 	return c.httpDepartmentMembers(ctx, deptID, tenantID)
 }
 
@@ -144,9 +122,6 @@ func (c *Client) DepartmentInfo(ctx context.Context, id, tenantID uint64) (*iden
 	if err == nil {
 		return resp, nil
 	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
-	}
 	return c.httpDepartmentInfo(ctx, id, tenantID)
 }
 
@@ -157,9 +132,6 @@ func (c *Client) Org(ctx context.Context, tenantID uint64) (*identityv1.OrgRespo
 	})
 	if err == nil {
 		return resp, nil
-	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
 	}
 	return c.httpOrg(ctx, tenantID)
 }

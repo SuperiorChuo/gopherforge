@@ -73,9 +73,10 @@ func TestWorkerStreamsDeltasThroughRunStreamHub(t *testing.T) {
 			select {
 			case frame := <-ch:
 				mu.Lock()
-				if frame.Kind == StreamFrameDelta {
+				switch frame.Kind {
+				case StreamFrameDelta:
 					deltas = append(deltas, frame.Delta)
-				} else if frame.Kind == StreamFrameNotify {
+				case StreamFrameNotify:
 					notifies++
 				}
 				mu.Unlock()

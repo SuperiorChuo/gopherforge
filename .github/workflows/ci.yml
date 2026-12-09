@@ -776,7 +776,7 @@ jobs:
         with:
           buildkitd-config-inline: |
             [worker.oci]
-              max-parallelism = 6
+              max-parallelism = 2
       - name: Build all 16 backend images and frontend
         timeout-minutes: 35
         uses: docker/bake-action@v7
@@ -861,7 +861,7 @@ jobs:
         with:
           buildkitd-config-inline: |
             [worker.oci]
-              max-parallelism = 6
+              max-parallelism = 2
       - name: Build all 16 backend images and frontend
         timeout-minutes: 35
         uses: docker/bake-action@v7

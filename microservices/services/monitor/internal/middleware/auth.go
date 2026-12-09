@@ -73,7 +73,3 @@ func hasRoleContext(ctx context.Context, userID uint, roleCodes ...string) bool 
 func hasAnyRequiredPermission(granted, required []string) bool {
 	return sharedmw.HasAnyRequiredPermission(granted, required)
 }
-
-func userRoleCodesContext(ctx context.Context, userID uint) ([]string, error) {
-	return sharedmw.UserRoleCodesContext(ctx, currentAuthDeps().Users, userID)
-}

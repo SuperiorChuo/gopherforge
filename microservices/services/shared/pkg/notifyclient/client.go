@@ -9,7 +9,6 @@ package notifyclient
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -79,14 +78,10 @@ func (c *Client) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 	if !c.Enabled() {
 		return &SendResult{}, nil
 	}
-	// Phase 3：gRPC 优先（原生 DNS / Consul 发现 notify-service），失败回退 HTTP；
-	// 下游熔断已打开时不重复放大重试风暴。
+	// Phase 3：gRPC 优先（原生 DNS / Consul 发现 notify-service），失败或熔断打开时回退 HTTP。
 	resp, err := c.sendGRPC(ctx, in)
 	if err == nil {
 		return &SendResult{Created: int(resp.GetCreated()), Skipped: int(resp.GetSkipped())}, nil
-	}
-	if errors.Is(err, resilience.ErrCircuitOpen) {
-		return nil, err
 	}
 	var out SendResult
 	if err := c.http.DoJSON(ctx, http.MethodPost,
