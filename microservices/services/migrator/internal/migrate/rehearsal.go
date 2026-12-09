@@ -15,11 +15,12 @@ import (
 const DefaultRehearsalDatabase = "go_admin_kit_migration_rehearsal"
 
 type RehearsalOptions struct {
-	ConfigPath string
-	Dir        string
-	Database   string
-	Keep       bool
-	LogWriter  io.Writer
+	ConfigPath  string
+	Dir         string
+	Database    string
+	Keep        bool
+	ForwardOnly bool
+	LogWriter   io.Writer
 }
 
 func RunRehearsal(ctx context.Context, opts RehearsalOptions) error {
@@ -64,7 +65,7 @@ func RunRehearsal(ctx context.Context, opts RehearsalOptions) error {
 	}
 
 	dbCfg.DBName = opts.Database
-	for _, step := range rehearsalMigrationSteps(opts.Dir) {
+	for _, step := range rehearsalMigrationStepsForMode(opts.Dir, opts.ForwardOnly) {
 		logRehearsal(opts, "running %s", commandString(step))
 		stepCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		err := RunWithConfig(stepCtx, dbCfg, step)
@@ -78,6 +79,17 @@ func RunRehearsal(ctx context.Context, opts RehearsalOptions) error {
 }
 
 func rehearsalMigrationSteps(dir string) []Options {
+	return rehearsalMigrationStepsForMode(dir, false)
+}
+
+func rehearsalMigrationStepsForMode(dir string, forwardOnly bool) []Options {
+	if forwardOnly {
+		return []Options{
+			{Dir: dir, Command: "up"},
+			{Dir: dir, Command: "status"},
+			{Dir: dir, Command: "up"},
+		}
+	}
 	// The first up validates the complete fresh-install history. Roll back only
 	// the release tip: older history may contain explicitly irreversible data
 	// migrations, while every newly released migration must still prove Down/Up.

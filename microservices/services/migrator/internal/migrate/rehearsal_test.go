@@ -124,6 +124,17 @@ func TestRehearsalMigrationStepsRollBackLatestOnly(t *testing.T) {
 			t.Fatalf("step %d = %q, want %q", i, got, want[i])
 		}
 	}
+
+	forward := rehearsalMigrationStepsForMode("./migrations", true)
+	wantForward := []string{"up", "status", "up"}
+	if len(forward) != len(wantForward) {
+		t.Fatalf("forward step count = %d, want %d", len(forward), len(wantForward))
+	}
+	for i, step := range forward {
+		if got := commandString(step); got != wantForward[i] {
+			t.Fatalf("forward step %d = %q, want %q", i, got, wantForward[i])
+		}
+	}
 }
 
 func TestForceDropRehearsalDatabaseStatement(t *testing.T) {
