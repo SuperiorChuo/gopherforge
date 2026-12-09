@@ -22,10 +22,10 @@ jobs:
     outputs:
       matrix: ${{ steps.modules.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Require an assignment for every tracked Go module
@@ -49,13 +49,13 @@ jobs:
       CGO_ENABLED: '1'
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: ${{ matrix.module }}/go.*
@@ -67,7 +67,7 @@ jobs:
         run: python -B scripts/verify-ancillary-go.py --module "$GO_MODULE"
       - name: Preserve module logs and raw Go results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ancillary-go-${{ strategy.job-index }}
           path: ${{ runner.temp }}/ancillary-go-results/
@@ -80,7 +80,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Public content boundary
@@ -92,8 +92,8 @@ jobs:
     name: Go Module Cache Warm-up
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
@@ -106,15 +106,15 @@ jobs:
     runs-on: ubuntu-latest
     needs: go-mod-cache
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
@@ -144,7 +144,7 @@ jobs:
     name: Proto Breaking Change Detection
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install buf
@@ -177,8 +177,8 @@ jobs:
       BLACK8_OBJECT_STORAGE_USE_SSL: 'false'
       MC_HOST_fixture: http://storage-regression:integration-only-password@127.0.0.1:9000
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
@@ -211,7 +211,7 @@ jobs:
           test -z "$objects"
       - name: Preserve object storage evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: object-storage-${{ matrix.provider }}-results
           path: ${{ runner.temp }}/object-storage.jsonl
@@ -237,8 +237,8 @@ jobs:
           --health-cmd "pg_isready -h 127.0.0.1 -U regression -d postgres"
           --health-interval 2s --health-timeout 2s --health-retries 30
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
@@ -271,7 +271,7 @@ jobs:
         run: bash scripts/verify-product.sh integration
       - name: Preserve Go integration evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: go-integration-results
           path: ${{ runner.temp }}/go-integration.jsonl
@@ -289,13 +289,13 @@ jobs:
       run:
         working-directory: microservices/services/shared
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/shared
@@ -308,13 +308,13 @@ jobs:
       run:
         working-directory: microservices/services/migrator
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/migrator
@@ -328,9 +328,9 @@ jobs:
       run:
         working-directory: microservices/services/monitor
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
@@ -345,7 +345,7 @@ jobs:
             cat coverage.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/monitor
@@ -359,13 +359,13 @@ jobs:
       run:
         working-directory: microservices/services/auth
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/auth
@@ -377,7 +377,7 @@ jobs:
         run: bash scripts/verify-product.sh auth-api
       - name: Preserve authentication API evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: auth-api-results
           path: ${{ runner.temp }}/auth-api.jsonl
@@ -391,13 +391,13 @@ jobs:
       run:
         working-directory: microservices/services/identity
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/identity
@@ -411,18 +411,18 @@ jobs:
       run:
         working-directory: microservices/services/system
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: microservices/web/package-lock.json
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/system
@@ -440,13 +440,13 @@ jobs:
       run:
         working-directory: microservices/services/audit
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/audit
@@ -460,13 +460,13 @@ jobs:
       run:
         working-directory: microservices/services/file
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/file
@@ -480,13 +480,13 @@ jobs:
       run:
         working-directory: microservices/services/ai
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/ai
@@ -500,13 +500,13 @@ jobs:
       run:
         working-directory: microservices/services/im
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/im
@@ -520,13 +520,13 @@ jobs:
       run:
         working-directory: microservices/services/cc
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/cc
@@ -540,13 +540,13 @@ jobs:
       run:
         working-directory: microservices/services/bpm
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/bpm
@@ -560,13 +560,13 @@ jobs:
       run:
         working-directory: microservices/services/notify
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/notify
@@ -580,13 +580,13 @@ jobs:
       run:
         working-directory: microservices/services/ticket
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
       - run: go test -race -vet=off -count=1 ./...
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
           working-directory: microservices/services/ticket
@@ -602,16 +602,16 @@ jobs:
       run:
         working-directory: microservices/web
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: microservices/web/package-lock.json
       - run: npm ci
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('microservices/web/package-lock.json') }}
@@ -619,7 +619,7 @@ jobs:
       - run: npm run test:agent-components
       - name: Preserve component results and failure traces
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-components
           include-hidden-files: true
@@ -634,8 +634,8 @@ jobs:
       run:
         working-directory: microservices/web
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -652,7 +652,7 @@ jobs:
       - run: node --test ../tests/monitoring-config.test.mjs
       - name: Preserve frontend failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-test-diagnostics
           path: microservices/web/test-results/
@@ -668,12 +668,12 @@ jobs:
       - workspace
       - migrator
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
 
@@ -689,7 +689,7 @@ jobs:
             --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --confirm-isolated --confirm-daemon "$daemon_id"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         with:
           buildkitd-config-inline: |
             [worker.oci]
@@ -738,7 +738,7 @@ jobs:
           fi
       - name: Preserve Swarm plan, image identities and diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: integration-swarm
           path: ${{ runner.temp }}/ci-swarm/
@@ -751,12 +751,12 @@ jobs:
     timeout-minutes: 55
     needs: integration
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -774,7 +774,7 @@ jobs:
             --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --confirm-isolated --confirm-daemon "$daemon_id"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         with:
           buildkitd-config-inline: |
             [worker.oci]
@@ -796,7 +796,7 @@ jobs:
         timeout-minutes: 10
         run: node microservices/scripts/ci-swarm.mjs up --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('microservices/web/package-lock.json') }}
@@ -812,7 +812,7 @@ jobs:
           npm run test:e2e -- --reporter=list,html
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -835,7 +835,7 @@ jobs:
           fi
       - name: Preserve Swarm plan, image identities and diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-swarm
           path: ${{ runner.temp }}/ci-swarm/
