@@ -15,7 +15,7 @@ MIGRATION_PATH = "microservices/services/monitor/migrations"
 V2_BASELINE_LABEL = "v2.0.0-clean-baseline"
 V2_BASELINE_SHA256 = {
     "000001_init_core_schema.sql": "84514893928f3d39d5e1e735fa561f9012b7246095c6915173be046f44c625f4",
-    "000002_init_audit_monitor_schema.sql": "df070f41fec75023f000585abefa0049723e8068000f0af4b989473cbc052189",
+    "000002_init_audit_monitor_schema.sql": "b21d118e52a1c508153022ff4021ea381489990b671fa7c2748c3af594afea3a",
     "000003_init_ai_agent_schema.sql": "03ab7ea576ee6281aabbae277437a4037e36bea6e3b8a9fe4842ad3c43b559ba",
     "000004_init_seed_data.sql": "8d3f9486c0b018bda03383ce9d9456d4c879be34d88fb12b37ea4f97a40c34f2",
 }
