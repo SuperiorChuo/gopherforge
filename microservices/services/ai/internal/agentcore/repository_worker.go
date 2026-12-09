@@ -24,14 +24,22 @@ func (r *Repository) ClaimNext(ctx context.Context, owner string, leaseDuration 
 		return r.claimNextSQLite(claimCtx, owner, now, expires)
 	}
 	var claimed AgentRun
+	var found bool
 	err := r.db.WithContext(claimCtx).Transaction(func(tx *gorm.DB) error {
+		var candidates []AgentRun
 		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status IN ? AND (status = ? OR lease_expires_at IS NULL OR lease_expires_at < ?)",
 				[]string{RunQueued, RunRunning, RunCancelling}, RunQueued, now).
 			Order("id ASC").Limit(1)
-		if err := query.First(&claimed).Error; err != nil {
+		if err := query.Find(&candidates).Error; err != nil {
 			return err
 		}
+		if len(candidates) == 0 {
+			// Return nil (not ErrRecordNotFound) so empty polls commit cleanly instead of triggering PG ROLLBACK.
+			return nil
+		}
+		claimed = candidates[0]
+		found = true
 		previousAttempt := claimed.Attempt
 		result := tx.Model(&AgentRun{}).
 			Where("id = ? AND tenant_id = ? AND status IN ? AND (status = ? OR lease_expires_at IS NULL OR lease_expires_at < ?)",
@@ -61,11 +69,11 @@ func (r *Repository) ClaimNext(ctx context.Context, owner string, leaseDuration 
 		}
 		return appendEvent(tx, claimed.TenantID, claimed.ID, nil, eventType, map[string]any{"attempt": claimed.Attempt}, now)
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return nil, nil
 	}
 	return &claimed, nil
 }

@@ -21,16 +21,22 @@ const (
 )
 
 type ConsumerConfig struct {
-	StreamName   string
-	Subject      string
-	ConsumerName string
-	Durable      bool
-	MaxDeliver   int
-	AckWait      time.Duration
-	DLQ          bool
-	DLQSubject   string
-	BatchSize    int
-	ProcessFunc  func(ctx context.Context, data []byte, meta *MsgMeta) error
+	StreamName       string
+	Subject          string
+	ConsumerName     string
+	Durable          bool
+	MaxDeliver       int
+	AckWait          time.Duration
+	DLQ              bool
+	DLQSubject       string
+	BatchSize        int
+	ProcessFunc      func(ctx context.Context, data []byte, meta *MsgMeta) error
+	BatchProcessFunc func(ctx context.Context, items []BatchMsg) error
+}
+
+type BatchMsg struct {
+	Data []byte
+	Meta *MsgMeta
 }
 
 type MsgMeta struct {
@@ -77,6 +83,7 @@ func StartConsumer(ctx context.Context, natsURL string, cfg ConsumerConfig) (fun
 	}
 	consCfg := &nats.ConsumerConfig{
 		Durable:       cfg.ConsumerName,
+		FilterSubject: cfg.Subject,
 		AckPolicy:     nats.AckExplicitPolicy,
 		AckWait:       cfg.AckWait,
 		MaxDeliver:    cfg.MaxDeliver,
@@ -85,6 +92,14 @@ func StartConsumer(ctx context.Context, natsURL string, cfg ConsumerConfig) (fun
 	if cfg.DLQ {
 		consCfg.DeliverSubject = ""
 		consCfg.DeliverPolicy = nats.DeliverAllPolicy
+	}
+	if existing, infoErr := js.ConsumerInfo(cfg.StreamName, cfg.ConsumerName); infoErr == nil && existing != nil {
+		// Auto-heal legacy consumers created without FilterSubject (prevents cross-subject contamination).
+		if cfg.Subject != "" && existing.Config.FilterSubject == "" {
+			if delErr := js.DeleteConsumer(cfg.StreamName, cfg.ConsumerName); delErr != nil {
+				logger.Warn("natsx: recreate legacy consumer failed", zap.String("consumer", cfg.ConsumerName), logger.Err(delErr))
+			}
+		}
 	}
 	_, err = js.AddConsumer(cfg.StreamName, consCfg)
 	if err != nil {
@@ -97,7 +112,7 @@ func StartConsumer(ctx context.Context, natsURL string, cfg ConsumerConfig) (fun
 		nc.Close()
 		return nil, fmt.Errorf("natsx: add consumer %s: %w", cfg.ConsumerName, err)
 	}
-	sub, err := js.PullSubscribe("", cfg.ConsumerName, nats.BindStream(cfg.StreamName))
+	sub, err := js.PullSubscribe(cfg.Subject, cfg.ConsumerName, nats.BindStream(cfg.StreamName))
 	if err != nil {
 		nc.Close()
 		return nil, fmt.Errorf("natsx: pull subscribe: %w", err)
@@ -142,12 +157,61 @@ func runConsumerLoop(ctx context.Context, sub *nats.Subscription, cfg ConsumerCo
 			}
 			continue
 		}
+		if cfg.BatchProcessFunc != nil && len(msgs) > 1 {
+			processBatch(ctx, msgs, cfg, js)
+			continue
+		}
 		for _, msg := range msgs {
 			if ctx.Err() != nil {
 				return
 			}
 			processMsg(ctx, msg, cfg, js)
 		}
+	}
+}
+
+func processBatch(ctx context.Context, msgs []*nats.Msg, cfg ConsumerConfig, js nats.JetStreamContext) {
+	items := make([]BatchMsg, 0, len(msgs))
+	validMsgs := make([]*nats.Msg, 0, len(msgs))
+	for _, msg := range msgs {
+		meta, err := msg.Metadata()
+		if err != nil {
+			logger.Warn("natsx: metadata error", logger.Err(err))
+			_ = msg.Term()
+			continue
+		}
+		items = append(items, BatchMsg{
+			Data: msg.Data,
+			Meta: &MsgMeta{
+				Subject:   msg.Subject,
+				Sequence:  meta.Sequence.Stream,
+				Delivered: int(meta.NumDelivered),
+				Timestamp: meta.Timestamp,
+			},
+		})
+		validMsgs = append(validMsgs, msg)
+	}
+	if len(items) == 0 {
+		return
+	}
+	headroom := min(2*time.Second, cfg.AckWait/2)
+	processCtx, cancel := context.WithTimeout(ctx, cfg.AckWait-headroom)
+	err := cfg.BatchProcessFunc(processCtx, items)
+	cancel()
+	if err == nil {
+		for _, msg := range validMsgs {
+			if ackErr := msg.Ack(); ackErr != nil {
+				logger.Warn("natsx: ack failed", logger.Err(ackErr))
+			}
+		}
+		return
+	}
+	// On batch failure, fall back to per-message processing so poison pills isolate to DLQ.
+	for _, msg := range validMsgs {
+		if ctx.Err() != nil {
+			return
+		}
+		processMsg(ctx, msg, cfg, js)
 	}
 }
 
@@ -201,7 +265,28 @@ func processMsg(ctx context.Context, msg *nats.Msg, cfg ConsumerConfig, js nats.
 		zap.Int("max_deliver", cfg.MaxDeliver),
 		logger.Err(err),
 	)
-	_ = msg.Nak()
+	delay := nakBackoff(meta.NumDelivered, cfg.AckWait)
+	if delay > 0 {
+		_ = msg.NakWithDelay(delay)
+	} else {
+		_ = msg.Nak()
+	}
+}
+
+func nakBackoff(delivered uint64, ackWait time.Duration) time.Duration {
+	if delivered == 0 {
+		delivered = 1
+	}
+	shift := delivered - 1
+	if shift > 5 {
+		shift = 5
+	}
+	delay := time.Duration(100<<shift) * time.Millisecond // 100ms, 200ms, 400ms, 800ms, 1.6s, 3.2s
+	maxDelay := min(5*time.Second, ackWait/2)
+	if maxDelay > 0 && delay > maxDelay {
+		delay = maxDelay
+	}
+	return delay
 }
 
 func forwardToDLQ(js nats.JetStreamContext, msg *nats.Msg, cfg ConsumerConfig) error {
@@ -216,8 +301,24 @@ func forwardToDLQ(js nats.JetStreamContext, msg *nats.Msg, cfg ConsumerConfig) e
 }
 
 func ensureStream(ctx context.Context, js nats.JetStreamContext, cfg ConsumerConfig) error {
-	_, err := js.StreamInfo(cfg.StreamName)
+	info, err := js.StreamInfo(cfg.StreamName)
 	if err == nil {
+		if cfg.Subject != "" && info != nil {
+			hasSubject := false
+			for _, s := range info.Config.Subjects {
+				if s == cfg.Subject {
+					hasSubject = true
+					break
+				}
+			}
+			if !hasSubject {
+				updated := info.Config
+				updated.Subjects = append(append([]string(nil), updated.Subjects...), cfg.Subject)
+				if _, upErr := js.UpdateStream(&updated); upErr != nil {
+					return fmt.Errorf("natsx: update stream %s subjects: %w", cfg.StreamName, upErr)
+				}
+			}
+		}
 		return nil
 	}
 	_, err = js.AddStream(&nats.StreamConfig{

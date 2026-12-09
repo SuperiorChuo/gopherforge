@@ -12,7 +12,7 @@ export default function ListFilterForm<Values = Record<string, unknown>>({
   ...formProps
 }: ListFilterFormProps<Values>) {
   return (
-    <Card className="list-filter-card" bordered={false}>
+    <Card className="list-filter-card" variant="borderless">
       <Form<Values>
         {...formProps}
         layout="inline"

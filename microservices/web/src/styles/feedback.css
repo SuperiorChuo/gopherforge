@@ -33,38 +33,57 @@
   width: 64px;
   height: 64px;
   border-radius: 18px;
-  font-size: 28px;
-  color: rgba(148, 163, 184, 0.55);
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(8px) saturate(1.3);
-  -webkit-backdrop-filter: blur(8px) saturate(1.3);
+  font-size: 26px;
+  color: rgba(186, 230, 253, 0.72);
+  background: linear-gradient(155deg, rgba(22, 26, 42, 0.94), rgba(10, 12, 22, 0.96));
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-/* 托盘底下一汪呼吸的光 */
+/* 极细同心光学呼吸环（Dinggao Minimal Breathing Empty State） */
+.glass-empty-icon::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 23px;
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  pointer-events: none;
+  animation: glass-empty-ring 4.6s ease-in-out infinite;
+}
+
+/* 托盘底下一汪克制冷天蓝微光 */
 .glass-empty-icon::after {
   content: '';
   position: absolute;
   left: 50%;
   bottom: -14px;
-  width: 54px;
-  height: 10px;
+  width: 58px;
+  height: 11px;
   transform: translateX(-50%);
   border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(99, 102, 241, 0.25), transparent 70%);
-  filter: blur(4px);
-  animation: glass-empty-breathe 3.2s ease-in-out infinite;
+  background: radial-gradient(ellipse, rgba(56, 189, 248, 0.22) 0%, rgba(56, 189, 248, 0.06) 48%, transparent 74%);
+  animation: glass-empty-breathe 4.6s ease-in-out infinite;
+}
+
+@keyframes glass-empty-ring {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.2;
+    transform: scale(1.06);
+  }
 }
 
 @keyframes glass-empty-breathe {
   0%, 100% {
-    opacity: 0.9;
+    opacity: 0.85;
     transform: translateX(-50%) scaleX(1);
   }
   50% {
-    opacity: 0.4;
-    transform: translateX(-50%) scaleX(0.75);
+    opacity: 0.35;
+    transform: translateX(-50%) scaleX(0.78);
   }
 }
 
@@ -72,30 +91,37 @@
   margin-top: 18px;
   font-size: 13px;
   line-height: 1.5;
-  letter-spacing: 0;
-  color: rgba(148, 163, 184, 0.6);
+  letter-spacing: 0.15px;
+  color: rgba(148, 163, 184, 0.7);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .glass-empty-icon::before,
   .glass-empty-icon::after {
     animation: none;
-    opacity: 0.55;
+    opacity: 0.5;
   }
 }
 
 [data-theme='light'] .glass-empty-icon {
-  color: #94a3b8;
-  background: rgba(255, 255, 255, 0.6);
-  border-color: rgba(15, 23, 42, 0.08);
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
+  color: #2563eb;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 255, 0.9));
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    0 6px 18px rgba(37, 99, 235, 0.06);
+}
+
+[data-theme='light'] .glass-empty-icon::before {
+  border-color: rgba(37, 99, 235, 0.14);
 }
 
 [data-theme='light'] .glass-empty-icon::after {
-  background: radial-gradient(ellipse, rgba(37, 99, 235, 0.2), transparent 70%);
+  background: radial-gradient(ellipse, rgba(37, 99, 235, 0.18) 0%, rgba(14, 165, 233, 0.06) 48%, transparent 74%);
 }
 
 [data-theme='light'] .glass-empty-text {
-  color: #94a3b8;
+  color: #475569;
 }
 
 /* ============================================================
@@ -106,18 +132,18 @@
 .ant-message-notice-content {
   padding: 9px 18px !important;
   border-radius: 999px !important;
-  font-size: 13.5px !important;
+  font-size: 13px !important;
   font-weight: 500 !important;
   line-height: 1.5 !important;
-  background: rgba(18, 20, 36, 0.88) !important;
-  backdrop-filter: blur(20px) saturate(1.8) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(1.8) !important;
-  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  background: rgba(10, 12, 22, 0.94) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.4) !important;
+  backdrop-filter: blur(16px) saturate(1.4) !important;
+  border: 1px solid rgba(56, 189, 248, 0.22) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    0 16px 36px rgba(0, 0, 0, 0.45) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 14px 32px rgba(0, 0, 0, 0.44) !important;
   color: rgba(241, 245, 249, 0.96) !important;
-  animation: liquid-toast-rise 0.32s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation: liquid-toast-rise 0.3s cubic-bezier(0.22, 1.25, 0.36, 1) both;
 }
 
 [data-theme='light'] .ant-message-notice-content {
@@ -165,19 +191,25 @@
   filter: drop-shadow(0 0 6px rgba(129, 140, 248, 0.65));
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ant-message-notice-content {
+    animation: none !important;
+  }
+}
+
 /* AntD 全局通知抽屉 (Notification) */
-.ant-notification-notice {
+.ant-notification .ant-notification-notice {
   border-radius: 16px !important;
   background: rgba(18, 20, 36, 0.9) !important;
-  backdrop-filter: blur(24px) saturate(1.8) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(1.8) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.5) !important;
+  backdrop-filter: blur(16px) saturate(1.5) !important;
   border: 1px solid rgba(148, 163, 184, 0.18) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 20px 48px rgba(0, 0, 0, 0.5) !important;
 }
 
-[data-theme='light'] .ant-notification-notice {
+[data-theme='light'] .ant-notification .ant-notification-notice {
   background: rgba(255, 255, 255, 0.94) !important;
   border: 1px solid rgba(15, 23, 42, 0.08) !important;
   box-shadow:

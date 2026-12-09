@@ -128,11 +128,11 @@ export default function ErrCodesPage() {
   }
 
   const columns: ColumnsType<ErrorCodeItem> = [
-    { title: 'ID', dataIndex: 'id', width: 60, responsive: ['lg'] },
+    { title: 'ID', dataIndex: 'id', width: 56, responsive: ['lg'] },
     {
       title: t('错误码'),
       dataIndex: 'code',
-      width: 260,
+      width: 190,
       ellipsis: { showTitle: false },
       render: (v: string) => (
         <Tooltip title={v} placement="topLeft">
@@ -143,7 +143,7 @@ export default function ErrCodesPage() {
     {
       title: t('对外文案'),
       dataIndex: 'message',
-      width: 320,
+      width: 210,
       ellipsis: { showTitle: false },
       render: (v: string) => (
         <Tooltip title={v} placement="topLeft">
@@ -154,14 +154,14 @@ export default function ErrCodesPage() {
     {
       title: t('来源'),
       dataIndex: 'scope',
-      width: 110,
+      width: 92,
       responsive: ['sm'],
       render: (v: string) => <Tag className="cell-mono errcode-scope-tag">{v || 'global'}</Tag>,
     },
     {
       title: t('内部备注'),
       dataIndex: 'memo',
-      width: 300,
+      width: 144,
       ellipsis: { showTitle: false },
       responsive: ['md'],
       render: (v: string) => v ? (
@@ -173,13 +173,13 @@ export default function ErrCodesPage() {
     {
       title: t('状态'),
       dataIndex: 'status',
-      width: 80,
+      width: 72,
       render: (v: number) => <EnableStatusPill value={v} />,
     },
-    { title: t('更新时间'), dataIndex: 'updated_at', width: 170, className: 'cell-time', render: formatDateTime, responsive: ['lg'] },
+    { title: t('更新时间'), dataIndex: 'updated_at', width: 160, className: 'cell-time', render: formatDateTime, responsive: ['lg'] },
     {
       title: t('操作'),
-      width: compactActions ? 48 : 132,
+      width: compactActions ? 48 : 112,
       fixed: 'right',
       align: 'center',
       render: (_, record) => (
@@ -230,7 +230,7 @@ export default function ErrCodesPage() {
               className="errcode-alert"
               type="info"
               showIcon
-              message={t('错误文案在线修改，保存后各服务约 30 秒内热生效，无需重启')}
+              title={t('错误文案在线修改，保存后各服务约 30 秒内热生效，无需重启')}
               description={t('错误码标识（code）与后端代码对齐，创建后不可修改；停用或删除某错误码后，对应接口回落到代码里的默认文案。')}
             />
             <ListFilterForm form={searchForm} onFinish={handleSearch}>

@@ -24,6 +24,7 @@ import {
 import { formatBytes, formatDateTime } from '@/utils/format'
 import MonitorGaugeCard from '@/components/monitor/MonitorGaugeCard'
 import MetricTrendCard from '@/components/monitor/MetricTrendCard'
+import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import '../monitor-page.css'
 import './styles.css'
@@ -137,6 +138,7 @@ export default function ServerMonitorPage() {
         : t('每 10 秒自动刷新 · 更新于 {{n}}', { n: updatedTime(lastSuccessAt) })
       : t('正在获取监控数据')
   const statusTone = requestFailed ? 'is-error' : data ? hasPartialData ? 'is-warning' : 'is-live' : 'is-loading'
+  const islandTone: DynamicIslandTone = requestFailed ? 'error' : data ? hasPartialData ? 'warning' : 'live' : 'loading'
   const statusAnnouncement = requestFailed
     ? t('服务器监控数据中断')
     : hasPartialData
@@ -151,10 +153,18 @@ export default function ServerMonitorPage() {
         {statusAnnouncement}
       </span>
       <div className="monitor-page-header">
-        <span className={`monitor-page-status ${statusTone}`}>
-          <span className="monitor-page-status-dot" />
-          {statusText}
-        </span>
+        <div className="monitor-header-leading">
+          <DynamicIslandPill
+            tone={islandTone}
+            active={refreshing}
+            onClick={fetchData}
+            ariaLabel={t('刷新主机指标')}
+            title={t('刷新主机指标')}
+          />
+          <span className={`monitor-page-status ${statusTone}`}>
+            {statusText}
+          </span>
+        </div>
         <Button icon={<ReloadOutlined />} onClick={fetchData} loading={refreshing}>
           {t('刷新主机指标')}
         </Button>
@@ -165,13 +175,13 @@ export default function ServerMonitorPage() {
       <AlertOverviewCard />
 
       {loading && data === null ? (
-        <Card className="monitor-state-card glass-rise" bordered={false}>
+        <Card className="monitor-state-card glass-rise" variant="borderless">
           <Spin size="large" />
           <div className="monitor-state-title">{t('正在连接服务器监控')}</div>
           <div className="monitor-state-copy">{t('首次监控数据返回后将展示资源用量和运行环境。')}</div>
         </Card>
       ) : requestFailed && data === null ? (
-        <Card className="monitor-state-card glass-rise" bordered={false} role="alert">
+        <Card className="monitor-state-card glass-rise" variant="borderless" role="alert">
           <WarningOutlined className="monitor-state-icon" />
           <div className="monitor-state-title">{t('主机数据中断')}</div>
           <div className="monitor-state-copy">{t('暂未获取到服务器监控数据，请检查监控服务后重新连接。')}</div>

@@ -67,7 +67,7 @@ export function SeatDetailDrawer({
       {seat && (
         <>
           {editing && (
-            <Space direction="vertical" style={{ width: '100%', marginBottom: 20 }}>
+            <Space orientation="vertical" style={{ width: '100%', marginBottom: 20 }}>
               <div>
                 <div className="cell-muted" style={{ marginBottom: 4 }}>
                   {t('工位号')}

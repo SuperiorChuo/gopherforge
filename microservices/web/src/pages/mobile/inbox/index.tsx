@@ -11,6 +11,9 @@ import {
   type NotifyMessage,
 } from '@/api/notify'
 import { message } from '@/utils/feedback'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { GlassButton } from '@/components/liquid-glass'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 const TYPE_LABEL: Record<string, string> = {
   notice: '通知',
@@ -109,45 +112,61 @@ export default function MobileInboxPage() {
     <main className="m-page">
       <div className="m-page-head">
         <div className="m-page-titles">
-          <h2>{t('站内信')}</h2>
-          <p>{t('未读 {{n}} 条', { n: unread })}</p>
+          <p className="m-page-summary">
+            {t('站内信')} · {t('未读 {{n}} 条', { n: unread })}
+          </p>
         </div>
-        <button type="button" className="m-icon-btn" aria-label={t('刷新')} onClick={() => void load()}>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          aria-label={t('刷新')}
+          className={`!h-10 !w-10 !px-0 ${MOBILE_GLASS_SECONDARY}`}
+          onClick={() => void load()}
+        >
           <ReloadOutlined />
-        </button>
+        </GlassButton>
       </div>
 
-      <div className="m-chip-row">
-        <button
-          type="button"
-          className={`m-filter${unreadOnly ? '' : ' is-on'}`}
-          onClick={() => setUnreadOnly(false)}
+      <div className="m-chip-row items-center">
+        <GlassSegmented
+          aria-label={t('站内信')}
+          size="md"
+          value={unreadOnly ? 'unread' : 'all'}
+          onChange={(v) => setUnreadOnly(v === 'unread')}
+          options={[
+            { value: 'all', label: t('全部') },
+            { value: 'unread', label: t('仅未读') },
+          ]}
+        />
+        <GlassButton
+          size="md"
+          material="tinted"
+          className={MOBILE_GLASS_SECONDARY}
+          disabled={acting || unread === 0}
+          icon={<CheckOutlined />}
+          iconPosition="start"
+          onClick={() => void handleMarkAll()}
         >
-          {t('全部')}
-        </button>
-        <button
-          type="button"
-          className={`m-filter${unreadOnly ? ' is-on' : ''}`}
-          onClick={() => setUnreadOnly(true)}
-        >
-          {t('仅未读')}
-        </button>
-        <button type="button" className="m-link-btn" disabled={acting || unread === 0} onClick={() => void handleMarkAll()}>
-          <CheckOutlined /> {t('全部已读')}
-        </button>
+          {t('全部已读')}
+        </GlassButton>
       </div>
 
       {loading ? (
         <div className="m-list">
-          <div className="m-row"><span className="m-skel" /></div>
-          <div className="m-row"><span className="m-skel" /></div>
+          <div className="m-row is-static"><span className="m-skel" /></div>
+          <div className="m-row is-static"><span className="m-skel" /></div>
         </div>
       ) : error ? (
         <div className="m-empty">
           <p>{t('暂时不可用')}</p>
-          <button type="button" className="m-link-btn" onClick={() => void load()}>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className={`mt-2 ${MOBILE_GLASS_SECONDARY}`}
+            onClick={() => void load()}
+          >
             {t('重试')}
-          </button>
+          </GlassButton>
         </div>
       ) : list.length === 0 ? (
         <div className="m-empty">{t('暂无站内信')}</div>
@@ -177,13 +196,23 @@ export default function MobileInboxPage() {
             <p className="m-sheet-body">{open.content || t('暂无内容')}</p>
             <div className="m-actions">
               {open.link ? (
-                <button type="button" className="m-primary-btn" onClick={() => openLink(open.link!)}>
+                <GlassButton
+                  size="md"
+                  material="tinted"
+                  className="bg-blue-600 text-white dark:bg-indigo-600"
+                  onClick={() => openLink(open.link!)}
+                >
                   {t('打开')}
-                </button>
+                </GlassButton>
               ) : null}
-              <button type="button" className="m-text-btn" onClick={() => setOpen(null)}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className={MOBILE_GLASS_SECONDARY}
+                onClick={() => setOpen(null)}
+              >
                 {t('关闭')}
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>

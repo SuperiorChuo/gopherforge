@@ -31,15 +31,15 @@ export default function FormSchemaEditor({
   }
 
   return (
-    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={12} style={{ width: '100%' }}>
       <Alert
         type="info"
         showIcon
-        message={t('配置发起表单后，本流程可在「发起申请」页零代码发起；发布时字段声明自动同步给条件分支求值。金额字段按分存储、元录入。')}
+        title={t('配置发起表单后，本流程可在「发起申请」页零代码发起；发布时字段声明自动同步给条件分支求值。金额字段按分存储、元录入。')}
       />
       {fields.map((f, i) => (
         <Card key={i} size="small">
-          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={8} style={{ width: '100%' }}>
             <Space.Compact block>
               <Input
                 style={{ width: '38%' }}

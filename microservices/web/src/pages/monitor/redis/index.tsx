@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Descriptions, Button, Row, Col, Progress, Space, Spin, Tag } from 'antd'
+import { Card, Descriptions, Button, Row, Col, Space, Spin, Tag } from 'antd'
 import {
   ReloadOutlined,
   ThunderboltOutlined,
@@ -13,6 +13,7 @@ import { getRedisInfo } from '@/api/monitor'
 import { formatDuration } from '@/utils/format'
 import CountUpValue from '@/components/common/CountUpValue'
 import MetricTrendCard from '@/components/monitor/MetricTrendCard'
+import { DynamicIslandPill, PrecisionDampedDial, type DialTone, type DynamicIslandTone } from '@/components/dinggao'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import '../monitor-page.css'
 
@@ -92,13 +93,14 @@ export default function RedisMonitorPage() {
   const operationsPerSecond = metricNumber(stats?.ops)
   const keyCount = metricNumber(keyspace?.dbsize)
   const uptimeSeconds = metricNumber(server?.uptime_seconds)
-  const hitRateColor = hitRate === null
-    ? undefined
-    : hitRate >= 90
-      ? 'var(--c-success)'
-      : hitRate >= 70
-        ? 'var(--c-warning)'
-        : 'var(--c-error)'
+  const hitRateTone: DialTone =
+    hitRate === null
+      ? 'blue'
+      : hitRate >= 90
+        ? 'success'
+        : hitRate >= 70
+          ? 'warning'
+          : 'danger'
 
   const cards: MiniStat[] = [
     {
@@ -144,29 +146,39 @@ export default function RedisMonitorPage() {
       : t('正在获取监控数据')
   const statusAnnouncement = requestFailed ? t('Redis 监控数据中断') : data ? t('Redis 监控连接正常') : t('正在连接 Redis')
 
+  const islandTone: DynamicIslandTone = requestFailed ? 'error' : data ? 'live' : 'loading'
+
   return (
     <div className="monitor-status-page redis-monitor-page">
       <span className="monitor-status-announcement" aria-live="polite" aria-atomic="true">
         {statusAnnouncement}
       </span>
       <div className="monitor-page-header">
-        <span className={`monitor-page-status ${requestFailed ? 'is-error' : data ? 'is-live' : 'is-loading'}`}>
-          <span className="monitor-page-status-dot" />
-          {statusText}
-        </span>
+        <div className="monitor-header-leading">
+          <DynamicIslandPill
+            tone={islandTone}
+            active={refreshing}
+            onClick={fetchData}
+            ariaLabel={t('刷新')}
+            title={t('刷新')}
+          />
+          <span className={`monitor-page-status ${requestFailed ? 'is-error' : data ? 'is-live' : 'is-loading'}`}>
+            {statusText}
+          </span>
+        </div>
         <Button icon={<ReloadOutlined />} onClick={fetchData} loading={refreshing}>
           {t('刷新')}
         </Button>
       </div>
 
       {loading && data === null ? (
-        <Card className="monitor-state-card glass-rise" bordered={false}>
+        <Card className="monitor-state-card glass-rise" variant="borderless">
           <Spin size="large" />
           <div className="monitor-state-title">{t('正在连接 Redis')}</div>
           <div className="monitor-state-copy">{t('首次监控数据返回后将展示内存、连接和缓存指标。')}</div>
         </Card>
       ) : requestFailed && data === null ? (
-        <Card className="monitor-state-card glass-rise" bordered={false} role="alert">
+        <Card className="monitor-state-card glass-rise" variant="borderless" role="alert">
           <WarningOutlined className="monitor-state-icon" />
           <div className="monitor-state-title">{t('数据中断')}</div>
           <div className="monitor-state-copy">{t('暂未获取到 Redis 监控数据，请检查服务状态后重新连接。')}</div>
@@ -209,15 +221,14 @@ export default function RedisMonitorPage() {
               {hitRate === null ? (
                 <div className="monitor-unknown-gauge is-large">--</div>
               ) : (
-              <div className="monitor-gauge-halo" style={{ '--halo': hitRateColor } as React.CSSProperties}>
-                <Progress
-                  type="circle"
-                  percent={Math.round(hitRate * 100) / 100}
-                  strokeColor={hitRateColor}
-                  size={160}
-                  format={(p) => (
-                    <span className="monitor-gauge-value" style={{ fontSize: 24 }}>{p}%</span>
-                  )}
+              <div className="monitor-gauge-halo">
+                <PrecisionDampedDial
+                  percent={hitRate}
+                  size={166}
+                  tone={hitRateTone}
+                  sublabel="HIT RATE"
+                  valueFormatter={(v) => `${Math.round(v * 100) / 100}%`}
+                  ariaLabel={t('缓存命中率')}
                 />
               </div>
               )}

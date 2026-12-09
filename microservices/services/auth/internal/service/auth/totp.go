@@ -261,7 +261,7 @@ func generateTOTPRecoveryCodes(count int) ([]string, []string, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(normalizeTOTPRecoveryCode(code)), bcrypt.DefaultCost)
+		hash, err := bcrypt.GenerateFromPassword([]byte(normalizeTOTPRecoveryCode(code)), bcryptCost)
 		if err != nil {
 			return nil, nil, err
 		}

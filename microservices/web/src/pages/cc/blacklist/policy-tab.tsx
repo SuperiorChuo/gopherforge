@@ -94,7 +94,11 @@ export default function OutboundPolicyTab() {
   }
 
   return (
-    <Card bordered={false} loading={loading}>
+    <Card
+      variant="borderless"
+      loading={loading}
+      style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}
+    >
       <div className="cell-dim" style={{ fontSize: 13, marginBottom: 16 }}>
         {t('空着或填 0 表示该条规则关闭。时区固定 Asia/Shanghai。白名单号码不受这些规则限制。')}
       </div>

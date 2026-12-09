@@ -32,3 +32,15 @@ export const getActiveNotices = (type?: number) =>
     params: type !== undefined ? { type } : undefined,
     silent: true,
   })
+
+export interface SystemDashboardSummary {
+  menu_count?: number
+  online_count?: number
+  notices: Notice[]
+}
+
+// 仪表盘 system-service 聚合接口：单次并行返回菜单总数、在线人数与有效公告（替代 3 路请求）
+export const getSystemDashboardSummary = () =>
+  request.get<unknown, SystemDashboardSummary>('/api/v1/notices/dashboard-summary', {
+    silent: true,
+  })

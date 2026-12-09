@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Form, Grid, Input, Select, Tabs, InputNumber,
+  Table, Button, Space, Tag, Form, Grid, Input, Select, InputNumber,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -14,6 +14,7 @@ import * as DictAPI from '@/api/system/dict'
 import EntityFormModal from '@/components/common/EntityFormModal'
 import ListFilterForm from '@/components/common/ListFilterForm'
 import ListPageShell from '@/components/common/ListPageShell'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -518,8 +519,8 @@ function DictItemCRUD() {
 export default function DictPage() {
   const { t } = useTranslation()
   return (
-    <Tabs
-      className="page-tabs"
+    <TabbedPageShell
+      className="dict-page"
       defaultActiveKey="type"
       items={[
         { key: 'type', label: t('字典类型'), icon: <DatabaseOutlined />, children: <DictTypeCRUD /> },

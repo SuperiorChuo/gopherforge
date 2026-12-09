@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Dropdown, Segmented, Space, Statistic, Table, Tag, Tooltip } from 'antd'
+import { Button, Dropdown, Space, Statistic, Table, Tag, Tooltip } from 'antd'
 import { ForkOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -10,6 +10,7 @@ import {
   type HermesDeviceAction,
 } from '@/api/ai/hermes'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import StatusPill from '@/components/common/StatusPill'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
@@ -92,12 +93,14 @@ export default function HermesTasksPage() {
       title: t('派发时间'),
       dataIndex: 'pending_action_at',
       width: 170,
+      className: 'cell-time',
       render: (value?: string) => (value ? formatDateTime(value) : '—'),
     },
     {
       title: t('最后同步'),
       dataIndex: 'last_seen_at',
       width: 170,
+      className: 'cell-time',
       render: (value?: string) => (value ? formatDateTime(value) : t('从未')),
     },
     {
@@ -140,8 +143,10 @@ export default function HermesTasksPage() {
         glow="rgba(14, 165, 233, 0.28)"
         description={t('{{a}} 个待执行动作 · {{b}} 个异常节点', { a: pending.length, b: abnormal })}
         extra={
-          <Space>
-            <Segmented<ViewMode>
+          <Space wrap>
+            <GlassSegmented<ViewMode>
+              size="sm"
+              aria-label={t('设备动作队列')}
               value={view}
               onChange={setView}
               options={[{ label: t('待执行'), value: 'pending' }, { label: t('全部节点'), value: 'all' }]}
@@ -157,7 +162,11 @@ export default function HermesTasksPage() {
         <Space size={28} wrap style={{ marginBottom: 18 }}>
           <Statistic title={t('待执行')} value={pending.length} />
           <Statistic title={t('可派发节点')} value={devices.length} />
-          <Statistic title={t('异常节点')} value={abnormal} valueStyle={abnormal ? { color: 'var(--ant-color-error)' } : undefined} />
+          <Statistic
+            title={t('异常节点')}
+            value={abnormal}
+            styles={{ content: abnormal ? { color: 'var(--c-error)' } : undefined }}
+          />
         </Space>
         <Table
           rowKey="device_id"
@@ -166,7 +175,7 @@ export default function HermesTasksPage() {
           columns={columns}
           dataSource={dataSource}
           pagination={{ pageSize: 20, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: [10, 20, 50, 100], showTotal: (total) => t('共 {{n}} 条', { n: total }) }}
-          scroll={{ x: 920 }}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text={view === 'pending' ? '当前没有待执行动作' : '暂无节点'} compact /> }}
         />
     </ListPageShell>

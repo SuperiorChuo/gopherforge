@@ -2,12 +2,12 @@ import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Grid, Space, Tag, Form, Input, Select,
-  InputNumber, Row, Col, TreeSelect, Segmented,
+  InputNumber, Row, Col, TreeSelect, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   PlusOutlined, SearchOutlined, ReloadOutlined, ApartmentOutlined,
-  EditOutlined, DeleteOutlined,
+  EditOutlined, DeleteOutlined, ArrowsAltOutlined, ShrinkOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import type { Department } from '@/types'
@@ -18,6 +18,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { formatDateTime } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
 import { EnableStatusPill } from '@/components/common/StatusPill'
@@ -91,7 +92,7 @@ export default function DepartmentPage() {
   const fetchTree = useCallback(async () => {
     const res = await DeptAPI.getDepartmentTree()
     const next = res ?? []
-    setExpandedKeys(collectExpandableKeys(next))
+    setExpandedKeys(countTree(next) > 30 ? [] : collectExpandableKeys(next))
     return next
   }, [])
   const onTreeError = useCallback(() => message.error(t('获取部门树失败')), [t])
@@ -277,7 +278,9 @@ export default function DepartmentPage() {
             </Space>
           </Form.Item>
             <Form.Item style={{ marginInlineEnd: 0, marginLeft: 'auto' }}>
-              <Segmented
+              <GlassSegmented
+                size="sm"
+                aria-label={t('部门架构')}
                 value={view}
                 onChange={(v) => setView(v as 'tree' | 'list')}
                 options={[
@@ -294,6 +297,16 @@ export default function DepartmentPage() {
             total={isTree ? countTree(tree) : total}
             extra={(
               <Space wrap>
+                {isTree && (
+                  <>
+                    <Tooltip title={t('全部展开')}>
+                      <Button aria-label={t('全部展开')} icon={<ArrowsAltOutlined />} onClick={() => setExpandedKeys(collectExpandableKeys(tree))} />
+                    </Tooltip>
+                    <Tooltip title={t('全部收起')}>
+                      <Button aria-label={t('全部收起')} icon={<ShrinkOutlined />} onClick={() => setExpandedKeys([])} />
+                    </Tooltip>
+                  </>
+                )}
                 <Button icon={<ReloadOutlined />} onClick={refresh}>{t('刷新')}</Button>
                 {hasPerm('system:department:create') && (
                   <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增部门')}</Button>
@@ -340,19 +353,19 @@ export default function DepartmentPage() {
         formProps={{ style: { marginTop: 16 } }}
       >
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="name" label={t('名称')} rules={[{ required: true, message: t('请输入名称') }]}>
                 <Input />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="code" label={t('编码')} rules={[{ required: true, message: t('请输入编码') }]}>
                 <Input />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="parent_id" label={t('上级部门')}>
                 <TreeSelect
                   treeData={treeSelectData}
@@ -364,14 +377,14 @@ export default function DepartmentPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="sort" label={t('排序')} initialValue={0}>
                 <InputNumber style={{ width: '100%' }} min={0} />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item
                 name="leader_user_id"
                 label={t('部门主管')}
@@ -386,26 +399,26 @@ export default function DepartmentPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="leader" label={t('负责人（备注名）')}>
                 <Input />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="phone" label={t('电话')}>
                 <Input />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="email" label={t('邮箱')} rules={[{ type: 'email', message: t('邮箱格式不正确') }]}>
                 <Input />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="status" label={t('状态')} initialValue={1}>
                 <Select>
                   <Select.Option value={1}>{t('启用')}</Select.Option>

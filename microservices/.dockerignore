@@ -2,5 +2,12 @@
 **/dist
 **/.cache
 **/coverage.out
+**/*_test.go
+**/.DS_Store
+web/android
+web/ios
+web/.agent-components
+web/e2e
 web/playwright-report
 web/test-results
+tools/dbdoc/dbdoc

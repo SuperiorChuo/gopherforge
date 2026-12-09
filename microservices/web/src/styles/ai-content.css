@@ -1,0 +1,310 @@
+/* AI Markdown、知识库检索结果与 Agent 引用卡片样式（从 im-desk.css 拆出，供 AI/可见度/登录日志复用）。 */
+
+/* 轻量 Markdown 渲染 */
+.ai-md {
+  word-break: break-word;
+}
+
+.ai-md > :first-child {
+  margin-top: 0;
+}
+
+.ai-md > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-md-p {
+  margin: 0 0 8px;
+}
+
+.ai-md-heading {
+  margin: 14px 0 8px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgba(238, 242, 255, 0.96);
+}
+
+h1.ai-md-heading { font-size: 17px; }
+h2.ai-md-heading { font-size: 15.5px; }
+h3.ai-md-heading,
+h4.ai-md-heading,
+h5.ai-md-heading,
+h6.ai-md-heading { font-size: 14px; }
+
+.ai-md-list {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.ai-md-list li {
+  margin: 2px 0;
+}
+
+.ai-md-code {
+  padding: 1.5px 7px;
+  border-radius: 6px;
+  font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+}
+
+.ai-md-pre {
+  position: relative;
+  margin: 10px 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-card, 12px);
+  overflow-x: auto;
+  font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  background: rgba(10, 12, 24, 0.78);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.18));
+}
+
+[data-theme='light'] .ai-md-pre {
+  background: rgba(241, 245, 249, 0.88);
+  border-color: var(--border-hairline, rgba(15, 23, 42, 0.09));
+}
+
+.ai-md-pre code {
+  white-space: pre;
+  color: rgba(226, 232, 240, 0.92);
+}
+
+.ai-md-lang {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(148, 163, 184, 0.85);
+  text-transform: lowercase;
+}
+
+[data-theme='light'] .ai-md-lang {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #475569;
+}
+
+.ai-md-quote {
+  margin: 10px 0;
+  padding: 8px 14px;
+  border-left: 3px solid rgba(56, 189, 248, 0.68);
+  color: rgba(203, 213, 225, 0.88);
+  background: rgba(56, 189, 248, 0.06);
+  border-radius: 0 10px 10px 0;
+}
+
+.ai-md-hr {
+  margin: 12px 0;
+  border: none;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+/* AI 输出表格：横向可滚不撑破容器，细描边分隔线，暗/亮双主题 */
+.ai-md-table-wrap {
+  margin: 10px 0;
+  overflow-x: auto;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.ai-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ai-md-table th,
+.ai-md-table td {
+  padding: 7px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  border-right: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+.ai-md-table th:last-child,
+.ai-md-table td:last-child {
+  border-right: none;
+}
+
+.ai-md-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ai-md-table thead th {
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(226, 232, 240, 0.92);
+  font-weight: 600;
+}
+
+.ai-md-table tbody tr:hover td {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+[data-theme='light'] .ai-md-table thead th {
+  background: rgba(15, 23, 42, 0.04);
+  color: #1e293b;
+}
+
+[data-theme='light'] .ai-md-table th,
+[data-theme='light'] .ai-md-table td {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+  border-right-color: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme='light'] .ai-md-table tbody tr:hover td {
+  background: rgba(37, 99, 235, 0.05);
+}
+
+/* 知识库检索结果 */
+.ai-kb-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.ai-kb-result {
+  padding: 12px 14px;
+}
+
+.ai-kb-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.ai-kb-result-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.92);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-kb-result-score {
+  flex-shrink: 0;
+}
+
+.ai-kb-result-meta {
+  margin-bottom: 6px;
+}
+
+.ai-kb-highlight {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(250, 204, 21, 0.28);
+  color: #fef08a;
+  font-weight: 600;
+}
+
+[data-theme='light'] .ai-kb-highlight {
+  background: rgba(250, 204, 21, 0.45);
+  color: #854d0e;
+}
+
+.agent-citations-panel {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.35);
+}
+
+[data-theme='light'] .agent-citations-panel {
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(248, 250, 252, 0.9);
+}
+
+.agent-citations-head {
+  margin-bottom: 10px;
+}
+
+.agent-citations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-citation-card {
+  padding: 8px 10px;
+  border-radius: var(--radius-control, 8px);
+  background: rgba(30, 41, 59, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+[data-theme='light'] .agent-citation-card {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+.agent-citation-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-citation-snippet {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: rgba(203, 213, 225, 0.88);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[data-theme='light'] .agent-citation-snippet {
+  color: #334155;
+}
+
+.ai-kb-result-content {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: rgba(203, 213, 225, 0.82);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+[data-theme='light'] .ai-md-heading {
+  color: #0f172a;
+}
+
+[data-theme='light'] .ai-md-code {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.2);
+  color: #1d4ed8;
+}
+
+[data-theme='light'] .ai-md-pre code {
+  color: #1e293b;
+}
+
+[data-theme='light'] .ai-md-quote {
+  border-left-color: rgba(37, 99, 235, 0.45);
+  color: #475569;
+  background: rgba(15, 23, 42, 0.025);
+}
+
+[data-theme='light'] .ai-kb-result-title {
+  color: #1e293b;
+}
+
+[data-theme='light'] .ai-kb-result-content {
+  color: #475569;
+}

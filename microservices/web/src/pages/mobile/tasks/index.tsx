@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { LeftOutlined, ReloadOutlined } from '@ant-design/icons'
+import { ReloadOutlined } from '@ant-design/icons'
 import { Input } from 'antd'
 import dayjs from 'dayjs'
 import {
@@ -13,6 +13,8 @@ import {
   type BpmTaskDetail,
 } from '@/api/bpm'
 import { message } from '@/utils/feedback'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 export default function MobileTasksPage() {
   const { t } = useTranslation()
@@ -81,8 +83,9 @@ export default function MobileTasksPage() {
       const res = await approveTask(detail.task.id, comment.trim() || undefined)
       message.success(res?.instance_status === 'approved' ? t('已同意，流程审批通过') : t('已同意'))
       navigate('/m/tasks', { replace: true })
-    } catch {
+    } catch (err) {
       message.error(t('操作失败'))
+      throw err
     } finally {
       setActing(null)
     }
@@ -113,26 +116,33 @@ export default function MobileTasksPage() {
     return (
       <main className="m-page">
         <div className="m-page-head">
-          <button type="button" className="m-icon-btn" aria-label={t('返回')} onClick={() => navigate('/m/tasks')}>
-            <LeftOutlined />
-          </button>
           <div className="m-page-titles">
-            <h2>{t('审批详情')}</h2>
-            <p>{task?.node_name || t('待办审批')}</p>
+            <p className="m-page-summary">{task?.node_name || t('待办审批')}</p>
           </div>
-          <button type="button" className="m-icon-btn" aria-label={t('刷新')} onClick={() => void loadDetail()}>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            aria-label={t('刷新')}
+            className={`!h-10 !w-10 !px-0 ${MOBILE_GLASS_SECONDARY}`}
+            onClick={() => void loadDetail()}
+          >
             <ReloadOutlined />
-          </button>
+          </GlassButton>
         </div>
 
         {loading && !detail ? (
-          <div className="m-row"><span className="m-skel" /></div>
+          <div className="m-row is-static"><span className="m-skel" /></div>
         ) : detailError || !task ? (
           <div className="m-empty">
             <p>{t('暂时不可用')}</p>
-            <button type="button" className="m-link-btn" onClick={() => void loadDetail()}>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              className={`mt-2 ${MOBILE_GLASS_SECONDARY}`}
+              onClick={() => void loadDetail()}
+            >
               {t('重试')}
-            </button>
+            </GlassButton>
           </div>
         ) : (
           <>
@@ -172,26 +182,30 @@ export default function MobileTasksPage() {
                   onChange={(e) => setComment(e.target.value)}
                   placeholder={t('拒绝须填写意见')}
                 />
-                <div className="m-actions">
+                <div className="m-actions items-center">
                   {canApprove ? (
-                    <button
-                      type="button"
-                      className="m-primary-btn"
+                    <GlassActionButton
+                      size="md"
+                      material="tinted"
+                      className="bg-blue-600 text-white dark:bg-indigo-600"
                       disabled={acting !== null}
-                      onClick={() => void handleApprove()}
+                      pendingLabel={t('审批中')}
+                      successLabel={t('已同意')}
+                      onAction={handleApprove}
                     >
-                      {acting === 'approve' ? t('加载中…') : t('同意')}
-                    </button>
+                      {t('同意')}
+                    </GlassActionButton>
                   ) : null}
                   {canReject ? (
-                    <button
-                      type="button"
-                      className="m-danger-btn"
+                    <GlassButton
+                      size="md"
+                      material="tinted"
+                      className="bg-red-600 text-white dark:bg-rose-600"
                       disabled={acting !== null}
                       onClick={() => void handleReject()}
                     >
                       {acting === 'reject' ? t('加载中…') : t('拒绝')}
-                    </button>
+                    </GlassButton>
                   ) : null}
                 </div>
               </section>
@@ -206,25 +220,35 @@ export default function MobileTasksPage() {
     <main className="m-page">
       <div className="m-page-head">
         <div className="m-page-titles">
-          <h2>{t('待办审批')}</h2>
-          <p>{t('共 {{n}} 条', { n: total })}</p>
+          <p className="m-page-summary">{t('共 {{n}} 条', { n: total })}</p>
         </div>
-        <button type="button" className="m-icon-btn" aria-label={t('刷新')} onClick={() => void loadList()}>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          aria-label={t('刷新')}
+          className={`!h-10 !w-10 !px-0 ${MOBILE_GLASS_SECONDARY}`}
+          onClick={() => void loadList()}
+        >
           <ReloadOutlined />
-        </button>
+        </GlassButton>
       </div>
 
       {loading ? (
         <div className="m-list">
-          <div className="m-row"><span className="m-skel" /></div>
-          <div className="m-row"><span className="m-skel" /></div>
+          <div className="m-row is-static"><span className="m-skel" /></div>
+          <div className="m-row is-static"><span className="m-skel" /></div>
         </div>
       ) : error ? (
         <div className="m-empty">
           <p>{t('暂时不可用')}</p>
-          <button type="button" className="m-link-btn" onClick={() => void loadList()}>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className={`mt-2 ${MOBILE_GLASS_SECONDARY}`}
+            onClick={() => void loadList()}
+          >
             {t('重试')}
-          </button>
+          </GlassButton>
         </div>
       ) : list.length === 0 ? (
         <div className="m-empty">{t('没有待办')}</div>

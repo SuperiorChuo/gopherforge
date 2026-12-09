@@ -131,8 +131,10 @@ func (s *Server) WebSocket(c *gin.Context) {
 	}
 
 	// 扇入订阅：unsub 关闭上游 ch 并监听 done，退出前等待全部扇入和写协程收敛，无泄漏无竞态。
+	conn.SetReadLimit(64 * 1024)
 	var mu sync.Mutex
 	var unsubs []func()
+	subscribedConvs := make(map[string]struct{})
 	var subWG sync.WaitGroup
 
 	addSub := func(ch <-chan []byte, unsub func()) {
@@ -219,9 +221,20 @@ func (s *Server) WebSocket(c *gin.Context) {
 				writeJSON(gin.H{"type": "error", "payload": gin.H{"message": "forbidden"}})
 				continue
 			}
-			ch := s.Hub.Subscribe(p.ConversationPublicID)
 			pid := p.ConversationPublicID
-			addSub(ch, func() { s.Hub.Unsubscribe(pid, ch) })
+			mu.Lock()
+			_, alreadySub := subscribedConvs[pid]
+			if !alreadySub && len(subscribedConvs) >= 64 {
+				mu.Unlock()
+				writeJSON(gin.H{"type": "error", "payload": gin.H{"message": "too many subscriptions"}})
+				continue
+			}
+			subscribedConvs[pid] = struct{}{}
+			mu.Unlock()
+			if !alreadySub {
+				ch := s.Hub.Subscribe(pid)
+				addSub(ch, func() { s.Hub.Unsubscribe(pid, ch) })
+			}
 			writeJSON(gin.H{"type": "subscribed", "payload": gin.H{"conversation_public_id": p.ConversationPublicID}})
 		case "message.send":
 			var p wsSendPayload

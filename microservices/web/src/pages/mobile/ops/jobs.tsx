@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { getTaskRuns, getTaskRunSummary, type OpsTaskRun, type TaskRunSummary } from '@/api/monitor'
+import { GlassButton } from '@/components/liquid-glass'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 export default function MobileJobsPage() {
   const { t } = useTranslation()
@@ -42,30 +44,42 @@ export default function MobileJobsPage() {
     <main className="m-page">
       <div className="m-page-head">
         <div className="m-page-titles">
-          <h2>{t('任务中心')}</h2>
-          <p>
+          <p className="m-page-summary">
             {summary
               ? t('近 24 小时失败 {{n}} / 共 {{m}}', { n: summary.failed, m: summary.total })
               : t('加载中…')}
           </p>
         </div>
-        <button type="button" className="m-icon-btn" aria-label={t('刷新')} onClick={() => void load()}>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          aria-label={t('刷新')}
+          className={`!h-10 !w-10 !px-0 ${MOBILE_GLASS_SECONDARY}`}
+          onClick={() => void load()}
+        >
           <ReloadOutlined />
-        </button>
+        </GlassButton>
       </div>
       {loading ? (
-        <div className="m-row"><span className="m-skel" /></div>
+        <div className="m-row is-static"><span className="m-skel" /></div>
       ) : error ? (
         <div className="m-empty">
           <p>{t('暂时不可用')}</p>
-          <button type="button" className="m-link-btn" onClick={() => void load()}>{t('重试')}</button>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className={`mt-2 ${MOBILE_GLASS_SECONDARY}`}
+            onClick={() => void load()}
+          >
+            {t('重试')}
+          </GlassButton>
         </div>
       ) : list.length === 0 ? (
         <div className="m-empty">{t('近 24 小时无失败')}</div>
       ) : (
         <div className="m-list">
           {list.map((row) => (
-            <article key={row.id} className="m-row">
+            <article key={row.id} className="m-row is-static">
               <div className="m-row-top">
                 <span className="m-pill is-bad">{t('失败')}</span>
                 <time>{row.started_at ? dayjs(row.started_at).format('MM-DD HH:mm') : '--'}</time>

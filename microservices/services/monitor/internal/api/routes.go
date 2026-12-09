@@ -26,7 +26,9 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 
 // SetupRoutesWithGateway shares the publisher and enforcement service with the runtime worker.
 func SetupRoutesWithGateway(router *gin.Engine, deps sharedapi.Dependencies, gatewayService *gateway.Service) {
-	configureRuntimeJWT(deps)
+	if !deps.SkipHealthRoutes {
+		configureRuntimeJWT(deps)
+	}
 	api := router.Group("/api/v1")
 
 	common.RegisterPublicRoutesWithDeps(api, deps)

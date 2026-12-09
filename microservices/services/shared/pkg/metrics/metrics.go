@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	runtimemetrics "runtime/metrics"
 	"sort"
 	"strconv"
 	"strings"
@@ -222,12 +223,18 @@ func Render() string {
 }
 
 func metricCounter(counters *sync.Map, key any) *atomic.Uint64 {
+	if existing, ok := counters.Load(key); ok {
+		return existing.(*atomic.Uint64)
+	}
 	counter := &atomic.Uint64{}
 	actual, _ := counters.LoadOrStore(key, counter)
 	return actual.(*atomic.Uint64)
 }
 
 func metricRouteStats(stats *sync.Map, route routeMetric) *routeStats {
+	if existing, ok := stats.Load(route); ok {
+		return existing.(*routeStats)
+	}
 	candidate := &routeStats{LatencyBuckets: make([]atomic.Uint64, len(latencyBucketSeconds))}
 	actual, _ := stats.LoadOrStore(route, candidate)
 	return actual.(*routeStats)
@@ -310,20 +317,36 @@ func sortedRouteStatusMetrics(counts *sync.Map) []routeStatusMetric {
 }
 
 func writeRuntimePrometheusMetrics(b *strings.Builder) {
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
+	// Use non-STW runtime/metrics instead of runtime.ReadMemStats to avoid
+	// stop-the-world pauses on every 15s Prometheus scrape across 21 replicas.
+	samples := []runtimemetrics.Sample{
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/gc/heap/objects:objects"},
+		{Name: "/gc/cycles/total:gc-cycles"},
+	}
+	runtimemetrics.Read(samples)
+	var allocBytes, heapObjects, gcTotal uint64
+	if samples[0].Value.Kind() == runtimemetrics.KindUint64 {
+		allocBytes = samples[0].Value.Uint64()
+	}
+	if samples[1].Value.Kind() == runtimemetrics.KindUint64 {
+		heapObjects = samples[1].Value.Uint64()
+	}
+	if samples[2].Value.Kind() == runtimemetrics.KindUint64 {
+		gcTotal = samples[2].Value.Uint64()
+	}
 	b.WriteString("# HELP go_admin_kit_go_goroutines Number of current goroutines.\n")
 	b.WriteString("# TYPE go_admin_kit_go_goroutines gauge\n")
 	fmt.Fprintf(b, "go_admin_kit_go_goroutines %d\n", runtime.NumGoroutine())
 	b.WriteString("# HELP go_admin_kit_go_memory_alloc_bytes Bytes of allocated heap objects.\n")
 	b.WriteString("# TYPE go_admin_kit_go_memory_alloc_bytes gauge\n")
-	fmt.Fprintf(b, "go_admin_kit_go_memory_alloc_bytes %d\n", mem.Alloc)
+	fmt.Fprintf(b, "go_admin_kit_go_memory_alloc_bytes %d\n", allocBytes)
 	b.WriteString("# HELP go_admin_kit_go_heap_objects Number of allocated heap objects.\n")
 	b.WriteString("# TYPE go_admin_kit_go_heap_objects gauge\n")
-	fmt.Fprintf(b, "go_admin_kit_go_heap_objects %d\n", mem.HeapObjects)
+	fmt.Fprintf(b, "go_admin_kit_go_heap_objects %d\n", heapObjects)
 	b.WriteString("# HELP go_admin_kit_go_gc_total Completed GC cycles.\n")
 	b.WriteString("# TYPE go_admin_kit_go_gc_total counter\n")
-	fmt.Fprintf(b, "go_admin_kit_go_gc_total %d\n", mem.NumGC)
+	fmt.Fprintf(b, "go_admin_kit_go_gc_total %d\n", gcTotal)
 }
 
 func writeDatabasePoolPrometheusMetrics(b *strings.Builder) {

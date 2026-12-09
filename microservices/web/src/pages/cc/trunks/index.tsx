@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Table, Button, Space, Tag, Input, InputNumber, Form, Badge, Tooltip, Modal, Switch, Radio, Collapse, Select, Empty, Grid } from 'antd'
+  Table, Button, Space, Tag, Input, InputNumber, Form, Badge, Tooltip, Modal, Collapse, Select, Empty, Grid } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined, ApiOutlined, GlobalOutlined,
@@ -17,6 +17,8 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 // 费率分↔元互转（DB 存分/分钟，界面用元/分钟）
@@ -403,7 +405,7 @@ export default function CcTrunksPage() {
           title="SIP 线路"
           total={list.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('接入线路')}</Button>
               <Button icon={<NodeIndexOutlined />} onClick={openPreview}>{t('选路预览')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
@@ -434,13 +436,19 @@ export default function CcTrunksPage() {
       >
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
           <Form.Item name="mode" label={t('对接模式')} rules={[{ required: true }]}>
-            <Radio.Group optionType="button" buttonStyle="solid">
-              {(Object.keys(MODE_META) as TrunkMode[]).map((m) => (
-                <Radio.Button key={m} value={m}>
-                  <Tooltip title={t(MODE_META[m].hint)}>{t(MODE_META[m].label)}</Tooltip>
-                </Radio.Button>
-              ))}
-            </Radio.Group>
+            <GlassSegmented<TrunkMode>
+              size="sm"
+              block
+              aria-label={t('对接模式')}
+              options={(Object.keys(MODE_META) as TrunkMode[]).map((m) => ({
+                value: m,
+                label: (
+                  <Tooltip title={t(MODE_META[m].hint)}>
+                    <span>{t(MODE_META[m].label)}</span>
+                  </Tooltip>
+                ),
+              }))}
+            />
           </Form.Item>
 
           <Space size={16} style={{ display: 'flex' }} align="start">
@@ -617,7 +625,7 @@ export default function CcTrunksPage() {
                       valuePropName="checked"
                       tooltip={t('呼入转外呼时把原主叫放进 From 头（需运营商允许）')}
                     >
-                      <Switch />
+                      <FluidToggle size="md" ariaLabel={t('透传主叫到 From')} />
                     </Form.Item>
                   </Space>
                 </>

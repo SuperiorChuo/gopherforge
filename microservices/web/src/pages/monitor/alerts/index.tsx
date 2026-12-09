@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Form, Grid, Segmented } from 'antd'
+import { Form, Grid } from 'antd'
 import { BellOutlined, HistoryOutlined } from '@ant-design/icons'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import {
   legacyAlertClient,
   type AlertClient,
@@ -178,6 +179,7 @@ export default function AlertRulesPage({ client = legacyAlertClient, ruleID, ini
 
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (document.hidden) return
       void fetchRules(ruleParams, true)
       void fetchSummary(true)
       if (view === 'events') void fetchEvents(eventParams, true)
@@ -264,7 +266,9 @@ export default function AlertRulesPage({ client = legacyAlertClient, ruleID, ini
       />
 
       <div className="alert-view-switch">
-        <Segmented
+        <GlassSegmented
+          size="md"
+          aria-label={t('告警规则')}
           value={view}
           onChange={(value) => setView(value as ViewMode)}
           options={[

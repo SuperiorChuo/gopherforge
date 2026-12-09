@@ -307,8 +307,8 @@ export default function HermesDevicesPage() {
                     <Statistic
                       title={t('失败')}
                       value={detailUsage.summary.failed_requests}
-                      valueStyle={
-                        detailUsage.summary.failed_requests > 0 ? { color: 'var(--ant-color-error)' } : undefined
+                      styles={
+                        detailUsage.summary.failed_requests > 0 ? { content: { color: 'var(--ant-color-error)' } } : undefined
                       }
                     />
                   </Col>

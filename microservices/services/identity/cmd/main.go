@@ -25,6 +25,7 @@ import (
 	authdao "github.com/go-admin-kit/services/shared/pkg/authdao"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/bootstrap"
+	"github.com/go-admin-kit/services/shared/pkg/cache"
 	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
@@ -184,6 +185,16 @@ func run(ctx context.Context) error {
 		defer func() {
 			if err := runtimeConfigListener.Close(); err != nil {
 				logger.Warn("runtime config invalidation listener close failed", logger.Err(err))
+			}
+		}()
+	}
+
+	if stopAuthL1, l1Err := cache.StartAuthCacheInvalidationSubscriber(lifecycleCtx, redis.Client); l1Err != nil {
+		logger.Warn("auth L1 cache invalidation subscriber start failed（回退直连 Redis）", logger.Err(l1Err))
+	} else {
+		defer func() {
+			if err := stopAuthL1(); err != nil {
+				logger.Warn("auth L1 cache invalidation subscriber close failed", logger.Err(err))
 			}
 		}()
 	}

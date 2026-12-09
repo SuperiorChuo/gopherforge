@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Input, Space, Tag, Tooltip, Form, Modal, message as antdMessage } from 'antd'
+import { Button, Card, Input, Space, Tag, Form, Modal } from 'antd'
 import {
   PhoneOutlined, PhoneFilled, CloseCircleOutlined, UserOutlined, LoginOutlined,
   LogoutOutlined, AudioMutedOutlined, AudioOutlined, PauseCircleOutlined, PlayCircleOutlined,
@@ -10,6 +10,14 @@ import {
   UserAgent, Registerer, RegistererState, Inviter, Invitation, SessionState,
   type Session,
 } from 'sip.js'
+import {
+  GlassActionButton,
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+} from '@/components/liquid-glass'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { message } from '@/utils/feedback'
 
 // 网页坐席条：SIP over WebSocket 直连 FreeSWITCH（sofia internal ws-binding
@@ -60,7 +68,7 @@ function holdInviteOptions(hold: boolean) {
   return { sessionDescriptionHandlerOptions: { hold } } as unknown as Parameters<Session['invite']>[0]
 }
 
-export default function WebPhone() {
+export default function WebPhone({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation()
   const [state, setState] = useState<PhoneState>('unregistered')
   const [ext, setExt] = useState('')
@@ -68,6 +76,8 @@ export default function WebPhone() {
   const [muted, setMuted] = useState(false)
   const [held, setHeld] = useState(false) // 主叫是否保持中
   const [form] = Form.useForm<{ ext: string; password: string }>()
+  const submitWrapRef = useRef<HTMLDivElement>(null)
+  const clickedSubmitRef = useRef(false)
 
   // DTMF 面板
   const [dtmfOpen, setDtmfOpen] = useState(false)
@@ -123,7 +133,7 @@ export default function WebPhone() {
     if (wsEndpoint.error) {
       setState('unregistered')
       message.error(t(wsEndpoint.error))
-      return
+      throw new Error(wsEndpoint.error)
     }
     try {
       const ua = new UserAgent({
@@ -137,7 +147,7 @@ export default function WebPhone() {
             const from = invitation.remoteIdentity.uri.user ?? t('未知')
             wireSession(invitation, from)
             setState('ringing')
-            antdMessage.info(t('来电：{{from}}', { from }))
+            message.info(t('来电：{{from}}', { from }))
           },
         },
       })
@@ -158,7 +168,27 @@ export default function WebPhone() {
     } catch (e) {
       setState('unregistered')
       message.error(t('注册失败：{{err}}（确认 {{ws}} 可达）', { err: (e as Error).message, ws: WS_SERVER }))
+      throw e
     }
+  }
+
+  const handleRegisterAction = async () => {
+    clickedSubmitRef.current = true
+    window.setTimeout(() => {
+      clickedSubmitRef.current = false
+    }, 0)
+    const values = await form.validateFields()
+    await register(values)
+  }
+
+  const handleFormSubmitCapture = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (clickedSubmitRef.current) {
+      clickedSubmitRef.current = false
+      return
+    }
+    submitWrapRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click()
   }
 
   const unregister = useCallback(async () => {
@@ -370,90 +400,168 @@ export default function WebPhone() {
     }
   }
 
-  return (
-    <Card className="list-filter-card webphone-card" bordered={false} style={{ marginBottom: 16 }}>
+  const content = (
+    <>
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <audio ref={audioRef} autoPlay style={{ display: 'none' }} />
-      <Space size={16} wrap>
+      <Space size={16} wrap style={{ width: '100%' }}>
         <Space size={8}>
           <PhoneFilled style={{ color: state === 'unregistered' ? undefined : 'var(--c-success)' }} />
           <b>{t('网页坐席')}</b>
           {stateTag()}
         </Space>
 
-        {state === 'unregistered' && (
-          <Form form={form} layout="inline" onFinish={register}>
-            <Form.Item name="ext" rules={[{ required: true, message: t('分机') }, { pattern: /^\d{2,16}$/, message: t('数字') }]}>
-              <Input placeholder={t('分机号（如 1000）')} prefix={<UserOutlined />} style={{ width: 150 }} />
+        {(state === 'unregistered' || state === 'registering') && (
+          <Form
+            form={form}
+            layout="inline"
+            className="list-filter-form"
+            style={{ flex: '1 1 auto', minWidth: 0 }}
+            onSubmitCapture={handleFormSubmitCapture}
+          >
+            <Form.Item
+              name="ext"
+              rules={[{ required: true, message: t('分机') }, { pattern: /^\d{2,16}$/, message: t('数字') }]}
+            >
+              <Input
+                placeholder={t('分机号（如 1000）')}
+                prefix={<UserOutlined />}
+                style={{ width: 196, minWidth: 160 }}
+                disabled={state === 'registering'}
+              />
             </Form.Item>
             <Form.Item name="password" rules={[{ required: true, message: t('密码') }]}>
-              <Input.Password placeholder={t('SIP 密码')} style={{ width: 140 }} />
+              <Input.Password
+                placeholder={t('SIP 密码')}
+                style={{ width: 156, minWidth: 136 }}
+                disabled={state === 'registering'}
+              />
             </Form.Item>
             <Form.Item>
-              <Button type="primary" htmlType="submit" icon={<LoginOutlined />}>{t('上线')}</Button>
+              <div ref={submitWrapRef} style={{ display: 'inline-flex' }}>
+                <GlassActionButton
+                  type="submit"
+                  size="sm"
+                  material="tinted"
+                  className="bg-blue-600 text-white dark:bg-indigo-600"
+                  icon={<LoginOutlined />}
+                  pendingLabel={t('注册中')}
+                  successLabel={t('在线')}
+                  onAction={handleRegisterAction}
+                >
+                  {t('上线')}
+                </GlassActionButton>
+              </div>
             </Form.Item>
           </Form>
         )}
 
         {state === 'idle' && (
-          <>
-            <Input.Search
-              placeholder={t('拨号（分机/队列/IVR/9+外线）')}
-              enterButton={<><PhoneOutlined /> {t('呼叫')}</>}
-              style={{ width: 280 }}
-              onSearch={(v) => v.trim() && dial(v.trim())}
-              allowClear
-            />
-            <Button icon={<LogoutOutlined />} onClick={unregister}>{t('下线')}</Button>
-          </>
+          <Form
+            layout="inline"
+            className="list-filter-form"
+            style={{ flex: '1 1 auto', minWidth: 0 }}
+          >
+            <Form.Item style={{ flex: '1 1 280px', maxWidth: 340, minWidth: 0 }}>
+              <Input.Search
+                placeholder={t('拨号（分机/队列/IVR/9+外线）')}
+                enterButton={<><PhoneOutlined /> {t('呼叫')}</>}
+                style={{ width: '100%' }}
+                onSearch={(v) => v.trim() && dial(v.trim())}
+                allowClear
+              />
+            </Form.Item>
+            <Form.Item>
+              <Button icon={<LogoutOutlined />} onClick={unregister}>{t('下线')}</Button>
+            </Form.Item>
+          </Form>
         )}
 
         {state === 'ringing' && (
-          <Space size={8}>
-            <Button type="primary" icon={<PhoneOutlined />} onClick={answer}>{t('接听')}</Button>
-            <Button danger icon={<CloseCircleOutlined />} onClick={hangup}>{t('拒接')}</Button>
+          <Space size={8} wrap>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              className="bg-emerald-600 text-white dark:bg-emerald-500"
+              icon={<PhoneOutlined />}
+              iconPosition="start"
+              onClick={answer}
+            >
+              {t('接听')}
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              className="bg-red-600 text-white dark:bg-rose-600"
+              icon={<CloseCircleOutlined />}
+              iconPosition="start"
+              onClick={hangup}
+            >
+              {t('拒接')}
+            </GlassButton>
           </Space>
         )}
 
         {(state === 'calling' || state === 'incall') && (
-          <Space size={8} wrap>
+          <Space size={10} wrap align="center">
             {state === 'incall' && (
-              <>
-                <Tooltip title={muted ? t('取消静音') : t('静音')}>
-                  <Button
-                    icon={muted ? <AudioMutedOutlined /> : <AudioOutlined />}
-                    onClick={toggleMute}
-                    danger={muted}
-                  />
-                </Tooltip>
-                <Tooltip title={held ? t('恢复通话') : t('保持通话')}>
-                  <Button
-                    icon={held ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
-                    onClick={toggleHold}
-                  >
-                    {held ? t('恢复') : t('保持')}
-                  </Button>
-                </Tooltip>
-                <Tooltip title={t('盲转 / 协商转')}>
-                  <Button
-                    icon={<SwapOutlined />}
-                    onClick={() => { setXferMode('blind'); setXferTo(''); setXferOpen(true) }}
-                    disabled={consultActive}
-                  >
-                    {t('转接')}
-                  </Button>
-                </Tooltip>
-                <Tooltip title={t('拨号键盘（DTMF）')}>
-                  <Button icon={<DashboardOutlined />} onClick={() => setDtmfOpen(true)}>{t('键盘')}</Button>
-                </Tooltip>
-              </>
+              <GlassButtonGroup
+                size="sm"
+                material="tinted"
+                aria-label={t('网页坐席')}
+                className="bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22"
+              >
+                <GlassButtonGroupItem
+                  reveal={muted ? t('取消静音') : t('静音')}
+                  title={muted ? t('取消静音') : t('静音')}
+                  aria-pressed={muted}
+                  className={muted ? 'text-red-600 dark:text-rose-400' : ''}
+                  onClick={toggleMute}
+                >
+                  {muted ? <AudioMutedOutlined /> : <AudioOutlined />}
+                </GlassButtonGroupItem>
+                <GlassButtonGroupSeparator />
+                <GlassButtonGroupItem
+                  title={held ? t('恢复通话') : t('保持通话')}
+                  aria-pressed={held}
+                  className={held ? 'text-amber-600 dark:text-amber-400' : ''}
+                  onClick={() => void toggleHold()}
+                >
+                  {held ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
+                  {held ? t('恢复') : t('保持')}
+                </GlassButtonGroupItem>
+                <GlassButtonGroupItem
+                  title={t('盲转 / 协商转')}
+                  disabled={consultActive}
+                  onClick={() => { setXferMode('blind'); setXferTo(''); setXferOpen(true) }}
+                >
+                  <SwapOutlined />
+                  {t('转接')}
+                </GlassButtonGroupItem>
+                <GlassButtonGroupItem
+                  title={t('拨号键盘（DTMF）')}
+                  onClick={() => setDtmfOpen(true)}
+                >
+                  <DashboardOutlined />
+                  {t('键盘')}
+                </GlassButtonGroupItem>
+              </GlassButtonGroup>
             )}
-            <Button danger icon={<CloseCircleOutlined />} onClick={hangup}>{t('挂断')}</Button>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              className="bg-red-600 text-white dark:bg-rose-600"
+              icon={<CloseCircleOutlined />}
+              iconPosition="start"
+              onClick={hangup}
+            >
+              {t('挂断')}
+            </GlassButton>
           </Space>
         )}
 
         {consultActive && (
-          <Space size={8}>
+          <Space size={8} wrap>
             <Tag color="processing" variant="filled">{t('咨询中 · {{peer}}', { peer: consultPeer })}</Tag>
             <Button type="primary" size="small" icon={<SwapOutlined />} onClick={completeAttended}>{t('完成转接')}</Button>
             <Button size="small" onClick={cancelConsult}>{t('取消咨询')}</Button>
@@ -500,21 +608,18 @@ export default function WebPhone() {
         okText={xferMode === 'blind' ? t('盲转') : t('发起咨询')}
         destroyOnHidden
       >
-        <Space direction="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
-          <Space size={8}>
-            <Button
-              type={xferMode === 'blind' ? 'primary' : 'default'}
-              onClick={() => setXferMode('blind')}
-            >
-              {t('盲转（直接转走）')}
-            </Button>
-            <Button
-              type={xferMode === 'attended' ? 'primary' : 'default'}
-              onClick={() => setXferMode('attended')}
-            >
-              {t('协商转（先咨询）')}
-            </Button>
-          </Space>
+        <Space orientation="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
+          <GlassSegmented<'blind' | 'attended'>
+            size="sm"
+            block
+            aria-label={t('转接通话')}
+            value={xferMode}
+            onChange={setXferMode}
+            options={[
+              { value: 'blind', label: t('盲转（直接转走）') },
+              { value: 'attended', label: t('协商转（先咨询）') },
+            ]}
+          />
           <Input
             placeholder={t('目标号码（分机/队列/9+外线）')}
             prefix={<PhoneOutlined />}
@@ -530,6 +635,28 @@ export default function WebPhone() {
           </span>
         </Space>
       </Modal>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <div
+        className="webphone-embedded"
+        style={{
+          padding: '12px 14px',
+          borderRadius: 'var(--radius-card, 12px)',
+          border: '1px solid var(--border-hairline)',
+          background: 'var(--surface-subtle)',
+        }}
+      >
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <Card className="list-filter-card" variant="borderless" style={{ marginBottom: 16 }}>
+      {content}
     </Card>
   )
 }

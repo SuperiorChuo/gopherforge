@@ -31,31 +31,20 @@ const { Text } = Typography
 const CARD_WIDTH = 340
 
 const HEADER_GRADIENTS: Record<string, string> = {
-  start: 'linear-gradient(135deg, #38bdf8, #0284c7)',
-  approval: 'linear-gradient(135deg, #fb923c, #ea580c)',
-  cc: 'linear-gradient(135deg, #34d399, #059669)',
-  condition: 'linear-gradient(135deg, #a78bfa, #7c3aed)',
+  start: 'linear-gradient(135deg, #2563eb, #38bdf8)',
+  approval: 'linear-gradient(135deg, #d97706, #f59e0b)',
+  cc: 'linear-gradient(135deg, #059669, #34d399)',
+  condition: 'linear-gradient(135deg, #6366f1, #818cf8)',
 }
 
 const connectorLineStyle: CSSProperties = {
-  width: 2,
+  width: 1.5,
   height: 18,
-  background: 'rgba(128, 128, 128, 0.35)',
+  background: 'var(--border-strong, rgba(148, 163, 184, 0.35))',
 }
 
-function cardStyle(selected: boolean, invalid: boolean): CSSProperties {
-  return {
-    width: CARD_WIDTH,
-    borderRadius: 10,
-    overflow: 'hidden',
-    cursor: 'pointer',
-    background: 'var(--card-bg, rgba(18, 20, 34, 0.6))',
-    boxShadow: selected
-      ? '0 0 0 2px var(--c-primary), 0 4px 12px rgba(99, 102, 241, 0.2)'
-      : invalid
-        ? '0 0 0 2px var(--c-error), 0 2px 8px rgba(248, 113, 113, 0.15)'
-        : '0 1px 4px rgba(0, 0, 0, 0.1)',
-  }
+function cardClassName(selected: boolean, invalid: boolean): string {
+  return ['bpm-node-card', selected && 'is-selected', invalid && 'is-invalid'].filter(Boolean).join(' ')
 }
 
 // ---------------------------------------------------------------------
@@ -145,7 +134,7 @@ function NodeCard({
         ? t('删除该条件分支（含分支内全部节点）？')
         : t('删除该审批节点？')
   return (
-    <div style={cardStyle(selected, !!invalidText)} onClick={onClick}>
+    <div className={cardClassName(selected, !!invalidText)} style={{ width: CARD_WIDTH }} onClick={onClick}>
       <div
         style={{
           background: HEADER_GRADIENTS[node.type] ?? HEADER_GRADIENTS.approval,
@@ -218,7 +207,7 @@ function BranchCard({
   const { t } = useTranslation()
   const isDefault = !branch.expr
   return (
-    <div style={{ ...cardStyle(selected, !!invalidText), width: CARD_WIDTH - 40 }} onClick={onClick}>
+    <div className={cardClassName(selected, !!invalidText)} style={{ width: CARD_WIDTH - 40 }} onClick={onClick}>
       <div
         style={{
           padding: '6px 12px',
@@ -226,7 +215,7 @@ function BranchCard({
           justifyContent: 'space-between',
           alignItems: 'center',
           minHeight: 32,
-          borderBottom: '1px solid rgba(128,128,128,0.15)',
+          borderBottom: '1px solid var(--border-subtle, rgba(148, 163, 184, 0.15))',
         }}
       >
         <Space size={6}>
@@ -379,8 +368,8 @@ export default function ChainView({
               minWidth: CARD_WIDTH - 16,
               padding: '12px 10px 16px',
               borderRadius: 12,
-              background: 'rgba(128, 128, 128, 0.05)',
-              border: '1px dashed rgba(128, 128, 128, 0.28)',
+              background: 'var(--surface-subtle, rgba(148, 163, 184, 0.05))',
+              border: '1px dashed var(--border-hairline, rgba(148, 163, 184, 0.28))',
             }}
           >
             <BranchCard

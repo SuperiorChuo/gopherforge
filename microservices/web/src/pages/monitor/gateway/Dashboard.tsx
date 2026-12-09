@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Empty, Segmented, Select, Table, Tooltip } from 'antd'
+import { Alert, Button, Select, Table, Tooltip } from 'antd'
 import { ArrowRightOutlined, CheckCircleOutlined, ClockCircleOutlined, CloudServerOutlined, ExclamationCircleOutlined, LineChartOutlined, TableOutlined, WarningOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { gatewayAlertClient, getGatewayTrends, type GatewayOverview, type GatewayTrendRange, type GatewayTrends } from '@/api/monitor/gateway'
 import type { MonitorAlertEvent, MonitorAlertRule, MonitorAlertSummary, ServiceHealthRow } from '@/api/monitor'
+import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import type { RenderEventAction } from '../alerts/EventsTab'
 import MetricChart from './MetricChart'
 import { dashboardServices, metricDefinitions, metricNumber, metricTime, replayMetric, type ServiceState, type TrendMetric } from './dashboard-data'
@@ -115,7 +117,7 @@ export default function GatewayDashboard({ overview, overviewFailed, health, hea
         <h3>{t('流量与响应趋势')}</h3>
         <div className="gw-filters">
           <Select size="small" aria-label={t('选择趋势服务')} showSearch optionFilterProp="label" value={service} onChange={setService} options={[{ value: '', label: t('全部服务') }, ...serviceOptions]} />
-          <Segmented size="small" aria-label={t('趋势时间范围')} value={range} onChange={setRange} options={['1h', '6h', '24h']} />
+          <GlassSegmented size="sm" aria-label={t('趋势时间范围')} value={range} onChange={setRange} options={['1h', '6h', '24h']} />
         </div>
       </header>
       {trendError && <Alert type="warning" showIcon title={t('历史趋势读取失败，当前筛选已有结果可能过期')} action={<Button onClick={retry}>{t('重试')}</Button>} />}
@@ -162,8 +164,8 @@ export default function GatewayDashboard({ overview, overviewFailed, health, hea
     {!!alertErrors.length && <Alert type="warning" showIcon title={t('部分告警数据读取失败，已保留上次结果')} description={alertErrors.map(e => t(e)).join(' / ')} action={<Button onClick={retry}>{t('重试')}</Button>} />}
     <div className="gw-bottom-grid">
       <section className="gw-section">
-        <div className="gw-section-heading"><div><h3>{t('服务指标排行')}</h3><p>{t('当前近 5 分钟指标 · 前 8 项')}</p></div><Segmented size="small" aria-label={t('服务指标排行')} value={ranking} onChange={setRanking} options={[{ value: 'p99_ms', label: 'P99' }, { value: 'error_rate', label: '5xx' }]} /></div>
-        {metricsUnknown || topologyUnknown ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('指标暂不可用')} /> : !ranked.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无非零采样，请结合服务状态与缺测信息判断')} /> : <div className="gw-ranking">{ranked.map(s => <Tooltip key={s.name} title={`${s.name} · ${metricNumber(s.value)} ${rankUnit}`}>
+        <div className="gw-section-heading"><div><h3>{t('服务指标排行')}</h3><p>{t('当前近 5 分钟指标 · 前 8 项')}</p></div><GlassSegmented size="sm" aria-label={t('服务指标排行')} value={ranking} onChange={setRanking} options={[{ value: 'p99_ms', label: 'P99' }, { value: 'error_rate', label: '5xx' }]} /></div>
+        {metricsUnknown || topologyUnknown ? <GlassEmpty text="指标暂不可用" compact /> : !ranked.length ? <GlassEmpty text="暂无非零采样，请结合服务状态与缺测信息判断" compact /> : <div className="gw-ranking">{ranked.map(s => <Tooltip key={s.name} title={`${s.name} · ${metricNumber(s.value)} ${rankUnit}`}>
           <button onClick={() => showService(s.name, ranking === 'error_rate' ? 'error_percent' : 'p99_ms')}><span>{s.name}</span><span className="gw-bar-track"><i style={{ width: `${s.value / ranked[0].value * 100}%` }} /></span><strong>{metricNumber(s.value)} {rankUnit}</strong></button>
         </Tooltip>)}</div>}
       </section>
@@ -181,7 +183,7 @@ export default function GatewayDashboard({ overview, overviewFailed, health, hea
     </div>
     <section className="gw-section">
       <div className="gw-section-heading"><div><h3>{t('服务健康矩阵')}</h3><p>{t('点击服务查看趋势；网关后端状态与应用探活分别展示。')}</p></div></div>
-      {topologyUnknown || !services.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={topologyUnknown ? t('服务拓扑暂不可用') : t('暂无网关服务')} /> : <div className="gw-service-grid">{services.map(s => {
+      {topologyUnknown || !services.length ? <GlassEmpty text={topologyUnknown ? '服务拓扑暂不可用' : '暂无网关服务'} compact /> : <div className="gw-service-grid">{services.map(s => {
         const probe = health.find(h => h.name === s.name.split('@')[0])
         return <button key={s.name} className={`gw-service gw-${s.state}`} aria-pressed={service === s.name} onClick={() => showService(s.name)}>
           <span className="gw-service-top"><CloudServerOutlined /><b>{s.name}</b><ArrowRightOutlined /></span>

@@ -19,7 +19,7 @@ const architectureFullUrl = computed(
 
 # Architecture
 
-GopherForge splits its backend into 16 domain API services with an AI worker embedded in `ai-service`, a standalone `migrator` runner for database migrations and rehearsals, `shared` packages (including unified `bootstrap` and `middleware`), a React 19 SPA and a Traefik gateway. The FreeSWITCH media stack (`freeswitch-cc/`) runs separately; Hermes control-plane endpoints in `ai-service` are soft-decommissioned (`clients/hermes-manager` remains standalone daemon source), and external providers require user configuration.
+GopherForge splits its backend into 16 domain API services with an AI worker embedded in `ai-service`, a standalone `migrator` runner for database migrations and rehearsals, and `shared` packages (unified `bootstrap`, `middleware`, 16-shard L1 auth cache, and Consul-free `dns:///` gRPC discovery). Starting in **v1.1.0**, an optional **dual-mode modular monolith (`cmd/allinone`)** consolidates the 6 high-frequency core domains (`auth`, `identity`, `system`, `audit`, `file`, `monitor`) into 2 HA replicas while preserving strict module boundaries and full compatibility with the remaining 10 independent business microservices. The FreeSWITCH media stack (`freeswitch-cc/`) runs separately; Hermes control-plane endpoints in `ai-service` are soft-decommissioned (`clients/hermes-manager` remains standalone daemon source).
 
 ## Interactive platform subset
 
@@ -50,6 +50,7 @@ This retained diagram shows the seven foundation services, not the added busines
 | **file** | Upload/download with local / MinIO / any S3-compatible storage |
 | **monitor** | Server/PostgreSQL/Redis monitoring, Traefik gateway governance & alert replay, cron jobs, health checks, Prometheus metrics; holds the shared goose SQL source of truth and gateway fallback route |
 | **migrator** | Standalone database migration & rehearsal runner (`services/migrator`), executing versioned goose SQL from `monitor/migrations/` before services start |
+| **allinone-core** (optional dual-mode) | High-density dual-mode core runner (`services/cmd/allinone`) consolidating `auth`/`identity`/`system`/`audit`/`file`/`monitor` into 2×HA zero-hop replicas with compat ports 8081–8086, gRPC 9081–9083, and Redis leader election |
 | **bpm** | Lightweight approval workflow engine — see [Workflow](/en/modules/bpm) |
 | **ai** | AI chat, pgvector KB RAG, AES-GCM multi-model hot-switching, Agent Kernel with embedded worker, usage & quota governance (Hermes control plane soft-decommissioned) |
 | **crm** | Customers, leads, assignment and follow-up |
@@ -74,7 +75,7 @@ Browser
                                         shared/pkg/middleware
 ```
 
-Security conventions: host ports bind loopback only, all external traffic goes through the gateway; all protected services (including `bpm`) attach `auth-chain` (`auth-sanitize` + `auth-verify`) and share `shared/pkg/bootstrap` and `shared/pkg/middleware` (Bearer/Cookie fallback only on direct internal calls); internal service-to-service calls use a shared `X-Internal-Token`.
+Security conventions: host ports bind loopback only, all external traffic goes through the gateway; in classic mode all protected services (including `bpm`) attach `auth-chain` (`auth-sanitize` + `auth-verify`), while in `allinone-core` mode the 6 core domains verify JWTs in-process via the 16-shard L1 cache (with Redis Pub/Sub `gak:auth:invalidate` cross-replica invalidation) and continue serving `:8082/internal/verify` for the remaining 10 business microservices; internal service-to-service calls use `X-Internal-Token` and native Consul-free `dns:///` gRPC discovery.
 
 ## Data layer
 

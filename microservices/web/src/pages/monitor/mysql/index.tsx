@@ -12,6 +12,7 @@ import {
 import { getMySQLInfo } from '@/api/monitor'
 import { formatBytes, formatDuration } from '@/utils/format'
 import MonitorGaugeCard from '@/components/monitor/MonitorGaugeCard'
+import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
 import MetricTrendCard from '@/components/monitor/MetricTrendCard'
 import CountUpValue from '@/components/common/CountUpValue'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
@@ -106,29 +107,39 @@ export default function MySQLMonitorPage() {
       : t('正在获取监控数据')
   const statusAnnouncement = requestFailed ? t('MySQL 监控数据中断') : data ? t('MySQL 监控连接正常') : t('正在连接 MySQL')
 
+  const islandTone: DynamicIslandTone = requestFailed ? 'error' : data ? 'live' : 'loading'
+
   return (
     <div className="monitor-status-page mysql-monitor-page">
       <span className="monitor-status-announcement" aria-live="polite" aria-atomic="true">
         {statusAnnouncement}
       </span>
       <div className="monitor-page-header">
-        <span className={`monitor-page-status ${requestFailed ? 'is-error' : data ? 'is-live' : 'is-loading'}`}>
-          <span className="monitor-page-status-dot" />
-          {statusText}
-        </span>
+        <div className="monitor-header-leading">
+          <DynamicIslandPill
+            tone={islandTone}
+            active={refreshing}
+            onClick={fetchData}
+            ariaLabel={t('刷新')}
+            title={t('刷新')}
+          />
+          <span className={`monitor-page-status ${requestFailed ? 'is-error' : data ? 'is-live' : 'is-loading'}`}>
+            {statusText}
+          </span>
+        </div>
         <Button icon={<ReloadOutlined />} onClick={fetchData} loading={refreshing}>
           {t('刷新')}
         </Button>
       </div>
 
       {loading && data === null ? (
-        <Card className="monitor-state-card glass-rise" bordered={false}>
+        <Card className="monitor-state-card glass-rise" variant="borderless">
           <Spin size="large" />
           <div className="monitor-state-title">{t('正在连接 MySQL')}</div>
           <div className="monitor-state-copy">{t('首次监控数据返回后将展示连接、流量和查询指标。')}</div>
         </Card>
       ) : requestFailed && data === null ? (
-        <Card className="monitor-state-card glass-rise" bordered={false} role="alert">
+        <Card className="monitor-state-card glass-rise" variant="borderless" role="alert">
           <WarningOutlined className="monitor-state-icon" />
           <div className="monitor-state-title">{t('数据中断')}</div>
           <div className="monitor-state-copy">{t('暂未获取到 MySQL 监控数据，请检查服务状态后重新连接。')}</div>
@@ -229,7 +240,7 @@ export default function MySQLMonitorPage() {
         </Col>
       </Row>
 
-      <Row gutter={[20, 20]} style={{ marginBottom: 20 }}>
+      <Row gutter={[20, 20]}>
         <Col xs={24}>
           <MetricTrendCard title={t('连接使用率趋势')} metric="postgres.connections.percent" />
         </Col>

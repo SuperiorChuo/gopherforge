@@ -342,8 +342,8 @@ export default function HermesCollaborationsPage() {
         title="多 Agent 任务"
         total={total}
         icon={<ApartmentOutlined />}
-        gradient="linear-gradient(135deg, #6366f1, #0ea5e9)"
-        glow="rgba(99, 102, 241, 0.28)"
+        gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
+        glow="rgba(34, 211, 238, 0.28)"
         description={t('控制面编排：创建任务、指派集群、追踪执行记录。端侧执行由员工手工触发。')}
         extra={
           <Space wrap>

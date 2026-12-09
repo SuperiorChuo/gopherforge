@@ -6,6 +6,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { logout } from '@/store/slices/authSlice'
 import { message } from '@/utils/feedback'
 import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
+import { GlassButton } from '@/components/liquid-glass'
 import { openDesktopConsole } from '../open-desktop'
 import { isNativeApp } from '../native'
 import {
@@ -116,9 +117,14 @@ export default function MobileMePage() {
         </button>
       </div>
 
-      <button type="button" className="m-danger-btn" onClick={() => void handleLogout()}>
+      <GlassButton
+        size="md"
+        material="tinted"
+        className="w-full bg-red-600 text-white dark:bg-rose-600"
+        onClick={() => void handleLogout()}
+      >
         {t('退出登录')}
-      </button>
+      </GlassButton>
     </main>
   )
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, Drawer, Space, Table, Tabs, Tag, Typography } from 'antd'
+import { Badge, Button, Card, Drawer, Space, Table, Tag, Typography } from 'antd'
 import { AuditOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -15,7 +15,7 @@ import {
 } from '@/api/bpm'
 import BpmInstanceTimeline from '@/components/bpm/BpmInstanceTimeline'
 import BpmTaskActions from '@/components/bpm/BpmTaskActions'
-import ListPageShell from '@/components/common/ListPageShell'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -147,6 +147,7 @@ export default function BpmTasksPage() {
       title: t('超时提醒'),
       dataIndex: 'timeout_at',
       width: 170,
+      className: 'cell-time',
       responsive: ['lg'],
       render: (v?: string) => {
         if (!v) return <span className="cell-muted">—</span>
@@ -161,9 +162,13 @@ export default function BpmTasksPage() {
     },
     {
       title: t('操作'),
-      width: 250,
+      width: 320,
       responsive: ['md'],
-      render: (_, row) => <BpmTaskActions task={row} actions={actionsMap[row.id]} onDone={refresh} />,
+      render: (_, row) => (
+        <div style={{ whiteSpace: 'nowrap' }}>
+          <BpmTaskActions task={row} actions={actionsMap[row.id]} onDone={refresh} />
+        </div>
+      ),
     },
   ]
 
@@ -252,83 +257,93 @@ export default function BpmTasksPage() {
     onChange: (page: number, page_size: number) => setParams({ ...params, page, page_size }),
   }
 
-  return (
-    <ListPageShell
-      className="bpm-tasks-page"
-      toolbar={
-        <TableToolbar
-          title="待办中心"
-          total={total}
-          icon={<AuditOutlined />}
-          gradient="linear-gradient(135deg, #60a5fa, #2563eb)"
-          glow="rgba(37, 99, 235, 0.4)"
-          description="待我审批、我已处理与抄送我的审批；展开行可查看流转时间线"
-          extra={
-            <Button icon={<ReloadOutlined />} onClick={refresh}>
-              {t('刷新')}
-            </Button>
-          }
-        />}
-      >
-        <Tabs
-          activeKey={tab}
-          onChange={(key) => setParams({ ...params, tab: key, page: 1 })}
-          items={[
-            { key: 'todo', label: t('待我审批') },
-            { key: 'done', label: t('我已处理') },
-            {
-              key: 'cc',
-              label: (
-                <Badge count={ccUnread} size="small" offset={[10, -2]}>
-                  {t('抄送我的')}
-                </Badge>
-              ),
-            },
-          ]}
-        />
-        {tab === 'cc' ? (
-          <Table<BpmCcRecord>
-            rowKey="id"
-            className="list-table"
-            columns={ccColumns}
-            dataSource={ccList}
-            loading={loading}
-            locale={{ emptyText: <GlassEmpty text="暂无抄送我的审批" compact /> }}
-            onRow={(row) => ({ onClick: () => openCc(row), style: { cursor: 'pointer' } })}
-            pagination={pagination}
-          />
-        ) : (
-          <Table<BpmTask>
-            rowKey="id"
-            className="list-table"
-            columns={tab === 'done' ? doneColumns : todoColumns}
-            dataSource={taskList}
-            loading={loading}
-            locale={{
-              emptyText: (
-                <GlassEmpty text={tab === 'done' ? '暂无已处理的审批' : '暂无待审批任务'} compact />
-              ),
-            }}
-            expandable={{
-              expandedRowRender: (row) => (
-                <div style={{ padding: '8px 12px', maxWidth: 720 }}>
-                  {tab === 'todo' && row.status === 'pending' && (
-                    <div style={{ marginBottom: 16 }}>
-                      <BpmTaskActions
-                        task={row}
-                        actions={actionsMap[row.id]}
-                        buttonType="default"
-                        onDone={refresh}
-                      />
-                    </div>
-                  )}
-                  <BpmInstanceTimeline instanceId={row.instance_id} showHeader showForm />
+  const taskTable = (
+    <Card className="list-main-card" variant="borderless">
+      <Table<BpmTask>
+        rowKey="id"
+        className="list-table"
+        columns={tab === 'done' ? doneColumns : todoColumns}
+        dataSource={taskList}
+        loading={loading}
+        scroll={{ x: 'max-content' }}
+        locale={{
+          emptyText: (
+            <GlassEmpty text={tab === 'done' ? '暂无已处理的审批' : '暂无待审批任务'} compact />
+          ),
+        }}
+        expandable={{
+          expandedRowRender: (row) => (
+            <div style={{ padding: '8px 12px', maxWidth: 720 }}>
+              {tab === 'todo' && row.status === 'pending' && (
+                <div style={{ marginBottom: 16 }}>
+                  <BpmTaskActions
+                    task={row}
+                    actions={actionsMap[row.id]}
+                    buttonType="default"
+                    onDone={refresh}
+                  />
                 </div>
-              ),
-            }}
-            pagination={pagination}
+              )}
+              <BpmInstanceTimeline instanceId={row.instance_id} showHeader showForm />
+            </div>
+          ),
+        }}
+        pagination={pagination}
+      />
+    </Card>
+  )
+
+  const ccTable = (
+    <Card className="list-main-card" variant="borderless">
+      <Table<BpmCcRecord>
+        rowKey="id"
+        className="list-table"
+        columns={ccColumns}
+        dataSource={ccList}
+        loading={loading}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: <GlassEmpty text="暂无抄送我的审批" compact /> }}
+        onRow={(row) => ({ onClick: () => openCc(row), style: { cursor: 'pointer' } })}
+        pagination={pagination}
+      />
+    </Card>
+  )
+
+  return (
+    <>
+      <TabbedPageShell
+        className="bpm-tasks-page"
+        header={(
+          <TableToolbar
+            title="待办中心"
+            total={total}
+            icon={<AuditOutlined />}
+            gradient="linear-gradient(135deg, #60a5fa, #2563eb)"
+            glow="rgba(37, 99, 235, 0.4)"
+            description="待我审批、我已处理与抄送我的审批；展开行可查看流转时间线"
+            extra={
+              <Button icon={<ReloadOutlined />} onClick={refresh}>
+                {t('刷新')}
+              </Button>
+            }
           />
         )}
+        activeKey={tab}
+        onChange={(key) => setParams({ ...params, tab: key, page: 1 })}
+        items={[
+          { key: 'todo', label: t('待我审批'), children: taskTable },
+          { key: 'done', label: t('我已处理'), children: taskTable },
+          {
+            key: 'cc',
+            label: (
+              <Badge count={ccUnread} size="small" offset={[10, -2]}>
+                {t('抄送我的')}
+              </Badge>
+            ),
+            children: ccTable,
+          },
+        ]}
+      />
 
       <Drawer
         title={ccDetail ? ccDetail.instance_title || t('实例 #{{n}}', { n: ccDetail.instance_id }) : t('审批详情')}
@@ -339,6 +354,6 @@ export default function BpmTasksPage() {
       >
         {ccDetail && <BpmInstanceTimeline instanceId={ccDetail.instance_id} showHeader showForm />}
       </Drawer>
-    </ListPageShell>
+    </>
   )
 }

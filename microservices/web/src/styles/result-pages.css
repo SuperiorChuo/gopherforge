@@ -16,27 +16,37 @@
 .space-result-aurora {
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.45;
+  opacity: 0.52;
   pointer-events: none;
-  will-change: transform;
 }
 
 .space-result-aurora-1 {
-  width: 480px;
-  height: 480px;
-  top: -180px;
-  left: -100px;
-  background: radial-gradient(circle at 30% 30%, #4f46e5, transparent 65%);
+  width: 680px;
+  height: 680px;
+  top: -260px;
+  left: -180px;
+  background: radial-gradient(
+    circle at 42% 42%,
+    rgba(79, 70, 229, 0.56) 0%,
+    rgba(79, 70, 229, 0.22) 34%,
+    rgba(79, 70, 229, 0.06) 56%,
+    transparent 74%
+  );
   animation: space-result-drift-1 20s ease-in-out infinite alternate;
 }
 
 .space-result-aurora-2 {
-  width: 420px;
-  height: 420px;
-  bottom: -180px;
-  right: -80px;
-  background: radial-gradient(circle at 40% 40%, #7c3aed, transparent 65%);
+  width: 620px;
+  height: 620px;
+  bottom: -260px;
+  right: -160px;
+  background: radial-gradient(
+    circle at 46% 46%,
+    rgba(14, 165, 233, 0.36) 0%,
+    rgba(37, 99, 235, 0.16) 36%,
+    rgba(37, 99, 235, 0.04) 58%,
+    transparent 74%
+  );
   animation: space-result-drift-2 24s ease-in-out infinite alternate;
 }
 
@@ -73,14 +83,19 @@
   padding: 48px 40px;
   text-align: center;
   border-radius: 24px;
-  background: rgba(15, 16, 32, 0.62);
+  background: rgba(15, 16, 32, 0.78);
   border: 1px solid rgba(148, 163, 184, 0.16);
-  backdrop-filter: blur(24px) saturate(1.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   box-shadow:
     0 40px 100px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   animation: space-result-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 含 WebGL2 液态按钮时跳过 opacity:0 入场，避免 dom-snapshot 首帧采成透明底 */
+.space-result-card:has([data-glass-host]) {
+  animation: none;
 }
 
 .space-result-card::before {
@@ -90,7 +105,7 @@
   left: 12%;
   right: 12%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(129, 140, 248, 0.8), transparent);
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.65), transparent);
 }
 
 .space-result-code {
@@ -98,12 +113,13 @@
   font-weight: 800;
   line-height: 1;
   letter-spacing: -3px;
-  background: linear-gradient(100deg, #a5b4fc 0%, #818cf8 40%, #c4b5fd 90%);
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(100deg, #e0f2fe 0%, #38bdf8 45%, #818cf8 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   text-shadow: none;
-  /* 数字缓慢漂浮 + 辉光呼吸，呼应深空主题 */
+  /* 数字缓慢漂浮 + 光学质感，呼应深空主题 */
   animation: space-code-drift 7s ease-in-out infinite;
 }
 
@@ -111,11 +127,9 @@
   0%,
   100% {
     transform: translateY(0);
-    filter: drop-shadow(0 6px 18px rgba(99, 102, 241, 0.22));
   }
   50% {
     transform: translateY(-6px);
-    filter: drop-shadow(0 14px 30px rgba(99, 102, 241, 0.4));
   }
 }
 
@@ -159,6 +173,7 @@
 .space-result-actions {
   margin-top: 30px;
   display: flex;
+  align-items: center;
   gap: 12px;
   justify-content: center;
 }
@@ -168,15 +183,15 @@
   padding-inline: 24px;
   border-radius: 10px;
   font-weight: 550;
-  background: linear-gradient(100deg, #6366f1 0%, #7c3aed 100%);
+  background: linear-gradient(100deg, #2563eb 0%, #0284c7 100%);
   border: none;
-  box-shadow: 0 10px 28px rgba(99, 102, 241, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
   transition: box-shadow 0.25s, transform 0.15s, filter 0.25s;
 }
 
 .space-result .ant-btn-primary:not(:disabled):hover {
-  filter: brightness(1.1);
-  box-shadow: 0 14px 34px rgba(99, 102, 241, 0.55);
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
   transform: translateY(-1px);
 }
 
@@ -190,9 +205,9 @@
 }
 
 .space-result .ant-btn-default:not(:disabled):hover {
-  border-color: #818cf8;
-  color: #a5b4fc;
-  background: rgba(99, 102, 241, 0.1);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.1);
 }
 
 /* ---- 403/404/500 结果页亮色 ---- */
@@ -201,13 +216,25 @@
 }
 
 [data-theme='light'] .space-result-aurora-1 {
-  background: radial-gradient(circle at 30% 30%, #3b82f6, transparent 65%);
-  opacity: 0.26;
+  background: radial-gradient(
+    circle at 42% 42%,
+    rgba(59, 130, 246, 0.36) 0%,
+    rgba(59, 130, 246, 0.14) 36%,
+    rgba(59, 130, 246, 0.04) 58%,
+    transparent 74%
+  );
+  opacity: 0.48;
 }
 
 [data-theme='light'] .space-result-aurora-2 {
-  background: radial-gradient(circle at 40% 40%, #0ea5e9, transparent 65%);
-  opacity: 0.22;
+  background: radial-gradient(
+    circle at 46% 46%,
+    rgba(14, 165, 233, 0.32) 0%,
+    rgba(14, 165, 233, 0.12) 36%,
+    rgba(14, 165, 233, 0.03) 58%,
+    transparent 74%
+  );
+  opacity: 0.44;
 }
 
 [data-theme='light'] .space-result-grid {
@@ -264,19 +291,23 @@
 }
 
 /* ============================================================
-   页面打磨 · 结果页(403/404/500) —— 液态渐变数字
+   页面打磨 · 结果页(403/404/500) —— 静态极光渐变数字 + 轻漂浮
    ============================================================ */
 
-/* 大数字:渐变缓慢流动 + 上下漂浮呼吸(与基础定义的 space-code-drift 叠加,
-   animation 不可叠写,必须在这里合并成一条,否则先声明的漂浮会被整体顶掉) */
 .space-result-code {
-  background-size: 220% 100%;
-  animation:
-    space-code-drift 7s ease-in-out infinite,
-    liquid-btn-flow 9s linear infinite;
-  filter: drop-shadow(0 0 28px rgba(129, 140, 248, 0.3));
+  animation: space-code-drift 7s ease-in-out infinite;
+  filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.22));
 }
 
 [data-theme='light'] .space-result-code {
-  filter: drop-shadow(0 0 28px rgba(59, 130, 246, 0.28));
+  filter: drop-shadow(0 0 16px rgba(37, 99, 235, 0.18));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .space-result-aurora-1,
+  .space-result-aurora-2,
+  .space-result-card,
+  .space-result-code {
+    animation: none !important;
+  }
 }

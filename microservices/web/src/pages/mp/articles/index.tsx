@@ -143,7 +143,7 @@ export default function MpArticlesPage() {
         return <Tag color={m.color}>{t(m.label)}</Tag>
       },
     },
-    { title: t('创建时间'), dataIndex: 'created_at', width: 180, responsive: ['lg'] },
+    { title: t('创建时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', responsive: ['lg'] },
     {
       title: t('操作'), width: 160, fixed: 'right',
       render: (_: unknown, r: MpArticle) => (
@@ -164,8 +164,8 @@ export default function MpArticlesPage() {
         <TableToolbar
           title="AI 文章"
           icon={<EditOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.4)"
+          gradient="linear-gradient(135deg, #34d399, #0d9488)"
+          glow="rgba(52, 211, 153, 0.3)"
           description="AI 生成图文 → 生成封面 → 编辑 → 草稿箱 / 自动发布"
           extra={
             <Space wrap>
@@ -189,7 +189,7 @@ export default function MpArticlesPage() {
           loading={loading}
           columns={columns}
           dataSource={list}
-          scroll={{ x: 720 }}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="还没有文章，点右上角「AI 生成文章」开始" /> }}
           pagination={{ pageSize: 10 }}
         />
@@ -201,7 +201,7 @@ export default function MpArticlesPage() {
         confirmLoading={generating}
         onCancel={() => setGenOpen(false)}
         okText={t('生成')}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={genForm} layout="vertical">
           <Form.Item name="prompt" label={t('选题 / 写作要求')} rules={[{ required: true, message: t('请输入选题或要求') }]}>
@@ -215,10 +215,10 @@ export default function MpArticlesPage() {
 
       <Drawer
         title={t('编辑图文')}
-        width={680}
+        size="min(680px, 100vw)"
         open={!!editing}
         closable={!operationBusy}
-        maskClosable={!operationBusy}
+        mask={{ closable: !operationBusy }}
         onClose={() => {
           if (!writeInFlightRef.current) setEditing(null)
         }}
@@ -240,7 +240,7 @@ export default function MpArticlesPage() {
         {editing && (
           <Form form={editForm} layout="vertical" disabled={operationBusy}>
             <Form.Item label={t('封面')}>
-              <Space direction="vertical" style={{ width: '100%' }}>
+              <Space orientation="vertical" style={{ width: '100%' }}>
                 {editing.cover_url
                   ? <Image src={editing.cover_url} height={160} style={{ objectFit: 'cover', borderRadius: 8 }} />
                   : <GlassEmpty text="暂无封面" />}

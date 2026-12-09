@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Alert, Button, Card, Col, Descriptions, Drawer, Empty, Form, Input, List, Modal, Pagination, Popconfirm, Radio, Row, Segmented, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography,
+  Alert, Button, Card, Col, Descriptions, Drawer, Form, Input, List, Modal, Pagination, Popconfirm, Radio, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography,
 } from 'antd'
 import {
   PlusOutlined, ReloadOutlined, SearchOutlined, DeleteOutlined, FlagOutlined, SettingOutlined,
@@ -19,6 +19,7 @@ import {
 import { listTags } from '@/api/crm/tag'
 import type { CrmTag } from '@/api/crm/tag'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 import CrmDialButton from '@/components/crm/CrmDialButton'
@@ -273,7 +274,7 @@ export default function CrmCustomersPage() {
 
   return (
     <div className="page-list crm-customers-page">
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <Form form={searchForm} layout="inline" className="list-filter-form" initialValues={params}
           onFinish={(v) => setParams({ ...params, page: 1, ...v })}>
           <Form.Item name="keyword">
@@ -292,7 +293,7 @@ export default function CrmCustomersPage() {
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
           <Space size={10}>
             <Typography.Title level={5} style={{ margin: 0 }}>{t('客户')}</Typography.Title>
@@ -302,10 +303,13 @@ export default function CrmCustomersPage() {
             </Tooltip>
           </Space>
           <Space wrap>
-            <Segmented
+            <GlassSegmented
+              size="sm"
+              aria-label={t('视图说明')}
               options={(myScope === 'self' ? SCOPE_OPTIONS.filter((o) => o.value !== 'all') : SCOPE_OPTIONS).map((o) => ({ ...o, label: t(o.label) }))}
               value={params.scope || (myScope === 'self' ? 'mine' : 'all')}
-              onChange={(v) => setParams({ ...params, page: 1, scope: v === 'all' ? undefined : String(v) })} />
+              onChange={(v) => setParams({ ...params, page: 1, scope: v === 'all' ? undefined : String(v) })}
+            />
             <Button icon={<MergeCellsOutlined />} onClick={() => void openDup()}>{t('查重合并')}</Button>
             <Button
               icon={<DownloadOutlined />}
@@ -327,12 +331,12 @@ export default function CrmCustomersPage() {
           <Row gutter={[16, 16]}>
             {Array.from({ length: 8 }, (_, i) => (
               <Col xs={24} sm={12} lg={8} xl={6} key={i}>
-                <Card bordered={false}><Skeleton active paragraph={{ rows: 3 }} /></Card>
+                <Card variant="borderless"><Skeleton active paragraph={{ rows: 3 }} /></Card>
               </Col>
             ))}
           </Row>
         ) : list.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无客户')} style={{ padding: 48 }} />
+          <GlassEmpty text="暂无客户" />
         ) : (
           <Row gutter={[16, 16]}>
             {list.map((cu) => {
@@ -342,12 +346,12 @@ export default function CrmCustomersPage() {
                 <Col xs={24} sm={12} lg={8} xl={6} key={cu.id}>
                   <Card
                     hoverable
-                    bordered={false}
+                    variant="borderless"
                     styles={{ body: { padding: 0 } }}
                     style={{ overflow: 'hidden', height: '100%' }}
                     onClick={() => void openDetail(cu.id)}
                   >
-                    <div style={{ height: 6, background: gradient }} />
+                    <div style={{ height: 2, background: gradient }} />
                     <div style={{ padding: '14px 16px 12px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                         <Typography.Text strong style={{ fontSize: 17, lineHeight: 1.3 }} ellipsis={{ tooltip: cu.name }}>
@@ -422,7 +426,7 @@ export default function CrmCustomersPage() {
       <Drawer title={detail ? t('客户：{{name}}', { name: detail.customer.name }) : t('客户详情')} open={!!detail}
         onClose={() => setDetail(null)} width={560} destroyOnHidden>
         {detail && (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
             <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered>
               <Descriptions.Item label={t('级别')}><Tag color={LEVEL_COLORS[detail.customer.level] || 'default'} variant="filled">{detail.customer.level}</Tag></Descriptions.Item>
               <Descriptions.Item label={t('行业')}>{detail.customer.industry || '—'}</Descriptions.Item>
@@ -455,7 +459,7 @@ export default function CrmCustomersPage() {
                               description={<span className="cell-mono" style={{ fontSize: 12 }}>{[ct.phone, ct.email].filter(Boolean).join(' · ') || '—'}</span>} />
                           </List.Item>
                         )} />
-                      <Form form={contactForm} layout="inline" style={{ marginTop: 8 }}>
+                      <Form form={contactForm} layout="inline" className="list-filter-form" style={{ marginTop: 8 }}>
                         <Form.Item name="name" rules={[{ required: true, message: t('姓名') }]}><Input placeholder={t('姓名')} style={{ width: 90 }} /></Form.Item>
                         <Form.Item name="title"><Input placeholder={t('职位')} style={{ width: 90 }} /></Form.Item>
                         <Form.Item name="phone"><Input placeholder={t('电话')} style={{ width: 130 }} /></Form.Item>
@@ -585,20 +589,20 @@ export default function CrmCustomersPage() {
           <Alert
             type="error"
             showIcon
-            message={t('查重失败')}
+            title={t('查重失败')}
             description={t('无法加载重复客户，请重试。')}
             action={<Button size="small" onClick={() => void openDup()}>{t('重试')}</Button>}
             style={{ margin: 16 }}
           />
         ) : dupGroups.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('未发现重复客户（按号码尾 11 位与同名检测）')} style={{ padding: 32 }} />
+          <GlassEmpty text="未发现重复客户（按号码尾 11 位与同名检测）" compact />
         ) : (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {t('选择每组要保留的主客户，其余客户的联系人 / 商机 / 合同 / 跟进将并入主客户后删除。合并不可撤销。')}
             </Typography.Text>
             {dupGroups.map((g) => (
-              <Card key={g.key} size="small" bordered
+              <Card key={g.key} size="small" variant="outlined"
                 title={<Space size={8}>
                   <Tag color={g.kind === 'phone' ? 'blue' : 'purple'} variant="filled">{g.kind === 'phone' ? t('同号码') : t('同名')}</Tag>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>{g.key.split(':')[1]}</Typography.Text>
@@ -611,7 +615,7 @@ export default function CrmCustomersPage() {
                 <Radio.Group value={primaryPick[g.key]}
                   onChange={(e) => setPrimaryPick((prev) => ({ ...prev, [g.key]: e.target.value }))}
                   style={{ width: '100%' }}>
-                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  <Space orientation="vertical" size={6} style={{ width: '100%' }}>
                     {g.customers.map((cu) => (
                       <Radio key={cu.id} value={cu.id} style={{ width: '100%' }}>
                         <Space size={8} wrap>

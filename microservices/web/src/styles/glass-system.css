@@ -5,73 +5,54 @@
    之前只有平面模糊=磨砂玻璃；这三层让玻璃有"厚度和弧面"
    ============================================================ */
 
-/* 透镜：更强饱和 + 微增亮，玻璃后的颜色像被折射得更鲜 */
-.ant-card {
-  backdrop-filter: blur(18px) saturate(1.6) brightness(1.04);
-  -webkit-backdrop-filter: blur(18px) saturate(1.6) brightness(1.04);
+/* 边缘受光：暗色采用高不透明 Level-1 表面 + 细描边与顶缘 1px 高光（零卡片 backdrop-filter 与暗色外阴影，含 v6 variant="borderless"）；亮色走高不透明白底 + 轻阴影 */
+.ant-card,
+html .ant-card:not(.ant-card-bordered) {
+  background: rgba(17, 19, 34, 0.92);
+  border-color: var(--border-hairline, rgba(148, 163, 184, 0.14)) !important;
+  box-shadow: var(--card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.07));
 }
 
-[data-theme='light'] .ant-card {
-  backdrop-filter: blur(22px) saturate(1.9) brightness(1.03);
-  -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(1.03);
+html .ant-card-hoverable:hover {
+  border-color: var(--border-strong, rgba(148, 163, 184, 0.24)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-/* 边缘受光：上缘亮线、左右微光、下缘弱反光 —— 玻璃的"厚度" */
-.ant-card {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 1px 0 0 rgba(255, 255, 255, 0.04),
-    inset -1px 0 0 rgba(255, 255, 255, 0.04),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.025),
-    0 16px 40px rgba(0, 0, 0, 0.35);
+[data-theme='light'] .ant-card,
+[data-theme='light'] .ant-card:not(.ant-card-bordered) {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-color: var(--border-hairline, rgba(15, 23, 42, 0.09)) !important;
+  box-shadow: var(--card-shadow);
 }
 
-[data-theme='light'] .ant-card {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
-    inset 1px 0 0 rgba(255, 255, 255, 0.55),
-    inset -1px 0 0 rgba(255, 255, 255, 0.55),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.35),
-    0 12px 34px rgba(37, 99, 235, 0.1);
-}
-
-/* 曲面反光：顶部椭圆高光罩，模拟玻璃表面的弧度 */
-.ant-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.06), transparent 55%);
-}
-
-[data-theme='light'] .ant-card::after {
-  background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.4), transparent 55%);
-}
-
-/* 统计卡悬浮时保留边缘受光 */
-.stat-card:hover {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 18px 44px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(129, 140, 248, 0.12),
-    0 0 32px rgba(99, 102, 241, 0.14);
-}
-
-[data-theme='light'] .stat-card:hover {
+[data-theme='light'] .ant-card-hoverable:hover {
+  border-color: var(--border-strong, rgba(15, 23, 42, 0.16)) !important;
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
-    0 18px 44px rgba(37, 99, 235, 0.16),
+    0 10px 28px rgba(37, 99, 235, 0.12);
+}
+
+/* 统计卡悬浮：暗色保持零外阴影（仅冷天蓝光学细边 + 顶缘高光），亮色使用轻盈环境光晕 */
+.stat-card:hover,
+.ant-card.stat-card:hover {
+  border-color: rgba(56, 189, 248, 0.36) !important;
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.16);
+}
+
+[data-theme='light'] .stat-card:hover,
+[data-theme='light'] .ant-card.stat-card:hover {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+    0 14px 36px rgba(37, 99, 235, 0.14),
     0 0 0 1px rgba(37, 99, 235, 0.08);
 }
 
-/* hero 面板同样上厚度 */
+/* hero 面板：暗色仅保留顶/底细光缘与描边（零暗色外投阴影），亮色保持轻盈高光阴影 */
 .dash-hero,
 .profile-hero {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
-    0 20px 50px rgba(0, 0, 0, 0.35);
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 [data-theme='light'] .dash-hero,
@@ -103,25 +84,27 @@
     0 40px 100px rgba(37, 99, 235, 0.18);
 }
 
-/* 弹窗：上缘受光 */
-.ant-modal .ant-modal-content {
+/* 弹窗：上缘受光（兼容 Ant Design v5 .ant-modal-content 与 v6 .ant-modal-container） */
+.ant-modal .ant-modal-content,
+.ant-modal .ant-modal-container {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 24px 60px rgba(0, 0, 0, 0.5);
 }
 
-[data-theme='light'] .ant-modal .ant-modal-content {
+[data-theme='light'] .ant-modal .ant-modal-content,
+[data-theme='light'] .ant-modal .ant-modal-container {
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
     0 24px 60px rgba(15, 23, 42, 0.18);
 }
 
-/* 主按钮：玻璃药丸 —— 上缘高光 + 下缘暗边，立体的"凸玻璃" */
+/* 主按钮：克制硬件凸起感 —— 顶缘光学高光 + 底缘压实，暗场零紫色光晕 */
 .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
-    0 4px 14px rgba(99, 102, 241, 0.35) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    0 1px 2px rgba(2, 6, 23, 0.4) !important;
 }
 
 [data-theme='light'] .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
@@ -137,22 +120,18 @@
    让全站视觉与 Card 同级
    ============================================================ */
 
-/* ---- Header:玻璃条 + 顶部弧面高光 + 底部细线高光 ---- */
+/* ---- Header:克制磨砂玻璃顶栏 + 极细光学顶/底高光 ---- */
 .app-header {
-  overflow: hidden;
-  backdrop-filter: blur(22px) saturate(1.5) brightness(1.03) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(1.5) brightness(1.03) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.15);
+  overflow: visible;
+  -webkit-backdrop-filter: blur(14px) saturate(1.4) !important;
+  backdrop-filter: blur(14px) saturate(1.4) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 [data-theme='light'] .app-header {
-  backdrop-filter: blur(24px) saturate(1.8) brightness(1.02) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.02) !important;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5) !important;
+  backdrop-filter: blur(14px) saturate(1.5) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .app-header::before {
@@ -160,153 +139,103 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 120% 80% at 50% -30%, rgba(255, 255, 255, 0.06), transparent 60%);
+  background: radial-gradient(ellipse 110% 70% at 50% -35%, rgba(255, 255, 255, 0.04), transparent 62%);
 }
 
 [data-theme='light'] .app-header::before {
-  background: radial-gradient(ellipse 120% 80% at 50% -30%, rgba(255, 255, 255, 0.45), transparent 60%);
+  background: radial-gradient(ellipse 110% 70% at 50% -35%, rgba(255, 255, 255, 0.4), transparent 62%);
 }
 
 .app-header::after {
   content: '';
   position: absolute;
-  left: 12%;
-  right: 12%;
+  left: 16%;
+  right: 16%;
   bottom: 0;
   height: 1px;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(129, 140, 248, 0.35), transparent);
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.16), transparent);
 }
 
 [data-theme='light'] .app-header::after {
-  background: linear-gradient(90deg, transparent, rgba(96, 165, 250, 0.55), transparent);
+  background: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.18), transparent);
 }
 
-/* ---- Sider:顶部弧面高光 + 玻璃透镜 ---- */
-.app-sider {
-  backdrop-filter: blur(20px) saturate(1.3);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-}
-
+/* ---- Sider:桌面侧栏为并排布局（无内容滚过其下），免 backdrop-filter 仅留顶部细高光线 ---- */
 .app-sider::before {
   content: '';
   position: absolute;
   top: 0;
-  left: 10%;
-  right: 10%;
+  left: 12%;
+  right: 12%;
   height: 1px;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(129, 140, 248, 0.35), transparent);
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.2), transparent);
 }
 
 [data-theme='light'] .app-sider::before {
-  background: linear-gradient(90deg, transparent, rgba(96, 165, 250, 0.5), transparent);
+  background: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.2), transparent);
 }
 
-/* ---- Header 上的胶囊:trigger / search-hint / user ---- */
-.app-trigger,
-.app-search-hint,
-.app-user {
-  backdrop-filter: blur(10px) saturate(1.3);
-  -webkit-backdrop-filter: blur(10px) saturate(1.3);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.app-trigger:hover {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 4px 12px rgba(99, 102, 241, 0.2);
-}
-
-[data-theme='light'] .app-trigger:hover {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    0 4px 12px rgba(37, 99, 235, 0.15);
-}
-
-.app-search-hint {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.1);
-}
-
-[data-theme='light'] .app-search-hint {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
-}
-
-/* ---- 全局输入框玻璃化(登录页有独立作用域覆盖,不受影响) ---- */
+/* ---- 全局输入框（去掉非浮层 backdrop-filter，保留平滑过渡与亮色内高光） ---- */
 .ant-input-affix-wrapper,
-.ant-input-outlined,
-.ant-input,
+.ant-input-outlined:not(.ant-input-affix-wrapper .ant-input),
+.ant-input:not(.ant-input-affix-wrapper .ant-input),
 .ant-input-number,
 .ant-select .ant-select-selector,
 .ant-picker,
 .ant-input-number-affix-wrapper {
-  backdrop-filter: blur(8px) saturate(1.2);
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
   transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
+.ant-input-affix-wrapper > input.ant-input {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 [data-theme='light'] .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-disabled),
-[data-theme='light'] .ant-input:not(:disabled),
+[data-theme='light'] .ant-input:not(:disabled):not(.ant-input-affix-wrapper .ant-input),
 [data-theme='light'] .ant-input-number:not(.ant-input-number-disabled),
 [data-theme='light'] .ant-select:not(.ant-select-disabled) .ant-select-selector,
 [data-theme='light'] .ant-picker:not(.ant-picker-disabled) {
-  background: rgba(255, 255, 255, 0.7) !important;
+  background: rgba(255, 255, 255, 0.88) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
     inset 0 -1px 0 rgba(15, 23, 42, 0.04) !important;
 }
 
-/* ---- Modal 弹窗:透镜 + 顶部弧面高光 + 遮罩玻璃 ---- */
-.ant-modal .ant-modal-content {
-  backdrop-filter: blur(24px) saturate(1.5) brightness(1.03);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5) brightness(1.03);
-}
-
-.ant-modal .ant-modal-content::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(ellipse 130% 60% at 50% -30%, rgba(255, 255, 255, 0.05), transparent 55%);
-}
-
-[data-theme='light'] .ant-modal .ant-modal-content::after {
-  background: radial-gradient(ellipse 130% 60% at 50% -30%, rgba(255, 255, 255, 0.35), transparent 55%);
+/* ---- Modal 弹窗:Level-4 有界浮层玻璃（18px）；全屏遮罩用纯半透明幕布避免整屏模糊卡顿 ---- */
+.ant-modal .ant-modal-content,
+.ant-modal .ant-modal-container {
+  position: relative;
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
 }
 
 .ant-modal-mask {
-  backdrop-filter: blur(6px) saturate(0.85);
-  -webkit-backdrop-filter: blur(6px) saturate(0.85);
-  background: rgba(10, 11, 20, 0.55) !important;
+  background: rgba(10, 11, 20, 0.58) !important;
 }
 
 [data-theme='light'] .ant-modal-mask {
-  background: rgba(15, 23, 42, 0.28) !important;
+  background: rgba(15, 23, 42, 0.32) !important;
 }
 
-/* ---- Drawer 抽屉:液态玻璃 ---- */
+/* ---- Drawer 抽屉:Level-4 浮层玻璃（18px） ---- */
 .ant-drawer .ant-drawer-content {
-  backdrop-filter: blur(24px) saturate(1.5) brightness(1.03);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5) brightness(1.03);
-  background: rgba(15, 16, 32, 0.72) !important;
+  position: relative;
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  background: rgba(15, 16, 32, 0.86) !important;
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.06);
 }
 
 [data-theme='light'] .ant-drawer .ant-drawer-content {
-  background: rgba(255, 255, 255, 0.82) !important;
+  background: rgba(255, 255, 255, 0.9) !important;
   box-shadow:
     inset 1px 0 0 rgba(255, 255, 255, 0.9),
     inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
-}
-
-.ant-drawer-mask {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 /* 弹层结构：标题、内容与操作区保持清晰分层。 */
@@ -354,7 +283,8 @@
     padding-bottom: 10px;
   }
 
-  .ant-modal .ant-modal-content {
+  .ant-modal .ant-modal-content,
+  .ant-modal .ant-modal-container {
     padding: 16px;
   }
 
@@ -385,42 +315,42 @@
    Dropdown 菜单走 .ant-dropdown:not(.user-drop-popup) 的清晰实底。此处不再重复定义。 */
 
 .ant-tooltip .ant-tooltip-inner {
-  backdrop-filter: blur(16px) saturate(1.4);
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* ---- Table:表头玻璃 + 行 hover 内衬光 ---- */
+/* ---- Table:干净表头底色 + 行 hover 内衬光（无 backdrop-filter，令牌单一真源） ---- */
 .ant-table {
   background: transparent !important;
 }
 
 .ant-table-thead > tr > th {
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  background: rgba(255, 255, 255, 0.03) !important;
-  box-shadow: inset 0 -1px 0 rgba(148, 163, 184, 0.14);
+  background: var(--table-header-bg, rgba(255, 255, 255, 0.03)) !important;
+  color: var(--table-header-color) !important;
+  border-bottom-color: var(--table-border-color, rgba(148, 163, 184, 0.1)) !important;
+  box-shadow: inset 0 -1px 0 var(--table-border-color, rgba(148, 163, 184, 0.14));
 }
 
-[data-theme='light'] .ant-table-thead > tr > th {
-  background: rgba(15, 23, 42, 0.03) !important;
-  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+.ant-table-tbody > tr > td {
+  border-bottom-color: var(--table-border-color, rgba(148, 163, 184, 0.1)) !important;
+}
+
+.ant-table-tbody > tr:nth-child(even) > td {
+  background: var(--table-row-zebra-bg, rgba(255, 255, 255, 0.015));
 }
 
 .ant-table-tbody > tr:hover > td {
-  background: rgba(99, 102, 241, 0.06) !important;
-  box-shadow: inset 0 1px 0 rgba(99, 102, 241, 0.1);
+  background: var(--table-row-hover-bg, rgba(56, 189, 248, 0.055)) !important;
+  box-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.09);
 }
 
 [data-theme='light'] .ant-table-tbody > tr:hover > td {
-  background: rgba(37, 99, 235, 0.05) !important;
   box-shadow: inset 0 1px 0 rgba(37, 99, 235, 0.08);
 }
 
-/* ---- Tag / Alert:玻璃胶囊 ---- */
+/* ---- Tag / Alert:高性价比细描边胶囊（禁止在表格批量 Tag 上挂 backdrop-filter） ---- */
 .ant-tag {
-  backdrop-filter: blur(6px) saturate(1.3);
-  -webkit-backdrop-filter: blur(6px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
@@ -429,8 +359,6 @@
 }
 
 .ant-alert {
-  backdrop-filter: blur(10px) saturate(1.3);
-  -webkit-backdrop-filter: blur(10px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
@@ -493,41 +421,9 @@
   }
 }
 
-/* ---- Card hover 时短促流光扫过表面(玻璃液态响应) ---- */
+/* ---- 卡片圆角裁剪（保留 index.css 1px 顶部高光 ::before，去除 feTurbulence 噪点与逐帧指针重绘） ---- */
 .ant-card {
   overflow: hidden;
-}
-
-.ant-card:hover::after {
-  animation: liquid-card-sheen 900ms ease-out;
-}
-
-@keyframes liquid-card-sheen {
-  0% {
-    background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.06), transparent 55%);
-  }
-  40% {
-    background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.18), transparent 55%);
-  }
-  100% {
-    background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.06), transparent 55%);
-  }
-}
-
-[data-theme='light'] .ant-card:hover::after {
-  animation: liquid-card-sheen-light 900ms ease-out;
-}
-
-@keyframes liquid-card-sheen-light {
-  0% {
-    background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.4), transparent 55%);
-  }
-  40% {
-    background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.8), transparent 55%);
-  }
-  100% {
-    background: radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.4), transparent 55%);
-  }
 }
 
 /* ---- 主按钮:hover 轻抬起,active 液压按压 ---- */
@@ -547,8 +443,6 @@
 /* ---- Segmented 分段控件 ---- */
 .ant-segmented {
   max-width: 100%;
-  backdrop-filter: blur(8px) saturate(1.3);
-  -webkit-backdrop-filter: blur(8px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
@@ -557,9 +451,7 @@
 }
 
 .ant-segmented .ant-segmented-item-selected {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 2px 8px rgba(99, 102, 241, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 [data-theme='light'] .ant-segmented .ant-segmented-item-selected {
@@ -569,7 +461,7 @@
 }
 
 .ant-segmented .ant-segmented-item:has(.ant-segmented-item-input:focus-visible) {
-  outline: 2px solid rgba(129, 140, 248, 0.78);
+  outline: 2px solid #0284c7;
   outline-offset: -2px;
   border-radius: 6px;
 }
@@ -612,8 +504,6 @@
 
 /* ---- Tabs 卡片头 ---- */
 .page-tabs > .ant-tabs-nav {
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
@@ -621,21 +511,17 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
-/* ---- Progress:轨道玻璃底 + 填充渐变流动(v6:rail=轨道,track=填充) ---- */
+/* ---- Progress:静态极光渐变填充（去除持续 background-position 非合成器重绘） ---- */
 .ant-progress-rail {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .ant-progress-track {
-  background: linear-gradient(100deg, #6366f1 0%, #7c3aed 50%, #6366f1 100%) !important;
-  background-size: 220% 100% !important;
-  animation: liquid-btn-flow 7s linear infinite;
+  background: linear-gradient(100deg, #2563eb 0%, #38bdf8 100%) !important;
 }
 
 [data-theme='light'] .ant-progress-track {
-  background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 50%, #2563eb 100%) !important;
+  background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 100%) !important;
 }
 
 /* ---- Avatar:边缘微光,让头像"浮"在玻璃上 ---- */
@@ -644,7 +530,7 @@
 .user-drop-head .ant-avatar {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 2px 8px rgba(99, 102, 241, 0.25);
+    0 0 0 1px rgba(148, 163, 184, 0.18);
 }
 
 [data-theme='light'] .app-user .ant-avatar,
@@ -652,17 +538,15 @@
 [data-theme='light'] .user-drop-head .ant-avatar {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 2px 8px rgba(37, 99, 235, 0.2);
+    0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
-/* ---- 分页器:胶囊玻璃 + 当前页渐变流动 ---- */
+/* ---- 分页器:轻盈胶囊 + 静态渐变当前页 ---- */
 .ant-pagination .ant-pagination-item,
 .ant-pagination .ant-pagination-prev,
 .ant-pagination .ant-pagination-next,
 .ant-pagination .ant-pagination-jump-prev,
 .ant-pagination .ant-pagination-jump-next {
-  backdrop-filter: blur(6px) saturate(1.2);
-  -webkit-backdrop-filter: blur(6px) saturate(1.2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
@@ -671,16 +555,18 @@
 [data-theme='light'] .ant-pagination .ant-pagination-next,
 [data-theme='light'] .ant-pagination .ant-pagination-jump-prev,
 [data-theme='light'] .ant-pagination .ant-pagination-jump-next {
-  background: rgba(255, 255, 255, 0.55);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.ant-pagination {
+  font-variant-numeric: tabular-nums;
 }
 
 .ant-pagination .ant-pagination-item-active {
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(124, 58, 237, 0.85)) !important;
-  border-color: transparent !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 4px 14px rgba(99, 102, 241, 0.35);
+  background: linear-gradient(135deg, #2563eb, #0284c7) !important;
+  border-color: rgba(125, 211, 252, 0.36) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .ant-pagination .ant-pagination-item-active a {
@@ -690,8 +576,8 @@
 [data-theme='light'] .ant-pagination .ant-pagination-item-active {
   background: linear-gradient(135deg, #2563eb, #0ea5e9) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 4px 14px rgba(37, 99, 235, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(37, 99, 235, 0.24);
 }
 
 /* 分页与页签是高频键盘落点，焦点反馈不依赖浏览器默认细线。 */
@@ -700,10 +586,9 @@
 .ant-pagination .ant-pagination-next button:focus-visible,
 .ant-pagination .ant-pagination-options input:focus-visible,
 .ant-tabs .ant-tabs-tab-btn:focus-visible {
-  outline: 2px solid rgba(129, 140, 248, 0.78);
+  outline: 2px solid #0284c7;
   outline-offset: 2px;
   border-radius: 6px;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
 }
 
 [data-theme='light'] .ant-pagination .ant-pagination-item a:focus-visible,
@@ -758,116 +643,35 @@
 }
 
 /* ============================================================
-   液态玻璃 v3 —— 质感与交互打磨
-   1) 玻璃噪点:极细颗粒纹理,去掉"塑料感"
-   2) 指针高光:光点跟随鼠标在卡片玻璃面上游走(--lgx/--lgy 由 App.tsx 写入)
-   3) 主题切换:View Transitions 圆形液面扩散
-   4) 悬浮层补玻璃:消息/通知/折叠菜单弹出面板
+   液态玻璃 v3 —— 浮层玻璃与主题切换
+   （已移除 SVG feTurbulence --glass-noise 与 .ant-card::after 指针高光重绘层，
+     保留轻量化 index.css 1px 顶部高光 ::before 与 Level-4 浮层玻璃）
    ============================================================ */
 
-/* 噪点纹理:SVG feTurbulence 内联,暗色颗粒略重、亮色更轻 */
-:root {
-  --glass-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-[data-theme='light'] {
-  --glass-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.03'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-/* 卡片玻璃面 = 指针高光 + 弧面反光 + 噪点,三层合一
-   指针高光缺省时圆心在画面外(-400px),不可见;悬入后由 JS 逐帧更新 */
-.ant-card::after {
-  background:
-    radial-gradient(240px circle at var(--lgx, -400px) var(--lgy, -400px), rgba(165, 180, 252, 0.09), transparent 60%),
-    radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.06), transparent 55%),
-    var(--glass-noise);
-}
-
-[data-theme='light'] .ant-card::after {
-  background:
-    radial-gradient(240px circle at var(--lgx, -400px) var(--lgy, -400px), rgba(255, 255, 255, 0.35), transparent 60%),
-    radial-gradient(ellipse 130% 70% at 50% -30%, rgba(255, 255, 255, 0.4), transparent 55%),
-    var(--glass-noise);
-}
-
-/* 指针高光取代了原先 hover 时的整面脉冲(两者会互相覆盖 background) */
-.ant-card:hover::after,
-[data-theme='light'] .ant-card:hover::after {
-  animation: none;
-}
-
-/* 弹窗弧面反光同样叠噪点 */
-.ant-modal .ant-modal-content::after {
-  background:
-    radial-gradient(ellipse 130% 60% at 50% -30%, rgba(255, 255, 255, 0.05), transparent 55%),
-    var(--glass-noise);
-}
-
-[data-theme='light'] .ant-modal .ant-modal-content::after {
-  background:
-    radial-gradient(ellipse 130% 60% at 50% -30%, rgba(255, 255, 255, 0.35), transparent 55%),
-    var(--glass-noise);
-}
-
-/* 登录卡 / 结果卡玻璃面叠噪点(只补 image 层,底色仍由各自主题的 background 决定) */
-.login-shell,
-.space-result-card,
-[data-theme='light'] .login-shell,
-[data-theme='light'] .space-result-card {
-  background-image: var(--glass-noise);
-}
-
-/* 登录页底噪升级为真噪点(替换早前两团假颗粒) */
-.login-page::before {
-  background-image: var(--glass-noise);
-  opacity: 0.8;
-  mix-blend-mode: overlay;
-}
-
-/* ---- 亮色弹窗改为真玻璃(antd 默认白底不透,blur 无从生效) ---- */
-[data-theme='light'] .ant-modal .ant-modal-content {
-  background: rgba(255, 255, 255, 0.82) !important;
+/* ---- 亮色弹窗玻璃底（兼容 v5 .ant-modal-content 与 v6 .ant-modal-container） ---- */
+[data-theme='light'] .ant-modal .ant-modal-content,
+[data-theme='light'] .ant-modal .ant-modal-container {
+  background: rgba(255, 255, 255, 0.9) !important;
 }
 
 [data-theme='light'] .ant-modal .ant-modal-header {
   background: transparent !important;
 }
 
-/* ---- 消息 / 通知浮层:玻璃胶囊 ---- */
-.ant-message .ant-message-notice,
-.ant-notification .ant-notification-notice {
-  /* v6 面板底色走 CSS 变量,覆写成薄玻璃(与下拉家族同标准) */
-  --ant-message-content-bg: rgba(21, 23, 41, 0.62);
-  border-radius: 12px;
-  backdrop-filter: blur(28px) saturate(1.6) brightness(1.05);
-  -webkit-backdrop-filter: blur(28px) saturate(1.6) brightness(1.05);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 12px 36px rgba(0, 0, 0, 0.4),
-    0 0 32px rgba(99, 102, 241, 0.1) !important;
-}
+/* 消息与通知浮层样式已统一归口至 styles/feedback.css（避免与 .ant-message-notice-content 叠双层 backdrop-filter） */
 
-[data-theme='light'] .ant-message .ant-message-notice,
-[data-theme='light'] .ant-notification .ant-notification-notice {
-  --ant-message-content-bg: rgba(255, 255, 255, 0.72);
-  background: rgba(255, 255, 255, 0.72) !important;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
-    0 12px 36px rgba(37, 99, 235, 0.14) !important;
-}
-
-/* ---- 侧边栏折叠后的子菜单弹出面板 ---- */
+/* ---- 侧边栏折叠后的子菜单弹出面板（Level-4 浮层，16px 模糊） ---- */
 .ant-menu-submenu-popup > .ant-menu {
-  backdrop-filter: blur(20px) saturate(1.5) brightness(1.03);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5) brightness(1.03);
-  background: rgba(24, 26, 46, 0.85) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  background: rgba(24, 26, 46, 0.9) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 12px 40px rgba(0, 0, 0, 0.4) !important;
 }
 
 [data-theme='light'] .ant-menu-submenu-popup > .ant-menu {
-  background: rgba(255, 255, 255, 0.82) !important;
+  background: rgba(255, 255, 255, 0.9) !important;
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
     0 12px 40px rgba(37, 99, 235, 0.12) !important;
@@ -922,79 +726,43 @@
    UI 深度打磨 · 物理触感与浮层玻璃高光
    ============================================================ */
 
-/* 物理触觉微交互：按压轻微压缩与弹簧反馈 */
+/* 物理触觉微交互：按压轻微压缩与弹簧反馈（GlassHost 自带 WebGL2 弹簧缩放，不叠加） */
 .ant-btn:not(:disabled):active,
-.app-trigger:active,
-.app-search-hint:active,
-.table-toolbar-btn:active,
-.back-top-btn:active {
+.app-trigger:not([data-glass-host]):active,
+.app-search-hint:not([data-glass-host]):active,
+.back-top-btn:not([data-glass-host]):active {
   transform: scale(0.972) !important;
   transition: transform 0.08s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
-/* 弹窗与抽屉顶部曲面高光 */
-.ant-modal-content,
-.ant-drawer-content {
-  position: relative;
-  overflow: hidden;
+/* 统计指标标题与卡片辅助说明：保证暗/亮双主题均达 WCAG AA (>= 4.5:1) */
+html .ant-statistic .ant-statistic-title {
+  color: rgba(203, 213, 225, 0.85);
 }
 
-.ant-modal-content::after,
-.ant-drawer-content::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(ellipse 130% 60% at 50% -25%, rgba(255, 255, 255, 0.08), transparent 50%);
+html[data-theme='light'] .ant-statistic .ant-statistic-title {
+  color: #475569;
 }
 
-[data-theme='light'] .ant-modal-content::after,
-[data-theme='light'] .ant-drawer-content::after {
-  background: radial-gradient(ellipse 130% 60% at 50% -25%, rgba(255, 255, 255, 0.5), transparent 50%);
+.card-extra-note {
+  opacity: 1;
+  color: var(--text-secondary);
 }
 
-/* 下拉菜单、选择器浮层与 Popover 玻璃质感 */
-.ant-dropdown-menu,
-.ant-select-dropdown,
-.ant-picker-dropdown .ant-picker-panel-container,
-.ant-popover-inner {
-  backdrop-filter: blur(20px) saturate(1.8) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(1.8) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 16px 40px rgba(0, 0, 0, 0.45) !important;
-  border: 1px solid rgba(148, 163, 184, 0.15) !important;
-}
-
-[data-theme='light'] .ant-dropdown-menu,
-[data-theme='light'] .ant-select-dropdown,
-[data-theme='light'] .ant-picker-dropdown .ant-picker-panel-container,
-[data-theme='light'] .ant-popover-inner {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
-    0 12px 32px rgba(37, 99, 235, 0.12) !important;
-  border: 1px solid rgba(15, 23, 42, 0.08) !important;
-}
-
-/* 输入框聚焦液态外发光 */
-.ant-input:focus,
-.ant-input-focused,
+/* 输入框聚焦细光圈（排除 affix-wrapper 内部裸 input，防止双层聚焦光圈） */
+.ant-input:not(.ant-input-affix-wrapper .ant-input):focus,
+.ant-input-focused:not(.ant-input-affix-wrapper .ant-input),
 .ant-input-affix-wrapper:focus,
 .ant-input-affix-wrapper-focused,
 .ant-select-focused .ant-select-selector {
-  box-shadow:
-    0 0 0 2px rgba(99, 102, 241, 0.22),
-    0 2px 10px rgba(99, 102, 241, 0.14) !important;
-  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.24) !important;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
 
-[data-theme='light'] .ant-input:focus,
-[data-theme='light'] .ant-input-focused,
+[data-theme='light'] .ant-input:not(.ant-input-affix-wrapper .ant-input):focus,
+[data-theme='light'] .ant-input-focused:not(.ant-input-affix-wrapper .ant-input),
 [data-theme='light'] .ant-input-affix-wrapper:focus,
 [data-theme='light'] .ant-input-affix-wrapper-focused,
 [data-theme='light'] .ant-select-focused .ant-select-selector {
-  box-shadow:
-    0 0 0 2px rgba(37, 99, 235, 0.18),
-    0 2px 10px rgba(37, 99, 235, 0.1) !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18) !important;
 }

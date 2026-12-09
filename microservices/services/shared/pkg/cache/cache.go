@@ -83,7 +83,14 @@ func (s *CacheService) AddJWTToBlacklistContext(ctx context.Context, token strin
 		return err
 	}
 	key := fmt.Sprintf(KeyJWTBlacklist, tokenID)
-	return s.redisClient().Set(ctx, key, "1", expire).Err()
+	if err := s.redisClient().Set(ctx, key, "1", expire).Err(); err != nil {
+		return err
+	}
+	if s.useDefaultL1() {
+		jwtpkg.MarkTokenIDBlacklistedL1(tokenID, expire)
+	}
+	s.publishAuthInvalidate(ctx, "jti:"+tokenID)
+	return nil
 }
 
 func (s *CacheService) IsJWTInBlacklistContext(ctx context.Context, token string) bool {
@@ -102,7 +109,14 @@ func (s *CacheService) RemoveJWTFromBlacklistContext(ctx context.Context, token 
 		return err
 	}
 	key := fmt.Sprintf(KeyJWTBlacklist, tokenID)
-	return s.redisClient().Del(ctx, key).Err()
+	if err := s.redisClient().Del(ctx, key).Err(); err != nil {
+		return err
+	}
+	if s.useDefaultL1() {
+		jwtpkg.EvictTokenIDL1(tokenID)
+	}
+	s.publishAuthInvalidate(ctx, "jti-del:"+tokenID)
+	return nil
 }
 
 func (s *CacheService) AddTokenToBlacklistUntilExpiryContext(ctx context.Context, token string, expiresAt time.Time) error {
@@ -236,10 +250,18 @@ func (s *CacheService) DelUserPermissionsBatchContext(ctx context.Context, userI
 }
 
 func (s *CacheService) GetUserPermHeaderContext(ctx context.Context, userID uint) (string, bool) {
+	if s.useDefaultL1() {
+		if header, ok := defaultAuthL1.getPermHeader(userID); ok {
+			return header, true
+		}
+	}
 	key := fmt.Sprintf(KeyUserPermHeader, userID)
 	value, err := s.redisClient().Get(ctx, key).Result()
 	if err != nil {
 		return "", false
+	}
+	if s.useDefaultL1() {
+		defaultAuthL1.setPermHeader(userID, value)
 	}
 	return value, true
 }
@@ -251,6 +273,9 @@ func (s *CacheService) SetUserPermHeaderContext(ctx context.Context, userID uint
 	pipe.SAdd(ctx, KeyUserPermHeaderIndex, key)
 	maintainCacheIndex(ctx, pipe, KeyUserPermHeaderIndex, UserPermHeaderExpire+cacheIndexGrace, true)
 	_, err := pipe.Exec(ctx)
+	if err == nil && s.useDefaultL1() {
+		defaultAuthL1.setPermHeader(userID, header)
+	}
 	return err
 }
 
@@ -267,15 +292,37 @@ func (s *CacheService) DelUserPermHeaderBatchContext(ctx context.Context, userID
 	pipe.Del(ctx, keys...)
 	pipe.SRem(ctx, KeyUserPermHeaderIndex, stringsToAny(keys)...)
 	_, err := pipe.Exec(ctx)
+	if err == nil {
+		for _, userID := range userIDs {
+			if s.useDefaultL1() {
+				defaultAuthL1.evictUser(userID)
+			}
+			s.publishAuthInvalidate(ctx, fmt.Sprintf("perm:%d", userID))
+		}
+	}
 	return err
 }
 
 func (s *CacheService) DelAllUserPermHeadersContext(ctx context.Context) error {
-	return invalidateCacheIndex(ctx, s.redisClient(), KeyUserPermHeaderIndex)
+	err := invalidateCacheIndex(ctx, s.redisClient(), KeyUserPermHeaderIndex)
+	if err == nil {
+		if s.useDefaultL1() {
+			ResetL1AuthCache()
+		}
+		s.publishAuthInvalidate(ctx, "perm-all")
+	}
+	return err
 }
 
 func (s *CacheService) DelAllUserPermissionsContext(ctx context.Context) error {
-	return invalidateCacheIndex(ctx, s.redisClient(), KeyUserPermissionsIndex)
+	err := invalidateCacheIndex(ctx, s.redisClient(), KeyUserPermissionsIndex)
+	if err == nil {
+		if s.useDefaultL1() {
+			ResetL1AuthCache()
+		}
+		s.publishAuthInvalidate(ctx, "perm-all")
+	}
+	return err
 }
 
 // Role-code cache: same lifetime and same invalidation points as the permission
@@ -295,12 +342,28 @@ func (s *CacheService) SetUserRolesContext(ctx context.Context, userID uint, rol
 		pipe.SRem(ctx, KeyUserRolesIndex, key)
 	}
 	_, err := pipe.Exec(ctx)
+	if err == nil && s.useDefaultL1() {
+		if len(roleCodes) > 0 {
+			defaultAuthL1.setRoles(userID, roleCodes)
+		} else {
+			defaultAuthL1.evictUser(userID)
+		}
+	}
 	return err
 }
 
 func (s *CacheService) GetUserRolesContext(ctx context.Context, userID uint) ([]string, error) {
+	if s.useDefaultL1() {
+		if roles, ok := defaultAuthL1.getRoles(userID); ok {
+			return roles, nil
+		}
+	}
 	key := fmt.Sprintf(KeyUserRoles, userID)
-	return s.redisClient().SMembers(ctx, key).Result()
+	roles, err := s.redisClient().SMembers(ctx, key).Result()
+	if err == nil && len(roles) > 0 && s.useDefaultL1() {
+		defaultAuthL1.setRoles(userID, roles)
+	}
+	return roles, err
 }
 
 func (s *CacheService) DelUserRolesContext(ctx context.Context, userID uint) error {
@@ -309,6 +372,12 @@ func (s *CacheService) DelUserRolesContext(ctx context.Context, userID uint) err
 	pipe.Del(ctx, key)
 	pipe.SRem(ctx, KeyUserRolesIndex, key)
 	_, err := pipe.Exec(ctx)
+	if err == nil {
+		if s.useDefaultL1() {
+			defaultAuthL1.evictUser(userID)
+		}
+		s.publishAuthInvalidate(ctx, fmt.Sprintf("perm:%d", userID))
+	}
 	return err
 }
 
@@ -325,11 +394,30 @@ func (s *CacheService) DelUserRolesBatchContext(ctx context.Context, userIDs []u
 	pipe.Del(ctx, keys...)
 	pipe.SRem(ctx, KeyUserRolesIndex, stringsToAny(keys)...)
 	_, err := pipe.Exec(ctx)
+	if err == nil {
+		for _, userID := range userIDs {
+			if s.useDefaultL1() {
+				defaultAuthL1.evictUser(userID)
+			}
+			s.publishAuthInvalidate(ctx, fmt.Sprintf("perm:%d", userID))
+		}
+	}
 	return err
 }
 
 func (s *CacheService) DelAllUserRolesContext(ctx context.Context) error {
-	return invalidateCacheIndex(ctx, s.redisClient(), KeyUserRolesIndex)
+	err := invalidateCacheIndex(ctx, s.redisClient(), KeyUserRolesIndex)
+	if err == nil {
+		if s.useDefaultL1() {
+			ResetL1AuthCache()
+		}
+		s.publishAuthInvalidate(ctx, "perm-all")
+	}
+	return err
+}
+
+func (s *CacheService) useDefaultL1() bool {
+	return (s == nil || s.client == nil) && defaultAuthL1.enabled.Load()
 }
 
 func (s *CacheService) redisClient() RedisClient {

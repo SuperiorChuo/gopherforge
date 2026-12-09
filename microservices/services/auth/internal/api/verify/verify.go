@@ -121,6 +121,99 @@ func (h *Handler) Verify(c *gin.Context) {
 	c.Status(http.StatusOK)
 }
 
+// InProcessAuthMiddleware executes the exact ForwardAuth verification logic
+// in-process for Dual-Mode Modular Monolith (cmd/allinone) deployments:
+//  1. Strips any client-spoofed X-Auth-* headers.
+//  2. Allows anonymous requests to continue to public routes (protected routes
+//     still enforce authentication via AuthMiddleware).
+//  3. Verifies Bearer JWT / console cookie + resolves X-Auth-Permissions via
+//     the L1/Redis cache in memory and injects trusted X-Auth-* headers directly
+//     onto c.Request.Header — eliminating the Traefik ForwardAuth HTTP hop.
+func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Header.Del(HeaderUserID)
+		c.Request.Header.Del(HeaderUsername)
+		c.Request.Header.Del(HeaderTenantID)
+		c.Request.Header.Del(HeaderPlatformAdmin)
+		c.Request.Header.Del(HeaderPermissions)
+
+		authHeader := c.GetHeader("Authorization")
+		tokenString, tokenSource := consoleauth.TokenFromGinContextWithSource(c)
+		if authHeader == "" && tokenString == "" {
+			c.Next()
+			return
+		}
+
+		parts := strings.SplitN(authHeader, " ", 2)
+		if authHeader != "" && (len(parts) != 2 || parts[0] != "Bearer") {
+			response.UnauthorizedWithCode(c, response.ErrorCodeAuthHeaderInvalid, "Authorization header format must be Bearer {token}")
+			c.Abort()
+			return
+		}
+
+		claims, err := jwt.ParseTokenContext(c.Request.Context(), tokenString)
+		if err != nil {
+			var message string
+			errorCode := response.ErrorCodeAuthTokenInvalid
+			switch err {
+			case jwt.ErrExpiredToken:
+				message = "Token has expired"
+				errorCode = response.ErrorCodeAuthTokenExpired
+			case jwt.ErrInvalidToken:
+				message = "Invalid token"
+			case jwt.ErrRevokedToken:
+				message = "Token has been revoked"
+				errorCode = response.ErrorCodeAuthTokenRevoked
+			default:
+				message = "Unauthorized"
+			}
+			response.UnauthorizedWithCode(c, errorCode, message)
+			c.Abort()
+			return
+		}
+		if claims.TokenType != jwt.AccessTokenType {
+			response.UnauthorizedWithCode(c, response.ErrorCodeAuthTokenInvalid, "Invalid token type")
+			c.Abort()
+			return
+		}
+		if tokenSource == consoleauth.TokenSourceCookie {
+			if h == nil || h.consoleSessions == nil || h.users == nil {
+				response.UnauthorizedWithCode(c, response.ErrorCodeConsoleLoginRequired, "Console login required")
+				c.Abort()
+				return
+			}
+			deps := middleware.AuthMiddlewareDependencies{
+				ConsoleSessions: h.consoleSessions,
+				Users:           h.users,
+			}
+			if !middleware.ConsoleSessionAuthorized(c.Request.Context(), deps, claims) {
+				response.UnauthorizedWithCode(c, response.ErrorCodeConsoleLoginRequired, "Console login required")
+				c.Abort()
+				return
+			}
+		}
+
+		c.Request.Header.Set(HeaderUserID, strconv.FormatUint(uint64(claims.UserID), 10))
+		c.Request.Header.Set(HeaderUsername, claims.Username)
+		c.Request.Header.Set(HeaderTenantID, strconv.FormatUint(uint64(jwt.NormalizeTenantID(claims.TenantID)), 10))
+		if claims.PlatformAdmin {
+			c.Request.Header.Set(HeaderPlatformAdmin, "1")
+		} else {
+			c.Request.Header.Set(HeaderPlatformAdmin, "0")
+		}
+		permissionsHeader, err := h.resolvePermissionsHeader(c, claims.UserID)
+		if err != nil {
+			response.Error(c, http.StatusServiceUnavailable, "failed to resolve user permissions")
+			c.Abort()
+			return
+		}
+		if permissionsHeader != "" {
+			c.Request.Header.Set(HeaderPermissions, permissionsHeader)
+		}
+		c.Next()
+	}
+}
+
 func (h *Handler) resolvePermissionsHeader(c *gin.Context, userID uint) (string, error) {
 	if h == nil || h.users == nil || h.permissions == nil {
 		return "", nil

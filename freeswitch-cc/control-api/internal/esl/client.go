@@ -3,18 +3,25 @@ package esl
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"strings"
-	"sync"
 	"time"
 )
 
-// Client is a minimal FreeSWITCH Event Socket outbound client (FS-M1).
+const eslPoolSize = 4
+
+type eslConn struct {
+	conn net.Conn
+	r    *bufio.Reader
+}
+
+// Client is a pooled FreeSWITCH Event Socket outbound client (FS-M1).
 type Client struct {
 	addr         string
 	fallbackAddr string
 	password     string
-	mu           sync.Mutex
+	pool         chan *eslConn
 }
 
 func New(host, port, password string) *Client {
@@ -22,6 +29,7 @@ func New(host, port, password string) *Client {
 		addr:         net.JoinHostPort(host, port),
 		fallbackAddr: eslFallbackAddr(host, port),
 		password:     password,
+		pool:         make(chan *eslConn, eslPoolSize),
 	}
 }
 
@@ -48,39 +56,87 @@ func (c *Client) Bgapi(cmd string) (string, error) {
 	return strings.TrimSpace(resp), nil
 }
 
-func (c *Client) exec(verb, cmd string) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+func (c *Client) dialAuth() (*eslConn, error) {
 	conn, err := net.DialTimeout("tcp", c.addr, 3*time.Second)
 	if err != nil && c.fallbackAddr != "" {
 		conn, err = net.DialTimeout("tcp", c.fallbackAddr, 3*time.Second)
 	}
 	if err != nil {
-		return "", fmt.Errorf("esl dial: %w", err)
+		return nil, fmt.Errorf("esl dial: %w", err)
 	}
-	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
-
 	r := bufio.NewReader(conn)
-	// read auth/request
 	if _, err := readESLMessage(r); err != nil {
-		return "", err
+		_ = conn.Close()
+		return nil, err
 	}
 	if _, err := fmt.Fprintf(conn, "auth %s\n\n", c.password); err != nil {
-		return "", err
+		_ = conn.Close()
+		return nil, err
 	}
 	authMsg, err := readESLMessage(r)
 	if err != nil {
-		return "", err
+		_ = conn.Close()
+		return nil, err
 	}
 	if !strings.Contains(authMsg, "Reply-Text: +OK") {
-		return "", fmt.Errorf("esl auth failed: %s", trimBody(authMsg))
+		_ = conn.Close()
+		return nil, fmt.Errorf("esl auth failed: %s", trimBody(authMsg))
 	}
-	if _, err := fmt.Fprintf(conn, "%s %s\n\n", verb, cmd); err != nil {
+	return &eslConn{conn: conn, r: r}, nil
+}
+
+func (c *Client) getConn() (*eslConn, bool, error) {
+	select {
+	case ec := <-c.pool:
+		return ec, true, nil
+	default:
+		ec, err := c.dialAuth()
+		return ec, false, err
+	}
+}
+
+func (c *Client) putConn(ec *eslConn) {
+	if ec == nil {
+		return
+	}
+	_ = ec.conn.SetDeadline(time.Time{})
+	select {
+	case c.pool <- ec:
+	default:
+		_ = ec.conn.Close()
+	}
+}
+
+func (c *Client) exec(verb, cmd string) (string, error) {
+	ec, reused, err := c.getConn()
+	if err != nil {
 		return "", err
 	}
-	return readESLMessage(r)
+	resp, err := c.execOn(ec, verb, cmd)
+	if err != nil && reused {
+		// Stale pooled socket: close and retry once on a fresh authenticated connection.
+		_ = ec.conn.Close()
+		ec, err = c.dialAuth()
+		if err != nil {
+			return "", err
+		}
+		resp, err = c.execOn(ec, verb, cmd)
+	}
+	if err != nil {
+		_ = ec.conn.Close()
+		return "", err
+	}
+	c.putConn(ec)
+	return resp, nil
+}
+
+func (c *Client) execOn(ec *eslConn, verb, cmd string) (string, error) {
+	_ = ec.conn.SetDeadline(time.Now().Add(8 * time.Second))
+	if _, err := fmt.Fprintf(ec.conn, "%s %s\n\n", verb, cmd); err != nil {
+		return "", err
+	}
+	return readESLMessage(ec.r)
 }
 
 func (c *Client) Ping() error {
@@ -107,7 +163,7 @@ func readESLMessage(r *bufio.Reader) (string, error) {
 	}
 	if contentLen > 0 {
 		buf := make([]byte, contentLen)
-		if _, err := r.Read(buf); err != nil {
+		if _, err := io.ReadFull(r, buf); err != nil {
 			return b.String(), err
 		}
 		b.Write(buf)

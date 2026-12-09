@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
-import { Button, Form, Input, Modal } from 'antd'
+import { useRef, useState, type FormEvent } from 'react'
+import { Form, Input, Modal } from 'antd'
 import { isAxiosError } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { useStore } from 'react-redux'
 import { changePassword } from '@/api/auth'
+import { GlassActionButton } from '@/components/liquid-glass'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
 import type { RootState } from '@/store'
 import { requiredPasswordChanged } from '@/store/slices/authSlice'
@@ -23,19 +24,22 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
   const [form] = Form.useForm()
   const [submitting, setSubmitting] = useState(false)
   const inFlight = useRef(false)
+  const submitWrapRef = useRef<HTMLDivElement>(null)
+  const clickedSubmitRef = useRef(false)
   const passwordRule = t('新密码须为 8–32 个 UTF-8 字节，且包含英文大写字母、小写字母和数字。')
 
-  async function submit(values: ChangePasswordRequest) {
-    if (inFlight.current) return
+  async function submit(values: ChangePasswordRequest): Promise<boolean> {
+    if (inFlight.current) return false
     inFlight.current = true
     setSubmitting(true)
     try {
       await changePassword({ old_password: values.old_password, new_password: values.new_password }, { silent: true })
-      if (store.getState().auth.userRevision !== userRevision) return
+      if (store.getState().auth.userRevision !== userRevision) return true
       dispatch(requiredPasswordChanged(userRevision))
       message.success(t('密码修改成功'))
+      return true
     } catch (error) {
-      if (store.getState().auth.userRevision !== userRevision) return
+      if (store.getState().auth.userRevision !== userRevision) return false
       const body = isAxiosError<{ error_code?: string; message?: string }>(error) ? error.response?.data : undefined
       switch (body?.error_code) {
         case 'AUTH_OLD_PASSWORD_INCORRECT':
@@ -50,10 +54,31 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
         default:
           message.error(body?.message || (error instanceof Error && error.message) || t('密码修改失败'))
       }
+      return false
     } finally {
       inFlight.current = false
       setSubmitting(false)
     }
+  }
+
+  function handleMobileSubmitCapture(event: FormEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (clickedSubmitRef.current) {
+      clickedSubmitRef.current = false
+      return
+    }
+    submitWrapRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click()
+  }
+
+  async function handleMobileAction() {
+    clickedSubmitRef.current = true
+    window.setTimeout(() => {
+      clickedSubmitRef.current = false
+    }, 0)
+    const values = (await form.validateFields()) as ChangePasswordRequest
+    const ok = await submit(values)
+    if (!ok) throw new Error('password-change-failed')
   }
 
   const fields = (
@@ -61,7 +86,7 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
       name="required-password-change"
       form={form}
       layout="vertical"
-      onFinish={submit}
+      onFinish={mobile ? undefined : (values) => { void submit(values) }}
       style={mobile ? undefined : { marginTop: 16 }}
     >
       <Form.Item name="old_password" label={t('当前密码')} rules={[{ required: true, message: t('请输入当前密码') }]}>
@@ -99,14 +124,31 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
       >
         <Input.Password autoComplete="new-password" />
       </Form.Item>
-      {mobile && <Button type="primary" htmlType="submit" loading={submitting} block>{t('确认修改')}</Button>}
+      {mobile && (
+        <div ref={submitWrapRef} className="mt-2">
+          <GlassActionButton
+            type="submit"
+            size="md"
+            material="tinted"
+            className="w-full justify-center bg-blue-600 text-white dark:bg-indigo-600"
+            disabled={submitting}
+            pendingLabel={t('保存中')}
+            successLabel={t('已保存')}
+            resetAfter={1600}
+            onAction={handleMobileAction}
+          >
+            {t('确认修改')}
+          </GlassActionButton>
+        </div>
+      )}
     </Form>
   )
 
   if (mobile) {
     return (
       <div className="m-app-blocked">
-        <div className="m-force-card">
+        <div className="m-app-glow" aria-hidden="true" />
+        <div className="m-force-card" onSubmitCapture={handleMobileSubmitCapture}>
           <h2>{t('首次登录请修改密码')}</h2>
           <p>{t('修改后即可进入移动控制台')}</p>
           {fields}

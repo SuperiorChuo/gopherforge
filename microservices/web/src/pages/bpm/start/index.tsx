@@ -68,13 +68,13 @@ export default function BpmStartPage() {
 
   return (
     <div className="page-list bpm-start-page">
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar
           title="发起申请"
           total={list.length}
           icon={<FormOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.35)"
+          gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
+          glow="rgba(34, 211, 238, 0.3)"
           description="选择流程填写表单即可发起；进度在「我发起的」跟踪"
           extra={
             <Button icon={<ReloadOutlined />} onClick={() => void load()}>
@@ -88,15 +88,31 @@ export default function BpmStartPage() {
           <Row gutter={[16, 16]}>
             {list.map((d) => (
               <Col key={d.id} xs={24} sm={12} lg={8} xl={6}>
-                <Card
-                  hoverable
-                  size="small"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     form.resetFields()
                     setCurrent(d)
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      form.resetFields()
+                      setCurrent(d)
+                    }
+                  }}
+                  style={{
+                    height: '100%',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 12,
+                    padding: '14px 16px',
+                    background: 'var(--surface-subtle)',
+                    cursor: 'pointer',
+                    transition: 'border-color 0.2s ease, transform 0.2s ease',
+                  }}
                 >
-                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  <Space orientation="vertical" size={6} style={{ width: '100%' }}>
                     <Space size={8}>
                       <FormOutlined style={{ color: 'var(--c-purple)' }} />
                       <Text strong>{d.name}</Text>
@@ -113,7 +129,7 @@ export default function BpmStartPage() {
                       ) : null}
                     </Space>
                   </Space>
-                </Card>
+                </div>
               </Col>
             ))}
           </Row>

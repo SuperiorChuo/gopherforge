@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Table, Button, Space, Tag, Card, Input, InputNumber, Form, Modal, Select, Tree, Empty, Grid } from 'antd'
+  Table, Button, Space, Tag, Input, InputNumber, Form, Modal, Select, Tree, Grid } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined, ForkOutlined,
@@ -315,7 +315,7 @@ export default function CcIVRPage() {
           title="IVR 语音导航"
           total={list.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建 IVR')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
             </Space>
@@ -333,14 +333,20 @@ export default function CcIVRPage() {
           locale={{ emptyText: <GlassEmpty text="暂无 IVR（新建后拨接入号即可体验按键导航）" compact /> }}
         />
 
-      <Card className="list-main-card" bordered={false}>
+      <section
+        style={{
+          marginTop: 20,
+          paddingTop: 16,
+          borderTop: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.14))',
+        }}
+      >
         <TableToolbar title="导航层级总览" total={list.length} />
         {list.length ? (
           <Tree treeData={treeData} defaultExpandAll selectable={false} showLine style={{ padding: '8px 4px' }} />
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无导航')} />
+          <GlassEmpty text="暂无导航" compact />
         )}
-      </Card>
+      </section>
 
       <Modal
         title={editing ? t('编辑 IVR：{{name}}', { name: editing.name }) : t('新建 IVR')}
@@ -353,7 +359,7 @@ export default function CcIVRPage() {
         width={680}
       >
         <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
-          <Space size={16} style={{ display: 'flex' }} align="start">
+          <Space size={16} wrap style={{ display: 'flex' }} align="start">
             <Form.Item
               name="name"
               label={t('名称')}
@@ -391,9 +397,9 @@ export default function CcIVRPage() {
           </Form.Item>
         </Form>
 
-        <div style={{ display: 'flex', gap: 20 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
           {/* 拨号盘 */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 84px)', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(72px, 84px))', gap: 8, maxWidth: '100%' }}>
             {KEYS.map((k) => {
               const e = keymap[k]
               const meta = e ? ACTION_META[e.action] : null
@@ -427,11 +433,11 @@ export default function CcIVRPage() {
           </div>
 
           {/* 选中键配置 */}
-          <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ marginBottom: 10, fontWeight: 600 }}>
               <MenuOutlined /> {t('按键')} <span className="cell-mono">{selectedKey}</span> {t('的动作')}
             </div>
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Space orientation="vertical" size={12} style={{ width: '100%' }}>
               <Select
                 style={{ width: '100%' }}
                 placeholder={t('选择动作')}
@@ -473,7 +479,7 @@ export default function CcIVRPage() {
                 const patch = (np: Partial<CollectParams>) =>
                   setEntry(selectedKey, { target: formatCollect({ ...p, ...np }) })
                 return (
-                  <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  <Space orientation="vertical" size={8} style={{ width: '100%' }}>
                     <Select
                       style={{ width: '100%' }}
                       placeholder={t('收号提示音（可选，来自提示音库）')}

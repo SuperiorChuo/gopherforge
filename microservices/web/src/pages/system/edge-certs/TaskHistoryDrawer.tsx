@@ -33,7 +33,7 @@ export function TaskHistoryDrawer({ taskModal, compact, onClose }: TaskHistoryDr
                 </Space>
               )}
               description={(
-                <Space direction="vertical" size={2}>
+                <Space orientation="vertical" size={2}>
                   <Typography.Text type="secondary">
                     提交：{formatDateTime(task.created_at)}
                     {task.finished_at ? ` · 完成：${formatDateTime(task.finished_at)}` : ''}

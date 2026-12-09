@@ -2,8 +2,10 @@
 # fast-deploy 快路径：--build-arg MAIN_SRC=prebuilt 时产物直接取本机交叉编译的 .bin/main，
 # BuildKit 只构建被引用的阶段，容器内编译（builder）整段跳过；缺省仍在容器内编译。
 ARG MAIN_SRC=builder
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /app
 ENV GOPROXY=https://goproxy.cn,direct
 ENV GOSUMDB=sum.golang.google.cn
@@ -15,15 +17,18 @@ COPY services/go.mod services/go.sum ./
 
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-COPY services/ .
+COPY services/shared/pkg ./shared/pkg
+COPY services/api/gen ./api/gen
+COPY services/system/cmd ./system/cmd
+COPY services/system/internal ./system/internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -o main ./system/cmd/main.go
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o main ./system/cmd/main.go
 
 # 预检与 ZIP 只需要这些接入源文件；快照在构建时固化，不挂载宿主仓库。
 # 独立成阶段（不放 builder 里）：prebuilt 快路径也要快照，但不该为它触发容器内编译。
-FROM alpine:3.24 AS snapshot
+FROM scratch AS snapshot
 COPY services/system/internal/api/routes.go /repository-snapshot/microservices/services/system/internal/api/routes.go
 COPY web/src/router/index.tsx /repository-snapshot/microservices/web/src/router/index.tsx
 COPY web/src/layouts/menu-defs.tsx /repository-snapshot/microservices/web/src/layouts/menu-defs.tsx
@@ -32,7 +37,7 @@ COPY services/monitor/migrations/ /repository-snapshot/microservices/services/mo
 
 # Run the system-service on a pinned Alpine image as an unprivileged user.
 # Configuration is environment-only; migrations are owned by the monolith.
-FROM alpine:3.24 AS prebuilt
+FROM scratch AS prebuilt
 COPY services/system/.bin/main /app/main
 
 FROM ${MAIN_SRC} AS main-src

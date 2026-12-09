@@ -40,6 +40,7 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 	notificationAPI := system.NewNotificationAPI()
 	weatherAPI := system.NewWeatherAPI()
 	grpcDemoAPI := system.NewGRPCDemoAPI()
+	var dashboardSummaryAPI *system.DashboardSummaryAPI
 	var codegenAPI *system.CodegenAPI
 	if deps.DB != nil {
 		codegenAPI = system.NewCodegenAPIWithOptions(systemsvc.NewCodegenServiceWithDB(deps.DB), codegenAPIOptions())
@@ -49,16 +50,18 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 		menuUserAPI = system.NewMenuAPIWithService(systemsvc.NewMenuUserServiceWithDB(deps.DB))
 		permissionMenuDiagnosticAPI = system.NewPermissionMenuDiagnosticAPIWithService(systemsvc.NewPermissionMenuDiagnosticServiceWithDB(deps.DB))
 		dictAPI = system.NewDictAPIWithService(systemsvc.NewDictServiceWithDB(deps.DB))
-		noticeAPI = system.NewNoticeAPIWithService(systemsvc.NewNoticeServiceWithDB(deps.DB))
+		noticeSvc := systemsvc.NewNoticeServiceWithDB(deps.DB)
+		noticeAPI = system.NewNoticeAPIWithService(noticeSvc)
 		errCodeAPI = system.NewErrCodeAPIWithService(systemsvc.NewErrCodeServiceWithDB(deps.DB))
 		settingAPI = system.NewSettingAPIWithService(systemsvc.NewSettingServiceWithDB(deps.DB))
-		notificationAPI = system.NewNotificationAPIWithService(systemsvc.NewNoticeServiceWithDB(deps.DB))
+		notificationAPI = system.NewNotificationAPIWithService(noticeSvc)
 
 		onlineUserService := &systemsvc.OnlineUserService{}
 		if deps.Redis != nil {
 			onlineUserService = systemsvc.NewOnlineUserServiceWithClient(deps.Redis)
 		}
 		onlineUserAPI = system.NewOnlineUserAPIWithServices(onlineUserService, authsvc.NewUserServiceWithDB(deps.DB))
+		dashboardSummaryAPI = system.NewDashboardSummaryAPI(deps.DB, noticeSvc, onlineUserService)
 	}
 
 	public := api.Group("/")
@@ -117,6 +120,9 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 
 		protected.GET("/notices", middleware.PermissionMiddleware("system:notice:list"), noticeAPI.GetNoticeList)
 		protected.GET("/notices/active", noticeAPI.GetActiveNotices)
+		if dashboardSummaryAPI != nil {
+			protected.GET("/notices/dashboard-summary", dashboardSummaryAPI.GetDashboardSummary)
+		}
 		protected.GET("/notices/:id", middleware.PermissionMiddleware("system:notice:list"), noticeAPI.GetNotice)
 		protected.POST("/notices", middleware.PermissionMiddleware("system:notice:create"), noticeAPI.CreateNotice)
 		protected.PUT("/notices/:id", middleware.PermissionMiddleware("system:notice:update"), noticeAPI.UpdateNotice)

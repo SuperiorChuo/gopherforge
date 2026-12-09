@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag } from 'antd'
+import { Alert, Button, Drawer, Form, Input, Modal, Select, Space, Spin, Table, Tag } from 'antd'
 import { PlusOutlined, ReloadOutlined, RobotOutlined, EyeOutlined, StopOutlined, ThunderboltOutlined, EditOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -24,6 +24,7 @@ import StatusPill from '@/components/common/StatusPill'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
+import { VernierScrubber } from '@/components/dinggao'
 import { usePermission } from '@/hooks/usePermission'
 import { usePagination } from '@/hooks/usePagination'
 import { useTableQuery } from '@/hooks/useTableQuery'
@@ -342,8 +343,8 @@ export default function AgentKernelPage() {
           title="Agent 管理"
           total={total}
           icon={<RobotOutlined />}
-          gradient="linear-gradient(135deg, #6366f1, #0ea5e9)"
-          glow="rgba(99, 102, 241, 0.28)"
+          gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+          glow="rgba(56, 189, 248, 0.32)"
           description={t('Agent Kernel：定义 Agent、发布不可变版本、发起运行并跟踪步骤与事件。')}
           extra={
             <Space wrap>
@@ -366,7 +367,7 @@ export default function AgentKernelPage() {
         <Alert
           type="error"
           showIcon
-          message={t('列表加载失败')}
+          title={t('列表加载失败')}
           action={<Button size="small" onClick={() => { void reload(); void reloadRuns() }}>{t('重试')}</Button>}
           style={{ marginBottom: 16 }}
         />
@@ -526,14 +527,14 @@ export default function AgentKernelPage() {
               }
             />
           </Form.Item>
-          <Space size={16} style={{ display: 'flex' }}>
-            <Form.Item name="max_steps" label={t('最大步数')} rules={[{ required: true }]} style={{ flex: 1 }}>
-              <InputNumber min={1} max={32} style={{ width: '100%' }} />
+          <div className="dinggao-vernier-grid">
+            <Form.Item name="max_steps" label={t('最大步数')} rules={[{ required: true }]}>
+              <VernierScrubber min={1} max={32} step={1} ariaLabel={t('最大步数')} />
             </Form.Item>
-            <Form.Item name="timeout_seconds" label={t('超时（秒）')} rules={[{ required: true }]} style={{ flex: 1 }}>
-              <InputNumber min={10} max={600} style={{ width: '100%' }} />
+            <Form.Item name="timeout_seconds" label={t('超时（秒）')} rules={[{ required: true }]}>
+              <VernierScrubber min={10} max={600} step={10} unit="s" ariaLabel={t('超时（秒）')} />
             </Form.Item>
-          </Space>
+          </div>
         </Form>
       </Modal>
 
@@ -566,7 +567,7 @@ export default function AgentKernelPage() {
           <Alert
             type="error"
             showIcon
-            message={t('详情加载失败')}
+            title={t('详情加载失败')}
             action={<Button size="small" onClick={() => detailTargetId !== null && void openDetail(detailTargetId)}>{t('重试')}</Button>}
           />
         )}
@@ -582,12 +583,13 @@ export default function AgentKernelPage() {
             <Table
               rowKey="id"
               size="small"
+              scroll={{ x: 'max-content' }}
               columns={[
                 { title: t('版本'), dataIndex: 'version', width: 80, render: (v: number) => <Tag color="geekblue">v{v}</Tag> },
                 { title: t('模型'), dataIndex: 'model_id', width: 90, render: (v: number) => `#${v}` },
                 { title: t('工具'), dataIndex: 'tools', render: (tools: string[]) => (tools?.length ? tools.map((tool) => <Tag key={tool}>{tool}</Tag>) : '—') },
                 { title: t('步数/超时'), width: 110, render: (_, record: AgentVersion) => `${record.max_steps} / ${record.timeout_seconds}s` },
-                { title: t('发布时间'), dataIndex: 'created_at', width: 160, render: (v: string) => formatDateTime(v) },
+                { title: t('发布时间'), dataIndex: 'created_at', width: 160, className: 'cell-time', render: (v: string) => formatDateTime(v) },
                 {
                   title: t('操作'),
                   width: 80,

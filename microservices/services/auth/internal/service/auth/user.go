@@ -288,7 +288,7 @@ func (s *UserService) RegisterContext(ctx context.Context, req RegisterRequest) 
 		return nil, err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcryptCost)
 	if err != nil {
 		return nil, errors.New("password hashing failed")
 	}
@@ -364,7 +364,7 @@ func (s *UserService) ChangePasswordContext(ctx context.Context, userID uint, re
 		return err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcryptCost)
 	if err != nil {
 		return err
 	}

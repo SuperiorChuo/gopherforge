@@ -1,7 +1,8 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, Layout, List, Segmented, Select, Space, Tag } from 'antd'
+import { Badge, Button, Layout, List, Select, Space, Tag } from 'antd'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import type { ImConversation, ImSkillGroup } from '@/api/im'
 import { statusColor, type Scope } from './helpers'
 
@@ -36,11 +37,13 @@ const ConversationSider = memo(function ConversationSider({
   const sgName = (id?: number) => skillGroups.find((g) => g.id === id)?.name || (id ? `#${id}` : '—')
 
   return (
-    /* 窄屏（<992px）自动折叠收起，避免 320px 侧栏把内容区挤到视口外 */
-    <Sider width={320} className="im-desk-sider" collapsible breakpoint="lg" collapsedWidth={0}>
+    /* 窄屏（<992px）自动折叠收起，避免 280px 侧栏把内容区挤到视口外 */
+    <Sider width={280} className="im-desk-sider" collapsible breakpoint="lg" collapsedWidth={0}>
       <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <Segmented
+        <GlassSegmented
           block
+          size="sm"
+          aria-label={t('会话范围')}
           value={scope}
           onChange={(v) => onScopeChange(v as Scope)}
           options={[

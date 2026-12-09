@@ -371,6 +371,19 @@ html:not(.dark) .hero-float-card { border-color: rgba(255, 255, 255, 0.82); back
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s, box-shadow 0.28s !important;
 }
 
+.VPFeature:hover {
+  transform: translateY(-2px);
+  border-color: rgba(37, 99, 235, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 12px 28px rgba(37, 99, 235, 0.1);
+}
+
+.dark .VPFeature:hover {
+  border-color: rgba(56, 189, 248, 0.34) !important;
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.16);
+}
+
 .VPFeature::after {
   content: '';
   position: absolute;
@@ -379,7 +392,20 @@ html:not(.dark) .hero-float-card { border-color: rgba(255, 255, 255, 0.82); back
   background: radial-gradient(ellipse 120% 60% at 50% -25%, rgba(255, 255, 255, 0.16), transparent 58%);
 }
 
-.dark .VPFeature::after { background: radial-gradient(ellipse 120% 60% at 50% -25%, rgba(255, 255, 255, 0.055), transparent 58%); }
+.dark .VPFeature:hover {
+  transform: translateY(-2px);
+  border-color: rgba(37, 99, 235, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 12px 28px rgba(37, 99, 235, 0.1);
+}
+
+.dark .VPFeature:hover {
+  border-color: rgba(56, 189, 248, 0.34) !important;
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.16);
+}
+
+.VPFeature::after { background: radial-gradient(ellipse 120% 60% at 50% -25%, rgba(255, 255, 255, 0.055), transparent 58%); }
 .VPFeature .box { position: relative; z-index: 1; padding: 27px !important; }
 .VPFeature .icon { width: 46px !important; height: 46px !important; border: 1px solid rgba(99, 102, 241, 0.18); border-radius: 14px !important; color: var(--vp-c-brand-1); background: linear-gradient(145deg, rgba(99, 102, 241, 0.17), rgba(14, 165, 233, 0.07)) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 10px 22px rgba(79, 70, 229, 0.1); transition: transform 0.25s ease, box-shadow 0.25s ease; }
 .VPFeature .icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
@@ -551,3 +577,31 @@ html:not(.dark) .journey-terminal { background: rgba(10, 12, 26, 0.91); }
 .showcase-facts li::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--vp-c-brand-2); box-shadow: 0 0 8px rgba(99, 102, 241, 0.38); }
 
 .VPHome { padding-bottom: 0; }
+
+/* Dinggao optical Hero canvases (HeroForge window perimeter beam + 3D micro-dot wave) */
+.dinggao-window-rim-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.dinggao-hero-wave {
+  position: absolute;
+  inset: 44px 0 0;
+  z-index: 0;
+  width: 100%;
+  height: calc(100% - 44px);
+  pointer-events: none;
+  opacity: 0.72;
+  mask-image: radial-gradient(ellipse 88% 85% at 50% 56%, #000 30%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 88% 85% at 50% 56%, #000 30%, transparent 96%);
+}
+
+.hero-window-content {
+  position: relative;
+  z-index: 1;
+}

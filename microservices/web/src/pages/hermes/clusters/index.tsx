@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Drawer, Form, Input, Modal, Select, Space, Switch, Table, Tag , Grid } from 'antd'
+import { Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag , Grid } from 'antd'
 import { ClusterOutlined, PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined} from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -19,6 +19,7 @@ import GlassEmpty from '@/components/common/GlassEmpty'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
+import { FluidToggle } from '@/components/dinggao'
 import { usePermission } from '@/hooks/usePermission'
 import { usePagination } from '@/hooks/usePagination'
 import { useTableQuery } from '@/hooks/useTableQuery'
@@ -218,8 +219,8 @@ export default function HermesClustersPage() {
         title="Agent 集群"
         total={total}
         icon={<ClusterOutlined />}
-        gradient="linear-gradient(135deg, #8b5cf6, #2563eb)"
-        glow="rgba(139, 92, 246, 0.26)"
+        gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+        glow="rgba(56, 189, 248, 0.28)"
         description={t('company_cluster 分组：把逻辑 Agent 实例归组并绑定 dispatcher 策略。')}
         extra={
           <Space wrap>
@@ -291,7 +292,7 @@ export default function HermesClustersPage() {
             />
           </Form.Item>
           <Form.Item name="enabled" label={t('启用')} valuePropName="checked">
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('启用')} />
           </Form.Item>
         </Form>
       </Modal>

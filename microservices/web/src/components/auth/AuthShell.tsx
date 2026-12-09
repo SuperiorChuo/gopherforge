@@ -8,6 +8,12 @@ import {
   SunOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+} from '@/components/liquid-glass'
+import { SpecularBeamFrame } from '@/components/dinggao'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useThemeMode } from '@/theme/ThemeContext'
 
@@ -51,33 +57,35 @@ export default function AuthShell({
 
   return (
     <div className="login-page">
-      <div className="login-aurora login-aurora-1" />
-      <div className="login-aurora login-aurora-2" />
-      <div className="login-aurora login-aurora-3" />
-      <div className="login-grid" />
+      <div className="login-aurora login-aurora-1" data-glass-skip="" />
+      <div className="login-aurora login-aurora-2" data-glass-skip="" />
+      <div className="login-aurora login-aurora-3" data-glass-skip="" />
+      <div className="login-grid" data-glass-skip="" />
 
       <div className="login-chrome-toggles">
-        <button
-          type="button"
-          className="login-theme-toggle login-locale-toggle"
-          title={t('切换语言')}
-          aria-label={t('切换语言')}
-          onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')}
-        >
-          {locale === 'zh' ? 'EN' : '中文'}
-        </button>
-        <button
-          type="button"
-          className="login-theme-toggle"
-          title={mode === 'dark' ? t('切换亮色') : t('切换深色')}
-          aria-label={mode === 'dark' ? t('切换亮色') : t('切换深色')}
-          onClick={onThemeClick}
-        >
-          {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-        </button>
+        <GlassButtonGroup size="md" material="clear" aria-label={t('显示与语言')}>
+          <GlassButtonGroupItem
+            className="login-locale-toggle"
+            title={t('切换语言')}
+            aria-label={t('切换语言')}
+            onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')}
+          >
+            {locale === 'zh' ? 'EN' : '中文'}
+          </GlassButtonGroupItem>
+          <GlassButtonGroupSeparator />
+          <GlassButtonGroupItem
+            className="login-theme-toggle"
+            title={mode === 'dark' ? t('切换亮色') : t('切换深色')}
+            aria-label={mode === 'dark' ? t('切换亮色') : t('切换深色')}
+            onClick={onThemeClick}
+          >
+            {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+          </GlassButtonGroupItem>
+        </GlassButtonGroup>
       </div>
 
       <div className={['login-shell', 'login-liquid', 'is-alive', shellClassName].filter(Boolean).join(' ')}>
+        <SpecularBeamFrame radius={24} speed={0.55} />
         <div className="login-pointer-glow" aria-hidden="true" />
         <div className="login-liquid-sheen" aria-hidden="true">
           <i />

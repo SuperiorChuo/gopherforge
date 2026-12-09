@@ -57,6 +57,17 @@ func (l *RateLimiter) Middleware(config RateLimitConfig) gin.HandlerFunc {
 	}
 }
 
+// rateLimitIncrExpireScript atomically increments the window counter and ensures
+// a TTL exists in a single Redis round-trip (EVALSHA). Uses PTTL instead of
+// EXPIRE NX for compatibility with both Redis 7+/8 and miniredis test servers.
+var rateLimitIncrExpireScript = goredis.NewScript(`
+local current = redis.call('INCR', KEYS[1])
+if current == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+    redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return current
+`)
+
 // Apply counts and evaluates a request against the resolved policy. Dynamic
 // policy adapters must bypass health probes before reading their policy and
 // calling Apply, so probes never depend on policy storage or Redis.
@@ -68,16 +79,33 @@ func (l *RateLimiter) Apply(c *gin.Context, config RateLimitConfig) {
 	}
 	key := fmt.Sprintf("%s:%s", config.KeyPrefix, c.ClientIP())
 	ctx := c.Request.Context()
-	count, err := client.Incr(ctx, key).Result()
-	if err != nil {
-		logger.Error("rate limit check failed", logger.Err(err))
-		c.Next()
-		return
-	}
-	// Repair an interrupted INCR/EXPIRE sequence without extending an existing
-	// window. Even rejected requests can repair a key that has lost its TTL.
-	if err := client.ExpireNX(ctx, key, config.Window).Err(); err != nil {
-		logger.Error("rate limit expire failed", logger.Err(err))
+	var (
+		count int64
+		err   error
+	)
+	if scripter, ok := client.(goredis.Scripter); ok && config.Window > 0 {
+		windowMs := config.Window.Milliseconds()
+		if windowMs <= 0 {
+			windowMs = 1
+		}
+		count, err = rateLimitIncrExpireScript.Run(ctx, scripter, []string{key}, windowMs).Int64()
+		if err != nil {
+			logger.Error("rate limit check failed", logger.Err(err))
+			c.Next()
+			return
+		}
+	} else {
+		count, err = client.Incr(ctx, key).Result()
+		if err != nil {
+			logger.Error("rate limit check failed", logger.Err(err))
+			c.Next()
+			return
+		}
+		// Repair an interrupted INCR/EXPIRE sequence without extending an existing
+		// window. Even rejected requests can repair a key that has lost its TTL.
+		if err := client.ExpireNX(ctx, key, config.Window).Err(); err != nil {
+			logger.Error("rate limit expire failed", logger.Err(err))
+		}
 	}
 	if count > int64(config.MaxRequests) {
 		response.ErrorWithCode(c, 429, response.ErrorCodeRateLimited, "too many requests")

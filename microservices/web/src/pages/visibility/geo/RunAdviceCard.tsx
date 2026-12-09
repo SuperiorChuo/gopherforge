@@ -47,7 +47,7 @@ export default function RunAdviceCard({
               <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
                 {t('已完成 {{a}}/{{b}}', { a: adviceItems.filter((i) => i.done).length, b: adviceItems.length })}
               </Text>
-              <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
+              <Space orientation="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
                 {adviceItems.map((it) => (
                   <div
                     key={it.id}
@@ -75,7 +75,7 @@ export default function RunAdviceCard({
                         </Paragraph>
                       ) : null}
                       {it.related ? (
-                        <Text type="secondary" style={{ fontSize: 11 }}>{t('关联：{{name}}', { name: it.related })}</Text>
+                        <Text type="secondary" style={{ fontSize: 12 }}>{t('关联：{{name}}', { name: it.related })}</Text>
                       ) : null}
                     </div>
                   </div>

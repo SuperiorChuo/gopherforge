@@ -7,6 +7,7 @@ import * as SmsAPI from '@/api/system/sms'
 import type { SmsChannel, SmsProvider, SmsChannelConfig } from '@/api/system/sms'
 import EntityFormModal from '@/components/common/EntityFormModal'
 import ListFilterForm from '@/components/common/ListFilterForm'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -217,63 +218,69 @@ export default function ChannelTab() {
 
   return (
     <>
-      <ListFilterForm
-        form={searchForm}
-        onFinish={handleSearch}
-        style={{ marginBottom: 0 }}
-      >
-        <Form.Item name="keyword">
-          <Input placeholder={t('搜索渠道名称')} prefix={<SearchOutlined />} allowClear style={{ width: 220 }} />
-        </Form.Item>
-        <Form.Item name="provider">
-          <Select placeholder={t('服务商')} style={{ width: 110 }} allowClear>
-            <Select.Option value="debug">{t('调试')}</Select.Option>
-            <Select.Option value="aliyun">{t('阿里云')}</Select.Option>
-            <Select.Option value="tencent">{t('腾讯云')}</Select.Option>
-          </Select>
-        </Form.Item>
-        <Form.Item name="status">
-          <Select placeholder={t('状态')} style={{ width: 100 }} allowClear>
-            <Select.Option value={1}>{t('启用')}</Select.Option>
-            <Select.Option value={0}>{t('停用')}</Select.Option>
-          </Select>
-        </Form.Item>
-        <Form.Item>
-          <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
-            <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
-          </Space>
-        </Form.Item>
-      </ListFilterForm>
-
-      <TableToolbar
-        title="短信渠道"
-        total={total}
-        extra={
-          <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
-            {hasPerm('system:sms-channel:create') && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增渠道')}</Button>
-            )}
-          </Space>
+      <ListPageShell
+        filter={
+          <ListFilterForm
+            form={searchForm}
+            onFinish={handleSearch}
+          >
+            <Form.Item name="keyword">
+              <Input placeholder={t('搜索渠道名称')} prefix={<SearchOutlined />} allowClear style={{ width: 220 }} />
+            </Form.Item>
+            <Form.Item name="provider">
+              <Select placeholder={t('服务商')} style={{ width: 110 }} allowClear>
+                <Select.Option value="debug">{t('调试')}</Select.Option>
+                <Select.Option value="aliyun">{t('阿里云')}</Select.Option>
+                <Select.Option value="tencent">{t('腾讯云')}</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item name="status">
+              <Select placeholder={t('状态')} style={{ width: 100 }} allowClear>
+                <Select.Option value={1}>{t('启用')}</Select.Option>
+                <Select.Option value={0}>{t('停用')}</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item>
+              <Space>
+                <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
+                <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
+              </Space>
+            </Form.Item>
+          </ListFilterForm>
         }
-      />
-      <Table
-        rowKey="id"
-        className="list-table"
-        columns={columns}
-        dataSource={list}
-        loading={loading}
-        locale={{ emptyText: <GlassEmpty text="暂无短信渠道" compact /> }}
-        pagination={{
-          total,
-          current: params.page,
-          pageSize: params.page_size,
-          showSizeChanger: true,
-          showTotal: (n) => t('共 {{n}} 条', { n }),
-          onChange: (page, page_size) => setParams({ ...params, page, page_size }),
-        }}
-       scroll={{ x: 960 }} />
+        toolbar={
+          <TableToolbar
+            title="短信渠道"
+            total={total}
+            extra={
+              <Space wrap>
+                <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
+                {hasPerm('system:sms-channel:create') && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增渠道')}</Button>
+                )}
+              </Space>
+            }
+          />
+        }
+      >
+        <Table
+          rowKey="id"
+          className="list-table"
+          columns={columns}
+          dataSource={list}
+          loading={loading}
+          locale={{ emptyText: <GlassEmpty text="暂无短信渠道" compact /> }}
+          pagination={{
+            total,
+            current: params.page,
+            pageSize: params.page_size,
+            showSizeChanger: true,
+            showTotal: (n) => t('共 {{n}} 条', { n }),
+            onChange: (page, page_size) => setParams({ ...params, page, page_size }),
+          }}
+          scroll={{ x: 960 }}
+        />
+      </ListPageShell>
 
       <EntityFormModal
         title={editModal.record ? t('编辑渠道') : t('新增渠道')}

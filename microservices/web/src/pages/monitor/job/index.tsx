@@ -20,6 +20,8 @@ import {
   getJobTargets, type JobTarget, JOB_TARGET_LABELS,
   getJobLogList, type ScheduledJobLog,
 } from '@/api/monitor'
+import ListFilterForm from '@/components/common/ListFilterForm'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import StatusPill from '@/components/common/StatusPill'
@@ -236,11 +238,11 @@ export default function JobPage() {
   }
 
   const columns: ColumnsType<ScheduledJob> = [
-    { title: 'ID', dataIndex: 'id', width: 70 },
+    { title: 'ID', dataIndex: 'id', width: 52 },
     {
       title: t('名称'),
       dataIndex: 'name',
-      width: 180,
+      width: 128,
       ellipsis: { showTitle: false },
       render: (v: string) => (
         <Tooltip title={v}>
@@ -251,7 +253,7 @@ export default function JobPage() {
     {
       title: t('分组'),
       dataIndex: 'group_name',
-      width: 120,
+      width: 78,
       ellipsis: { showTitle: false },
       render: (v: string) => v ? (
         <Tooltip title={v}>
@@ -262,7 +264,7 @@ export default function JobPage() {
     {
       title: t('Cron表达式'),
       dataIndex: 'cron_expression',
-      width: 150,
+      width: 116,
       ellipsis: { showTitle: false },
       render: (v: string) => (
         <Tooltip title={v}>
@@ -273,7 +275,7 @@ export default function JobPage() {
     {
       title: t('调用目标'),
       dataIndex: 'invoke_target',
-      width: 200,
+      width: 148,
       ellipsis: { showTitle: false },
       render: (v: string) => {
         const known = JOB_TARGET_LABELS[v]
@@ -297,7 +299,7 @@ export default function JobPage() {
     {
       title: t('说明'),
       dataIndex: 'description',
-      width: 220,
+      width: 140,
       ellipsis: { showTitle: false },
       render: (v: string) => v ? (
         <Tooltip title={v}>
@@ -308,7 +310,7 @@ export default function JobPage() {
     {
       title: t('状态'),
       dataIndex: 'status',
-      width: 100,
+      width: 84,
       render: (v: number) => (
         v === 1 ? <StatusPill tone="success" label="运行中" /> : <StatusPill tone="muted" label="已暂停" />
       ),
@@ -316,20 +318,20 @@ export default function JobPage() {
     {
       title: t('下次执行'),
       dataIndex: 'next_run_time',
-      width: 170,
+      width: 164,
       className: 'cell-time',
       render: formatDateTime,
     },
     {
       title: t('操作'),
-      width: compactActions ? 48 : 148,
+      width: compactActions ? 48 : 116,
       fixed: 'right' as const,
       align: 'center' as const,
       render: (_, record) => (
         <TableRowActions
           className="job-row-actions"
           menuOnly={compactActions}
-          maxInline={3}
+          maxInline={2}
           ariaLabel={t('更多操作：{{name}}', { name: record.name })}
           actions={[
             {
@@ -382,76 +384,77 @@ export default function JobPage() {
     <div className="page-list job-page">
       <TaskRunsPanel />
 
-      <Card className="list-filter-card" bordered={false}>
-        <Form
-          form={searchForm}
-          layout="inline"
-          className="list-filter-form"
-          onFinish={handleSearch}
-          initialValues={params}
-        >
-          <Form.Item name="name">
-            <Input placeholder={t('搜索任务名称')} prefix={<SearchOutlined />} allowClear style={{ width: 220 }} />
-          </Form.Item>
-          <Form.Item name="status">
-            <Select placeholder={t('状态')} style={{ width: 110 }} allowClear>
-              <Select.Option value={1}>{t('运行中')}</Select.Option>
-              <Select.Option value={0}>{t('已暂停')}</Select.Option>
-            </Select>
-          </Form.Item>
-          <Form.Item className="list-filter-actions">
-            <Space>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
-              <Button icon={<ReloadOutlined />} onClick={handleSearchReset}>{t('重置')}</Button>
-            </Space>
-          </Form.Item>
-          {health && (
-            <Form.Item className="job-health-summary">
-              <Space size={8} wrap>
-                <span className="health-pill">{t('共 {{n}}', { n: health.total })}</span>
-                <span className="health-pill health-pill-success">
-                  <span className="live-dot" />{t('运行 {{n}}', { n: health.enabled })}
-                </span>
-                <span className="health-pill">{t('暂停 {{n}}', { n: health.paused })}</span>
-                <span className={`health-pill ${health.recent_failed > 0 ? 'health-pill-danger' : ''}`}>
-                  {t('近 {{n}}h 失败 {{m}}', { n: health.window_hours, m: health.recent_failed })}
-                </span>
+      <ListPageShell
+        filter={(
+          <ListFilterForm
+            form={searchForm}
+            onFinish={handleSearch}
+            initialValues={params}
+          >
+            <Form.Item name="name">
+              <Input placeholder={t('搜索任务名称')} prefix={<SearchOutlined />} allowClear style={{ width: 220 }} />
+            </Form.Item>
+            <Form.Item name="status">
+              <Select placeholder={t('状态')} style={{ width: 110 }} allowClear>
+                <Select.Option value={1}>{t('运行中')}</Select.Option>
+                <Select.Option value={0}>{t('已暂停')}</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item className="list-filter-actions">
+              <Space>
+                <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
+                <Button icon={<ReloadOutlined />} onClick={handleSearchReset}>{t('重置')}</Button>
               </Space>
             </Form.Item>
-          )}
-        </Form>
-      </Card>
-
-      <Card className="list-main-card" bordered={false}>
-        <TableToolbar
-          title="定时任务"
-          total={total}
-          extra={
-            <Space wrap className="job-toolbar-actions">
-              <Button icon={<HistoryOutlined />} onClick={() => openLogs(null)}>{t('执行日志')}</Button>
-              {hasPerm('system:job:run') && (
-                <Button
-                  icon={<ClearOutlined />}
-                  onClick={() => { cleanupForm.resetFields(); setCleanupModalOpen(true) }}
-                >
-                  {t('清理日志')}
-                </Button>
-              )}
-              <Button icon={<ReloadOutlined />} onClick={() => fetchList(params)}>{t('刷新')}</Button>
-              {hasPerm('system:job:create') && (
-                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增任务')}</Button>
-              )}
-            </Space>
-          }
-        />
+            {health && (
+              <Form.Item className="job-health-summary">
+                <Space size={8} wrap>
+                  <span className="health-pill">{t('共 {{n}}', { n: health.total })}</span>
+                  <span className="health-pill health-pill-success">
+                    <span className="live-dot" />{t('运行 {{n}}', { n: health.enabled })}
+                  </span>
+                  <span className="health-pill">{t('暂停 {{n}}', { n: health.paused })}</span>
+                  <span className={`health-pill ${health.recent_failed > 0 ? 'health-pill-danger' : ''}`}>
+                    {t('近 {{n}}h 失败 {{m}}', { n: health.window_hours, m: health.recent_failed })}
+                  </span>
+                </Space>
+              </Form.Item>
+            )}
+          </ListFilterForm>
+        )}
+        toolbar={(
+          <TableToolbar
+            title="定时任务"
+            total={total}
+            extra={
+              <Space wrap className="job-toolbar-actions">
+                <Button icon={<HistoryOutlined />} onClick={() => openLogs(null)}>{t('执行日志')}</Button>
+                {hasPerm('system:job:run') && (
+                  <Button
+                    icon={<ClearOutlined />}
+                    onClick={() => { cleanupForm.resetFields(); setCleanupModalOpen(true) }}
+                  >
+                    {t('清理日志')}
+                  </Button>
+                )}
+                <Button icon={<ReloadOutlined />} onClick={() => fetchList(params)}>{t('刷新')}</Button>
+                {hasPerm('system:job:create') && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增任务')}</Button>
+                )}
+              </Space>
+            }
+          />
+        )}
+      >
         <Table
           rowKey="id"
           className="list-table"
+          tableLayout="fixed"
           columns={columns}
           dataSource={list}
           loading={loading}
           rowClassName={(record) => (record.status === 0 ? 'job-row-paused' : '')}
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: 1026 }}
           locale={{ emptyText: <GlassEmpty text="暂无定时任务" compact /> }}
           pagination={{
             total,
@@ -463,7 +466,7 @@ export default function JobPage() {
             onChange: (page, page_size) => setParams({ ...params, page, page_size }),
           }}
         />
-      </Card>
+      </ListPageShell>
 
       <Modal
         title={editRecord ? t('编辑任务') : t('新增任务')}
@@ -690,7 +693,8 @@ function HeartbeatsCard() {
     {
       title: t('任务'),
       dataIndex: 'job_key',
-      width: 240,
+      width: 200,
+      ellipsis: { showTitle: false },
       render: (v: string, r) => (
         <div className="job-heartbeat-task">
           <Tooltip title={v}>
@@ -705,25 +709,26 @@ function HeartbeatsCard() {
     {
       title: t('来源'),
       dataIndex: 'service',
-      width: 130,
+      width: 116,
+      ellipsis: { showTitle: false },
       render: (v: string) => (
         <Tooltip title={v}>
           <Tag variant="filled" className="job-table-tag">{v}</Tag>
         </Tooltip>
       ),
     },
-    { title: t('期望间隔'), dataIndex: 'interval_sec', width: 110, render: fmtInterval },
+    { title: t('期望间隔'), dataIndex: 'interval_sec', width: 96, render: fmtInterval },
     {
       title: t('上次运行'),
       dataIndex: 'last_run_at',
-      width: 170,
+      width: 164,
       className: 'cell-time',
       render: formatDateTime,
     },
     {
       title: t('状态'),
       key: 'beat_status',
-      width: 130,
+      width: 116,
       render: (_, r) =>
         r.stale ? (
           <StatusPill tone="danger" label="超期未上报" />
@@ -736,7 +741,7 @@ function HeartbeatsCard() {
     {
       title: t('累计（失败/总数）'),
       key: 'beat_runs',
-      width: 150,
+      width: 132,
       render: (_, r) => (
         <span className="cell-mono">
           {r.fails > 0 ? <span style={{ color: 'var(--c-error-strong)' }}>{r.fails}</span> : 0} / {r.runs}
@@ -746,7 +751,7 @@ function HeartbeatsCard() {
     {
       title: t('最近错误'),
       dataIndex: 'last_error',
-      width: 260,
+      width: 200,
       ellipsis: { showTitle: false },
       render: (v: string) => v ? (
         <Tooltip title={v}>
@@ -757,7 +762,7 @@ function HeartbeatsCard() {
   ]
 
   return (
-    <Card className="list-main-card" bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="服务任务心跳"
         total={list.length}
@@ -766,11 +771,12 @@ function HeartbeatsCard() {
       <Table
         rowKey="job_key"
         className="list-table job-heartbeat-table"
+        tableLayout="fixed"
         columns={columns}
         dataSource={list}
         loading={loading}
         rowClassName={(record) => (record.stale || record.last_status === 'error' ? 'job-heartbeat-alert' : '')}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: 1024 }}
         pagination={false}
         locale={{ emptyText: <GlassEmpty text="暂无任务心跳（各服务后台循环运行后自动上报）" compact /> }}
       />

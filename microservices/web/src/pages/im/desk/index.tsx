@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { Button, Card, Layout, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd'
+import { Button, Card, Layout, Select, Space, Tag, Tooltip, Typography } from 'antd'
 import { FileAddOutlined, IdcardOutlined, SearchOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import { createLead as createCrmLead, lookupPhone } from '@/api/crm'
 import Customer360Panel from '@/components/customer360/Customer360Panel'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import StatusPill from '@/components/common/StatusPill'
 import {
   acceptConversation,
@@ -92,7 +93,10 @@ export default function ImDeskPage() {
     desc: '',
   })
   const [panelRefresh, setPanelRefresh] = useState(0)
-  const [panelCollapsed, setPanelCollapsed] = useState(false)
+  const [panelCollapsed, setPanelCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 1280,
+  )
+  const prevXlBroken = useRef<boolean | null>(null)
   const [convertingLead, setConvertingLead] = useState(false)
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem('im_desk_sound') !== 'off')
 
@@ -182,8 +186,8 @@ export default function ImDeskPage() {
     }
   }, [])
 
-  // 会话列表轮询；后台标签页暂停，回前台立即补拉
-  useVisibilityInterval(() => void refreshList(), 5000)
+  // 兜底会话列表同步：WS 已实时推 conversation.updated/queue.updated，降频至 30s 避免每 5s 冗余轮询
+  useVisibilityInterval(() => void refreshList(), 30_000)
 
   // 深链：/im/desk?cid=<public_id>
   useEffect(() => {
@@ -527,12 +531,15 @@ export default function ImDeskPage() {
 
   return (
     <Card
+      variant="borderless"
       className="im-desk-card"
       title={t('智能客服 · 坐席工作台')}
       extra={
         <Space wrap>
           <Text type="secondary">{t('我的状态')}</Text>
-          <Segmented
+          <GlassSegmented
+            size="sm"
+            aria-label={t('我的状态')}
             value={presence}
             onChange={(v) => void onPresenceChange(String(v))}
             options={[
@@ -556,9 +563,10 @@ export default function ImDeskPage() {
           <Button href="/im/sites">{t('站点')}</Button>
         </Space>
       }
-      styles={{ body: { padding: 0 } }}
+      style={{ flex: 1, minHeight: 0, height: '100%', display: 'flex', flexDirection: 'column' }}
+      styles={{ body: { padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }}
     >
-      <Layout style={{ minHeight: 560, background: 'transparent' }}>
+      <Layout style={{ flex: 1, minHeight: 480, background: 'transparent' }}>
         <ConversationSider
           scope={scope}
           onScopeChange={setScope}
@@ -572,7 +580,7 @@ export default function ImDeskPage() {
           onSelect={handleSelect}
         />
 
-        <Content style={{ display: 'flex', flexDirection: 'column' }}>
+        <Content style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <div className="im-desk-head">
             <Space size={8}>
               <Text strong>{title}</Text>
@@ -600,10 +608,7 @@ export default function ImDeskPage() {
                 </Button>
               </Tooltip>
               <Tooltip title={panelCollapsed ? t('展开客户 360') : t('收起客户 360')}>
-                <Button
-                  disabled={!active && panelCollapsed}
-                  onClick={() => setPanelCollapsed((c) => !c)}
-                >
+                <Button onClick={() => setPanelCollapsed((c) => !c)}>
                   {panelCollapsed ? t('客户360') : t('收起360')}
                 </Button>
               </Tooltip>
@@ -690,18 +695,35 @@ export default function ImDeskPage() {
           </div>
         </Content>
 
-        {!panelCollapsed ? (
-          <Sider width={300} className="im-desk-360-sider">
-            <Customer360Panel
-              conversation={active}
-              refreshToken={panelRefresh}
-              onJumpConversation={(pid) => void jumpToConversation(pid)}
-              onCreateTicket={openCreateTicket}
-              onConvertLead={() => void onConvertToLeadFromPanel()}
-              onEditVisitor={() => void openVisitorCard()}
-            />
-          </Sider>
-        ) : null}
+        <Sider
+          width={280}
+          collapsible
+          collapsed={panelCollapsed}
+          onCollapse={setPanelCollapsed}
+          onBreakpoint={(broken) => {
+            if (prevXlBroken.current === null) {
+              prevXlBroken.current = broken
+              if (broken) setPanelCollapsed(true)
+              return
+            }
+            prevXlBroken.current = broken
+            setPanelCollapsed(broken || (typeof window !== 'undefined' && window.innerWidth < 1280))
+          }}
+          breakpoint="xl"
+          collapsedWidth={0}
+          trigger={null}
+          className="im-desk-360-sider"
+          style={panelCollapsed ? { borderInlineStart: 0 } : undefined}
+        >
+          <Customer360Panel
+            conversation={active}
+            refreshToken={panelRefresh}
+            onJumpConversation={(pid) => void jumpToConversation(pid)}
+            onCreateTicket={openCreateTicket}
+            onConvertLead={() => void onConvertToLeadFromPanel()}
+            onEditVisitor={() => void openVisitorCard()}
+          />
+        </Sider>
       </Layout>
 
       <TransferModal

@@ -658,15 +658,32 @@ const instance: AxiosInstance = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+let activeProgressRequests = 0
+
+function beginProgress(config?: { silent?: boolean }) {
+  if (config?.silent) return
+  if (activeProgressRequests === 0) {
+    NProgress.start()
+  }
+  activeProgressRequests += 1
+}
+
+function endProgress(config?: { silent?: boolean }) {
+  if (config?.silent) return
+  activeProgressRequests = Math.max(0, activeProgressRequests - 1)
+  if (activeProgressRequests === 0) {
+    NProgress.done()
+  }
+}
+
 instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  NProgress.start()
-  const storedPair = readTokenPair()
-  const token = storedPair.access || null
   const authConfig = config as InternalAxiosRequestConfig & AuthRequestConfig
-  authConfig._authAccessToken = storedPair.access
-  authConfig._authRefreshToken = storedPair.refresh
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  beginProgress(authConfig)
+  const pair = readTokenPair()
+  authConfig._authAccessToken = pair.access
+  authConfig._authRefreshToken = pair.refresh
+  if (pair.access) {
+    config.headers.Authorization = `Bearer ${pair.access}`
   }
   const actTenant = getActTenantId()
   if (actTenant) {
@@ -679,7 +696,7 @@ instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 instance.interceptors.response.use(
   (response: AxiosResponse) => {
-    NProgress.done()
+    endProgress(response.config as AuthRequestConfig | undefined)
     const body = response.data
     // Unwrap the standard envelope { code, message, data }. Paginated payloads
     // carry { list, total, page, page_size } inside data already.
@@ -695,7 +712,7 @@ instance.interceptors.response.use(
     return body
   },
   async (error) => {
-    NProgress.done()
+    endProgress(error.config as AuthRequestConfig | undefined)
     const originalRequest = error.config as AuthRequestConfig
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !originalRequest.skipAuthRefresh) {

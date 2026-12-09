@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Input, InputNumber, Form, Modal, Radio, Select, Grid } from 'antd'
+  Table, Button, Space, Tag, Input, InputNumber, Form, Modal, Select, Grid, Row, Col,
+} from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined,
@@ -17,6 +18,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 const strategyLabel = (v: CcRingStrategy) =>
@@ -205,7 +207,7 @@ export default function CcRingGroupsPage() {
           title="响铃组"
           total={list.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建响铃组')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
             </Space>
@@ -214,7 +216,7 @@ export default function CcRingGroupsPage() {
     >
         <Table
           rowKey="name"
-          scroll={{ x: 800 }}
+          scroll={{ x: 'max-content' }}
           className="list-table"
           columns={columns}
           dataSource={list}
@@ -231,36 +233,43 @@ export default function CcRingGroupsPage() {
         confirmLoading={saving}
         okText={editing ? t('保存并重载') : t('创建')}
         destroyOnHidden
-        width={560}
+        width="min(560px, calc(100vw - 32px))"
       >
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
-          <Space size={16} style={{ display: 'flex' }} align="start">
-            <Form.Item
-              name="name"
-              label={t('名称')}
-              style={{ flex: 1 }}
-              rules={[
-                { required: true, message: t('请输入名称') },
-                { pattern: /^[a-z0-9][a-z0-9_-]{1,31}$/, message: t('2-32 位小写字母/数字/_-') },
-              ]}
-            >
-              <Input placeholder={t('如 sales')} disabled={!!editing} />
-            </Form.Item>
-            <Form.Item
-              name="access_number"
-              label={t('接入号')}
-              style={{ flex: 1 }}
-              rules={[{ required: true, message: t('请输入接入号') }, { pattern: /^[0-9]{3,6}$/, message: t('3-6 位数字') }]}
-            >
-              <Input placeholder={t('如 8000')} prefix={<PhoneOutlined />} />
-            </Form.Item>
-          </Space>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="name"
+                label={t('名称')}
+                rules={[
+                  { required: true, message: t('请输入名称') },
+                  { pattern: /^[a-z0-9][a-z0-9_-]{1,31}$/, message: t('2-32 位小写字母/数字/_-') },
+                ]}
+              >
+                <Input placeholder={t('如 sales')} disabled={!!editing} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="access_number"
+                label={t('接入号')}
+                rules={[{ required: true, message: t('请输入接入号') }, { pattern: /^[0-9]{3,6}$/, message: t('3-6 位数字') }]}
+              >
+                <Input placeholder={t('如 8000')} prefix={<PhoneOutlined />} />
+              </Form.Item>
+            </Col>
+          </Row>
 
           <Form.Item name="strategy" label={t('振铃策略')}>
-            <Radio.Group>
-              <Radio.Button value="simultaneous">{t('同振（一起响）')}</Radio.Button>
-              <Radio.Button value="sequential">{t('顺振（依次响）')}</Radio.Button>
-            </Radio.Group>
+            <GlassSegmented<CcRingStrategy>
+              size="sm"
+              block
+              aria-label={t('振铃策略')}
+              options={[
+                { value: 'simultaneous', label: t('同振（一起响）') },
+                { value: 'sequential', label: t('顺振（依次响）') },
+              ]}
+            />
           </Form.Item>
 
           <Form.Item
@@ -272,26 +281,28 @@ export default function CcRingGroupsPage() {
             <Select mode="tags" placeholder={t('输入分机号回车，如 1000')} open={false} tokenSeparators={[',']} />
           </Form.Item>
 
-          <Space size={16} style={{ display: 'flex' }} align="start">
-            <Form.Item
-              name="ring_timeout"
-              label={t('振铃超时(秒)')}
-              style={{ width: 160 }}
-              tooltip={t('整组振铃多久没接就走无人接转/挂断')}
-              rules={[{ required: true, message: t('请填写超时') }]}
-            >
-              <InputNumber min={5} max={600} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item
-              name="failover_target"
-              label={t('无人接转')}
-              style={{ flex: 1 }}
-              tooltip={t('全都没接时转到的目标号码；留空=直接挂断')}
-              rules={[{ pattern: /^[0-9*#+]{0,32}$/, message: t('号码格式不对') }]}
-            >
-              <Input placeholder={t('如 6000（转 IVR）；留空=挂断')} />
-            </Form.Item>
-          </Space>
+          <Row gutter={16}>
+            <Col xs={24} sm={9}>
+              <Form.Item
+                name="ring_timeout"
+                label={t('振铃超时(秒)')}
+                tooltip={t('整组振铃多久没接就走无人接转/挂断')}
+                rules={[{ required: true, message: t('请填写超时') }]}
+              >
+                <InputNumber min={5} max={600} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={15}>
+              <Form.Item
+                name="failover_target"
+                label={t('无人接转')}
+                tooltip={t('全都没接时转到的目标号码；留空=直接挂断')}
+                rules={[{ pattern: /^[0-9*#+]{0,32}$/, message: t('号码格式不对') }]}
+              >
+                <Input placeholder={t('如 6000（转 IVR）；留空=挂断')} />
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Modal>
     </ListPageShell>

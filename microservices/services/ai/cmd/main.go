@@ -375,11 +375,19 @@ func run(ctx context.Context) error {
 	agentService := agentcore.NewService(agentRepository, agentModels, agentTools)
 	agentService.SetStreamHub(agentStreamHub)
 	handler.SetAgentService(agentService)
-	agentWorker := agentcore.NewWorker(agentRepository, agentModels, agentTools, agentcore.WorkerConfig{
-		PollInterval: 2 * time.Second, LeaseDuration: 30 * time.Second, StreamHub: agentStreamHub,
-		OnError: func(err error) { logger.Warn("agent worker iteration failed", logger.Err(err)) },
-	})
-	go agentWorker.Run(lifecycleCtx)
+	workerConcurrency := bootstrap.EnvInt("AGENT_WORKER_CONCURRENCY", 8)
+	if workerConcurrency < 1 {
+		workerConcurrency = 1
+	} else if workerConcurrency > 64 {
+		workerConcurrency = 64
+	}
+	for i := 0; i < workerConcurrency; i++ {
+		agentWorker := agentcore.NewWorker(agentRepository, agentModels, agentTools, agentcore.WorkerConfig{
+			PollInterval: 2 * time.Second, LeaseDuration: 30 * time.Second, StreamHub: agentStreamHub,
+			OnError: func(err error) { logger.Warn("agent worker iteration failed", logger.Err(err)) },
+		})
+		go agentWorker.Run(lifecycleCtx)
+	}
 
 	api.SetupRoutesWithDeps(router, sharedapi.Dependencies{DB: database.DB, Redis: redis.Client}, handler, modelHandler, usageHandler, quotaHandler)
 

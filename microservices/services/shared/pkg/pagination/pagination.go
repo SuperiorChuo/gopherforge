@@ -36,10 +36,27 @@ func GetPageRequest(c *gin.Context) PageRequest {
 	}
 }
 
-// Paginate applies offset and limit to a GORM query.
+const (
+	DefaultPageSize = 10
+	MaxPageSize     = 100
+)
+
+// Paginate applies offset and limit to a GORM query with defensive bounds so
+// endpoints that bind PageRequest directly cannot trigger unbounded scans.
 func Paginate(req PageRequest) func(db *gorm.DB) *gorm.DB {
+	page := req.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := req.PageSize
+	if pageSize < 1 {
+		pageSize = DefaultPageSize
+	}
+	if pageSize > MaxPageSize {
+		pageSize = MaxPageSize
+	}
 	return func(db *gorm.DB) *gorm.DB {
-		offset := (req.Page - 1) * req.PageSize
-		return db.Offset(offset).Limit(req.PageSize)
+		offset := (page - 1) * pageSize
+		return db.Offset(offset).Limit(pageSize)
 	}
 }

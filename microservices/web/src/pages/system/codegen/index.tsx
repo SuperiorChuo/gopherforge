@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import axios from 'axios'
-import { Alert, Button, Form, Input, Radio, Space, Steps, Typography } from 'antd'
+import { Alert, Button, Form, Input, Space, Steps, Typography } from 'antd'
 import { EyeOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import {
@@ -22,6 +22,7 @@ import {
   type CodegenTplType,
 } from '@/api/system/codegen'
 import { getDictTypeList } from '@/api/system/dict'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import FieldConfigTable, { type DictTypeOption } from './FieldConfigTable'
 import PlanPreview from './PlanPreview'
 import RelationConfig, { type RelationConfigValue } from './RelationConfig'
@@ -245,7 +246,7 @@ export default function CodegenPage() {
       />
 
       {capabilities && !capabilities.preview_enabled && (
-        <Alert type="warning" showIcon message={t('当前环境未提供仓库快照，预检暂不可用')} style={{ marginBottom: 16 }} />
+        <Alert type="warning" showIcon title={t('当前环境未提供仓库快照，预检暂不可用')} style={{ marginBottom: 16 }} />
       )}
 
       {step === 0 && (
@@ -253,43 +254,51 @@ export default function CodegenPage() {
       )}
 
       {step === 1 && schema && (
-        <Form form={form} layout="vertical">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
-            <Form.Item name="module" label={t('模块名')} rules={[{ required: true }, { pattern: /^[a-z][a-z0-9]{1,31}$/, message: t('小写字母开头，2-32 个字符') }]}>
-              <Input />
-            </Form.Item>
-            <Form.Item name="title" label={t('页面标题')} rules={[{ required: true }]}>
-              <Input />
-            </Form.Item>
-            <Form.Item name="tpl_type" label={t('生成模式')} initialValue="crud">
-              <Radio.Group
-                optionType="button"
-                buttonStyle="solid"
-                options={[{ label: t('单表'), value: 'crud' }, { label: t('树表'), value: 'tree' }, { label: t('主子表'), value: 'sub' }]}
-                onChange={() => setPlan(null)}
+        <div style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}>
+          <Form
+            form={form}
+            layout="vertical"
+            onValuesChange={(changed) => {
+              if ('tpl_type' in changed) setPlan(null)
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+              <Form.Item name="module" label={t('模块名')} rules={[{ required: true }, { pattern: /^[a-z][a-z0-9]{1,31}$/, message: t('小写字母开头，2-32 个字符') }]}>
+                <Input />
+              </Form.Item>
+              <Form.Item name="title" label={t('页面标题')} rules={[{ required: true }]}>
+                <Input />
+              </Form.Item>
+              <Form.Item name="tpl_type" label={t('生成模式')} initialValue="crud">
+                <GlassSegmented
+                  size="sm"
+                  block
+                  aria-label={t('生成模式')}
+                  options={[{ label: t('单表'), value: 'crud' }, { label: t('树表'), value: 'tree' }, { label: t('主子表'), value: 'sub' }]}
+                />
+              </Form.Item>
+            </div>
+
+            <Typography.Title level={5}>{t('字段配置')}</Typography.Title>
+            <FieldConfigTable columns={schema.columns} value={fieldConfigs} dictTypes={dictTypes} onChange={setFieldConfigs} />
+
+            <div style={{ marginTop: 24 }}>
+              <RelationConfig
+                mode={mode}
+                schema={schema}
+                dictTypes={dictTypes}
+                value={relations}
+                loadSchema={getCodegenSchema}
+                onChange={setRelations}
               />
-            </Form.Item>
-          </div>
+            </div>
 
-          <Typography.Title level={5}>{t('字段配置')}</Typography.Title>
-          <FieldConfigTable columns={schema.columns} value={fieldConfigs} dictTypes={dictTypes} onChange={setFieldConfigs} />
-
-          <div style={{ marginTop: 24 }}>
-            <RelationConfig
-              mode={mode}
-              schema={schema}
-              dictTypes={dictTypes}
-              value={relations}
-              loadSchema={getCodegenSchema}
-              onChange={setRelations}
-            />
-          </div>
-
-          <Space style={{ marginTop: 24 }} wrap>
-            <Button icon={<LeftOutlined />} onClick={() => setStep(0)}>{t('上一步')}</Button>
-            <Button type="primary" icon={<RightOutlined />} iconPosition="end" onClick={() => void nextStep()}>{t('下一步')}</Button>
-          </Space>
-        </Form>
+            <Space style={{ marginTop: 24 }} wrap>
+              <Button icon={<LeftOutlined />} onClick={() => setStep(0)}>{t('上一步')}</Button>
+              <Button type="primary" icon={<RightOutlined />} iconPlacement="end" onClick={() => void nextStep()}>{t('下一步')}</Button>
+            </Space>
+          </Form>
+        </div>
       )}
 
       {step === 2 && (

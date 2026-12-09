@@ -23,7 +23,7 @@ export default function ListPageShell({
       className={['page-list', className].filter(Boolean).join(' ')}
     >
       {filter}
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         {toolbar}
         {children}
       </Card>

@@ -21,8 +21,16 @@ func SetupRoutes(router *gin.Engine) {
 	SetupRoutesWithDeps(router, sharedapi.Dependencies{})
 }
 
-// SetupRoutesWithDeps mounts the API with injected infrastructure handles.
+// SetupRoutesWithDeps mounts the API and forwardAuth verify route with injected
+// infrastructure handles.
 func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
+	SetupAPIRoutesWithDeps(router, deps)
+	RegisterVerifyRouteWithDeps(router, deps)
+}
+
+// SetupAPIRoutesWithDeps mounts public and protected /api/v1 routes without
+// /internal/verify so callers can register /internal/verify in BeforeRateLimit.
+func SetupAPIRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 	api := router.Group("/api/v1")
 
 	common.RegisterPublicRoutesWithDeps(api, deps)
@@ -37,7 +45,10 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 	{
 		auth.RegisterProtectedRoutesWithDeps(protected, deps)
 	}
+}
 
+// RegisterVerifyRouteWithDeps mounts the internal Traefik ForwardAuth endpoint.
+func RegisterVerifyRouteWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 	router.GET("/internal/verify", newVerifyHandlerFromDeps(deps).Verify)
 }
 

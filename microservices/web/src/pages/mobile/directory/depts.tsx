@@ -18,9 +18,9 @@ export default function MobileDeptsPage() {
       load={load}
       rowKey={(row: Department) => row.id}
       render={(row) => (
-        <article className="m-row">
+        <article className="m-row is-static">
           <div className="m-row-top">
-            <span className={`m-pill${row.status === 1 ? '' : ' is-bad'}`}>
+            <span className={`m-pill ${row.status === 1 ? 'is-ok' : 'is-bad'}`}>
               {row.status === 1 ? t('启用') : t('停用')}
             </span>
             <span>{row.code}</span>

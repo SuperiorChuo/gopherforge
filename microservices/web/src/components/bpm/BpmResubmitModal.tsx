@@ -166,7 +166,7 @@ export default function BpmResubmitModal({ instanceId, open, onClose, onDone }: 
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message={t('流程被退回到发起人，可修改表单快照后重新提交，审批链将从头重新流转')}
+        title={t('流程被退回到发起人，可修改表单快照后重新提交，审批链将从头重新流转')}
       />
       {loading ? (
         <Skeleton active paragraph={{ rows: 4 }} title={false} />
@@ -175,7 +175,7 @@ export default function BpmResubmitModal({ instanceId, open, onClose, onDone }: 
           <BpmDynamicForm schema={instance.form_schema} />
         </Form>
       ) : entries.length ? (
-        <Space direction="vertical" size={10} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={10} style={{ width: '100%' }}>
           {entries.map((e) => (
             <div key={e.key}>
               <Space size={6}>

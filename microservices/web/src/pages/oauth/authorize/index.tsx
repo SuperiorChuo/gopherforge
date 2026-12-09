@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Spin, Avatar } from 'antd'
+import { Spin, Avatar } from 'antd'
 import { SafetyOutlined, CheckCircleOutlined, UserOutlined, MailOutlined } from '@ant-design/icons'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
 import { getToken } from '@/utils/request'
 import { getOAuth2Authorize, postOAuth2Authorize } from '@/api/auth/oauth2'
 import type { OAuth2AuthorizeView } from '@/api/auth/oauth2'
@@ -46,6 +47,7 @@ export default function OAuth2AuthorizePage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : t('授权失败'))
       setSubmitting(false)
+      throw err
     }
   }, [params, t])
 
@@ -65,7 +67,7 @@ export default function OAuth2AuthorizePage() {
         // 自动授权 / 已授权过：静默完成，不打扰用户
         if ((v.auto_approve || v.already_approved) && !autoSubmitted.current) {
           autoSubmitted.current = true
-          submit(true)
+          void submit(true).catch(() => undefined)
         }
       })
       .catch((err) => {
@@ -125,10 +127,25 @@ export default function OAuth2AuthorizePage() {
         </ul>
 
         <div className="oauth-consent-actions">
-          <Button block size="large" onClick={() => submit(false)} disabled={submitting}>{t('拒绝')}</Button>
-          <Button block size="large" type="primary" loading={submitting} onClick={() => submit(true)}>
+          <GlassButton
+            size="lg"
+            material="clear"
+            disabled={submitting}
+            onClick={() => void submit(false).catch(() => undefined)}
+          >
+            {t('拒绝')}
+          </GlassButton>
+          <GlassActionButton
+            size="lg"
+            material="tinted"
+            className="bg-blue-600 text-white dark:bg-indigo-600"
+            disabled={submitting}
+            pendingLabel={t('授权中')}
+            successLabel={t('已授权')}
+            onAction={() => submit(true)}
+          >
             {t('授权')}
-          </Button>
+          </GlassActionButton>
         </div>
         <p className="oauth-consent-foot">
           {t('授权后，你将被带回')} <code>{safeHost(view.redirect_uri)}</code>

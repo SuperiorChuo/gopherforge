@@ -138,8 +138,8 @@ export default function HermesAIOpsPage() {
         title="模型用量"
         total={usage.summary.active_devices}
         icon={<RobotOutlined />}
-        gradient="linear-gradient(135deg, #8b5cf6, #0ea5e9)"
-        glow="rgba(139, 92, 246, 0.25)"
+        gradient="linear-gradient(135deg, #38bdf8, #0284c7)"
+        glow="rgba(56, 189, 248, 0.28)"
         description={t('{{a}} 次模型调用 · {{b}} 个启用模型', { a: usage.summary.total_requests, b: models.length })}
         extra={
           <div style={{ display: 'flex', gap: 8 }}>
@@ -159,7 +159,7 @@ export default function HermesAIOpsPage() {
         <Alert
           type="warning"
           showIcon
-          message={t('部分模型运营数据暂不可用')}
+          title={t('部分模型运营数据暂不可用')}
           description={usageError && usageLoaded
             ? t('当前保留上次成功的 {{n}} 天用量数据；其他失败数据源也不会覆盖旧结果。', { n: usage.days })
             : t('失败的数据源不会覆盖上次成功结果，请重试刷新。')}

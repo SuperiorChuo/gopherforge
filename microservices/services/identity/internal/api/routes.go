@@ -73,6 +73,7 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 		}
 
 		protected.GET("/users", middleware.PermissionMiddleware("system:user:list"), userMgmtAPI.GetUserList)
+		protected.GET("/users/summary", middleware.PermissionMiddleware("system:user:list", "system:role:list", "system:permission:list"), userMgmtAPI.GetIdentitySummary)
 		protected.POST("/users", middleware.PermissionMiddleware("system:user:create"), userMgmtAPI.CreateUser)
 		// Excel 导出/导入（路线图第 11 项）：导出复用列表权限（同数据范围），导入复用创建权限
 		protected.GET("/users/export", middleware.PermissionMiddleware("system:user:list"), userMgmtAPI.ExportUsers)

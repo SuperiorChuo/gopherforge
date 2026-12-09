@@ -7,6 +7,35 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
+### 新增
+
+- **双模模块化单体 `allinone-core`（零停机高密度部署模式）**：
+  - 新增 `microservices/services/cmd/allinone` 组合入口、`microservices/services/Dockerfile.allinone` 与 `microservices/docker-stack.allinone.yml`，支持将 6 个高频核心平台服务（`auth`、`identity`、`system`、`audit`、`file`、`monitor`）按需合入单一进程以双副本 HA 运行，同时 100% 保留原有 16 独立微服务架构与代码边界守卫。
+  - 核心域路由直接由 Traefik 转发至 `allinone-core:8080` 并执行进程内零跳鉴权（微秒级 L1 缓存命中，免去外部 `ForwardAuth` HTTP 子请求）；内置兼容监听端口（`8081`–`8086`）、内部 gRPC 服务（`9081`–`9083`）及 Redis 分布式 Leader 租约（`gak:allinone:workers:leader`），保证其余 10 个独立业务微服务（`ai`/`im`/`cc`/`crm`/`mp`/`visibility`/`ticket`/`notify`/`bpm`/`pay`）、Traefik `auth-verify` 与 Prometheus 抓取零改动无缝互通。
+  - 新增 5 秒优雅排空机制（`SHUTDOWN_DRAIN_SECONDS` + `/internal/lb-health` 零日志探针）与 Traefik 1 秒主动健康检查，配合 `start-first` 双副本滚动实现真·零停机发版（连续高频压测验证 0 失败）；`fast-deploy.sh` 与 `swarm-redeploy.sh` 原生接入 `allinone-core` 并内置防误拉起旧核心服务守卫。
+  - GHCR 多架构发版矩阵（`release.yml`）新增 `go-admin-kit-allinone` 镜像（共 19 个官方多架构镜像）。
+- **全站 Dinggao 液态玻璃视觉体系与交互升级**：
+  - 全量升级管理台与官网文档站视觉规范（`DESIGN.md`、`components/dinggao/`、`components/liquid-glass/`、`GlassSegmented`、`TabbedPageShell` 及全业务页面与样式令牌），落地 WebGL2 光学质感表面、细腻高光边框与物理阻尼微交互，并对离屏/后台标签页自动暂停 `requestAnimationFrame` 动画渲染。
+- **核心读路径聚合接口**：
+  - 新增 `GET /api/v1/users/summary`（单条 SQL 聚合替代用户页 3 次列表查询）与 `GET /api/v1/notices/dashboard-summary`（单次请求聚合菜单数、在线人数与有效公告，替代首页 3 次串联/并发调用，网关 P50 降低 2.2×–4.3×）。
+
+### 性能优化
+
+- **认证与网关热路径**：
+  - `auth-service` 将 `/internal/verify` 挂载至限流器与访问日志之前，避免与下游服务重复消耗全局限流配额并消除双倍访问日志；限流器升级为单次原子 Redis Lua 脚本（P99 显著下降）。
+  - 新增 16 分片进程内 L1 认证与黑名单缓存（`shared/pkg/cache/l1_auth.go`、`shared/pkg/jwt/blacklist_l1.go`），通过 Redis Pub/Sub（`gak:auth:invalidate`）实现跨副本毫秒级主动失效，高频鉴权 Redis 命令量降低 **99%+**。
+  - `shared/pkg/grpcx` 新增原生无 Consul 的 `dns:///` 服务发现并设为默认模式（`CONSUL_ADDR=disabled`、`GRPC_DISCOVERY_MODE=dns`），彻底移除对常驻 Consul 容器的硬依赖；补齐跨服务客户端熔断回退守卫。
+- **数据库、异步管线与可观测**：
+  - 新增 forward-only 迁移 `000091_perf_hot_path_indexes.sql`（补齐热点业务查询复合索引）与 `000092_perf_dedup_indexes.sql`（清理历史 SQL 与 GORM 自动迁移叠加产生的 225 个精确重复索引，并新增 `pay_svc.pay_callback_jobs` 待处理部分索引）。
+  - 修复 `audit` NATS JetStream 批量消费（`BatchSize=100` + `CreateInBatches`）；升级事务 Outbox 为 16 并发投递与租约自动回收；`notify` Outbox 升级为 8×16 并发批处理 + 空闲自适应退避（最高 30s）；`ai` Agent Worker 并发提升至 8 路并消除空轮询事务回滚。
+  - 容器环境默认关闭冗余文件日志双写（`LOG_FILE_ENABLED=false`），热路径访问日志启用 `InfoNoCaller` 消除每次请求栈回溯；修复容器退出时 `/dev/stdout` 同步 `EINVAL`/`ENOTTY` 误报；收敛操作日志默认只记录写操作（`OPLOG_RECORD_READ_METHODS=false`）；精简 `redis-exporter` / `postgres-exporter` 指标采集开销。
+- **前端构建、首屏与 CI/镜像交付**：
+  - 前端构建启用 Vite 9 级静态 `.gz` 预压缩 + Nginx `gzip_static` 零 CPU 直出；入口 HTML 内联 `window.__GAK_RUNTIME_CONFIG__` 消除运行时配置请求瀑布；登录与首屏初始化改为并行非阻塞加载。
+  - 按需懒拆分 `ErrorBoundaryFallback`、`glass-popup`、`glass-sweep`、`dom-snapshot`（仅 `material="clear"` 按需加载）与英文语言包，`liquid-glass` 分包体积减少 **33.6%**。
+  - 全部 Go/前端 Dockerfile 升级为 `FROM --platform=$BUILDPLATFORM` 原生交叉编译与 `-ldflags="-s -w"` 裁切（镜像与二进制体积显著缩小）；CI 接入 `golangci-lint-action@v7`、BuildKit 并发、Playwright 缓存与 `govulncheck` 工具链缓存；`scan-unbounded-find.py` 全仓扫描提速 200×；单测默认启用低成本 bcrypt 加速。
+
 ## [1.0.0] - 2026-12-07
 
 ### 新增

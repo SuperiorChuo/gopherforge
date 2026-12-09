@@ -1,0 +1,110 @@
+/* 必须由 main.tsx 最先引入：建立层优先级的同时不带 Tailwind Preflight，避免冲垮 Ant Design v6 样式 */
+@layer base, theme, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* 让 dark:* 跟随项目自身的 <html data-theme="dark">，而非系统媒体查询 */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* 未引入 Preflight 时，仅对 liquid-glass 内部原生 button 补最小重置，不影响 Ant Design */
+@layer base {
+  button[data-glass-host],
+  [data-glass-host] button,
+  [data-glass-popup] button {
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+  }
+}
+
+/* 防止未分层 :focus-visible 破坏胶囊玻璃圆角，恢复 Tailwind utilities 的圆角并保留液态玻璃自带 focus-visible:ring */
+[data-glass-host]:focus-visible,
+[data-glass-host] :focus-visible {
+  outline: none;
+  border-radius: revert-layer;
+}
+
+/* Ant Design 表单/容器未分层的 box-sizing: border-box 会压过 Tailwind @layer utilities 的 .box-content，
+   导致 GlassActionButton 的文本外扩盒被 p-4 吃掉而裁字；在宿主内显式恢复 content-box */
+[data-glass-host] .box-content {
+  box-sizing: content-box;
+}
+
+/* ===== 顶栏 / 登录页 / 仪表盘接入 liquid-glass 的布局适配 ===== */
+
+/* 路由切换、卡片、登录壳与弹窗的缩放/淡入动画从 opacity:0 或 scale(0.2) 起播会让 WebGL2 dom-snapshot 与
+   GlassLens 在首帧采成透明空底或 20% 缩放尺寸并缓存；含有 liquid-glass 控件的容器跳过入场动画 */
+.page-fade-in:has([data-glass-host]),
+.glass-rise:has([data-glass-host]),
+.page-fade-in > div > .ant-card:has([data-glass-host]),
+.page-tabs .ant-tabs-tabpane > .ant-card:has([data-glass-host]),
+.login-shell:has([data-glass-host]),
+.login-shell.login-liquid.is-alive:has([data-glass-host]),
+.ant-modal.ant-zoom-enter:has([data-glass-host]),
+.ant-modal.ant-zoom-appear:has([data-glass-host]),
+.ant-modal.ant-zoom-enter:has([data-glass-host]) .ant-modal-content,
+.ant-modal.ant-zoom-appear:has([data-glass-host]) .ant-modal-content,
+.ant-modal.ant-zoom-enter:has([data-glass-host]) .ant-modal-container,
+.ant-modal.ant-zoom-appear:has([data-glass-host]) .ant-modal-container {
+  animation: none !important;
+}
+
+/* 主题切换时，带有 transition-colors 的已选 tab/radio 在首帧仍停留在旧主题前景色（如 dark:text-white），
+   会导致 GlassLens 在 key={mode} 重挂测色时抓取到白色前景画在亮色白底胶囊上；已选态禁用 CSS 过渡使其瞬时切换到新主题色 */
+[data-glass-host] :is([role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"]) {
+  transition: none;
+}
+
+/* 登录提交行居中，给液态水滴留出展开与回缩空间 */
+.login-submit-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+/* ===== 控制台 GlassSegmented 封装（对齐 DESIGN.md 蓝紫双强调、1px 细描边与等宽数字） ===== */
+.glass-segmented-control {
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+}
+
+[data-theme='light'] .glass-segmented-control {
+  background: rgba(15, 23, 42, 0.045);
+  border-color: var(--border-hairline, rgba(15, 23, 42, 0.09));
+}
+
+[data-theme='light'] .glass-segmented-control:not([data-glass-traveling]) [role="radio"][aria-checked="true"] {
+  color: var(--accent-blue, #2563eb);
+}
+
+:root:not([data-theme='light']) .glass-segmented-control:not([data-glass-traveling]) [role="radio"][aria-checked="true"] {
+  color: var(--text-on-accent, #ffffff);
+}
+
+:root:not([data-theme='light']) .glass-segmented-control [data-glass-highlight].dark\:bg-indigo-500 {
+  background-color: #4f46e5;
+}
+
+.glass-segmented-block {
+  display: flex;
+  width: 100%;
+}
+
+.glass-segmented-block [role="radio"] {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding-inline: 6px;
+}
+
+@media (max-width: 575px) {
+  .glass-segmented-control {
+    flex-wrap: wrap;
+    border-radius: 16px;
+  }
+
+  .glass-segmented-control [role="radio"] {
+    padding-inline: 8px;
+  }
+}

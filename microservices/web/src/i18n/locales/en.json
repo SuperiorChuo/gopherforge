@@ -5324,5 +5324,22 @@
   "知识库引用溯源 ({{n}})": "Knowledge Citations ({{n}})",
   "词法 {{p}}%": "Lexical {{p}}%",
   "文档读取": "Document Read",
-  "知识库写入": "KB Saved"
+  "知识库写入": "KB Saved",
+  "登录中": "Signing in",
+  "验证中": "Verifying",
+  "重置中": "Resetting",
+  "已重置": "Reset",
+  "授权中": "Authorizing",
+  "已授权": "Authorized",
+  "保存中": "Saving",
+  "显示与操作": "Display and actions",
+  "Webhook 订阅": "Webhook Subscriptions",
+  "链路追踪": "Distributed Tracing",
+  "筛选菜单": "Filter menu",
+  "无匹配菜单": "No matching menu items",
+  "展开面板": "Expand Panel",
+  "在 Jaeger 中打开（可搜索、对比 trace）": "Open in Jaeger (search and compare traces)",
+  "OpenTelemetry · 请求级耗时分布 · 跨服务调用链": "OpenTelemetry · Request latency · Cross-service traces",
+  "会话范围": "Conversation scope",
+  "未绑定菜单的权限": "Unassigned Permissions"
 }

@@ -9,9 +9,9 @@ import {
   Form,
   Select,
   InputNumber,
-  Switch,
   Alert,
 } from 'antd';
+import { FluidToggle, VernierScrubber } from '@/components/dinggao';
 import {
   PlusOutlined,
   EditOutlined,
@@ -21,6 +21,7 @@ import {
 import { message } from '@/utils/feedback';
 import type { ColumnsType } from 'antd/es/table';
 import GlassEmpty from '@/components/common/GlassEmpty';
+import ListPageShell from '@/components/common/ListPageShell';
 import TableToolbar from '@/components/common/TableToolbar';
 import TableRowActions from '@/components/common/TableRowActions';
 import {
@@ -225,19 +226,23 @@ const AIQuotaManagement: React.FC = () => {
   ];
 
   return (
-    <div className="page-list ai-quota-page">
-      <Card className="list-main-card" bordered={false}>
-        <TableToolbar
-          title="AI 配额管理"
-          total={dataSource.length}
-          extra={
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
-              {t('新增配额')}
-            </Button>
-          }
-        />
+    <>
+      <ListPageShell
+        className="ai-quota-page"
+        toolbar={(
+          <TableToolbar
+            title="AI 配额管理"
+            total={dataSource.length}
+            extra={
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
+                {t('新增配额')}
+              </Button>
+            }
+          />
+        )}
+      >
         <Alert
-          message={t('配额优先级')}
+          title={t('配额优先级')}
           description={t('用户级配额 > 租户级配额 > 全局配额。系统会按优先级检查配额，超限返回 429 错误。')}
           type="info"
           icon={<InfoCircleOutlined />}
@@ -247,13 +252,15 @@ const AIQuotaManagement: React.FC = () => {
 
         <Table
           loading={loading}
+          className="list-table"
           dataSource={dataSource}
           columns={columns}
           rowKey="id"
           locale={{ emptyText: <GlassEmpty text={t('暂无配额，点右上角新增')} compact /> }}
           pagination={false}
-         scroll={{ x: 960 }} />
-      </Card>
+          scroll={{ x: 'max-content' }}
+        />
+      </ListPageShell>
 
       {/* 新增/编辑模态框 */}
       <Modal
@@ -262,7 +269,7 @@ const AIQuotaManagement: React.FC = () => {
         onOk={handleSubmit}
         onCancel={() => setModalVisible(false)}
         width={600}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" style={{ marginTop: 20 }}>
           <Form.Item
@@ -292,7 +299,7 @@ const AIQuotaManagement: React.FC = () => {
           </Form.Item>
 
           <Alert
-            message={t('限额配置说明')}
+            title={t('限额配置说明')}
             description={t('0 或空表示不限。每日限额在每日凌晨重置，每月限额在重置日重置。')}
             type="info"
             showIcon
@@ -331,16 +338,16 @@ const AIQuotaManagement: React.FC = () => {
               name="reset_day_of_month"
               tooltip={t('每月几号重置配额（1-28）')}
             >
-              <InputNumber min={1} max={28} style={{ width: '100%' }} />
+              <VernierScrubber min={1} max={28} step={1} ariaLabel={t('重置日期')} />
             </Form.Item>
           </Card>
 
           <Form.Item label={t('状态')} name="enabled" valuePropName="checked">
-            <Switch checkedChildren={t('启用')} unCheckedChildren={t('禁用')} />
+            <FluidToggle size="md" ariaLabel={t('状态')} />
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 };
 

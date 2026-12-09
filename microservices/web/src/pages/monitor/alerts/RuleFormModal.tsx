@@ -8,9 +8,7 @@ import {
   Input,
   InputNumber,
   Modal,
-  Segmented,
   Select,
-  Switch,
 } from 'antd'
 import dayjs from 'dayjs'
 import {
@@ -21,6 +19,8 @@ import {
   type AlertRulePayload,
   type MonitorAlertRule,
 } from '@/api/monitor'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { FluidToggle } from '@/components/dinggao'
 import { message } from '@/utils/feedback'
 import {
   metricUnitLabel,
@@ -176,7 +176,7 @@ export default function RuleFormModal({
           </Form.Item>
         </div>
         {selectedMetric?.requires_target && <>
-          {targetsFailed && <Alert type="warning" showIcon message={t('服务目标加载失败，已有目标仍可保留')} action={<Button size="small" onClick={onReloadTargets}>{t('重试')}</Button>} />}
+          {targetsFailed && <Alert type="warning" showIcon title={t('服务目标加载失败，已有目标仍可保留')} action={<Button size="small" onClick={onReloadTargets}>{t('重试')}</Button>} />}
           <Form.Item name="target" label={t('服务目标')} rules={[{ required: true, message: t('请选择服务目标') }]} extra={t('使用完整网关服务名，离线判断依据网关后端状态')}>
             <Select showSearch optionFilterProp="label" options={editingRule?.target && !targets.some((item) => item.value === editingRule.target) ? [...targets, { value: editingRule.target, label: editingRule.target }] : targets} />
           </Form.Item>
@@ -184,19 +184,21 @@ export default function RuleFormModal({
         {selectedMetric?.requires_samples && <Form.Item name="min_requests" label={t('最小请求样本数')} rules={[{ required: true }]} extra={t('近五分钟请求不足时标记样本不足，不触发恢复通知')}>
           <InputNumber min={1} max={1000000} precision={0} style={{ width: '100%' }} />
         </Form.Item>}
-        {selectedMetricKey?.startsWith('gateway.') && <Alert type="info" showIcon message={t('启用前请确认通知渠道配置，投递失败会展示原因并自动重试')} />}
+        {selectedMetricKey?.startsWith('gateway.') && <Alert type="info" showIcon title={t('启用前请确认通知渠道配置，投递失败会展示原因并自动重试')} />}
         <Form.Item name="severity" label={t('告警级别')} rules={[{ required: true }]}>
-          <Segmented
+          <GlassSegmented
+            size="sm"
             block
+            aria-label={t('告警级别')}
             options={Object.entries(SEVERITY_META).map(([value, meta]) => ({ value, label: t(meta.label) }))}
           />
         </Form.Item>
         <div className="alert-switch-row">
           <Form.Item name="enabled" label={t('启用规则')} valuePropName="checked">
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('启用规则')} />
           </Form.Item>
           <Form.Item name="notify_on_resolve" label={t('恢复时通知')} valuePropName="checked">
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('恢复时通知')} />
           </Form.Item>
         </div>
         <div className="alert-form-grid">

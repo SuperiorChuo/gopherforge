@@ -4,6 +4,7 @@ import { Modal, Input, Empty } from 'antd'
 import { SearchOutlined, EnterOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import type { InputRef } from 'antd'
+import { SpecularBeamFrame } from '@/components/dinggao'
 
 export interface PaletteItem {
   label: string
@@ -119,46 +120,49 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
       className="cmdk-modal"
       destroyOnHidden
     >
-      <div className="cmdk-input-wrap">
-        <Input
-          ref={inputRef}
-          size="large"
-          variant="borderless"
-          prefix={<SearchOutlined className="cmdk-search-icon" />}
-          placeholder={t('搜索页面，↑↓ 选择，回车跳转…')}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setActive(0)
-          }}
-          onKeyDown={onKeyDown}
-        />
-      </div>
-      <div className="cmdk-list">
-        {filtered.length === 0 ? (
-          <Empty description={t('没有匹配的页面')} image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '32px 0' }} />
-        ) : (
-          filtered.map((it, i) => (
-            <div
-              key={it.path}
-              className={`cmdk-item${i === active ? ' cmdk-item-active' : ''}`}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => go(it)}
-            >
-              <span className="cmdk-item-icon">{it.icon}</span>
-              <span className="cmdk-item-label">{it.label}</span>
-              <span className="cmdk-item-group">
-                {!query && recentPaths.includes(it.path) ? t('最近访问') : it.group}
-              </span>
-              {i === active && <EnterOutlined className="cmdk-item-enter" />}
-            </div>
-          ))
-        )}
-      </div>
-      <div className="cmdk-foot">
-        <span><kbd>↑</kbd><kbd>↓</kbd> {t('选择')}</span>
-        <span><kbd>↵</kbd> {t('跳转')}</span>
-        <span><kbd>Esc</kbd> {t('关闭')}</span>
+      <div className="dinggao-cmdk-shell">
+        <SpecularBeamFrame radius={18} dotMatrix dotBandHeight={60} active={open} />
+        <div className="cmdk-input-wrap">
+          <Input
+            ref={inputRef}
+            size="large"
+            variant="borderless"
+            prefix={<SearchOutlined className="cmdk-search-icon" />}
+            placeholder={t('搜索页面，↑↓ 选择，回车跳转…')}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setActive(0)
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+        <div className="cmdk-list">
+          {filtered.length === 0 ? (
+            <Empty description={t('没有匹配的页面')} image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '32px 0' }} />
+          ) : (
+            filtered.map((it, i) => (
+              <div
+                key={it.path}
+                className={`cmdk-item${i === active ? ' cmdk-item-active' : ''}`}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => go(it)}
+              >
+                <span className="cmdk-item-icon">{it.icon}</span>
+                <span className="cmdk-item-label">{it.label}</span>
+                <span className="cmdk-item-group">
+                  {!query && recentPaths.includes(it.path) ? t('最近访问') : it.group}
+                </span>
+                {i === active && <EnterOutlined className="cmdk-item-enter" />}
+              </div>
+            ))
+          )}
+        </div>
+        <div className="cmdk-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {t('选择')}</span>
+          <span><kbd>↵</kbd> {t('跳转')}</span>
+          <span><kbd>Esc</kbd> {t('关闭')}</span>
+        </div>
       </div>
     </Modal>
   )

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Form, Input, Button, Spin } from 'antd'
@@ -12,11 +21,11 @@ import {
   CloudOutlined,
   DownOutlined,
   UpOutlined,
-  CheckOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
-import { useAppDispatch, useAppSelector } from '@/hooks/store'
-import { fetchCurrentUser, login } from '@/store/slices/authSlice'
+import { GlassActionButton } from '@/components/liquid-glass'
+import { useAppDispatch } from '@/hooks/store'
+import { fetchCurrentUser, fetchUserMenus, login } from '@/store/slices/authSlice'
 import { getCaptcha } from '@/api/auth'
 import { setTokens } from '@/utils/request'
 import { prefetchMainLayout } from '@/router'
@@ -68,7 +77,6 @@ export default function LoginPage() {
     if (isMobileAppPath()) return
     return prefetchMainLayout()
   }, [])
-  const loading = useAppSelector((s) => s.auth.loading)
   const [form] = Form.useForm()
   const [totpForm] = Form.useForm()
   const [error, setError] = useState<string | null>(null)
@@ -76,7 +84,6 @@ export default function LoginPage() {
   const [errorNonce, setErrorNonce] = useState(0)
   const [totpStep, setTotpStep] = useState(false)
   const [challengeId, setChallengeId] = useState<string | null>(null)
-  const [totpLoading, setTotpLoading] = useState(false)
   // 租户：URL / 子域预填时自动展开；否则默认折叠
   const [initialFormValues] = useState<{ tenant_code: string } | undefined>(() => {
     const tenantCode = detectInitialTenantCode()
@@ -95,6 +102,10 @@ export default function LoginPage() {
   const captchaRef = useRef<InputRef>(null)
   const totpRef = useRef<InputRef>(null)
   const totpSubmitting = useRef(false)
+  const loginSubmitWrapRef = useRef<HTMLDivElement>(null)
+  const clickedLoginSubmitRef = useRef(false)
+  const totpSubmitWrapRef = useRef<HTMLDivElement>(null)
+  const clickedTotpSubmitRef = useRef(false)
 
   const showError = useCallback((msg: string) => {
     setError(msg)
@@ -106,13 +117,11 @@ export default function LoginPage() {
     setCapsLock(e.getModifierState?.('CapsLock') ?? false)
   }
 
-  /** 成功微过渡：按钮 ✓ + 卡片轻收，再跳转 */
+  /** 立即切入目标页，避免人为阻塞首屏跳转（AntD message.success 跨路由保留） */
   const finishWithSuccess = useCallback(() => {
     setSuccess(true)
     message.success(t('登录成功'))
-    window.setTimeout(() => {
-      navigate(safeRedirectTarget(), { replace: true })
-    }, 280)
+    navigate(safeRedirectTarget(), { replace: true })
   }, [navigate, t])
 
   const refreshCaptcha = useCallback(async () => {
@@ -180,10 +189,15 @@ export default function LoginPage() {
         totpForm.resetFields()
         return
       }
-      try {
-        await dispatch(fetchCurrentUser()).unwrap()
-      } catch {
-        // 登录已成功，拉取失败时仍进入系统
+      if (result.user) {
+        // 登录响应已携带 user 与 permissions，后台异步拉取动态菜单即可，消除 1 跳串行 /user/me 阻塞
+        void dispatch(fetchUserMenus())
+      } else {
+        try {
+          await dispatch(fetchCurrentUser()).unwrap()
+        } catch {
+          // 登录已成功，拉取失败时仍进入系统
+        }
       }
       finishWithSuccess()
     } catch (err: unknown) {
@@ -192,6 +206,7 @@ export default function LoginPage() {
       refreshCaptcha()
       // 失败后把焦点送回验证码框，重试免鼠标
       window.setTimeout(() => captchaRef.current?.focus(), 80)
+      throw err
     }
   }
 
@@ -199,7 +214,6 @@ export default function LoginPage() {
     if (!challengeId || totpSubmitting.current || success) return
     totpSubmitting.current = true
     setError(null)
-    setTotpLoading(true)
     try {
       const { verifyTotpLogin } = await import('@/api/auth')
       const res = await verifyTotpLogin({ challenge_id: challengeId, code: values.code })
@@ -207,20 +221,57 @@ export default function LoginPage() {
         setTokens(res.access_token, res.refresh_token)
       }
       finishWithSuccess()
-    } catch {
+    } catch (err: unknown) {
       showError(t('验证码不正确，请重试'))
       totpForm.setFieldValue('code', '')
       window.setTimeout(() => totpRef.current?.focus(), 40)
-      setTotpLoading(false)
       totpSubmitting.current = false
+      throw err
     }
+  }
+
+  const handleFormSubmitCapture = (
+    e: FormEvent<HTMLDivElement>,
+    clickedRef: RefObject<boolean>,
+    submitWrapRef: RefObject<HTMLDivElement | null>,
+  ) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (clickedRef.current) {
+      clickedRef.current = false
+      return
+    }
+    submitWrapRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click()
+  }
+
+  const handleLoginAction = async () => {
+    clickedLoginSubmitRef.current = true
+    window.setTimeout(() => {
+      clickedLoginSubmitRef.current = false
+    }, 0)
+    const values = (await form.validateFields()) as {
+      username: string
+      password: string
+      captcha_code: string
+      tenant_code?: string
+    }
+    await onFinish(values)
+  }
+
+  const handleTotpAction = async () => {
+    clickedTotpSubmitRef.current = true
+    window.setTimeout(() => {
+      clickedTotpSubmitRef.current = false
+    }, 0)
+    const values = (await totpForm.validateFields()) as { code: string }
+    await onTotpFinish(values)
   }
 
   const onTotpCodeChange = (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/\D/g, '').slice(0, 6)
     totpForm.setFieldValue('code', raw)
     if (raw.length === 6) {
-      void totpForm.submit()
+      totpSubmitWrapRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click()
     }
   }
 
@@ -258,169 +309,181 @@ export default function LoginPage() {
       )}
 
       {!totpStep ? (
-        <Form
-          key="login"
-          form={form}
-          name="login"
-          initialValues={initialFormValues}
-          onFinish={onFinish}
-          autoComplete="off"
-          size="large"
-          className="login-form"
-          requiredMark={false}
+        <div
+          onSubmitCapture={(e) => handleFormSubmitCapture(e, clickedLoginSubmitRef, loginSubmitWrapRef)}
         >
-          <div className="login-tenant">
-            <button
-              type="button"
-              className="login-tenant-toggle"
-              onClick={() => setTenantOpen((v) => !v)}
-              aria-expanded={tenantOpen}
-            >
-              <CloudOutlined />
-              <span>{t('切换组织')}</span>
-              {tenantOpen ? <UpOutlined /> : <DownOutlined />}
-            </button>
-            {tenantOpen && (
-              <Form.Item name="tenant_code" className="login-tenant-field">
-                <Input
-                  prefix={<CloudOutlined />}
-                  placeholder={t('组织标识（可选，默认 default）')}
-                  aria-label={t('组织标识')}
-                />
-              </Form.Item>
-            )}
-          </div>
-
-          <Form.Item name="username" rules={[{ required: true, message: t('请输入用户名') }]}>
-            <Input
-              ref={usernameRef}
-              prefix={<UserOutlined />}
-              placeholder={t('用户名')}
-              aria-label={t('用户名')}
-              autoComplete="username"
-            />
-          </Form.Item>
-          <Form.Item name="password" rules={[{ required: true, message: t('请输入密码') }]}>
-            <Input.Password
-              prefix={<LockOutlined />}
-              placeholder={t('密码')}
-              aria-label={t('密码')}
-              autoComplete="current-password"
-              onKeyDown={onPasswordKey}
-              onKeyUp={onPasswordKey}
-              onBlur={() => setCapsLock(false)}
-            />
-          </Form.Item>
-          <div className="login-forgot-row">
-            <a className="login-forgot-link" href="/forgot-password">
-              {t('忘记密码？')}
-            </a>
-          </div>
-          {capsLock && (
-            <div className="login-caps-hint" role="status">
-              <WarningOutlined />
-              {t('大写锁定已开启')}
+          <Form
+            key="login"
+            form={form}
+            name="login"
+            initialValues={initialFormValues}
+            autoComplete="off"
+            size="large"
+            className="login-form"
+            requiredMark={false}
+          >
+            <div className="login-tenant">
+              <button
+                type="button"
+                className="login-tenant-toggle"
+                onClick={() => setTenantOpen((v) => !v)}
+                aria-expanded={tenantOpen}
+              >
+                <CloudOutlined />
+                <span>{t('切换组织')}</span>
+                {tenantOpen ? <UpOutlined /> : <DownOutlined />}
+              </button>
+              {tenantOpen && (
+                <Form.Item name="tenant_code" className="login-tenant-field">
+                  <Input
+                    prefix={<CloudOutlined />}
+                    placeholder={t('组织标识（可选，默认 default）')}
+                    aria-label={t('组织标识')}
+                  />
+                </Form.Item>
+              )}
             </div>
-          )}
-          <div className="login-captcha-row">
-            <Form.Item
-              name="captcha_code"
-              rules={[{ required: true, message: t('请输入验证码') }]}
-              className="login-captcha-field"
-            >
+
+            <Form.Item name="username" rules={[{ required: true, message: t('请输入用户名') }]}>
               <Input
-                ref={captchaRef}
-                prefix={<SafetyOutlined />}
-                placeholder={t('验证码')}
-                maxLength={6}
-                aria-label={t('验证码')}
+                ref={usernameRef}
+                prefix={<UserOutlined />}
+                placeholder={t('用户名')}
+                aria-label={t('用户名')}
+                autoComplete="username"
               />
             </Form.Item>
-            <button
-              type="button"
-              className={`login-captcha-img${captchaFlash ? ' is-flash' : ''}`}
-              onClick={refreshCaptcha}
-              title={t('点击刷新验证码')}
-              aria-label={t('刷新验证码')}
-            >
-              {captchaImg && !captchaLoading ? (
-                <img src={captchaImg} alt={t('图形验证码')} />
-              ) : (
-                <Spin size="small" indicator={<ReloadOutlined spin />} />
-              )}
-            </button>
-          </div>
-          <Form.Item className="login-submit-item">
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={loading && !success}
-              disabled={success}
-              block
-              className={success ? 'is-success' : undefined}
-              icon={success ? <CheckOutlined /> : undefined}
-            >
-              {success ? t('已验证') : t('登 录')}
-            </Button>
-          </Form.Item>
-        </Form>
+            <Form.Item name="password" rules={[{ required: true, message: t('请输入密码') }]}>
+              <Input.Password
+                prefix={<LockOutlined />}
+                placeholder={t('密码')}
+                aria-label={t('密码')}
+                autoComplete="current-password"
+                onKeyDown={onPasswordKey}
+                onKeyUp={onPasswordKey}
+                onBlur={() => setCapsLock(false)}
+              />
+            </Form.Item>
+            <div className="login-forgot-row">
+              <a className="login-forgot-link" href="/forgot-password">
+                {t('忘记密码？')}
+              </a>
+            </div>
+            {capsLock && (
+              <div className="login-caps-hint" role="status">
+                <WarningOutlined />
+                {t('大写锁定已开启')}
+              </div>
+            )}
+            <div className="login-captcha-row">
+              <Form.Item
+                name="captcha_code"
+                rules={[{ required: true, message: t('请输入验证码') }]}
+                className="login-captcha-field"
+              >
+                <Input
+                  ref={captchaRef}
+                  prefix={<SafetyOutlined />}
+                  placeholder={t('验证码')}
+                  maxLength={6}
+                  aria-label={t('验证码')}
+                />
+              </Form.Item>
+              <button
+                type="button"
+                className={`login-captcha-img${captchaFlash ? ' is-flash' : ''}`}
+                onClick={refreshCaptcha}
+                title={t('点击刷新验证码')}
+                aria-label={t('刷新验证码')}
+              >
+                {captchaImg && !captchaLoading ? (
+                  <img src={captchaImg} alt={t('图形验证码')} />
+                ) : (
+                  <Spin size="small" indicator={<ReloadOutlined spin />} />
+                )}
+              </button>
+            </div>
+            <Form.Item className="login-submit-item">
+              <div ref={loginSubmitWrapRef} className="login-submit-wrap">
+                <GlassActionButton
+                  type="submit"
+                  size="lg"
+                  material="tinted"
+                  aria-label={t('登 录')}
+                  className="bg-blue-600 text-white dark:bg-blue-600"
+                  pendingLabel={t('登录中')}
+                  successLabel={t('已验证')}
+                  onAction={handleLoginAction}
+                >
+                  {t('登 录')}
+                </GlassActionButton>
+              </div>
+            </Form.Item>
+          </Form>
+        </div>
       ) : (
-        <Form
-          key="totp"
-          form={totpForm}
-          name="totp"
-          onFinish={onTotpFinish}
-          autoComplete="one-time-code"
-          size="large"
-          className="login-form"
-          requiredMark={false}
+        <div
+          onSubmitCapture={(e) => handleFormSubmitCapture(e, clickedTotpSubmitRef, totpSubmitWrapRef)}
         >
-          <Form.Item
-            name="code"
-            rules={[
-              { required: true, message: t('请输入 6 位验证码') },
-              { len: 6, message: t('请输入 6 位数字') },
-            ]}
+          <Form
+            key="totp"
+            form={totpForm}
+            name="totp"
+            autoComplete="one-time-code"
+            size="large"
+            className="login-form"
+            requiredMark={false}
           >
-            <Input
-              ref={totpRef}
-              className="login-totp-input"
-              placeholder="······"
-              maxLength={6}
-              inputMode="numeric"
-              aria-label={t('6 位动态验证码')}
-              onChange={onTotpCodeChange}
-              disabled={success}
-            />
-          </Form.Item>
-          <Form.Item className="login-submit-item">
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={totpLoading && !success}
-              disabled={success}
-              block
-              className={success ? 'is-success' : undefined}
-              icon={success ? <CheckOutlined /> : undefined}
+            <Form.Item
+              name="code"
+              rules={[
+                { required: true, message: t('请输入 6 位验证码') },
+                { len: 6, message: t('请输入 6 位数字') },
+              ]}
             >
-              {success ? t('已验证') : t('验 证')}
+              <Input
+                ref={totpRef}
+                className="login-totp-input"
+                placeholder="······"
+                maxLength={6}
+                inputMode="numeric"
+                aria-label={t('6 位动态验证码')}
+                onChange={onTotpCodeChange}
+                disabled={success}
+              />
+            </Form.Item>
+            <Form.Item className="login-submit-item">
+              <div ref={totpSubmitWrapRef} className="login-submit-wrap">
+                <GlassActionButton
+                  type="submit"
+                  size="lg"
+                  material="tinted"
+                  aria-label={t('验 证')}
+                  className="bg-blue-600 text-white dark:bg-blue-600"
+                  pendingLabel={t('验证中')}
+                  successLabel={t('已验证')}
+                  onAction={handleTotpAction}
+                >
+                  {t('验 证')}
+                </GlassActionButton>
+              </div>
+            </Form.Item>
+            <Button
+              type="link"
+              block
+              className="login-back-link"
+              onClick={() => {
+                setTotpStep(false)
+                setChallengeId(null)
+                setError(null)
+                totpForm.resetFields()
+                refreshCaptcha()
+              }}
+            >
+              {t('返回登录')}
             </Button>
-          </Form.Item>
-          <Button
-            type="link"
-            block
-            className="login-back-link"
-            onClick={() => {
-              setTotpStep(false)
-              setChallengeId(null)
-              setError(null)
-              totpForm.resetFields()
-              refreshCaptcha()
-            }}
-          >
-            {t('返回登录')}
-          </Button>
-        </Form>
+          </Form>
+        </div>
       )}
     </AuthShell>
   )

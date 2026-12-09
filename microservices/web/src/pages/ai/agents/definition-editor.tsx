@@ -100,7 +100,7 @@ export default function DefinitionEditor({ id, canWrite, onClose, onSaved }: Def
     >
       {loading && <Spin style={{ display: 'block', margin: '32px auto' }} />}
       {loadError && (
-        <Alert type="error" showIcon message={t('Agent 定义加载失败')}
+        <Alert type="error" showIcon title={t('Agent 定义加载失败')}
           action={<Button size="small" onClick={() => void load()}>{t('重试')}</Button>} />
       )}
       {/* Form 始终挂载以绑定 useForm；未加载成功时隐藏，避免显示半成品或旧定义。 */}
@@ -117,7 +117,7 @@ export default function DefinitionEditor({ id, canWrite, onClose, onSaved }: Def
         <Form.Item name="status" label={t('状态')} rules={[{ required: true }]} extra={t('禁用仅阻止新运行，不会取消已有运行；重新启用后可继续运行。')}>
           <Select options={[{ value: 'active', label: t('启用') }, { value: 'disabled', label: t('禁用') }]} />
         </Form.Item>
-        <Alert type="info" showIcon message={t('名称和描述只更新定义，已发布版本保持不变。')} />
+        <Alert type="info" showIcon title={t('名称和描述只更新定义，已发布版本保持不变。')} />
       </Form>
     </Modal>
   )

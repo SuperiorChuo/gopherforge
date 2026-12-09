@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --app-bg: #0a0b14;
   --sider-gradient: linear-gradient(180deg, #0e1020 0%, #090a12 100%);
   /* 动效/玻璃参数：新增样式一律用变量，存量代码顺手改到时再替换 */
@@ -29,7 +30,7 @@
   --text-tertiary: rgba(148, 163, 184, 0.6);
   --text-disabled: rgba(148, 163, 184, 0.4);
   /* 容器底色：给 antd 组件树之外的裸元素用（--ant-* 只挂 .gak 作用域，裸 div 取不到） */
-  --card-bg: rgba(18, 20, 34, 0.6);
+  --card-bg: rgba(17, 19, 34, 0.92);
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -43,8 +44,8 @@
   color: #fff;
 }
 
-/* 键盘焦点可达性：统一靛蓝焦点环 */
-:focus-visible {
+/* 键盘焦点可达性：统一靛蓝焦点环（排除 liquid-glass 宿主，避免把胶囊圆角压扁为 4px） */
+:focus-visible:not([data-glass-host]):not([data-glass-host] *) {
   outline: 2px solid rgba(129, 140, 248, 0.7);
   outline-offset: 2px;
   border-radius: 4px;
@@ -195,10 +196,12 @@
   }
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
 }
 
 html,

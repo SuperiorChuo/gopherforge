@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, Popover, Space, Tag, Tooltip } from 'antd'
+import { Button, Popover, Space, Tag, Tooltip } from 'antd'
 import { BellOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -89,9 +89,27 @@ export default function NotificationBell() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const prevInboxUnread = useRef(0)
+  const openRef = useRef(false)
+  openRef.current = open
 
   const applyMerge = useCallback(() => {
     setItems(mergeItems(wsItemsRef.current, inboxItemsRef.current))
+  }, [])
+
+  const refreshUnreadCount = useCallback(async (opts?: { ring?: boolean }) => {
+    if (unmountedRef.current) return
+    try {
+      const countRes = await getNotifyUnreadCount()
+      if (unmountedRef.current) return
+      const count = Number(countRes?.count ?? 0)
+      setInboxUnread((prev) => (prev === count ? prev : count))
+      if (opts?.ring && count > prevInboxUnread.current) {
+        setRinging(true)
+      }
+      prevInboxUnread.current = count
+    } catch {
+      // notify-service 未就绪时静默（仍保留 WS 公告）
+    }
   }, [])
 
   const loadInbox = useCallback(async (opts?: { ring?: boolean }) => {
@@ -107,7 +125,7 @@ export default function NotificationBell() {
       for (const n of inbox) seenRef.current.add(n.id)
       applyMerge()
       const count = Number(countRes?.count ?? 0)
-      setInboxUnread(count)
+      setInboxUnread((prev) => (prev === count ? prev : count))
       if (opts?.ring && count > prevInboxUnread.current) {
         setRinging(true)
       }
@@ -174,19 +192,23 @@ export default function NotificationBell() {
   useEffect(() => {
     unmountedRef.current = false
     connect()
-    void loadInbox()
+    void refreshUnreadCount()
 
-    // 铃铛挂在 MainLayout 上、全站常驻，后台标签页里的轮询纯属白打：
-    // 挂后台一小时 = 80 次无人看的 /inbox。隐藏即停表，回前台补拉一次再续。
+    // 铃铛挂在 MainLayout 上、全站常驻：面板关闭时只轮询轻量未读数，打开时再拉列表；
+    // 后台标签页直接停表，回前台补拉一次再续。
+    const pollOnce = (ring: boolean) => {
+      if (openRef.current) void loadInbox({ ring })
+      else void refreshUnreadCount({ ring })
+    }
     const startPoll = () => {
       if (pollRef.current) clearInterval(pollRef.current)
-      pollRef.current = setInterval(() => void loadInbox({ ring: true }), POLL_MS)
+      pollRef.current = setInterval(() => pollOnce(true), POLL_MS)
     }
     const stopPoll = () => {
       if (pollRef.current) clearInterval(pollRef.current)
       pollRef.current = null
     }
-    startPoll()
+    if (document.visibilityState === 'visible') startPoll()
 
     // 长时间休眠/切后台后重试次数可能耗尽，页面回到前台时若连接已死则复活
     const onVisible = () => {
@@ -195,7 +217,7 @@ export default function NotificationBell() {
         return
       }
       startPoll()
-      void loadInbox({ ring: true })
+      pollOnce(true)
       const ws = wsRef.current
       if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
         retriesRef.current = 0
@@ -212,7 +234,7 @@ export default function NotificationBell() {
       if (pollRef.current) clearInterval(pollRef.current)
       wsRef.current?.close()
     }
-  }, [connect, loadInbox])
+  }, [connect, loadInbox, refreshUnreadCount])
 
   const handleOpenChange = (visible: boolean) => {
     setOpen(visible)
@@ -318,15 +340,23 @@ export default function NotificationBell() {
       onOpenChange={handleOpenChange}
     >
       <Tooltip title={open ? '' : t('通知')}>
-        <span className="app-trigger">
-          <Badge count={unread} size="small" offset={[2, -2]}>
-            <BellOutlined
-              style={{ fontSize: 17 }}
-              className={ringing ? 'bell-ringing' : undefined}
-              onAnimationEnd={() => setRinging(false)}
-            />
-          </Badge>
-        </span>
+        <button
+          type="button"
+          className={`app-trigger app-header-counter-btn${unread > 0 ? ' has-count' : ''}${open ? ' is-open' : ''}`}
+          aria-label={t('通知')}
+          aria-expanded={open}
+        >
+          <BellOutlined
+            className={ringing ? 'bell-ringing' : undefined}
+            style={{ fontSize: 15 }}
+            onAnimationEnd={() => setRinging(false)}
+          />
+          {unread > 0 && (
+            <span className="app-header-count-pill is-danger">
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
+        </button>
       </Tooltip>
     </Popover>
   )

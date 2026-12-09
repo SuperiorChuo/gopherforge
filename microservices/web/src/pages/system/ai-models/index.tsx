@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Card,
   Table,
   Button,
   Space,
@@ -11,9 +10,9 @@ import {
   Input,
   Select,
   InputNumber,
-  Switch,
 } from 'antd';
 import { message } from '@/utils/feedback';
+import { FluidToggle } from '@/components/dinggao';
 import {
   PlusOutlined,
   EditOutlined,
@@ -23,6 +22,7 @@ import {
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import GlassEmpty from '@/components/common/GlassEmpty';
+import ListPageShell from '@/components/common/ListPageShell';
 import TableToolbar from '@/components/common/TableToolbar';
 import TableRowActions from '@/components/common/TableRowActions';
 import {
@@ -138,13 +138,14 @@ const AIModelManagement: React.FC = () => {
     {
       title: 'ID',
       dataIndex: 'id',
-      width: 60,
+      width: 56,
       responsive: ['lg'],
     },
     {
       title: t('模型名称'),
       dataIndex: 'display_name',
-      width: 150,
+      width: 148,
+      ellipsis: true,
       render: (text, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{text}</div>
@@ -155,7 +156,7 @@ const AIModelManagement: React.FC = () => {
     {
       title: t('供应商'),
       dataIndex: 'provider',
-      width: 100,
+      width: 96,
       responsive: ['sm'],
       render: (provider) => {
         const colorMap: Record<string, string> = {
@@ -170,7 +171,7 @@ const AIModelManagement: React.FC = () => {
     {
       title: 'API Key',
       dataIndex: 'api_key',
-      width: 150,
+      width: 148,
       responsive: ['md'],
       render: (key, record) => {
         if (!key || key === '********') {
@@ -195,10 +196,10 @@ const AIModelManagement: React.FC = () => {
     {
       title: t('能力'),
       dataIndex: 'capabilities',
-      width: 120,
+      width: 116,
       responsive: ['md'],
       render: (capabilities: string[]) => (
-        <Space size={4}>
+        <Space size={4} wrap>
           {capabilities?.map(cap => (
             <Tag key={cap} color="cyan" style={{ margin: 0 }}>
               {cap}
@@ -209,7 +210,7 @@ const AIModelManagement: React.FC = () => {
     },
     {
       title: t('费用（元/1K tokens）'),
-      width: 180,
+      width: 156,
       responsive: ['lg'],
       render: (_, record) => (
         <div style={{ fontSize: 12 }}>
@@ -221,14 +222,14 @@ const AIModelManagement: React.FC = () => {
     {
       title: t('每日限额'),
       dataIndex: 'daily_limit',
-      width: 100,
+      width: 92,
       responsive: ['lg'],
       render: (limit) => (limit ? t('{{n}} 次', { n: limit.toLocaleString() }) : t('不限')),
     },
     {
       title: t('状态'),
       dataIndex: 'status',
-      width: 80,
+      width: 76,
       responsive: ['sm'],
       render: (status) => (
         <Tag color={status === 1 ? 'success' : 'default'}>
@@ -239,7 +240,7 @@ const AIModelManagement: React.FC = () => {
     {
       title: t('排序'),
       dataIndex: 'sort',
-      width: 70,
+      width: 68,
       responsive: ['lg'],
     },
     {
@@ -273,19 +274,24 @@ const AIModelManagement: React.FC = () => {
   ];
 
   return (
-    <div className="page-list ai-model-page">
-      <Card className="list-main-card" bordered={false}>
-        <TableToolbar
-          title="AI 模型配置"
-          total={total}
-          extra={
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
-              {t('新增模型')}
-            </Button>
-          }
-        />
+    <>
+      <ListPageShell
+        className="ai-model-page"
+        toolbar={(
+          <TableToolbar
+            title="AI 模型配置"
+            total={total}
+            extra={
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
+                {t('新增模型')}
+              </Button>
+            }
+          />
+        )}
+      >
         <Table
           loading={loading}
+          className="list-table"
           dataSource={dataSource}
           columns={columns}
           rowKey="id"
@@ -302,8 +308,9 @@ const AIModelManagement: React.FC = () => {
               setPageSize(pageSize);
             },
           }}
-         scroll={{ x: 960 }} />
-      </Card>
+          scroll={{ x: 'max-content' }}
+        />
+      </ListPageShell>
 
       {/* 新增/编辑模态框 */}
       <Modal
@@ -311,8 +318,8 @@ const AIModelManagement: React.FC = () => {
         open={modalVisible}
         onOk={handleSubmit}
         onCancel={() => setModalVisible(false)}
-        width={700}
-        destroyOnClose
+        width="min(700px, calc(100vw - 32px))"
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" style={{ marginTop: 20 }}>
           <Form.Item
@@ -421,11 +428,11 @@ const AIModelManagement: React.FC = () => {
           </Form.Item>
 
           <Form.Item label={t('状态')} name="status" valuePropName="checked">
-            <Switch checkedChildren={t('启用')} unCheckedChildren={t('禁用')} />
+            <FluidToggle size="md" ariaLabel={t('状态')} />
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 };
 

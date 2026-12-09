@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Card, Input, Popconfirm, Result, Segmented, Space, Steps, Table, Tag, Tooltip } from 'antd'
+import { Alert, Button, Card, Input, Popconfirm, Result, Space, Steps, Table, Tag, Tooltip } from 'antd'
 import {
   ApiOutlined,
   AppstoreOutlined,
@@ -26,6 +26,7 @@ import {
   type HermesSkillCatalogItem,
 } from '@/api/ai/hermes'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import MetricCard from '@/components/common/MetricCard'
 import StatsGrid from '@/components/common/StatsGrid'
 import StatusPill from '@/components/common/StatusPill'
@@ -238,7 +239,7 @@ export default function MyHermesPage() {
     { title: 'Manager', dataIndex: 'manager_version', width: 110, render: (value: string) => value || '—' },
     { title: 'Hermes', dataIndex: 'hermes_version', width: 120, render: (value: string) => value || t('未安装') },
     { title: t('策略'), dataIndex: 'applied_policy_revision', width: 80, render: (value: number) => value || t('未应用') },
-    { title: t('最后在线'), dataIndex: 'last_seen_at', width: 160, render: (value?: string) => value ? formatDateTime(value) : t('从未') },
+    { title: t('最后在线'), dataIndex: 'last_seen_at', width: 165, className: 'cell-time', render: (value?: string) => value ? formatDateTime(value) : t('从未') },
     {
       title: t('操作'),
       width: 70,
@@ -304,14 +305,14 @@ export default function MyHermesPage() {
         <Alert
           type="warning"
           showIcon
-          message={t('刷新失败，当前显示上次成功数据')}
+          title={t('刷新失败，当前显示上次成功数据')}
           action={<Button size="small" onClick={() => void loadData()}>{t('重试')}</Button>}
           style={{ marginBottom: 16 }}
         />
       )}
 
       {!dataLoaded ? (
-        <Card className="list-main-card" loading={loading}>
+        <Card className="list-main-card" variant="borderless" loading={loading}>
           {dataError && (
             <Result
               status="warning"
@@ -322,7 +323,7 @@ export default function MyHermesPage() {
           )}
         </Card>
       ) : !enabled ? (
-        <Card className="list-main-card">
+        <Card className="list-main-card" variant="borderless">
           <Result
             status="403"
             title={t('Hermes 尚未开通')}
@@ -332,42 +333,42 @@ export default function MyHermesPage() {
       ) : (
         <>
           {deviceHint && (
-            <Alert type={deviceHint.type} showIcon message={deviceHint.text} style={{ marginBottom: 16 }} />
+            <Alert type={deviceHint.type} showIcon title={deviceHint.text} style={{ marginBottom: 16 }} />
           )}
 
-          <Card className="list-main-card" title={<span><ApiOutlined className="card-title-icon" />{t('怎么开始')}</span>}>
+          <Card className="list-main-card" variant="borderless" title={<span><ApiOutlined className="card-title-icon" />{t('怎么开始')}</span>}>
             <Steps
-              direction="vertical"
+              orientation="vertical"
               size="small"
               current={activeDevices.length > 0 ? 3 : 0}
               items={[
                 {
                   title: t('下载 Manager 安装包'),
-                  description: t('在下方「Manager 安装包」里选你电脑对应的平台下载。安装包不含任何密钥，可放心保存。'),
+                  content: t('在下方「Manager 安装包」里选你电脑对应的平台下载。安装包不含任何密钥，可放心保存。'),
                 },
                 {
                   title: t('安装并启动'),
-                  description: t('安装后首次启动会显示一个 8 位设备代码（XXXX-XXXX 形式）。'),
+                  content: t('安装后首次启动会显示一个 8 位设备代码（XXXX-XXXX 形式）。'),
                 },
                 {
                   title: t('回到本页确认绑定'),
-                  description: t('把设备代码填进下面的输入框点「确认绑定」。代码有效期约 10 分钟，过期就重新启动 Manager 取新的。'),
+                  content: t('把设备代码填进下面的输入框点「确认绑定」。代码有效期约 10 分钟，过期就重新启动 Manager 取新的。'),
                 },
                 {
                   title: t('等待自动安装完成'),
-                  description: t('Manager 会按企业策略自动安装 Hermes 并保持更新。你的对话、记忆和本机文件都留在自己电脑上，不会上传。'),
+                  content: t('Manager 会按企业策略自动安装 Hermes 并保持更新。你的对话、记忆和本机文件都留在自己电脑上，不会上传。'),
                 },
               ]}
             />
           </Card>
 
-          <Card className="list-main-card" title={<span><ApiOutlined className="card-title-icon" />{t('确认设备绑定')}</span>}>
+          <Card className="list-main-card" variant="borderless" title={<span><ApiOutlined className="card-title-icon" />{t('确认设备绑定')}</span>}>
             {atDeviceLimit && (
               <Alert
                 type="warning"
                 showIcon
                 style={{ marginBottom: 12 }}
-                message={t('已达设备上限（{{n}} 台）。要绑定新设备，请先解绑一台，或联系管理员调整上限。', { n: data.entitlement?.device_limit })}
+                title={t('已达设备上限（{{n}} 台）。要绑定新设备，请先解绑一台，或联系管理员调整上限。', { n: data.entitlement?.device_limit })}
               />
             )}
             <Space.Compact style={{ width: '100%', maxWidth: 420 }}>
@@ -386,7 +387,7 @@ export default function MyHermesPage() {
             </Space.Compact>
           </Card>
 
-          <Card className="list-main-card" title={t('我的设备')} extra={<span className="cell-muted">{t('展开行可查看这台 Hermes 会什么')}</span>}>
+          <Card className="list-main-card" variant="borderless" title={t('我的设备')} extra={<span className="cell-muted">{t('展开行可查看这台 Hermes 会什么')}</span>}>
             <Table
               rowKey="device_id"
               className="list-table"
@@ -395,11 +396,11 @@ export default function MyHermesPage() {
               columns={deviceColumns}
               dataSource={data.devices}
               pagination={false}
-              scroll={{ x: 1120 }}
+              scroll={{ x: 'max-content' }}
               expandable={{
                 rowExpandable: (record) => !!record.capabilities,
                 expandedRowRender: (record) => (
-                  <Space direction="vertical" size={8} style={{ padding: '4px 0' }}>
+                  <Space orientation="vertical" size={8} style={{ padding: '4px 0' }}>
                     <div>
                       <span className="cell-muted" style={{ marginRight: 8 }}>{t('技能')}</span>
                       {record.capabilities?.skills.length
@@ -427,13 +428,14 @@ export default function MyHermesPage() {
             />
           </Card>
 
-          <Card className="list-main-card" title={<span><AppstoreOutlined className="card-title-icon" />{t('技能市场')}</span>} extra={<span className="cell-muted">{t('仅显示企业已审核技能')}</span>}>
+          <Card className="list-main-card" variant="borderless" title={<span><AppstoreOutlined className="card-title-icon" />{t('技能市场')}</span>} extra={<span className="cell-muted">{t('仅显示企业已审核技能')}</span>}>
             <Table
               rowKey="id"
               className="list-table"
               size="middle"
               loading={catalogLoading}
               dataSource={catalog}
+              scroll={{ x: 'max-content' }}
               pagination={catalog.length > 10 ? { pageSize: 10, showTotal: (total) => t('共 {{n}} 条', { n: total }) } : false}
               columns={[
                 {
@@ -477,13 +479,15 @@ export default function MyHermesPage() {
 
           <Card
             className="list-main-card"
+            variant="borderless"
             title={<span><BarChartOutlined className="card-title-icon" />{t('我的用量')}</span>}
             loading={usageLoading && (!usage || usage.days !== usageDays)}
             extra={
-              <Segmented
-                size="small"
+              <GlassSegmented<7 | 30>
+                size="sm"
+                aria-label={t('我的用量')}
                 value={usageDays}
-                onChange={(value) => setUsageDays(value as 7 | 30)}
+                onChange={setUsageDays}
                 options={[{ label: t('7 天'), value: 7 }, { label: t('30 天'), value: 30 }]}
               />
             }
@@ -492,7 +496,7 @@ export default function MyHermesPage() {
               <Alert
                 type="warning"
                 showIcon
-                message={usage ? t('用量刷新失败，当前显示上次成功的 {{n}} 天数据', { n: usage.days }) : t('模型用量暂不可用')}
+                title={usage ? t('用量刷新失败，当前显示上次成功的 {{n}} 天数据', { n: usage.days }) : t('模型用量暂不可用')}
                 action={<Button size="small" onClick={() => void loadUsage()}>{t('重试')}</Button>}
                 style={{ marginBottom: usage ? 16 : 0 }}
               />
@@ -519,6 +523,7 @@ export default function MyHermesPage() {
                 loading={usageLoading}
                 dataSource={usage.daily}
                 pagination={false}
+                scroll={{ x: 'max-content' }}
                 columns={[
                   { title: t('日期'), dataIndex: 'day', width: 130 },
                   { title: t('调用'), dataIndex: 'total_requests', width: 90, align: 'right' },
@@ -530,7 +535,7 @@ export default function MyHermesPage() {
             )}
           </Card>
 
-          <Card className="list-main-card" title={t('Manager 安装包')}>
+          <Card className="list-main-card" variant="borderless" title={t('Manager 安装包')}>
             <Table
               rowKey="id"
               className="list-table"
@@ -539,6 +544,7 @@ export default function MyHermesPage() {
               columns={downloadColumns}
               dataSource={managerDownloads}
               pagination={false}
+              scroll={{ x: 'max-content' }}
               locale={{ emptyText: <GlassEmpty text="暂无已批准安装包" compact /> }}
             />
             {data.entitlement && (

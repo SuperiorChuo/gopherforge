@@ -4,6 +4,7 @@ import { Button, Drawer, Form, Input, InputNumber, Modal, Progress, Select, Spac
 import { BulbOutlined, HistoryOutlined, PlusOutlined, RadarChartOutlined, ReloadOutlined, SearchOutlined, EditOutlined, DeleteOutlined} from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -284,23 +285,23 @@ export default function VisibilitySeoPage() {
   }
 
   const columns: ColumnsType<VisKeyword> = [
-    { title: t('关键词'), dataIndex: 'keyword', ellipsis: true },
+    { title: t('关键词'), dataIndex: 'keyword', width: 140, ellipsis: true },
     {
       title: t('最佳排名'),
       dataIndex: 'rank',
-      width: 110,
+      width: 104,
       render: (v: number, r) => renderRank(v, r.prev_rank),
     },
     {
       title: t('百度'),
       dataIndex: 'baidu_rank',
-      width: 100,
+      width: 92,
       render: (v: number, r) => renderRank(v, r.baidu_prev_rank),
     },
     {
       title: t('必应'),
       dataIndex: 'bing_rank',
-      width: 100,
+      width: 92,
       render: (v: number, r) => renderRank(v, r.bing_prev_rank),
     },
     {
@@ -310,7 +311,7 @@ export default function VisibilitySeoPage() {
         </Tooltip>
       ),
       dataIndex: 'google_rank',
-      width: 100,
+      width: 92,
       render: (v: number, r) => renderRank(v, r.google_prev_rank),
     },
     {
@@ -320,7 +321,7 @@ export default function VisibilitySeoPage() {
         </Tooltip>
       ),
       key: 'extra_ranks',
-      width: 170,
+      width: 150,
       render: (_, r) => {
         const extras = parseExtraRanks(r.extra_ranks)
         if (extras.length === 0) return <Text type="secondary">—</Text>
@@ -340,7 +341,7 @@ export default function VisibilitySeoPage() {
         )
       },
     },
-    { title: t('目标网页'), dataIndex: 'target_url', ellipsis: true, render: (v) => v || '—' },
+    { title: t('目标网页'), dataIndex: 'target_url', width: 160, ellipsis: true, render: (v) => v || '—' },
     {
       title: t('状态'),
       dataIndex: 'status',
@@ -349,7 +350,7 @@ export default function VisibilitySeoPage() {
     },
     {
       title: t('操作'),
-      width: compactActions ? 48 : 148,
+      width: compactActions ? 48 : 112,
       align: 'center' as const,
       fixed: 'right' as const,
       render: (_, r) => (
@@ -398,8 +399,9 @@ export default function VisibilitySeoPage() {
   const task = taskData?.task
 
   return (
-    <div className="page-list">
-      <div className="list-main-card" style={{ padding: 16 }}>
+    <ListPageShell
+      className="visibility-seo-page"
+      toolbar={
         <TableToolbar
           title="搜索排名"
           icon={<SearchOutlined />}
@@ -430,30 +432,32 @@ export default function VisibilitySeoPage() {
             </Space>
           }
         />
-        {polling && task ? (
-          <div style={{ marginBottom: 12 }}>
-            <Progress
-              percent={task.total > 0 ? Math.round((task.done_count / task.total) * 100) : 0}
-              status="active"
-            />
-            <Text type="secondary">{t('正在检查 {{a}}/{{b}} 个关键词（逐个查三个搜索引擎，会慢一些，请耐心等待）', { a: task.done_count, b: task.total })}</Text>
-          </div>
-        ) : null}
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={list}
-          locale={{ emptyText: <GlassEmpty text="还没有关键词，点「加关键词」开始" /> }}
-          pagination={{ current: page, total, pageSize: 20, onChange: setPage }}
-         scroll={{ x: 960 }} />
-      </div>
+      }
+    >
+      {polling && task ? (
+        <div style={{ marginBottom: 12 }}>
+          <Progress
+            percent={task.total > 0 ? Math.round((task.done_count / task.total) * 100) : 0}
+            status="active"
+          />
+          <Text type="secondary">{t('正在检查 {{a}}/{{b}} 个关键词（逐个查三个搜索引擎，会慢一些，请耐心等待）', { a: task.done_count, b: task.total })}</Text>
+        </div>
+      ) : null}
+      <Table
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={list}
+        locale={{ emptyText: <GlassEmpty text="还没有关键词，点「加关键词」开始" /> }}
+        pagination={{ current: page, total, pageSize: 20, onChange: setPage }}
+        scroll={{ x: 'max-content' }}
+      />
 
       <Drawer
         title={historyKw ? t('「{{name}}」排名历史与证据', { name: historyKw.keyword }) : t('排名历史')}
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        width={680}
+        size="min(680px, 100vw)"
       >
         <Paragraph type="secondary">
           {t('每一行是一次采集的结果：排名对应命中的真实网页可以点开核验；采集失败会显示原因（失败的平台保留上一次的排名不变）。')}
@@ -463,10 +467,10 @@ export default function VisibilitySeoPage() {
           size="small"
           loading={historyLoading}
           pagination={false}
-          scroll={{ y: 440 }}
+          scroll={{ x: 'max-content', y: 440 }}
           locale={{ emptyText: <GlassEmpty text="近 30 天还没有采集记录" compact /> }}
           columns={[
-            { title: t('时间'), dataIndex: 'created_at', width: 150, render: (v) => formatDateTime(v) },
+            { title: t('时间'), dataIndex: 'created_at', width: 165, className: 'cell-time', render: (v) => formatDateTime(v) },
             {
               title: t('平台'),
               dataIndex: 'engine',
@@ -495,7 +499,7 @@ export default function VisibilitySeoPage() {
         />
       </Drawer>
 
-      <Drawer title={t('排名检查记录')} open={tasksOpen} onClose={() => setTasksOpen(false)} width={560}>
+      <Drawer title={t('排名检查记录')} open={tasksOpen} onClose={() => setTasksOpen(false)} size="min(560px, 100vw)">
         <Table
           rowKey="id"
           size="small"
@@ -524,17 +528,18 @@ export default function VisibilitySeoPage() {
                 )
               },
             },
-            { title: t('时间'), dataIndex: 'created_at', render: (v) => formatDateTime(v) },
+            { title: t('时间'), dataIndex: 'created_at', width: 165, className: 'cell-time', render: (v) => formatDateTime(v) },
           ]}
           dataSource={taskRows}
-         scroll={{ x: 960 }} />
+          scroll={{ x: 'max-content' }}
+        />
       </Drawer>
 
       <Modal
         title={t('AI 生成关键词')}
         open={genOpen}
         onCancel={() => setGenOpen(false)}
-        width={760}
+        width="min(760px, calc(100vw - 32px))"
         destroyOnHidden
         footer={[
           <Button key="cancel" onClick={() => setGenOpen(false)}>{t('取消')}</Button>,
@@ -570,7 +575,7 @@ export default function VisibilitySeoPage() {
               rowKey={(_, i) => String(i)}
               size="small"
               pagination={false}
-              scroll={{ y: 320 }}
+              scroll={{ x: 'max-content', y: 320 }}
               rowSelection={{
                 selectedRowKeys: selectedGen.map(String),
                 onChange: (keys) => setSelectedGen(keys.map((k) => Number(k))),
@@ -659,6 +664,6 @@ export default function VisibilitySeoPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </ListPageShell>
   )
 }

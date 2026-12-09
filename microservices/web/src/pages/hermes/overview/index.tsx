@@ -5,7 +5,7 @@
 // 否则会退化成拉全量设备再在浏览器里数。
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Col, Row, Table, Tooltip } from 'antd'
+import { Button, Card, Col, Row, Space, Table, Tooltip } from 'antd'
 import { DashboardOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
   getHermesUsageOverview,
@@ -20,6 +20,7 @@ import MetricCard from '@/components/common/MetricCard'
 import StatsGrid from '@/components/common/StatsGrid'
 import StatusPill from '@/components/common/StatusPill'
 import TableToolbar from '@/components/common/TableToolbar'
+import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
 import { fetchAllHermesPages } from '../admin-contract'
 import { stateLabels, stateTone } from '../_shared'
 
@@ -114,7 +115,7 @@ export default function HermesOverviewPage() {
   )
 
   const bucketCard = (title: string, buckets: Bucket[], tone?: boolean) => (
-    <Card className="list-main-card" title={t(title)} size="small" style={{ height: '100%' }}>
+    <Card className="list-main-card hermes-bucket-card" title={t(title)} size="small" style={{ height: '100%' }}>
       {buckets.length === 0 ? (
         <GlassEmpty text="暂无数据" compact />
       ) : (
@@ -132,12 +133,23 @@ export default function HermesOverviewPage() {
               render: (label: string, row: Bucket) =>
                 tone ? <StatusPill tone={stateTone(row.key)} label={label} pulse={false} /> : t(label),
             },
-            { dataIndex: 'count', width: 70, align: 'right' as const },
+            {
+              dataIndex: 'count',
+              width: 70,
+              align: 'right' as const,
+              render: (value: number) => <span className="cell-mono">{value}</span>,
+            },
           ]}
         />
       )}
     </Card>
   )
+
+  const fleetTone: DynamicIslandTone = loading && live.length === 0
+    ? 'loading'
+    : unhealthy > 0
+      ? 'warning'
+      : 'live'
 
   return (
     <div className="page-list">
@@ -149,9 +161,18 @@ export default function HermesOverviewPage() {
         glow="rgba(15, 118, 110, 0.35)"
         description={t('{{a}} 台运行中 · {{b}} 台需关注 · {{c}} 名员工已开通', { a: online, b: unhealthy, c: enabledUsers })}
         extra={
-          <Tooltip title={t('刷新')}>
-            <Button icon={<ReloadOutlined />} onClick={() => void loadData()} loading={loading} />
-          </Tooltip>
+          <Space size={10} align="center">
+            <DynamicIslandPill
+              tone={fleetTone}
+              active={loading}
+              onClick={() => void loadData()}
+              ariaLabel={t('刷新')}
+              title={t('刷新')}
+            />
+            <Tooltip title={t('刷新')}>
+              <Button icon={<ReloadOutlined />} onClick={() => void loadData()} loading={loading} />
+            </Tooltip>
+          </Space>
         }
       />
 

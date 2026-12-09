@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Provider } from 'react-redux'
 import { BrowserRouter, useRoutes } from 'react-router-dom'
 import { ConfigProvider, App as AntApp, theme as antdTheme, type ThemeConfig } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import enUS from 'antd/locale/en_US'
 import dayjs from 'dayjs'
 import { store } from '@/store'
 import routes from '@/router'
@@ -51,10 +50,10 @@ function OfflineBanner() {
         padding: '6px 16px',
         fontSize: 13,
         fontWeight: 500,
-        color: '#f87171',
+        color: 'var(--c-error)',
         background: 'rgba(239, 68, 68, 0.18)',
-        backdropFilter: 'blur(16px)',
         WebkitBackdropFilter: 'blur(16px)',
+        backdropFilter: 'blur(16px)',
         borderBottom: '1px solid rgba(239, 68, 68, 0.3)',
         boxShadow: '0 4px 20px rgba(0, 0, 0, 0.25)',
         transition: 'all 0.3s ease',
@@ -75,16 +74,19 @@ const darkTheme: ThemeConfig = {
   token: {
     colorPrimary: '#6366f1',
     colorInfo: '#6366f1',
+    colorLink: '#818cf8',
+    colorLinkHover: '#a5b4fc',
+    colorLinkActive: '#c7d2fe',
     colorSuccess: '#34d399',
     colorWarning: '#fbbf24',
     colorError: '#f87171',
     borderRadius: 8,
     fontSize: 14,
-    // 深空底色体系：页面底 < 容器 < 悬浮层，层级靠亮度区分
+    // 深空底色体系：页面底 < 容器 < 悬浮层，层级靠亮度区分（卡片采用高不透明表面，免全页 backdrop-filter 读回）
     colorBgLayout: '#0a0b14',
-    colorBgContainer: '#12142299',
-    // 悬浮层必须半透明,否则 CSS 侧的 backdrop-filter 无从生效(玻璃变塑料板)
-    colorBgElevated: 'rgba(24, 26, 46, 0.85)',
+    colorBgContainer: 'rgba(17, 19, 34, 0.92)',
+    // 悬浮层保留适度半透明，仅在 Modal/Drawer/Popover 等小面积浮层启用 backdrop-filter
+    colorBgElevated: 'rgba(24, 26, 46, 0.9)',
     colorBorder: 'rgba(148, 163, 184, 0.22)',
     colorBorderSecondary: 'rgba(148, 163, 184, 0.12)',
     colorText: 'rgba(226, 232, 240, 0.88)',
@@ -97,8 +99,8 @@ const darkTheme: ThemeConfig = {
     Card: {
       borderRadiusLG: 14,
       paddingLG: 20,
-      colorBgContainer: 'rgba(18, 20, 34, 0.6)',
-      colorBorderSecondary: 'rgba(148, 163, 184, 0.12)',
+      colorBgContainer: 'rgba(17, 19, 34, 0.92)',
+      colorBorderSecondary: 'rgba(148, 163, 184, 0.14)',
     },
     Layout: {
       headerBg: 'transparent',
@@ -131,6 +133,12 @@ const darkTheme: ThemeConfig = {
     Tooltip: {
       colorBgSpotlight: 'rgba(30, 33, 56, 0.9)',
     },
+    Tabs: {
+      itemSelectedColor: '#a5b4fc',
+      itemHoverColor: '#c7d2fe',
+      itemActiveColor: '#a5b4fc',
+      inkBarColor: '#818cf8',
+    },
   },
 }
 
@@ -148,8 +156,8 @@ const lightTheme: ThemeConfig = {
     borderRadius: 8,
     fontSize: 14,
     colorBgLayout: '#edf3fb',
-    // 半透明白容器 + CSS 侧 backdrop-filter，构成液态玻璃
-    colorBgContainer: 'rgba(255, 255, 255, 0.72)',
+    // 亮色 Level-1 卡片高不透明表面：干净细描边，免除巨型卡片 backdrop-filter 引发的 GPU 显存驱逐
+    colorBgContainer: 'rgba(255, 255, 255, 0.94)',
     colorBgElevated: '#ffffff',
     colorBorder: 'rgba(15, 23, 42, 0.15)',
     colorBorderSecondary: 'rgba(15, 23, 42, 0.06)',
@@ -163,8 +171,8 @@ const lightTheme: ThemeConfig = {
     Card: {
       borderRadiusLG: 14,
       paddingLG: 20,
-      colorBgContainer: 'rgba(255, 255, 255, 0.72)',
-      colorBorderSecondary: 'rgba(15, 23, 42, 0.06)',
+      colorBgContainer: 'rgba(255, 255, 255, 0.94)',
+      colorBorderSecondary: 'rgba(15, 23, 42, 0.08)',
     },
     Layout: {
       headerBg: 'transparent',
@@ -204,51 +212,6 @@ type ThemeViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => ThemeViewTransition
 }
 
-// 指针高光:把鼠标在卡片内的坐标写进 --lgx/--lgy,
-// index.css 里 .ant-card::after / .login-shell 的反光光点跟着游走
-function useGlassPointerLight() {
-  useEffect(() => {
-    let raf = 0
-    let lit: HTMLElement | null = null
-    const clear = () => {
-      lit?.style.removeProperty('--lgx')
-      lit?.style.removeProperty('--lgy')
-      lit?.classList.remove('is-pointer-lit')
-      lit = null
-    }
-    let last: PointerEvent | null = null
-    const onMove = (e: PointerEvent) => {
-      last = e
-      if (raf) return
-      raf = requestAnimationFrame(() => {
-        raf = 0
-        const ev = last
-        if (!ev) return
-        const el =
-          ev.target instanceof Element
-            ? ev.target.closest<HTMLElement>('.ant-card, .login-shell')
-            : null
-        if (lit && lit !== el) clear()
-        if (el) {
-          const rect = el.getBoundingClientRect()
-          el.style.setProperty('--lgx', `${Math.round(ev.clientX - rect.left)}px`)
-          el.style.setProperty('--lgy', `${Math.round(ev.clientY - rect.top)}px`)
-          el.classList.add('is-pointer-lit')
-          lit = el
-        }
-      })
-    }
-    document.addEventListener('pointermove', onMove, { passive: true })
-    document.documentElement.addEventListener('pointerleave', clear)
-    return () => {
-      document.removeEventListener('pointermove', onMove)
-      document.documentElement.removeEventListener('pointerleave', clear)
-      cancelAnimationFrame(raf)
-      clear()
-    }
-  }, [])
-}
-
 export default function App() {
   const [mode, setMode] = useState<ThemeMode>(() =>
     localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark',
@@ -262,20 +225,21 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>(() =>
     localStorage.getItem(LOCALE_STORAGE_KEY) === 'en' ? 'en' : 'zh',
   )
+  const [enAntdLocale, setEnAntdLocale] = useState<typeof zhCN | null>(null)
 
   useEffect(() => {
     let cancelled = false
     localStorage.setItem(LOCALE_STORAGE_KEY, locale)
     document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN'
     if (locale === 'en') {
-      // en 词典按需加载（i18n/init 惰性化）：必须在 addResourceBundle 落地后才
-      // changeLanguage('en')，否则 i18next 无 languageChanged 事件、已渲染组件
-      // 停留在 key 即中文的回落态。首个渲染帧短暂显示中文回落属预期；
-      // 加载失败仍切 en，缺失 key 走中文回落，页面不瘫。cancelled 防
-      // 快速切换时旧的迟到 promise 把语言又拉回 en。
-      loadEnDictionary()
-        .then((bundle) => {
+      // en 词典与 AntD en_US 语言包按需并行加载：中文首屏零英文语言包体积开销。
+      Promise.all([
+        loadEnDictionary(),
+        import('antd/locale/en_US').then((m) => m.default).catch(() => null),
+      ])
+        .then(([bundle, antdEn]) => {
           if (cancelled) return
+          if (antdEn) setEnAntdLocale(antdEn)
           i18n.addResourceBundle('en', 'translation', bundle, true, true)
           void i18n.changeLanguage('en')
           dayjs.locale('en')
@@ -293,8 +257,6 @@ export default function App() {
       cancelled = true
     }
   }, [locale])
-
-  useGlassPointerLight()
 
   const activeThemeTransition = useRef<ThemeViewTransition | null>(null)
   const targetThemeMode = useRef(mode)
@@ -366,14 +328,18 @@ export default function App() {
     )
   }, [])
 
+  const themeCtxValue = useMemo(() => ({ mode, toggle }), [mode, toggle])
+  const localeCtxValue = useMemo(() => ({ locale, setLocale }), [locale, setLocale])
+  const renderEmpty = useCallback(() => <GlassEmpty />, [])
+
   return (
     <Provider store={store}>
-      <ThemeContext.Provider value={{ mode, toggle }}>
-        <LocaleContext.Provider value={{ locale, setLocale }}>
+      <ThemeContext.Provider value={themeCtxValue}>
+        <LocaleContext.Provider value={localeCtxValue}>
           <ConfigProvider
-            locale={locale === 'en' ? enUS : zhCN}
+            locale={locale === 'en' && enAntdLocale ? enAntdLocale : zhCN}
             theme={mode === 'dark' ? darkTheme : lightTheme}
-            renderEmpty={() => <GlassEmpty />}
+            renderEmpty={renderEmpty}
           >
             <AntApp>
               <OfflineBanner />

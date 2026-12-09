@@ -6,8 +6,9 @@
    ============================================================ */
 
 [data-theme='light'] {
+  color-scheme: light;
   --app-bg: #edf3fb;
-  --sider-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(242, 247, 255, 0.8) 100%);
+  --sider-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(244, 248, 255, 0.94) 100%);
 
   /* 语义色亮色覆盖：白底要压深，暗色那套亮调在白底上对比度不足 */
   --c-primary: #2563eb;
@@ -23,7 +24,7 @@
   --text-secondary: rgba(71, 85, 105, 0.9);
   --text-tertiary: rgba(100, 116, 139, 0.75);
   --text-disabled: rgba(148, 163, 184, 0.8);
-  --card-bg: rgba(255, 255, 255, 0.72);
+  --card-bg: rgba(255, 255, 255, 0.94);
 }
 
 [data-theme='light'] body {
@@ -51,25 +52,25 @@
   background: rgba(37, 99, 235, 0.45);
 }
 
-[data-theme='light'] :focus-visible {
+[data-theme='light'] :focus-visible:not([data-glass-host]):not([data-glass-host] *) {
   outline-color: rgba(37, 99, 235, 0.6);
 }
 
-/* ---- 布局骨架 ---- */
+/* ---- 布局骨架（桌面侧栏免 backdrop-filter，使用高不透明 --sider-gradient） ---- */
 [data-theme='light'] .app-sider {
   box-shadow: 2px 0 16px rgba(15, 23, 42, 0.06);
   border-right: 1px solid rgba(15, 23, 42, 0.06);
-  backdrop-filter: blur(20px) saturate(1.4);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
 }
 
 [data-theme='light'] .app-logo {
-  border-bottom-color: rgba(15, 23, 42, 0.06);
+  border-bottom-color: rgba(15, 23, 42, 0.075);
 }
 
 [data-theme='light'] .app-logo-mark {
-  background: linear-gradient(135deg, #60a5fa, #2563eb);
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+  background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 1px 2px rgba(37, 99, 235, 0.22);
 }
 
 [data-theme='light'] .app-logo-text {
@@ -81,74 +82,31 @@
 }
 
 [data-theme='light'] .app-sider .ant-menu-light .ant-menu-item-selected {
-  background: linear-gradient(100deg, #3b82f6, #2563eb) !important;
+  background: linear-gradient(100deg, #3b82f6 0%, #2563eb 100%) !important;
   color: #fff !important;
-  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
 }
 
-[data-theme='light'] .app-header {
-  background: rgba(255, 255, 255, 0.65) !important;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
-}
+/* 顶栏亮色态已统一收敛至 app-layout.css 单一真源，此处不再叠加旧胶囊覆盖 */
 
-[data-theme='light'] .app-trigger {
-  color: #475569;
-}
-
-[data-theme='light'] .app-trigger:hover {
-  background: rgba(37, 99, 235, 0.08);
-  color: #2563eb;
-}
-
-[data-theme='light'] .app-user:hover {
-  background: rgba(15, 23, 42, 0.05);
-}
-
-[data-theme='light'] .app-user-name {
-  color: #334155;
-}
-
-[data-theme='light'] .app-search-hint {
-  border-color: rgba(15, 23, 42, 0.12);
-  background: rgba(255, 255, 255, 0.55);
-  color: rgba(100, 116, 139, 0.8);
-}
-
-[data-theme='light'] .app-search-hint:hover {
-  border-color: rgba(37, 99, 235, 0.45);
-  color: #475569;
-}
-
-[data-theme='light'] .app-search-hint kbd {
-  background: rgba(15, 23, 42, 0.05);
-  border-color: rgba(15, 23, 42, 0.15);
-  color: #64748b;
-}
-
-/* ---- 液态玻璃卡片 ---- */
-[data-theme='light'] .ant-card {
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  border-color: rgba(15, 23, 42, 0.07) !important;
-  box-shadow: 0 8px 30px rgba(37, 99, 235, 0.06);
-}
+/* ---- 液态玻璃卡片（底色、描边与阴影统一由 tokens.css + glass-system.css 单一真源控制） ---- */
 
 /* 玻璃上沿高光：白色反光 */
 [data-theme='light'] .ant-card::before {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
 }
 
-[data-theme='light'] .ant-modal .ant-modal-content {
+[data-theme='light'] .ant-modal .ant-modal-content,
+[data-theme='light'] .ant-modal .ant-modal-container {
   border-color: rgba(15, 23, 42, 0.08);
 }
 
-[data-theme='light'] .ant-modal .ant-modal-content::before {
+[data-theme='light'] .ant-modal .ant-modal-content::before,
+[data-theme='light'] .ant-modal .ant-modal-container::before {
   background: linear-gradient(90deg, transparent, rgba(96, 165, 250, 0.55), transparent);
 }
 
-[data-theme='light'] .ant-table-tbody > tr:nth-child(even) > td {
-  background: rgba(37, 99, 235, 0.018);
-}
+/* 斑马纹背景统一由 tokens.css (--table-row-zebra-bg) + glass-system.css 消费，避免此处高优先级硬编码屏蔽令牌 */
 
 [data-theme='light'] .ant-form-item .ant-form-item-label > label {
   color: #334155;
@@ -183,24 +141,10 @@
   background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.3), transparent 70%);
 }
 
-[data-theme='light'] .stat-card-title {
-  color: #64748b;
-}
-
-[data-theme='light'] .stat-card-value {
-  color: #0f172a;
-}
-
+/* .stat-card-title / .stat-card-value / .stat-card:hover 已归口至 shared-cards.css 与 glass-system.css */
 [data-theme='light'] .stat-card-foot {
   border-top-color: rgba(15, 23, 42, 0.06);
-  color: #94a3b8;
-}
-
-[data-theme='light'] .stat-card:hover {
-  border-color: rgba(37, 99, 235, 0.35) !important;
-  box-shadow:
-    0 18px 44px rgba(37, 99, 235, 0.14),
-    0 0 0 1px rgba(37, 99, 235, 0.08);
+  color: #475569;
 }
 
 [data-theme='light'] .stat-card:hover .stat-card-foot {
@@ -218,11 +162,11 @@
 }
 
 [data-theme='light'] .trend-date {
-  color: #94a3b8;
+  color: #475569;
 }
 
 [data-theme='light'] .trend-legend {
-  color: #64748b;
+  color: #475569;
 }
 
 [data-theme='light'] .trend-bar-success {
@@ -238,7 +182,7 @@
 }
 
 [data-theme='light'] .dash-notice-time {
-  color: #94a3b8;
+  color: #475569;
 }
 
 /* ---- 表格与工具栏 ---- */
@@ -256,23 +200,17 @@
 }
 
 [data-theme='light'] .ant-table-cell.cell-time {
-  color: #64748b;
+  color: #475569;
 }
 
-[data-theme='light'] .user-cell-name {
-  color: #1e293b;
-}
-
-[data-theme='light'] .user-cell-sub {
-  color: #94a3b8;
-}
+/* .user-cell-name / .user-cell-sub 亮色覆盖已统一归口至 styles/typography.css */
 
 /* ---- 监控 ---- */
 /* 见 styles/monitor.css */
 
 /* ---- 日志统计条与详情 ---- */
 [data-theme='light'] .log-stat-label {
-  color: #94a3b8;
+  color: #475569;
 }
 
 [data-theme='light'] .log-stat-value {
@@ -284,7 +222,7 @@
 }
 
 [data-theme='light'] .log-detail-block-title {
-  color: #94a3b8;
+  color: #475569;
 }
 
 [data-theme='light'] .log-detail-block pre {
@@ -308,36 +246,34 @@
 }
 
 [data-theme='light'] .notice-bell-item-content {
-  color: #64748b;
+  color: #475569;
 }
 
 [data-theme='light'] .notice-bell-item-time {
-  color: #94a3b8;
+  color: #475569;
 }
 
-/* ---- 用户下拉 ---- */
-[data-theme='light'] .user-drop-name {
-  color: #0f172a;
-}
-
-[data-theme='light'] .user-drop-meta {
-  color: #64748b;
-}
-
-[data-theme='light'] .user-drop-role {
-  background: rgba(37, 99, 235, 0.08);
-  border-color: rgba(37, 99, 235, 0.25);
-  color: #2563eb;
-}
+/* ---- 用户下拉（见 styles/overlays.css） ---- */
 
 /* ---- 命令面板 ---- */
+[data-theme='light'] .cmdk-modal .ant-modal-content,
+[data-theme='light'] .cmdk-modal .ant-modal-container {
+  background: rgba(255, 255, 255, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 28px 72px rgba(37, 99, 235, 0.18),
+    0 0 0 1px rgba(15, 23, 42, 0.06) !important;
+}
+
 [data-theme='light'] .cmdk-input-wrap,
 [data-theme='light'] .cmdk-foot {
-  border-color: rgba(15, 23, 42, 0.07);
+  border-color: rgba(15, 23, 42, 0.08);
 }
 
 [data-theme='light'] .cmdk-item-active {
-  background: rgba(37, 99, 235, 0.08);
+  background: rgba(37, 99, 235, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 [data-theme='light'] .cmdk-item-icon {
@@ -345,26 +281,29 @@
 }
 
 [data-theme='light'] .cmdk-item-label {
-  color: #1e293b;
+  color: #0f172a;
 }
 
 [data-theme='light'] .cmdk-item-group {
-  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.05);
+  color: #64748b;
 }
 
 [data-theme='light'] .cmdk-item-enter {
-  color: rgba(37, 99, 235, 0.6);
+  color: rgba(37, 99, 235, 0.7);
 }
 
 [data-theme='light'] .cmdk-foot {
-  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.02);
+  color: #64748b;
 }
 
 [data-theme='light'] .cmdk-foot kbd,
 [data-theme='light'] .cmdk-modal kbd {
-  background: rgba(15, 23, 42, 0.04);
-  border-color: rgba(15, 23, 42, 0.15);
-  color: #475569;
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.08);
+  color: #334155;
 }
 
 /* ---- 权限胶囊 ---- */
@@ -387,7 +326,7 @@
 }
 
 [data-theme='light'] .perm-pill-code {
-  color: #94a3b8;
+  color: #475569;
 }
 
 [data-theme='light'] .perm-assign-count {
@@ -453,11 +392,11 @@
 /* 卡片右上角的弱说明文字(设置页"更新于...") */
 .card-extra-note {
   font-size: 12px;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-secondary, rgba(148, 163, 184, 0.85));
 }
 
 [data-theme='light'] .card-extra-note {
-  color: #94a3b8;
+  color: #475569;
 }
 
 /* ============================================================
@@ -465,26 +404,21 @@
    Switch 液滴滑块 / 校验错误提示浮现 / 必填星号呼吸
    ============================================================ */
 
-/* Switch:开启后轨道渐变流动,手柄是一颗受光的玻璃液滴 */
+/* Switch:静态极光渐变轨道（去除持续 background-position 非合成器重绘） */
 .ant-switch {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
 .ant-switch.ant-switch-checked {
-  background: linear-gradient(100deg, #6366f1 0%, #7c3aed 55%, #6366f1 100%) !important;
-  background-size: 220% 100% !important;
-  animation: liquid-btn-flow 7s linear infinite;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 2px 10px rgba(99, 102, 241, 0.4);
+  background: linear-gradient(100deg, #2563eb 0%, #0284c7 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
 [data-theme='light'] .ant-switch.ant-switch-checked {
-  background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 55%, #2563eb 100%) !important;
-  background-size: 220% 100% !important;
+  background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 100%) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 2px 10px rgba(37, 99, 235, 0.35);
+    0 2px 8px rgba(37, 99, 235, 0.24);
 }
 
 .ant-switch .ant-switch-handle::before {
@@ -533,49 +467,7 @@
   }
 }
 
-/* ============================================================
-   页面打磨 · 登录页聚焦光波纹
-   输入框聚焦时,一圈光晕从输入框向外扩散一次
-   ============================================================ */
-
-.login-page .ant-input-affix-wrapper-focused,
-.login-page .ant-input-affix-wrapper:focus-within {
-  animation: login-focus-ripple 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes login-focus-ripple {
-  0% {
-    outline: 2px solid rgba(129, 140, 248, 0.55);
-    outline-offset: 0;
-  }
-  100% {
-    outline: 2px solid rgba(129, 140, 248, 0);
-    outline-offset: 14px;
-  }
-}
-
-[data-theme='light'] .login-page .ant-input-affix-wrapper-focused,
-[data-theme='light'] .login-page .ant-input-affix-wrapper:focus-within {
-  animation: login-focus-ripple-light 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes login-focus-ripple-light {
-  0% {
-    outline: 2px solid rgba(59, 130, 246, 0.45);
-    outline-offset: 0;
-  }
-  100% {
-    outline: 2px solid rgba(59, 130, 246, 0);
-    outline-offset: 14px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .login-page .ant-input-affix-wrapper-focused,
-  .login-page .ant-input-affix-wrapper:focus-within {
-    animation: none !important;
-  }
-}
+/* 登录页输入框聚焦走静态外环过渡（去除 outline-offset 非合成器关键帧重绘） */
 
 /* 新通知到达:铃铛以顶部为轴摇一下 */
 .bell-ringing {
@@ -617,21 +509,19 @@
   color: #0f172a;
 }
 
-/* 补漏：Tabs 卡片头（设置/字典页）亮色玻璃 */
+/* 补漏：Tabs 卡片头（设置/字典页）亮色高不透明表面（免非浮层 backdrop-filter） */
 [data-theme='light'] .page-tabs > .ant-tabs-nav {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(15, 23, 42, 0.07);
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.08);
 }
 
 /* 补漏：描述列表 label / 空状态文字 */
 [data-theme='light'] .ant-descriptions .ant-descriptions-item-label {
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 [data-theme='light'] .ant-empty-description {
-  color: #94a3b8 !important;
+  color: #475569 !important;
 }
 
 /* 补漏：蓝色渐变 hero 上的副文案改用白系 */
@@ -739,7 +629,7 @@
 }
 
 [data-theme='light'] .login-footer {
-  color: #94a3b8;
+  color: #475569;
 }
 
 /* 输入框：白玻璃（原暗色覆盖带 !important，需同权重压过） */
@@ -797,123 +687,20 @@
 /* 见 styles/result-pages.css */
 
 /* ============================================================
-   液态流动层：光斑漂移 + 流光扫过 + 渐变流动
+   品牌强调渐变与减少动态效果兜底
+   （已移除 .app-content-glow::before/::after blur(100px) 24/7 漂移、
+     liquid-sheen 无限扫光与 liquid-btn-flow background-position 重绘，
+     保留静态极光渐变与干净合成器表现）
    ============================================================ */
 
-/* 环境光升级为流动光斑：透过半透明卡片可感知的缓慢流动 */
-.app-content-glow::before,
-.app-content-glow::after {
-  content: '';
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(100px);
-  will-change: transform;
-}
-
-.app-content-glow::before {
-  width: 55vw;
-  height: 55vw;
-  top: -25vw;
-  left: -15vw;
-  background: radial-gradient(circle at 35% 35%, rgba(79, 70, 229, 0.16), transparent 65%);
-  animation: liquid-drift-1 30s ease-in-out infinite alternate;
-}
-
-.app-content-glow::after {
-  width: 48vw;
-  height: 48vw;
-  bottom: -22vw;
-  right: -12vw;
-  background: radial-gradient(circle at 40% 40%, rgba(124, 58, 237, 0.13), transparent 65%);
-  animation: liquid-drift-2 36s ease-in-out infinite alternate;
-}
-
-@keyframes liquid-drift-1 {
-  to {
-    transform: translate(14vw, 10vh) scale(1.15);
-  }
-}
-
-@keyframes liquid-drift-2 {
-  to {
-    transform: translate(-12vw, -8vh) scale(0.9);
-  }
-}
-
-[data-theme='light'] .app-content-glow::before {
-  background: radial-gradient(circle at 35% 35%, rgba(59, 130, 246, 0.17), transparent 65%);
-}
-
-[data-theme='light'] .app-content-glow::after {
-  background: radial-gradient(circle at 40% 40%, rgba(14, 165, 233, 0.14), transparent 65%);
-}
-
-/* 暗色卡片也加背照模糊：流动光斑透过玻璃可见（亮色已有更强版本） */
-.ant-card {
-  backdrop-filter: blur(16px) saturate(1.25);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
-}
-
-/* hero 流光：一道柔和光带周期性扫过玻璃表面
-   （动 transform 而非 left——left 每帧触发 layout，流光是常驻无限动画，
-   必须走合成器。位移用自身宽度百分比：190% 父宽 ÷ 36% 自宽 ≈ 530%） */
-.dash-hero::after,
-.profile-hero::after {
-  content: '';
-  position: absolute;
-  top: -60%;
-  bottom: -60%;
-  width: 36%;
-  left: -55%;
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.07) 50%, transparent 100%);
-  transform: skewX(-18deg);
-  animation: liquid-sheen 9s ease-in-out infinite;
-  will-change: transform;
-  pointer-events: none;
-}
-
-[data-theme='light'] .dash-hero::after,
-[data-theme='light'] .profile-hero::after {
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.2) 50%, transparent 100%);
-}
-
-@keyframes liquid-sheen {
-  0%, 55% {
-    transform: translateX(0) skewX(-18deg);
-  }
-  85%, 100% {
-    transform: translateX(var(--sheen-travel, 530%)) skewX(-18deg);
-  }
-}
-
-/* 主按钮：渐变缓慢流动（危险按钮除外） */
+/* 主按钮：光学深蓝—冷天蓝克制渐变（危险按钮除外） */
 .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
-  background-image: linear-gradient(100deg, #6366f1 0%, #7c3aed 45%, #6366f1 90%) !important;
-  background-size: 220% 100% !important;
-  animation: liquid-btn-flow 7s linear infinite;
+  background-image: linear-gradient(100deg, #2563eb 0%, #0284c7 100%) !important;
   border: none;
 }
 
 [data-theme='light'] .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
-  background-image: linear-gradient(100deg, #2563eb 0%, #0ea5e9 45%, #2563eb 90%) !important;
-}
-
-@keyframes liquid-btn-flow {
-  to {
-    background-position: -220% 0;
-  }
-}
-
-/* 侧边栏选中项同样流动 */
-.app-sider .ant-menu-dark .ant-menu-item-selected {
-  background-size: 220% 100% !important;
-  animation: liquid-btn-flow 8s linear infinite;
-}
-
-[data-theme='light'] .app-sider .ant-menu-light .ant-menu-item-selected {
-  background: linear-gradient(100deg, #3b82f6 0%, #2563eb 45%, #3b82f6 90%) !important;
-  background-size: 220% 100% !important;
-  animation: liquid-btn-flow 8s linear infinite;
+  background-image: linear-gradient(100deg, #2563eb 0%, #0ea5e9 100%) !important;
 }
 
 /* 减少动态效果：流动层全部静止（delay 也要归零,否则 backwards 填充会让卡片空窗) */
@@ -927,30 +714,7 @@
   }
 }
 
-/* 登录卡与结果卡：同款流光扫过（自宽 30%，位移换算 185%÷30% ≈ 620%） */
-.login-shell::after,
-.space-result-card::after {
-  content: '';
-  position: absolute;
-  top: -60%;
-  bottom: -60%;
-  width: 30%;
-  left: -50%;
-  --sheen-travel: 620%;
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.05) 50%, transparent 100%);
-  transform: skewX(-18deg);
-  animation: liquid-sheen 11s ease-in-out infinite;
-  will-change: transform;
-  pointer-events: none;
-  z-index: 1;
-}
-
-[data-theme='light'] .login-shell::after,
-[data-theme='light'] .space-result-card::after {
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.35) 50%, transparent 100%);
-}
-
-/* 登录页网格随呼吸微微起伏（缩放遮罩而非平移，避免"传送带"感） */
+/* 登录页网格随呼吸微微起伏（纯 opacity 合成器动画） */
 .login-grid {
   animation: login-grid-breathe 14s ease-in-out infinite alternate;
 }

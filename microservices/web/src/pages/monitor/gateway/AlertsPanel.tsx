@@ -35,7 +35,7 @@ export default function AlertsPanel() {
     return () => { active = false; window.clearInterval(timer) }
   }, [reload])
   return <Card title={t('当前网关告警')} extra={<Link to="/monitor/gateway?tab=alerts">{t('管理告警规则')}</Link>}>
-    {failed && <Alert type="warning" showIcon message={t('告警概览暂不可用')} action={<Button onClick={retry}>{t('重试')}</Button>} />}
+    {failed && <Alert type="warning" showIcon title={t('告警概览暂不可用')} action={<Button onClick={retry}>{t('重试')}</Button>} />}
     <Space wrap>
       <Tag>{t('告警中')} {data?.summary.firing ?? '—'}</Tag>
       <Tag>{t('等待确认')} {data?.summary.pending ?? '—'}</Tag>

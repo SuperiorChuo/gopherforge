@@ -19,7 +19,7 @@ const architectureFullUrl = computed(
 
 # 架构总览
 
-GopherForge 后端按域拆分为 16 个 API 服务，AI worker 内嵌在 `ai-service` 进程中，数据库迁移与演练由独立的 `migrator` 服务执行，另有 `shared` 公共库（包含统一的 `bootstrap` 启动引导与 `middleware` 鉴权中间件）；前端单页应用、Traefik 网关统一入口与 `auth-chain` 鉴权。FreeSWITCH 媒体栈（`freeswitch-cc/`）独立启动；`ai-service` 中的 Hermes 控制面接口已软下线（`clients/hermes-manager` 仅保留独立客户端源码），外部供应商需用户自行配置。
+GopherForge 后端按域拆分为 16 个 API 服务，AI worker 内嵌在 `ai-service` 进程中，数据库迁移与演练由独立的 `migrator` 服务执行，另有 `shared` 公共库（包含统一的 `bootstrap` 启动引导、`middleware` 鉴权中间件、16 分片 L1 鉴权缓存与原生 `dns:///` 无 Consul gRPC 发现）。自 **v1.1.0** 起还提供可选的**双模核心单体入口 `cmd/allinone`**，可将 6 个高频核心平台服务（`auth`/`identity`/`system`/`audit`/`file`/`monitor`）合并为双副本高可用进程运行，同时 100% 保持各领域代码隔离与剩余 10 个独立业务微服务的兼容互通。FreeSWITCH 媒体栈（`freeswitch-cc/`）独立启动；`ai-service` 中的 Hermes 控制面接口已软下线（`clients/hermes-manager` 仅保留独立客户端源码），外部供应商需用户自行配置。
 
 ## 交互式基础平台子图
 
@@ -50,6 +50,7 @@ GopherForge 后端按域拆分为 16 个 API 服务，AI worker 内嵌在 `ai-se
 | **file** | 文件上传下载（本地 / MinIO / S3 兼容云） |
 | **monitor** | 服务器/PostgreSQL/Redis 监控、Traefik 网关治理与告警回放、定时任务、健康检查、Prometheus metrics；持有共享 goose 迁移 SQL 真源与网关兜底路由 |
 | **migrator** | 独立数据库迁移与演练服务（`services/migrator`），在应用启动前执行 `monitor/migrations/` 的版本化 goose SQL |
+| **allinone-core**（可选双模） | 双模高密度核心组合进程（`services/cmd/allinone`），将 `auth`/`identity`/`system`/`audit`/`file`/`monitor` 合并为 2×HA 零跳服务，内置 8081–8086 兼容端口、9081–9083 gRPC 与 Redis 分布式 Leader 选举 |
 | **bpm** | 轻量审批流引擎（详见[审批流](/modules/bpm)） |
 | **ai** | AI 对话、pgvector 知识库 RAG、多模型 AES-GCM 热切换、Agent Kernel 与内嵌 worker、用量与配额治理（Hermes 控制面已软下线） |
 | **crm** | 客户、线索、分配与跟进 |
@@ -77,8 +78,8 @@ GopherForge 后端按域拆分为 16 个 API 服务，AI worker 内嵌在 `ai-se
 三条安全约定：
 
 1. **服务不裸奔**：宿主机端口默认只绑 loopback，外部流量一律经网关。
-2. **鉴权集中**：全部受保护业务路由（含 `bpm`）统一挂 `auth-chain`（`auth-sanitize` + `auth-verify` ForwardAuth），服务侧共享 `shared/pkg/bootstrap` 与 `shared/pkg/middleware`，内网直连场景才走 Bearer/Cookie 兜底。
-3. **服务间内部调用**用 `X-Internal-Token` 共享密钥，不复用用户态凭证。
+2. **鉴权集中（经典 & 双模）**：经典拆分模式下，全部受保护业务路由（含 `bpm`）在网关挂 `auth-chain`（`auth-sanitize` + `auth-verify` ForwardAuth）；双模 `allinone-core` 模式下，6 个核心域在进程内通过 16 分片 L1 缓存（经 Redis Pub/Sub `gak:auth:invalidate` 跨副本失效）零跳验签，并继续在 `:8082/internal/verify` 服务外部 10 个业务微服务。
+3. **服务间内部调用**用 `X-Internal-Token` 共享密钥与原生 `dns:///` gRPC 发现（默认关闭 Consul），不复用用户态凭证。
 
 ## 数据层
 

@@ -3,7 +3,10 @@
 package logger
 
 import (
+	"errors"
 	"os"
+	"strings"
+	"syscall"
 	"time"
 
 	"go.uber.org/zap"
@@ -11,7 +14,10 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-var Logger *zap.Logger
+var (
+	Logger         *zap.Logger
+	noCallerLogger *zap.Logger
+)
 
 // InitLogger initializes the application logger.
 func InitLogger(filePath string, level string, maxSize, maxBackups, maxAge int) {
@@ -43,43 +49,86 @@ func InitLogger(filePath string, level string, maxSize, maxBackups, maxAge int) 
 		EncodeCaller:   zapcore.ShortCallerEncoder,
 	}
 
-	lumberJackLogger := &lumberjack.Logger{
-		Filename:   filePath,
-		MaxSize:    maxSize,
-		MaxBackups: maxBackups,
-		MaxAge:     maxAge,
-		Compress:   true,
+	consoleWriter := zapcore.AddSync(os.Stdout)
+	fileEnabled := true
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv("LOG_FILE_ENABLED"))); v == "false" || v == "0" || v == "off" {
+		fileEnabled = false
 	}
 
-	consoleWriter := zapcore.AddSync(os.Stdout)
-	fileWriter := zapcore.AddSync(lumberJackLogger)
-
-	core := zapcore.NewTee(
-		zapcore.NewCore(zapcore.NewJSONEncoder(encoderConfig), fileWriter, logLevel),
-		zapcore.NewCore(zapcore.NewConsoleEncoder(encoderConfig), consoleWriter, logLevel),
-	)
+	var core zapcore.Core
+	if fileEnabled && strings.TrimSpace(filePath) != "" {
+		lumberJackLogger := &lumberjack.Logger{
+			Filename:   filePath,
+			MaxSize:    maxSize,
+			MaxBackups: maxBackups,
+			MaxAge:     maxAge,
+			Compress:   true,
+		}
+		fileWriter := zapcore.AddSync(lumberJackLogger)
+		core = zapcore.NewTee(
+			zapcore.NewCore(zapcore.NewJSONEncoder(encoderConfig), fileWriter, logLevel),
+			zapcore.NewCore(zapcore.NewConsoleEncoder(encoderConfig), consoleWriter, logLevel),
+		)
+	} else {
+		// In containerized runs Docker json-file already rotates stdout; avoid
+		// synchronous lumberjack file mutex double-writes on every request.
+		core = zapcore.NewCore(zapcore.NewJSONEncoder(encoderConfig), consoleWriter, logLevel)
+	}
 
 	Logger = zap.New(core, zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
+	noCallerLogger = zap.New(core)
+}
+
+// Sync flushes buffered log entries while ignoring benign EINVAL/ENOTTY errors
+// returned by fsync on /dev/stdout or /dev/stderr in containerized Linux runtimes.
+func Sync() error {
+	if Logger == nil {
+		return nil
+	}
+	err := Logger.Sync()
+	if err == nil || errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTTY) || errors.Is(err, os.ErrInvalid) {
+		return nil
+	}
+	return err
+}
+
+// InfoNoCaller writes an info log without runtime.Callers stack walking (for high-QPS HTTP access logs).
+func InfoNoCaller(msg string, fields ...zap.Field) {
+	if noCallerLogger != nil {
+		noCallerLogger.Info(msg, fields...)
+		return
+	}
+	if Logger != nil {
+		Logger.Info(msg, fields...)
+	}
 }
 
 // Debug writes a debug log.
 func Debug(msg string, fields ...zap.Field) {
-	Logger.Debug(msg, fields...)
+	if Logger != nil {
+		Logger.Debug(msg, fields...)
+	}
 }
 
 // Info writes an info log.
 func Info(msg string, fields ...zap.Field) {
-	Logger.Info(msg, fields...)
+	if Logger != nil {
+		Logger.Info(msg, fields...)
+	}
 }
 
 // Warn writes a warning log.
 func Warn(msg string, fields ...zap.Field) {
-	Logger.Warn(msg, fields...)
+	if Logger != nil {
+		Logger.Warn(msg, fields...)
+	}
 }
 
 // Error writes an error log.
 func Error(msg string, fields ...zap.Field) {
-	Logger.Error(msg, fields...)
+	if Logger != nil {
+		Logger.Error(msg, fields...)
+	}
 }
 
 // Fatal writes a fatal log and exits.

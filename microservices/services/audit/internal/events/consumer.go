@@ -23,47 +23,67 @@ import (
 func StartConsumer(ctx context.Context, natsURL string, db *gorm.DB) (func(), error) {
 	dao := system.NewAuditLogDAO(db)
 	opDAO := system.NewOperationLogDAO(db)
+	parseAudit := func(data []byte, meta *natsx.MsgMeta) (*localmodel.AuditLog, bool) {
+		var ev auditevents.AuditEvent
+		if err := json.Unmarshal(data, &ev); err != nil {
+			logger.Warn("audit consumer: unmarshal failed",
+				zap.String("subject", meta.Subject),
+				zap.Int("delivered", meta.Delivered),
+				logger.Err(err),
+			)
+			return nil, false
+		}
+		rec := &localmodel.AuditLog{
+			TenantID:   uint(ev.TenantID),
+			ActorType:  ev.ActorType,
+			ActorID:    ev.ActorID,
+			Action:     ev.Action,
+			TargetType: ev.TargetType,
+			TargetID:   ev.TargetID,
+			BeforeJSON: ev.Before,
+			AfterJSON:  ev.After,
+			Summary:    ev.Summary,
+			CreatedAt:  ev.CreatedAt,
+		}
+		if rec.CreatedAt.IsZero() {
+			rec.CreatedAt = time.Now()
+		}
+		return rec, true
+	}
 	cleanup, err := natsx.StartConsumer(ctx, natsURL, natsx.ConsumerConfig{
 		StreamName:   "audit_events",
 		Subject:      "audit.log.>",
 		ConsumerName: "audit-service",
 		MaxDeliver:   5,
 		AckWait:      30 * time.Second,
+		BatchSize:    100,
 		DLQ:          true,
 		DLQSubject:   "dlq.audit.log",
 		ProcessFunc: func(cctx context.Context, data []byte, meta *natsx.MsgMeta) error {
-			var ev auditevents.AuditEvent
-			if err := json.Unmarshal(data, &ev); err != nil {
-				logger.Warn("audit consumer: unmarshal failed",
-					zap.String("subject", meta.Subject),
-					zap.Int("delivered", meta.Delivered),
-					logger.Err(err),
-				)
+			rec, ok := parseAudit(data, meta)
+			if !ok {
 				return nil
-			}
-			rec := &localmodel.AuditLog{
-				TenantID:   uint(ev.TenantID),
-				ActorType:  ev.ActorType,
-				ActorID:    ev.ActorID,
-				Action:     ev.Action,
-				TargetType: ev.TargetType,
-				TargetID:   ev.TargetID,
-				BeforeJSON: ev.Before,
-				AfterJSON:  ev.After,
-				Summary:    ev.Summary,
-				CreatedAt:  ev.CreatedAt,
-			}
-			if rec.CreatedAt.IsZero() {
-				rec.CreatedAt = time.Now()
 			}
 			if err := dao.CreateLogContext(cctx, rec); err != nil {
 				logger.Warn("audit consumer: write failed, will retry",
-					zap.String("action", ev.Action),
+					zap.String("action", rec.Action),
 					logger.Err(err),
 				)
 				return err
 			}
 			return nil
+		},
+		BatchProcessFunc: func(cctx context.Context, items []natsx.BatchMsg) error {
+			recs := make([]*localmodel.AuditLog, 0, len(items))
+			for _, item := range items {
+				if rec, ok := parseAudit(item.Data, item.Meta); ok {
+					recs = append(recs, rec)
+				}
+			}
+			if len(recs) == 0 {
+				return nil
+			}
+			return db.WithContext(cctx).CreateInBatches(recs, 100).Error
 		},
 	})
 	if err != nil {
@@ -75,6 +95,7 @@ func StartConsumer(ctx context.Context, natsURL string, db *gorm.DB) (func(), er
 		ConsumerName: "audit-service-ops",
 		MaxDeliver:   5,
 		AckWait:      30 * time.Second,
+		BatchSize:    100,
 		DLQ:          true,
 		DLQSubject:   "dlq.operation.log",
 		ProcessFunc: func(cctx context.Context, data []byte, meta *natsx.MsgMeta) error {
@@ -90,6 +111,24 @@ func StartConsumer(ctx context.Context, natsURL string, db *gorm.DB) (func(), er
 				return err
 			}
 			return nil
+		},
+		BatchProcessFunc: func(cctx context.Context, items []natsx.BatchMsg) error {
+			recs := make([]*localmodel.OperationLog, 0, len(items))
+			for _, item := range items {
+				var logRec localmodel.OperationLog
+				if err := json.Unmarshal(item.Data, &logRec); err != nil {
+					logger.Warn("audit consumer: unmarshal op failed",
+						zap.String("subject", item.Meta.Subject),
+						logger.Err(err),
+					)
+					continue
+				}
+				recs = append(recs, &logRec)
+			}
+			if len(recs) == 0 {
+				return nil
+			}
+			return opDAO.CreateLogsContext(cctx, recs)
 		},
 	})
 	if err != nil {

@@ -358,13 +358,13 @@ export default function ImSensitivePage() {
           </Form.Item>
         </Form>
         {testResult && (
-          <Space direction="vertical" style={{ width: '100%' }}>
+          <Space orientation="vertical" style={{ width: '100%' }}>
             {testResult.blocked ? (
-              <Alert type="error" showIcon message={t('该文本将被拦截（命中拦截词）')} />
+              <Alert type="error" showIcon title={t('该文本将被拦截（命中拦截词）')} />
             ) : testResult.hits.length ? (
-              <Alert type="warning" showIcon message={t('命中打码词，发送时将替换为 *')} />
+              <Alert type="warning" showIcon title={t('命中打码词，发送时将替换为 *')} />
             ) : (
-              <Alert type="success" showIcon message={t('未命中任何敏感词')} />
+              <Alert type="success" showIcon title={t('未命中任何敏感词')} />
             )}
             {testResult.hits.length > 0 && (
               <div>

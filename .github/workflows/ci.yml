@@ -297,10 +297,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
-
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/shared
+          args: --config ../../../.golangci.yml ./...
   migrator:
     needs: go-mod-cache
     name: Migrator
@@ -314,9 +316,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/migrator
+          args: --config ../../../.golangci.yml ./...
 
   monitor-service:
     needs: go-mod-cache
@@ -333,7 +338,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
 
-      - run: go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...
+      - run: go test -race -vet=off -count=1 -coverprofile=coverage.out -covermode=atomic ./...
       - name: Summarize Go coverage
         run: |
           go tool cover -func=coverage.out | tee coverage.txt
@@ -343,8 +348,11 @@ jobs:
             cat coverage.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/monitor
+          args: --config ../../../.golangci.yml ./...
 
   auth-service:
     needs: go-mod-cache
@@ -359,9 +367,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/auth
+          args: --config ../../../.golangci.yml ./...
       - name: Require registration and login API acceptance
         working-directory: .
         env:
@@ -388,9 +399,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/identity
+          args: --config ../../../.golangci.yml ./...
 
   system-service:
     needs: go-mod-cache
@@ -410,9 +424,12 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: microservices/web/package-lock.json
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/system
+          args: --config ../../../.golangci.yml ./...
       - run: npm ci
         working-directory: microservices/web
       - run: npm run test:codegen:contract
@@ -431,9 +448,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/audit
+          args: --config ../../../.golangci.yml ./...
 
   file-service:
     needs: go-mod-cache
@@ -448,9 +468,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/file
+          args: --config ../../../.golangci.yml ./...
 
   ai-service:
     needs: go-mod-cache
@@ -465,9 +488,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/ai
+          args: --config ../../../.golangci.yml ./...
 
   im-service:
     needs: go-mod-cache
@@ -482,9 +508,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/im
+          args: --config ../../../.golangci.yml ./...
 
   cc-service:
     needs: go-mod-cache
@@ -499,9 +528,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/cc
+          args: --config ../../../.golangci.yml ./...
 
   crm-service:
     needs: go-mod-cache
@@ -516,9 +548,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/crm
+          args: --config ../../../.golangci.yml ./...
 
   visibility-service:
     needs: go-mod-cache
@@ -533,9 +568,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/visibility
+          args: --config ../../../.golangci.yml ./...
 
   mp-service:
     needs: go-mod-cache
@@ -550,9 +588,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/mp
+          args: --config ../../../.golangci.yml ./...
 
   bpm-service:
     needs: go-mod-cache
@@ -567,9 +608,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/bpm
+          args: --config ../../../.golangci.yml ./...
 
   notify-service:
     needs: go-mod-cache
@@ -584,9 +628,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/notify
+          args: --config ../../../.golangci.yml ./...
 
   pay-service:
     needs: go-mod-cache
@@ -601,9 +648,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/pay
+          args: --config ../../../.golangci.yml ./...
 
   ticket-service:
     needs: go-mod-cache
@@ -618,9 +668,12 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/services/go.sum
-      - run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --config ../../../.golangci.yml ./...
+      - run: go test -race -vet=off -count=1 ./...
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.14.0
+          working-directory: microservices/services/ticket
+          args: --config ../../../.golangci.yml ./...
 
   agent-components:
     name: Agent Browser Components
@@ -641,6 +694,10 @@ jobs:
           cache: npm
           cache-dependency-path: microservices/web/package-lock.json
       - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('microservices/web/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - run: npm run test:agent-components
       - name: Preserve component results and failure traces
@@ -719,7 +776,7 @@ jobs:
         with:
           buildkitd-config-inline: |
             [worker.oci]
-              max-parallelism = 2
+              max-parallelism = 6
       - name: Build all 16 backend images and frontend
         timeout-minutes: 35
         uses: docker/bake-action@v7
@@ -804,7 +861,7 @@ jobs:
         with:
           buildkitd-config-inline: |
             [worker.oci]
-              max-parallelism = 2
+              max-parallelism = 6
       - name: Build all 16 backend images and frontend
         timeout-minutes: 35
         uses: docker/bake-action@v7
@@ -822,6 +879,10 @@ jobs:
         timeout-minutes: 10
         run: node microservices/scripts/ci-swarm.mjs up --state "$RUNNER_TEMP/ci-swarm" --confirm-isolated --confirm-daemon "$CI_SWARM_DAEMON"
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('microservices/web/package-lock.json') }}
       - name: Install Playwright
         working-directory: microservices/web
         run: |

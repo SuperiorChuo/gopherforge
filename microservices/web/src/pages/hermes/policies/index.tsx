@@ -2,7 +2,7 @@
 // 由原 /ai/hermes 单页的「策略」Tab 拆出；制品下拉需要制品列表，故一并拉取。
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Tooltip , Grid } from 'antd'
+import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tooltip , Grid } from 'antd'
 import { PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -24,6 +24,7 @@ import StatusPill from '@/components/common/StatusPill'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
+import { FluidToggle } from '@/components/dinggao'
 import { usePermission } from '@/hooks/usePermission'
 import { usePagination } from '@/hooks/usePagination'
 import { useTableQuery } from '@/hooks/useTableQuery'
@@ -315,7 +316,7 @@ export default function HermesPoliciesPage() {
             valuePropName="checked"
             extra={t('开启后 Hermes 模型代理在转发前检索企业知识库，把相关块注入回答上下文。服务端开关，不发往员工设备。')}
           >
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('企业知识库 RAG')} />
           </Form.Item>
           <Form.Item
             name="toolsets"

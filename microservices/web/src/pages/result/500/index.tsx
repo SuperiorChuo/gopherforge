@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import { Button } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import SpaceResult from '@/components/common/SpaceResult'
+import { GlassButton } from '@/components/liquid-glass'
 
 export default function Page500() {
   const { t } = useTranslation()
@@ -13,8 +13,17 @@ export default function Page500() {
       description={t('服务器开小差了，请稍后重试。如果问题持续出现，请联系管理员。')}
       actions={
         <>
-          <Button onClick={() => window.location.reload()}>{t('刷新重试')}</Button>
-          <Button type="primary" onClick={() => navigate('/dashboard')}>{t('回到首页')}</Button>
+          <GlassButton size="md" material="clear" onClick={() => window.location.reload()}>
+            {t('刷新重试')}
+          </GlassButton>
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="bg-blue-600 text-white dark:bg-indigo-600"
+            onClick={() => navigate('/dashboard')}
+          >
+            {t('回到首页')}
+          </GlassButton>
         </>
       }
     />

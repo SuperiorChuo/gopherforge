@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	runtimemetrics "runtime/metrics"
 	"sort"
 	"strings"
 	"sync"
@@ -98,7 +99,8 @@ func Metrics() gin.HandlerFunc {
 		status := c.Writer.Status()
 		path := c.FullPath()
 		if path == "" {
-			path = c.Request.URL.Path
+			// Collapse unmatched paths (404 scans) to prevent unbounded sync.Map cardinality OOM.
+			path = "unmatched"
 		}
 		metric := routeMetric{Method: c.Request.Method, Path: path}
 		statusMetric := routeStatusMetric{Method: c.Request.Method, Path: path, Status: status}
@@ -450,17 +452,35 @@ func atomicLatencyBucketsSnapshot(counts []atomic.Uint64) []uint64 {
 }
 
 func runtimeSnapshot() gin.H {
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
+	samples := []runtimemetrics.Sample{
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/memory/classes/heap/unused:bytes"},
+		{Name: "/gc/heap/objects:objects"},
+		{Name: "/gc/cycles/total:gc-cycles"},
+	}
+	runtimemetrics.Read(samples)
+	var allocBytes, unusedBytes, heapObjects, gcCount uint64
+	if samples[0].Value.Kind() == runtimemetrics.KindUint64 {
+		allocBytes = samples[0].Value.Uint64()
+	}
+	if samples[1].Value.Kind() == runtimemetrics.KindUint64 {
+		unusedBytes = samples[1].Value.Uint64()
+	}
+	if samples[2].Value.Kind() == runtimemetrics.KindUint64 {
+		heapObjects = samples[2].Value.Uint64()
+	}
+	if samples[3].Value.Kind() == runtimemetrics.KindUint64 {
+		gcCount = samples[3].Value.Uint64()
+	}
 	return gin.H{
 		"goroutines":       runtime.NumGoroutine(),
 		"num_cpu":          runtime.NumCPU(),
 		"gomaxprocs":       runtime.GOMAXPROCS(0),
-		"alloc_bytes":      mem.Alloc,
-		"heap_alloc_bytes": mem.HeapAlloc,
-		"heap_inuse_bytes": mem.HeapInuse,
-		"heap_objects":     mem.HeapObjects,
-		"gc_count":         mem.NumGC,
+		"alloc_bytes":      allocBytes,
+		"heap_alloc_bytes": allocBytes,
+		"heap_inuse_bytes": allocBytes + unusedBytes,
+		"heap_objects":     heapObjects,
+		"gc_count":         gcCount,
 	}
 }
 

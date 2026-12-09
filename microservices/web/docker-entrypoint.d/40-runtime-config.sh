@@ -2,10 +2,30 @@
 set -eu
 
 output=${GAK_RUNTIME_CONFIG_PATH:-/usr/share/nginx/html/runtime-config.js}
+index_html=${GAK_INDEX_HTML_PATH:-$(dirname "$output")/index.html}
 url=${CC_SIP_WSS_URL:-}
 
+inline_into_index() {
+  snippet="$1"
+  [ -f "$index_html" ] || return 0
+  # 仅在 index.html 存在占位符且目录可写时原地内联，消灭阻塞式 /runtime-config.js no-store RTT。
+  if grep -q '<!--GAK_RUNTIME_CONFIG-->' "$index_html" && [ -w "$index_html" ]; then
+    tmp="${index_html}.tmp.$$"
+    awk -v s="<script>${snippet}</script>" '{
+      idx = index($0, "<!--GAK_RUNTIME_CONFIG-->")
+      if (idx > 0) {
+        print substr($0, 1, idx - 1) s
+      } else {
+        print $0
+      }
+    }' "$index_html" > "$tmp" && mv "$tmp" "$index_html"
+  fi
+}
+
 if [ -z "$url" ]; then
-  printf '%s\n' 'window.__GAK_RUNTIME_CONFIG__ = Object.freeze({});' > "$output"
+  payload='window.__GAK_RUNTIME_CONFIG__ = Object.freeze({});'
+  printf '%s\n' "$payload" > "$output"
+  inline_into_index "$payload"
   exit 0
 fi
 
@@ -24,4 +44,6 @@ if ! printf '%s\n' "$url" | grep -Eq '^wss://[A-Za-z0-9._~:/?&=@%+-]+$'; then
   exit 1
 fi
 
-printf 'window.__GAK_RUNTIME_CONFIG__ = Object.freeze({"ccSipWsUrl":"%s"});\n' "$url" > "$output"
+payload="window.__GAK_RUNTIME_CONFIG__ = Object.freeze({\"ccSipWsUrl\":\"${url}\"});"
+printf '%s\n' "$payload" > "$output"
+inline_into_index "$payload"

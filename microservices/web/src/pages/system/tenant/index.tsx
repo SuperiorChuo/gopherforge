@@ -273,7 +273,7 @@ export default function TenantPage() {
               <Alert
           type="info"
           showIcon
-          message={t('平台运营账号（platform_admin）')}
+          title={t('平台运营账号（platform_admin）')}
           description={
             actTenant
               ? t('当前以租户 {{name}} 操作数据。用户/角色/部门等列表将只显示该租户。', { name: activeTenantLabel })
@@ -388,13 +388,13 @@ export default function TenantPage() {
           open
           onCancel={() => setCreatedAdmin(null)}
           footer={<Button type="primary" onClick={() => setCreatedAdmin(null)}>{t('我已保存，关闭')}</Button>}
-          maskClosable={false}
+          mask={{ closable: false }}
         >
           <Alert
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message={t('此凭据只显示这一次，请立即转交租户管理员并提醒首次登录后修改密码。')}
+            title={t('此凭据只显示这一次，请立即转交租户管理员并提醒首次登录后修改密码。')}
           />
           <Card size="small">
             <div className="cell-mono" style={{ fontSize: 14, marginBottom: 8 }}>

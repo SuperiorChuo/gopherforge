@@ -97,7 +97,7 @@ export default function ExcelImportModal({
         </Button>,
       ]}
     >
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
         <Button
           icon={<DownloadOutlined />}
           onClick={() => void downloadTemplate().catch(() => {})}
@@ -128,7 +128,7 @@ export default function ExcelImportModal({
             <Alert
               type={result.failed === 0 ? 'success' : 'warning'}
               showIcon
-              message={t('共 {{n}} 条：成功 {{m}}，失败 {{k}}', { n: result.total, m: result.success, k: result.failed })}
+              title={t('共 {{n}} 条：成功 {{m}}，失败 {{k}}', { n: result.total, m: result.success, k: result.failed })}
             />
             {(result.errors?.length ?? 0) > 0 && (
               <Table

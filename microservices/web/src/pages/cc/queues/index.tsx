@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
   Table, Button, Space, Tag, Input, InputNumber, Form, Badge,
-  Popconfirm, Modal, Select, Switch, Dropdown, Collapse, Grid } from 'antd'
+  Popconfirm, Modal, Select, Dropdown, Collapse, Grid } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined, TeamOutlined,
@@ -20,6 +20,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 // 播报音下拉选项：提示音库 + 排队音乐合并（都可作 announce-sound）
@@ -356,7 +357,7 @@ export default function CcQueuesPage() {
           title="呼叫队列（ACD）"
           total={list.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建队列')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
             </Space>
@@ -373,12 +374,13 @@ export default function CcQueuesPage() {
           scroll={{ x: 1700 }}
           expandable={{
             expandedRowRender: (q) => (
-              <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+              <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
                 <div>
                   <div className="cell-dim" style={{ fontSize: 13, marginBottom: 8 }}>{t('坐席')}</div>
                   <Table
                     rowKey="ext"
                     size="small"
+                    scroll={{ x: 'max-content' }}
                     columns={agentColumns(q.name)}
                     dataSource={q.agents}
                     pagination={false}
@@ -392,6 +394,7 @@ export default function CcQueuesPage() {
                   <Table
                     rowKey={(m) => `${m.position}-${m.cid_number}`}
                     size="small"
+                    scroll={{ x: 'max-content' }}
                     columns={memberColumns}
                     dataSource={q.members_detail ?? []}
                     pagination={false}
@@ -467,7 +470,7 @@ export default function CcQueuesPage() {
               valuePropName="checked"
               tooltip={t('开启后先派 1 级坐席，等待若干秒才放开下一层级（VIP 组优先）')}
             >
-              <Switch />
+              <FluidToggle size="md" ariaLabel={t('启用层级派单')} />
             </Form.Item>
             <Form.Item name="tier_rule_wait_sec" label={t('层级放开等待(秒)')} style={{ width: 160 }}>
               <InputNumber min={0} max={600} style={{ width: '100%' }} />
@@ -512,7 +515,7 @@ export default function CcQueuesPage() {
                       valuePropName="checked"
                       tooltip={t('进队即录到 recordings 卷（队列级，独立于分机侧录音）')}
                     >
-                      <Switch />
+                      <FluidToggle size="md" ariaLabel={t('队列自动录音')} />
                     </Form.Item>
                     <Form.Item
                       name="abandoned_resume_allowed"
@@ -520,7 +523,7 @@ export default function CcQueuesPage() {
                       valuePropName="checked"
                       tooltip={t('客户掉线后短时内重连，恢复原排队位置')}
                     >
-                      <Switch />
+                      <FluidToggle size="md" ariaLabel={t('掉线回队保位')} />
                     </Form.Item>
                     <Form.Item
                       name="skip_agents_with_external_calls"
@@ -528,7 +531,7 @@ export default function CcQueuesPage() {
                       valuePropName="checked"
                       tooltip={t('正在外呼的坐席不参与本队列派单')}
                     >
-                      <Switch />
+                      <FluidToggle size="md" ariaLabel={t('跳过外呼中坐席')} />
                     </Form.Item>
                   </Space>
                   <Space size={16} style={{ display: 'flex' }} align="start">

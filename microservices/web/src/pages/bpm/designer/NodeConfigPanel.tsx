@@ -5,13 +5,14 @@ import {
   Input,
   InputNumber,
   Radio,
-  Segmented,
   Select,
   Space,
   Switch,
   Tag,
   Typography,
 } from 'antd'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { FluidToggle } from '@/components/dinggao'
 import type { SystemRole, SystemUser } from '@/types'
 import {
   BPM_ASSIGNEE_TYPE_META,
@@ -56,11 +57,11 @@ export default function NodeConfigPanel({
   if (node.type === 'start') {
     const fields = (node as StartNode).formFields ?? []
     return (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Alert
           type="info"
           showIcon
-          message={t('发起节点')}
+          title={t('发起节点')}
           description={t('表单由业务方自持，表单字段按业务类型预置，作展示与条件求值声明。')}
         />
         <div>
@@ -93,11 +94,11 @@ export default function NodeConfigPanel({
 
   if (node.type === 'condition') {
     return (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Alert
           type="info"
           showIcon
-          message={t('条件分支节点（排他）')}
+          title={t('条件分支节点（排他）')}
           description={t('按发起表单快照从上到下求值各分支条件，进入第一个命中的分支；全不命中走默认分支。点击下方分支卡片配置各分支的条件。')}
         />
         <div>
@@ -146,11 +147,11 @@ export default function NodeConfigPanel({
       )
     }
     return (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <Alert
           type="info"
           showIcon
-          message={t('抄送节点')}
+          title={t('抄送节点')}
           description={t('流程流转到此处时给抄送对象落抄送记录并发站内信，不阻塞流程推进。')}
         />
         <div>
@@ -166,14 +167,17 @@ export default function NodeConfigPanel({
         <div>
           <Text type="secondary">{t('抄送对象规则（仅支持用户 / 角色）')}</Text>
           <div style={{ marginTop: 6 }}>
-            <Segmented
+            <GlassSegmented<'users' | 'roles'>
+              size="sm"
               block
+              disabled={readOnly}
+              aria-label={t('抄送对象规则（仅支持用户 / 角色）')}
               value={rule.type === 'roles' ? 'roles' : 'users'}
               options={[
                 { label: t('指定用户'), value: 'users' },
                 { label: t('指定角色'), value: 'roles' },
               ]}
-              onChange={(v) => onChange({ targets: { ...rule, type: v as 'users' | 'roles' } })}
+              onChange={(v) => onChange({ targets: { ...rule, type: v } })}
             />
           </div>
         </div>
@@ -216,7 +220,7 @@ export default function NodeConfigPanel({
       <Alert
         type="warning"
         showIcon
-        message={t('暂不支持编辑')}
+        title={t('暂不支持编辑')}
         description={t('简版设计器暂不支持编辑此类型节点；该节点将在保存时原样保留。')}
       />
     )
@@ -291,7 +295,7 @@ export default function NodeConfigPanel({
   }
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <div>
         <Text type="secondary">{t('节点名称')}</Text>
         <Input
@@ -306,8 +310,11 @@ export default function NodeConfigPanel({
       <div>
         <Text type="secondary">{t('审批人规则')}</Text>
         <div style={{ marginTop: 6 }}>
-          <Segmented
+          <GlassSegmented<AssigneeRule['type']>
+            size="sm"
             block
+            disabled={readOnly}
+            aria-label={t('审批人规则')}
             value={rule.type}
             options={[
               { label: t('指定用户'), value: 'users' },
@@ -315,8 +322,7 @@ export default function NodeConfigPanel({
               { label: t('部门主管'), value: 'dept_leader' },
               { label: t('发起人自选'), value: 'self_select' },
             ]}
-            onChange={(v) => {
-              const type = v as AssigneeRule['type']
+            onChange={(type) => {
               // 切到部门主管时补默认：基准=发起人部门，空结果兜底=挂起（R4 默认从严）
               onChange({
                 assignee:
@@ -371,8 +377,11 @@ export default function NodeConfigPanel({
           <div>
             <Text type="secondary">{t('主管取自谁的部门（基准）')}</Text>
             <div style={{ marginTop: 6 }}>
-              <Segmented
+              <GlassSegmented<'initiator' | 'form_field'>
+                size="sm"
                 block
+                disabled={readOnly}
+                aria-label={t('主管取自谁的部门（基准）')}
                 value={rule.deptLeaderBase ?? 'initiator'}
                 options={[
                   { label: t(BPM_DEPT_LEADER_BASE_META.initiator), value: 'initiator' },
@@ -380,7 +389,7 @@ export default function NodeConfigPanel({
                 ]}
                 onChange={(v) =>
                   onChange({
-                    assignee: { ...rule, deptLeaderBase: v as 'initiator' | 'form_field' },
+                    assignee: { ...rule, deptLeaderBase: v },
                   })
                 }
               />
@@ -451,7 +460,7 @@ export default function NodeConfigPanel({
         <Alert
           type="info"
           showIcon
-          message={t('发起时由发起人指定审批人；仅允许配置在紧邻发起节点的第一个审批节点上。')}
+          title={t('发起时由发起人指定审批人；仅允许配置在紧邻发起节点的第一个审批节点上。')}
         />
       )}
 
@@ -478,14 +487,17 @@ export default function NodeConfigPanel({
       <div>
         <Text type="secondary">{t('拒绝后走向')}</Text>
         <div style={{ marginTop: 6 }}>
-          <Segmented
+          <GlassSegmented<'reject' | 'back_to_start'>
+            size="sm"
             block
+            disabled={readOnly}
+            aria-label={t('拒绝后走向')}
             value={approval.onReject ?? 'reject'}
             options={[
               { label: t('结束流程'), value: 'reject' },
               { label: t('退回发起人'), value: 'back_to_start' },
             ]}
-            onChange={(v) => onChange({ onReject: v as 'reject' | 'back_to_start' })}
+            onChange={(v) => onChange({ onReject: v })}
           />
         </div>
         {approval.onReject === 'back_to_start' && (
@@ -502,7 +514,10 @@ export default function NodeConfigPanel({
             {t('开启后审批人可将任务退回上一审批节点重审（按实际流转路径回溯）')}
           </Text>
         </div>
-        <Switch
+        <FluidToggle
+          size="md"
+          disabled={readOnly}
+          ariaLabel={t('允许退回上一节点')}
           checked={!!approval.allowBackPrev}
           onChange={(checked) => onChange({ allowBackPrev: checked || undefined })}
         />
@@ -528,8 +543,11 @@ export default function NodeConfigPanel({
           <div style={{ marginTop: 8 }}>
             <Text type="secondary">{t('到期动作')}</Text>
             <div style={{ marginTop: 4 }}>
-              <Segmented
+              <GlassSegmented<'remind' | 'auto_pass' | 'auto_reject'>
+                size="sm"
                 block
+                disabled={readOnly}
+                aria-label={t('到期动作')}
                 value={approval.timeoutAction ?? 'remind'}
                 options={[
                   { label: t('仅提醒'), value: 'remind' },
@@ -538,7 +556,7 @@ export default function NodeConfigPanel({
                 ]}
                 onChange={(v) =>
                   onChange({
-                    timeoutAction: v === 'remind' ? undefined : (v as 'auto_pass' | 'auto_reject'),
+                    timeoutAction: v === 'remind' ? undefined : v,
                   })
                 }
               />
@@ -557,7 +575,7 @@ export default function NodeConfigPanel({
       {(schemaFields?.length ?? 0) > 0 && (
         <div>
           <Text type="secondary">{t('表单字段可见性（对此节点隐藏的字段不出现在其任务详情）')}</Text>
-          <Space direction="vertical" size={6} style={{ width: '100%', marginTop: 6 }}>
+          <Space orientation="vertical" size={6} style={{ width: '100%', marginTop: 6 }}>
             {schemaFields!.map((f) => {
               const hidden = approval.fieldPerms?.[f.key] === 'hidden'
               return (

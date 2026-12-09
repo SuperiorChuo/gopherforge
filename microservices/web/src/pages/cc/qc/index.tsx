@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Card, Input, Form, Modal, Tabs, Tag, Radio,
+  Table, Button, Space, Card, Input, Form, Modal, Tag, Radio,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -14,6 +14,7 @@ import {
   type QcResult, type QcKeyword, type QcHit,
 } from '@/api/cc'
 import TableToolbar from '@/components/common/TableToolbar'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { formatDateTime } from '@/utils/format'
@@ -143,7 +144,7 @@ function QcResultsTab() {
   ]
 
   return (
-    <Card className="list-main-card" bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="质检结果"
         total={total}
@@ -302,7 +303,7 @@ function QcKeywordsTab() {
   ]
 
   return (
-    <Card className="list-main-card" bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="关键词库"
         total={list.length}
@@ -361,22 +362,21 @@ function QcKeywordsTab() {
 export default function CcQcPage() {
   const { t } = useTranslation()
   return (
-    <div className="page-list cc-qc-page">
-      <Tabs
-        defaultActiveKey="results"
-        items={[
-          {
-            key: 'results',
-            label: <Space size={6}><SafetyCertificateOutlined />{t('质检结果')}</Space>,
-            children: <QcResultsTab />,
-          },
-          {
-            key: 'keywords',
-            label: <Space size={6}><ProfileOutlined />{t('关键词库')}</Space>,
-            children: <QcKeywordsTab />,
-          },
-        ]}
-      />
-    </div>
+    <TabbedPageShell
+      className="cc-qc-page"
+      defaultActiveKey="results"
+      items={[
+        {
+          key: 'results',
+          label: <Space size={6}><SafetyCertificateOutlined />{t('质检结果')}</Space>,
+          children: <QcResultsTab />,
+        },
+        {
+          key: 'keywords',
+          label: <Space size={6}><ProfileOutlined />{t('关键词库')}</Space>,
+          children: <QcKeywordsTab />,
+        },
+      ]}
+    />
   )
 }

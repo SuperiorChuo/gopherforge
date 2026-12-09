@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Space, Tag, Form, Grid, Input, Select,
-  Row, Col, Segmented, Tooltip,
+  Row, Col, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -20,6 +20,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { usePermission } from '@/hooks/usePermission'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
@@ -40,6 +41,7 @@ const methodColors: Record<string, string> = { GET: 'blue', POST: 'green', PUT: 
 interface PermRow {
   key: string
   id: number
+  parent_id?: number
   name: string
   code: string
   type: number
@@ -51,51 +53,155 @@ interface PermRow {
   children?: PermRow[]
 }
 
+const UNASSIGNED_MENU_KEY = 'menu-unassigned'
+
+function permPrefix(code: string): string | null {
+  const idx = code.lastIndexOf(':')
+  if (idx <= 0) return null
+  const suffix = code.slice(idx + 1)
+  if (!['list', 'read', 'view', 'access'].includes(suffix)) return null
+  return code.slice(0, idx)
+}
+
 function buildPermTree(menus: MenuItem[], allPerms: Permission[]): PermRow[] {
+  const allFlat: Permission[] = []
   const permByCode = new Map<string, Permission[]>()
-  // 递归展平：后端 /permissions/tree 返回带 children 的嵌套树，只遍历顶层会丢子权限
-  // （按钮/API 等叶子权限），导致菜单树下关联权限显示不全。
+  const permByPrefix = new Map<string, Permission[]>()
+
+  // 递归展平：后端 /permissions/tree 返回带 children 的嵌套树，展平建索引并保留 parent_id / children。
   const flatten = (list: Permission[]) => {
     for (const p of list) {
-      const arr = permByCode.get(p.code) || []
-      arr.push(p)
-      permByCode.set(p.code, arr)
+      allFlat.push(p)
+      if (p.code) {
+        const byCode = permByCode.get(p.code) ?? []
+        byCode.push(p)
+        permByCode.set(p.code, byCode)
+        const idx = p.code.lastIndexOf(':')
+        if (idx > 0) {
+          const prefix = p.code.slice(0, idx)
+          const byPrefix = permByPrefix.get(prefix) ?? []
+          byPrefix.push(p)
+          permByPrefix.set(prefix, byPrefix)
+        }
+      }
       if (p.children?.length) flatten(p.children)
     }
   }
   flatten(allPerms)
-  function walk(ms: MenuItem[]): PermRow[] {
-    return ms.map(m => {
-      const menuPermCode = m.permission || ''
-      const perms = permByCode.get(menuPermCode) || []
-      return {
+
+  const usedPermIds = new Set<number>()
+  const menuPermsMap = new Map<number, Permission[]>()
+
+  // Pass 1：先按菜单精确 permission 码认领，避免多个菜单共用或前缀抢占造成重复 key。
+  const claimExact = (ms: MenuItem[]) => {
+    for (const m of ms) {
+      const code = (m.permission || '').trim()
+      if (code) {
+        const matched = (permByCode.get(code) ?? []).filter((p) => !usedPermIds.has(p.id))
+        if (matched.length) {
+          for (const p of matched) usedPermIds.add(p.id)
+          menuPermsMap.set(m.id, matched)
+        }
+      }
+      if (m.children?.length) claimExact(m.children)
+    }
+  }
+  claimExact(menus)
+
+  // Pass 2：再按同资源前缀（如 system:user:list → system:user:*）认领同页按钮/API 权限。
+  const claimSiblings = (ms: MenuItem[]) => {
+    for (const m of ms) {
+      const code = (m.permission || '').trim()
+      const prefix = code ? permPrefix(code) : null
+      if (prefix) {
+        const siblings = (permByPrefix.get(prefix) ?? []).filter((p) => !usedPermIds.has(p.id))
+        if (siblings.length) {
+          const list = menuPermsMap.get(m.id) ?? []
+          for (const p of siblings) {
+            usedPermIds.add(p.id)
+            list.push(p)
+          }
+          menuPermsMap.set(m.id, list)
+        }
+      }
+      if (m.children?.length) claimSiblings(m.children)
+    }
+  }
+  claimSiblings(menus)
+
+  const toPermRow = (p: Permission, includeUnclaimedChildren: boolean): PermRow => {
+    const nested: PermRow[] = []
+    if (includeUnclaimedChildren && p.children?.length) {
+      for (const child of p.children) {
+        if (!usedPermIds.has(child.id)) {
+          usedPermIds.add(child.id)
+          nested.push(toPermRow(child, true))
+        }
+      }
+    }
+    const row: PermRow = {
+      key: `perm-${p.id}`,
+      id: p.id,
+      parent_id: p.parent_id,
+      name: p.name,
+      code: p.code,
+      type: p.type,
+      path: p.path,
+      method: p.method,
+      description: p.description,
+      created_at: p.created_at,
+      isMenu: false,
+    }
+    if (nested.length > 0) row.children = nested
+    return row
+  }
+
+  const walk = (ms: MenuItem[]): PermRow[] =>
+    ms.map((m) => {
+      const attached = (menuPermsMap.get(m.id) ?? []).map((p) => toPermRow(p, true))
+      const childMenus = m.children?.length ? walk(m.children) : []
+      const children = [...attached, ...childMenus]
+      const row: PermRow = {
         key: `menu-${m.id}`,
         id: m.id,
         name: m.title || m.name,
         code: m.path || '',
         type: 1,
         path: m.path,
-        description: menuPermCode,
+        description: m.permission || '',
         isMenu: true,
-        children: [
-          ...perms.map(p => ({
-            key: `perm-${p.id}`,
-            id: p.id,
-            name: p.name,
-            code: p.code,
-            type: p.type,
-            path: p.path,
-            method: p.method,
-            description: p.description,
-            created_at: p.created_at,
-            isMenu: false,
-          })),
-          ...(m.children?.length ? walk(m.children) : []),
-        ].flat(),
       }
+      if (children.length > 0) row.children = children
+      return row
+    })
+
+  const result = walk(menus)
+
+  // Pass 3：兜底挂载未绑定任何菜单的权限，确保 100% 权限在树形视图可见且 key 唯一。
+  const unassigned = allFlat
+    .filter((p) => !usedPermIds.has(p.id))
+    .map((p) => {
+      usedPermIds.add(p.id)
+      return toPermRow(p, false)
+    })
+
+  if (unassigned.length > 0) {
+    result.push({
+      key: UNASSIGNED_MENU_KEY,
+      id: 0,
+      name: '未绑定菜单的权限',
+      code: '',
+      type: 1,
+      isMenu: true,
+      children: unassigned,
     })
   }
-  return walk(menus)
+
+  return result
+}
+
+function countTree(nodes: PermRow[]): number {
+  return nodes.reduce((acc, n) => acc + 1 + (n.children ? countTree(n.children) : 0), 0)
 }
 
 function collectExpandableKeys(nodes: PermRow[]): string[] {
@@ -136,7 +242,8 @@ export default function PermissionPage() {
       PermAPI.getPermissionTree(),
     ])
     const combined = buildPermTree(menuTree ?? [], permTree ?? [])
-    setExpandedKeys(collectExpandableKeys(combined))
+    // 节点过多时默认仅展示顶层模块（避免一次展开数百行导致首屏过长与合成开销），可按需点「全部展开」
+    setExpandedKeys(countTree(combined) > 30 ? [] : collectExpandableKeys(combined))
     return combined
   }, [])
   const onTreeError = useCallback(() => message.error(t('获取权限树失败')), [t])
@@ -221,7 +328,9 @@ export default function PermissionPage() {
       render: (v: string, record: PermRow) => (
         <span className="menu-title-cell">
           {record.isMenu ? <MenuOutlined className="tree-title-icon" /> : <SafetyOutlined className="tree-title-icon" />}
-          <span className="menu-title-text" style={{ paddingLeft: record.isMenu ? 0 : 8 }}>{v}</span>
+          <span className="menu-title-text" style={{ paddingLeft: record.isMenu ? 0 : 8 }}>
+            {record.key === UNASSIGNED_MENU_KEY ? t('未绑定菜单的权限') : v}
+          </span>
         </span>
       ),
     },
@@ -252,7 +361,9 @@ export default function PermissionPage() {
       dataIndex: 'type',
       width: 70,
       render: (v: number, record: PermRow) =>
-        record.isMenu ? <Tag variant="filled" color="blue">菜单</Tag> : <Tag variant="filled" color={typeColors[v]}>{typeLabels[v] ?? v}</Tag>,
+        record.isMenu
+          ? <Tag variant="filled" color="blue">{t('菜单')}</Tag>
+          : <Tag variant="filled" color={typeColors[v]}>{typeLabels[v] ? (typeLabels[v] === 'API' ? 'API' : t(typeLabels[v])) : v}</Tag>,
     },
     {
       title: t('操作'),
@@ -289,6 +400,11 @@ export default function PermissionPage() {
   ]
 
   const isTree = view === 'tree'
+  const treeTotal = useMemo(() => countTree(tree), [tree])
+  const listRows = useMemo(
+    () => list.map((p) => ({ ...p, key: `perm-${p.id}`, isMenu: false } as PermRow)),
+    [list],
+  )
 
   return (
     <>
@@ -310,7 +426,9 @@ export default function PermissionPage() {
             </Space>
           </Form.Item>
           <Form.Item className="menu-view-switch">
-            <Segmented
+            <GlassSegmented
+              size="sm"
+              aria-label={t('权限结构')}
               value={view}
               onChange={(v) => setView(v as 'tree' | 'list')}
               options={[
@@ -324,7 +442,7 @@ export default function PermissionPage() {
         toolbar={(
           <TableToolbar
           title="权限结构"
-          total={isTree ? tree.reduce((acc, n) => acc + 1 + (n.children?.length ?? 0), 0) : total}
+          total={isTree ? treeTotal : total}
           extra={
             <Space wrap>
               {isTree && (
@@ -350,7 +468,7 @@ export default function PermissionPage() {
           rowKey="key"
           className="list-table"
           columns={columns}
-          dataSource={isTree ? tree : list.map(p => ({ ...p, key: `perm-${p.id}`, isMenu: false } as PermRow))}
+          dataSource={isTree ? tree : listRows}
           loading={view === 'tree' ? treeLoading : loading}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="暂无权限" compact /> }}

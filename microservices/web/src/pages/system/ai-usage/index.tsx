@@ -65,8 +65,11 @@ function TrendChart({ data }: { data: DailyStats[] }) {
   }
 
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <svg width={width} height={height} style={{ maxWidth: '100%' }}>
+    <div>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: '100%', height: 'auto', display: 'block', maxHeight: 360 }}
+      >
         {/* 横向网格线 */}
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const y = padY + innerH * t
@@ -171,7 +174,7 @@ export default function AIUsageReport() {
   ]
 
   const logsColumns: ColumnsType<AIUsageLog> = [
-    { title: t('时间'), dataIndex: 'created_at', width: 160, render: formatDateTime },
+    { title: t('时间'), dataIndex: 'created_at', width: 160, className: 'cell-time', render: formatDateTime },
     { title: t('模型'), dataIndex: 'model_name', width: 140 },
     { title: t('用户'), dataIndex: 'username', width: 90, responsive: ['md'], render: (v?: string) => v || '-' },
     { title: t('操作'), dataIndex: 'operation', width: 80, responsive: ['sm'], render: (v: string) => <Tag color="blue">{v}</Tag> },
@@ -213,23 +216,23 @@ export default function AIUsageReport() {
       <Spin spinning={loading}>
         <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
           <Col xs={12} md={6}>
-            <Card>
-              <Statistic title={t('总请求数')} value={summary.total_requests} prefix={<ThunderboltOutlined />} valueStyle={{ color: 'var(--c-success)' }} />
+            <Card variant="borderless">
+              <Statistic title={t('总请求数')} value={summary.total_requests} prefix={<ThunderboltOutlined />} styles={{ content: { color: 'var(--c-success)' } }} />
             </Card>
           </Col>
           <Col xs={12} md={6}>
-            <Card>
-              <Statistic title={t('成功率')} value={successRate} suffix="%" prefix={<CheckCircleOutlined />} valueStyle={{ color: 'var(--c-primary)' }} />
+            <Card variant="borderless">
+              <Statistic title={t('成功率')} value={successRate} suffix="%" prefix={<CheckCircleOutlined />} styles={{ content: { color: 'var(--c-primary)' } }} />
             </Card>
           </Col>
           <Col xs={12} md={6}>
-            <Card>
+            <Card variant="borderless">
               <Statistic title={t('Token 用量')} value={(summary.total_tokens / 1000).toFixed(1)} suffix="K" prefix={<LineChartOutlined />} />
             </Card>
           </Col>
           <Col xs={12} md={6}>
-            <Card>
-              <Statistic title={t('总费用')} value={summary.total_cost} precision={2} prefix={<DollarOutlined />} suffix={t('元')} valueStyle={{ color: 'var(--c-error-strong)' }} />
+            <Card variant="borderless">
+              <Statistic title={t('总费用')} value={summary.total_cost} precision={2} prefix={<DollarOutlined />} suffix={t('元')} styles={{ content: { color: 'var(--c-error-strong)' } }} />
             </Card>
           </Col>
         </Row>

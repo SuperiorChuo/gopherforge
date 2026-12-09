@@ -1,4 +1,5 @@
-import { DatePicker, Form, Input, InputNumber, Radio, Select, Switch } from 'antd'
+import { DatePicker, Form, Input, InputNumber, Radio, Select } from 'antd'
+import { FluidToggle } from '@/components/dinggao'
 import i18n from '@/i18n/init'
 import type { BpmFormField, BpmFormSchema } from '@/api/bpm'
 
@@ -37,7 +38,7 @@ function fieldControl(f: BpmFormField) {
     case 'date':
       return <DatePicker style={{ width: '100%' }} placeholder={f.placeholder} />
     case 'switch':
-      return <Switch />
+      return <FluidToggle size="md" ariaLabel={f.label} />
     default:
       return <Input placeholder={f.placeholder} maxLength={2000} />
   }

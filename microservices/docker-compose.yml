@@ -1218,6 +1218,8 @@ services:
       # 内网宽松为主（防滥用而非精确配额），真实域名/公网接入时应收紧。
       traefik.http.middlewares.gateway-ratelimit.ratelimit.average: "${GATEWAY_RATE_AVERAGE:-100}"
       traefik.http.middlewares.gateway-ratelimit.ratelimit.burst: "${GATEWAY_RATE_BURST:-200}"
+      # 排除受信任代理/隧道回环 IP，按 X-Forwarded-For 真实客户端 IP 独立计桶，避免公网全站共享单桶。
+      traefik.http.middlewares.gateway-ratelimit.ratelimit.sourcecriterion.ipstrategy.excludedips: "127.0.0.1/32,172.22.0.1/32,172.28.0.0/16"
       # 网关安全响应头（全局限流之后的第二层，覆盖全部路由）：
       # - CSP 用宽松档（保留 unsafe-inline 兼容前端内联主题脚本/runtime 配置；
       #   阻止外域脚本注入/iframe/object/表单外跳——对 XSS 注入面有部分缓解）。

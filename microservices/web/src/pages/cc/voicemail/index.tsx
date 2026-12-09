@@ -139,7 +139,7 @@ export default function CcVoicemailPage() {
         showIcon
         icon={<MailOutlined />}
         style={{ marginBottom: 16 }}
-        message={t('坐席拨 *98 也可在话机上听取留言（拨 *98 后按提示输分机号 + 信箱密码；直接拨 *98分机号 可直入指定信箱）')}
+        title={t('坐席拨 *98 也可在话机上听取留言（拨 *98 后按提示输分机号 + 信箱密码；直接拨 *98分机号 可直入指定信箱）')}
       />
         <Table
           rowKey={(r) => `${r.ext}/${r.file}`}

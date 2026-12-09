@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Table, Button, Space, Tag, Card, Input, Form, Badge, Tooltip, Switch,
-  Modal, Radio, Checkbox, Select,
+  Table, Button, Space, Tag, Card, Input, Form, Badge, Tooltip,
+  Modal, Checkbox, Select,
   Grid,
 } from 'antd'
 import { message } from '@/utils/feedback'
@@ -23,6 +23,8 @@ import ErrorBoundary from '@/components/common/ErrorBoundary'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { DynamicIslandPill, FluidToggle, type DynamicIslandTone } from '@/components/dinggao'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import { formatDateTime } from '@/utils/format'
 import { subscribeCcEvents } from '@/utils/ccSocket'
@@ -253,7 +255,7 @@ export default function CcConsolePage() {
     {
       title: t('通道'),
       dataIndex: 'uuid',
-      width: 120,
+      width: 110,
       render: (v: string) => (
         <Tooltip title={v}>
           <span className="cell-mono cell-dim" style={{ fontSize: 12 }}>{v.slice(0, 8)}…</span>
@@ -263,7 +265,7 @@ export default function CcConsolePage() {
     {
       title: t('方向'),
       dataIndex: 'direction',
-      width: 90,
+      width: 84,
       render: (v: string) =>
         v === 'outbound'
           ? <Tag color="cyan" variant="filled">{t('呼出')}</Tag>
@@ -272,27 +274,27 @@ export default function CcConsolePage() {
     {
       title: t('主叫'),
       dataIndex: 'cid_num',
-      width: 130,
+      width: 120,
       render: (v: string) => <span className="cell-mono">{v || '—'}</span>,
     },
     {
       title: t('被叫'),
       dataIndex: 'dest',
-      width: 130,
+      width: 120,
       render: (v: string) => <span className="cell-mono">{v || '—'}</span>,
     },
-    { title: t('状态'), dataIndex: 'callstate', width: 110, render: (v: string) => callstateTag(v, t) },
+    { title: t('状态'), dataIndex: 'callstate', width: 100, render: (v: string) => callstateTag(v, t) },
     {
       title: t('应用'),
       dataIndex: 'application',
-      width: 110,
+      width: 100,
       render: (v: string) => (v ? <Tag variant="filled">{v}</Tag> : <span className="cell-dim">—</span>),
     },
-    { title: t('建立时间'), dataIndex: 'created', width: 170, className: 'cell-time', render: formatDateTime },
+    { title: t('建立时间'), dataIndex: 'created', width: 165, className: 'cell-time', render: formatDateTime },
     {
       title: t('操作'),
       key: 'action',
-      width: compactActions ? 48 : 200,
+      width: compactActions ? 48 : 190,
       align: 'center' as const,
       fixed: 'right' as const,
       render: (_, row) => (
@@ -371,6 +373,14 @@ export default function CcConsolePage() {
     },
   ]
 
+  const fsIslandTone: DynamicIslandTone = !fs
+    ? 'loading'
+    : !fs.configured
+      ? 'warning'
+      : !fs.reachable
+        ? 'error'
+        : 'live'
+
   return (
     <div className="page-list cc-console-page">
       <ErrorBoundary
@@ -380,21 +390,30 @@ export default function CcConsolePage() {
       >
         <WebPhone />
       </ErrorBoundary>
-      <Card className="list-filter-card" bordered={false}>
-        <Space size={24} wrap>
-          <FsBadge fs={fs} />
-          <Form form={callForm} layout="inline" onFinish={handleOriginate}>
+      <Card className="list-filter-card" variant="borderless">
+        <Space size={[16, 12]} wrap align="center">
+          <Space size={10} align="center">
+            <DynamicIslandPill
+              tone={fsIslandTone}
+              active={channelsLoading || calling}
+              onClick={() => void fetchChannels()}
+              ariaLabel={t('刷新')}
+              title={t('刷新')}
+            />
+            <FsBadge fs={fs} />
+          </Space>
+          <Form className="list-filter-form" form={callForm} layout="inline" onFinish={handleOriginate}>
             <Form.Item
               name="from_ext"
               rules={[{ required: true, message: t('坐席分机') }, { pattern: /^[0-9*#+]{2,32}$/, message: t('格式不对') }]}
             >
-              <Input placeholder={t('坐席分机（如 1000）')} prefix={<UserOutlined />} style={{ width: 180 }} allowClear />
+              <Input placeholder={t('坐席分机（如 1000）')} prefix={<UserOutlined />} style={{ width: 210 }} allowClear />
             </Form.Item>
             <Form.Item
               name="to"
               rules={[{ required: true, message: t('被叫号码') }, { pattern: /^[0-9*#+]{2,32}$/, message: t('格式不对') }]}
             >
-              <Input placeholder={t('被叫（分机/5000 队列/9196 回声）')} prefix={<PhoneOutlined />} style={{ width: 220 }} allowClear />
+              <Input placeholder={t('被叫（分机/5000 队列/9196 回声）')} prefix={<PhoneOutlined />} style={{ width: 260 }} allowClear />
             </Form.Item>
             <Form.Item>
               <Button
@@ -411,15 +430,15 @@ export default function CcConsolePage() {
         </Space>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar
           title="活动通话"
           total={channels.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Space size={8}>
                 <span className="cell-dim" style={{ fontSize: 13 }}>{t('自动刷新')}</span>
-                <Switch size="small" checked={autoRefresh} onChange={setAutoRefresh} />
+                <FluidToggle size="sm" checked={autoRefresh} onChange={setAutoRefresh} ariaLabel={t('自动刷新')} />
               </Space>
               <Button icon={<ReloadOutlined />} onClick={() => fetchChannels()}>{t('刷新')}</Button>
             </Space>
@@ -432,12 +451,12 @@ export default function CcConsolePage() {
           dataSource={channels}
           loading={channelsLoading}
           pagination={false}
-          scroll={{ x: 2000 }}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="当前没有进行中的通话" compact /> }}
         />
       </Card>
 
-      <Card className="list-main-card" bordered={false} style={{ marginTop: 16 }}>
+      <Card className="list-main-card" variant="borderless" style={{ marginTop: 16 }}>
         <TableToolbar title="停泊车位" total={parked.length} />
         <Table
           rowKey="slot"
@@ -445,6 +464,7 @@ export default function CcConsolePage() {
           columns={parkedColumns}
           dataSource={parked}
           pagination={false}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="当前没有停泊的通话（停泊后任意分机拨车位号取回）" compact /> }}
         />
       </Card>
@@ -458,18 +478,25 @@ export default function CcConsolePage() {
         okText={t('发起监听')}
         destroyOnHidden
       >
-        <Space direction="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
+        <Space orientation="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
           <Input
             placeholder={t('班长分机号（先振铃它，可用网页坐席分机）')}
             prefix={<UserOutlined />}
             value={supExt}
             onChange={(e) => setSupExt(e.target.value)}
           />
-          <Radio.Group value={supMode} onChange={(e) => setSupMode(e.target.value)}>
-            <Radio.Button value="listen">{t('静默监听')}</Radio.Button>
-            <Radio.Button value="whisper">{t('耳语坐席')}</Radio.Button>
-            <Radio.Button value="barge">{t('三方强插')}</Radio.Button>
-          </Radio.Group>
+          <GlassSegmented<'listen' | 'whisper' | 'barge'>
+            size="sm"
+            block
+            aria-label={t('班长监听')}
+            value={supMode}
+            onChange={setSupMode}
+            options={[
+              { value: 'listen', label: t('静默监听') },
+              { value: 'whisper', label: t('耳语坐席') },
+              { value: 'barge', label: t('三方强插') },
+            ]}
+          />
           <span className="cell-dim" style={{ fontSize: 12 }}>
             {t('接起后话机按键切换：0 静默 / 1 只对坐席说 / 2 只对客户说 / 3 三方通话')}
           </span>
@@ -485,7 +512,7 @@ export default function CcConsolePage() {
         okText={t('转移')}
         destroyOnHidden
       >
-        <Space direction="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
+        <Space orientation="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
           <Input
             placeholder={t('目标号码（分机/5000 队列/9+外线）')}
             prefix={<PhoneOutlined />}
@@ -512,7 +539,7 @@ export default function CcConsolePage() {
         okText={t('停泊')}
         destroyOnHidden
       >
-        <Space direction="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
+        <Space orientation="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
           <Select
             value={parkSlot}
             onChange={setParkSlot}

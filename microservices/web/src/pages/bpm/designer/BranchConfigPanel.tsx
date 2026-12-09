@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Input, Segmented, Select, Space, Typography } from 'antd'
+import { Alert, Button, Input, Select, Space, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import {
   BPM_CONDITION_OP_META,
   BPM_FORM_FIELD_LABELS,
@@ -43,7 +44,7 @@ export default function BranchConfigPanel({
   }))
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <div>
         <Text type="secondary">{t('分支名称')}</Text>
         <Input
@@ -59,7 +60,7 @@ export default function BranchConfigPanel({
         <Alert
           type="info"
           showIcon
-          message={t('默认兜底分支')}
+          title={t('默认兜底分支')}
           description={t('其余条件分支均未命中时进入此分支；默认分支不可配置条件、不可删除。')}
         />
       ) : (
@@ -67,21 +68,23 @@ export default function BranchConfigPanel({
           <div>
             <Text type="secondary">{t('多条件组合方式')}</Text>
             <div style={{ marginTop: 6 }}>
-              <Segmented
+              <GlassSegmented<'and' | 'or'>
+                size="sm"
                 block
                 disabled={readOnly}
+                aria-label={t('多条件组合方式')}
                 value={draft.logic}
                 options={[
                   { label: t('且（全部满足）'), value: 'and' },
                   { label: t('或（任一满足）'), value: 'or' },
                 ]}
-                onChange={(v) => commitRows(v as 'and' | 'or', draft.rows)}
+                onChange={(v) => commitRows(v, draft.rows)}
               />
             </div>
           </div>
           <div>
             <Text type="secondary">{t('条件（按发起表单快照求值；金额字段单位为分）')}</Text>
-            <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 6 }}>
+            <Space orientation="vertical" size={8} style={{ width: '100%', marginTop: 6 }}>
               {draft.rows.map((row, ri) => (
                 <Space.Compact key={ri} block>
                   <Select

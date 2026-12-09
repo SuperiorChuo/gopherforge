@@ -1,8 +1,15 @@
 /* 仪表盘与天气卡样式
  * 从 index.css 拆出（hero / 天气动效 / 统计卡 / 液态玻璃），降低全路由 CSS 体积。
+ * 通用统计卡/图标/状态点样式统一复用 shared-cards.css 单一真源，避免跨路由互相覆盖。
  */
+@import './shared-cards.css';
 
 /* ===== Dashboard ===== */
+.dash-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+}
 
 /* ============================================================
    页面打磨 · 仪表盘 hero 高端化
@@ -42,10 +49,8 @@
   letter-spacing: 0.3px;
   font-variant-numeric: tabular-nums;
   color: rgba(226, 232, 240, 0.85);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px) saturate(1.3);
-  -webkit-backdrop-filter: blur(8px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
@@ -61,12 +66,25 @@
   border-color: rgba(255, 255, 255, 0.3);
 }
 
-/* 快捷操作：玻璃胶囊按钮，悬停泛极光 */
+/* 快捷操作：Linear/Vercel 单行细线 Dock 栏，横向可滑不折成杂乱双行 */
 .dash-hero-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dash-hero-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.dash-hero-actions > * {
+  flex: 0 0 auto;
 }
 
 .hero-action {
@@ -81,8 +99,6 @@
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
   cursor: pointer;
-  backdrop-filter: blur(8px) saturate(1.3);
-  -webkit-backdrop-filter: blur(8px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition:
     transform var(--dur-fast) var(--ease-out),
@@ -93,11 +109,11 @@
 
 .hero-action:hover {
   transform: translateY(-2px);
-  border-color: rgba(129, 140, 248, 0.55);
-  background: linear-gradient(145deg, rgba(129, 140, 248, 0.24), rgba(99, 102, 241, 0.1));
+  border-color: rgba(56, 189, 248, 0.55);
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(37, 99, 235, 0.1));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 6px 18px rgba(79, 70, 229, 0.3);
+    0 6px 18px rgba(14, 165, 233, 0.25);
 }
 
 .hero-action:active {
@@ -106,7 +122,7 @@
 
 .hero-action .anticon {
   font-size: 13px;
-  color: #a5b4fc;
+  color: #bae6fd;
 }
 
 [data-theme='light'] .hero-action {
@@ -132,16 +148,16 @@
 .dash-weather {
   --wx-tint: rgba(125, 211, 252, 0.22);
   --wx-glow: rgba(56, 189, 248, 0.35);
-  --wx-deep: rgba(8, 12, 28, 0.35);
+  --wx-deep: rgba(8, 12, 28, 0.56);
   position: relative;
   z-index: 2;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: 248px;
-  max-width: min(248px, 100%);
-  padding: 12px 14px 12px;
+  gap: 6px;
+  width: 260px;
+  max-width: min(260px, 100%);
+  padding: 10px 12px;
   border-radius: 18px;
   isolation: isolate;
   overflow: hidden;
@@ -151,8 +167,6 @@
     linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 42%, transparent 70%),
     var(--wx-deep);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.3),
     inset 0 -1px 0 rgba(0, 0, 0, 0.14),
@@ -164,7 +178,7 @@
     border-color 0.32s ease;
 }
 
-.dash-weather:hover {
+.dash-weather:not(.dash-weather-glass):hover {
   transform: translateY(-2px) scale(1.01);
   border-color: rgba(255, 255, 255, 0.32);
   box-shadow:
@@ -172,6 +186,20 @@
     inset 0 -1px 0 rgba(0, 0, 0, 0.1),
     0 18px 42px rgba(0, 0, 0, 0.32),
     0 0 56px var(--wx-glow);
+}
+
+.dash-weather.dash-weather-glass {
+  overflow: visible;
+  transition: none;
+}
+
+.dash-weather-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
 }
 
 /* 顶部高光扫带（安静，hover 时更亮） */
@@ -196,16 +224,15 @@
 
 .dash-weather-glow {
   position: absolute;
-  top: -40%;
-  right: -20%;
-  width: 150px;
-  height: 150px;
+  top: -46%;
+  right: -24%;
+  width: 176px;
+  height: 176px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--wx-tint), transparent 68%);
-  filter: blur(10px);
+  background: radial-gradient(circle, var(--wx-tint) 0%, transparent 72%);
   pointer-events: none;
   z-index: 0;
-  opacity: 0.95;
+  opacity: 0.92;
 }
 
 
@@ -213,14 +240,16 @@
   position: relative;
   overflow: hidden;
   border-radius: 14px;
-  padding: 16px 22px;
-  margin-bottom: 16px;
+  padding: 20px 24px;
+  margin-bottom: 0;
   background:
-    radial-gradient(circle at 0% 0%, rgba(79, 70, 229, 0.4), transparent 50%),
-    radial-gradient(circle at 100% 120%, rgba(124, 58, 237, 0.32), transparent 55%),
-    rgba(18, 20, 34, 0.6);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.12), transparent 48%),
+    radial-gradient(circle at 96% 108%, rgba(79, 70, 229, 0.2), transparent 52%),
+    rgba(10, 12, 22, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .dash-hero::before {
@@ -230,7 +259,7 @@
   left: 8%;
   right: 8%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(129, 140, 248, 0.7), transparent);
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.65), transparent);
 }
 
 .dash-hero-content {
@@ -242,9 +271,9 @@
 }
 
 .dash-hero-greeting {
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.35px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: #fff;
   line-height: 1.25;
 }
@@ -272,70 +301,21 @@
 
 .dash-hero-glow {
   position: absolute;
-  top: -48px;
-  right: -36px;
-  width: 180px;
-  height: 180px;
+  top: -62px;
+  right: -48px;
+  width: 216px;
+  height: 216px;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 30%, rgba(129, 140, 248, 0.26), transparent 70%);
-  filter: blur(10px);
+  background: radial-gradient(
+    circle at 38% 38%,
+    rgba(129, 140, 248, 0.24) 0%,
+    rgba(129, 140, 248, 0.08) 44%,
+    transparent 74%
+  );
   pointer-events: none;
 }
 
-.stat-card {
-  position: relative;
-  border-radius: 14px;
-  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-}
-
-.stat-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(129, 140, 248, 0.45) !important;
-  box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(129, 140, 248, 0.12),
-    0 0 32px rgba(99, 102, 241, 0.14);
-}
-
-.stat-card-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.stat-card-title {
-  color: rgba(148, 163, 184, 0.8);
-  font-size: 12.5px;
-  letter-spacing: 1.5px;
-}
-
-.stat-card-value {
-  margin-top: 6px;
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -1px;
-  color: #ffffff;
-  line-height: 1.1;
-}
-
-.stat-card-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 24px;
-  flex-shrink: 0;
-  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s ease;
-}
-
-.stat-card:hover .stat-card-icon {
-  transform: scale(1.08) rotate(4deg);
-  box-shadow: 0 8px 24px var(--icon-shadow, rgba(99, 102, 241, 0.45));
-}
-
+/* .stat-card 基础排版/hover/icon 已统一归口至 styles/shared-cards.css */
 .stat-card-foot {
   margin-top: 16px;
   padding-top: 14px;
@@ -401,11 +381,15 @@
 .dash-weather-fx.is-fog i {
   position: absolute;
   left: -20%;
-  width: 70%;
-  height: 28%;
+  width: 74%;
+  height: 32%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(226, 232, 240, 0.18), transparent 70%);
-  filter: blur(8px);
+  background: radial-gradient(
+    ellipse,
+    rgba(226, 232, 240, 0.16) 0%,
+    rgba(226, 232, 240, 0.06) 46%,
+    transparent 74%
+  );
   animation: wx-fog-drift 9s ease-in-out infinite alternate;
 }
 
@@ -478,11 +462,11 @@
   position: relative;
   z-index: 1;
   flex-shrink: 0;
-  width: 60px;
-  height: 60px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
-  transform: scale(1.3);
+  transform: scale(1.1);
   transform-origin: center;
 }
 
@@ -517,7 +501,7 @@
 
 .dash-weather-cond {
   font-size: 15px;
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: 0.2px;
   color: #fff;
   white-space: nowrap;
@@ -538,9 +522,9 @@
 }
 
 .dash-weather-temp {
-  font-size: 40px;
-  font-weight: 700;
-  letter-spacing: -1.6px;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 0.92;
   font-variant-numeric: tabular-nums;
   color: #fff;
@@ -571,9 +555,8 @@
   color: rgba(255, 255, 255, 0.9);
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   white-space: nowrap;
 }
 
@@ -599,7 +582,7 @@
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  padding: 6px 7px;
+  padding: 4px 6px;
   border-radius: 11px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -608,9 +591,9 @@
 
 .wx-stat em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.3px;
-  color: rgba(203, 213, 225, 0.68);
+  color: rgba(203, 213, 225, 0.72);
   line-height: 1.2;
 }
 
@@ -668,18 +651,25 @@
 @keyframes wx-sun-simmer {
   0%,
   100% {
-    filter: brightness(1);
+    transform: scale(1);
+    opacity: 0.94;
   }
   50% {
-    filter: brightness(1.09) saturate(1.12);
+    transform: scale(1.035);
+    opacity: 1;
   }
 }
 
 .wx-sun-corona {
-  inset: -8px;
+  inset: -11px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 200, 90, 0.55) 0%, rgba(255, 150, 50, 0.22) 45%, transparent 72%);
-  filter: blur(5px);
+  background: radial-gradient(
+    circle,
+    rgba(255, 200, 90, 0.5) 0%,
+    rgba(255, 150, 50, 0.2) 42%,
+    rgba(255, 150, 50, 0.05) 62%,
+    transparent 76%
+  );
   animation: wx-corona-breathe 4.5s ease-in-out infinite;
 }
 
@@ -688,13 +678,12 @@
   border-radius: 50%;
   background: repeating-conic-gradient(
     from 8deg,
-    rgba(255, 214, 130, 0.5) 0deg 7deg,
+    rgba(255, 214, 130, 0.44) 0deg 7deg,
     transparent 7deg 45deg
   );
   -webkit-mask: radial-gradient(circle, transparent 30%, #000 44%, transparent 76%);
   mask: radial-gradient(circle, transparent 30%, #000 44%, transparent 76%);
-  filter: blur(2px);
-  opacity: 0.8;
+  opacity: 0.72;
   animation: wx-flare-spin 28s linear infinite;
 }
 
@@ -720,10 +709,14 @@
 }
 
 .wx-moon-glow {
-  inset: -6px;
+  inset: -9px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(190, 205, 255, 0.4), rgba(150, 170, 255, 0.12) 55%, transparent 76%);
-  filter: blur(5px);
+  background: radial-gradient(
+    circle,
+    rgba(190, 205, 255, 0.38) 0%,
+    rgba(150, 170, 255, 0.12) 50%,
+    transparent 78%
+  );
   animation: wx-corona-breathe 6s ease-in-out infinite;
 }
 
@@ -900,8 +893,7 @@
   width: 40px;
   height: 7px;
   border-radius: 6px;
-  background: linear-gradient(90deg, transparent, rgba(226, 232, 240, 0.85) 30%, rgba(203, 213, 225, 0.95) 60%, transparent);
-  filter: blur(1.5px);
+  background: linear-gradient(90deg, transparent, rgba(226, 232, 240, 0.78) 30%, rgba(203, 213, 225, 0.88) 60%, transparent);
   animation: wx-fog-band-drift 5.5s ease-in-out infinite alternate;
 }
 
@@ -929,10 +921,10 @@
 }
 
 @keyframes wx-bolt-flash {
-  0%, 88%, 100% { opacity: 0.75; filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.9)) brightness(1); }
-  90% { opacity: 1; filter: drop-shadow(0 0 10px rgba(251, 191, 36, 1)) brightness(1.5); }
-  93% { opacity: 0.55; }
-  96% { opacity: 1; filter: drop-shadow(0 0 9px rgba(251, 191, 36, 1)) brightness(1.35); }
+  0%, 88%, 100% { opacity: 0.72; transform: scale(1); }
+  90% { opacity: 1; transform: scale(1.08); }
+  93% { opacity: 0.5; transform: scale(0.98); }
+  96% { opacity: 1; transform: scale(1.05); }
 }
 
 /* —— 云的缓慢漂移：各形态错开周期与方向 —— */
@@ -966,10 +958,10 @@
 }
 
 @keyframes wx-storm-flicker {
-  0%, 87%, 100% { filter: brightness(0.85); }
-  90% { filter: brightness(1.3); }
-  93% { filter: brightness(0.9); }
-  96% { filter: brightness(1.18); }
+  0%, 87%, 100% { opacity: 0.86; }
+  90% { opacity: 1; }
+  93% { opacity: 0.88; }
+  96% { opacity: 0.98; }
 }
 
 /* 今日温度区间条：低→高渐变轨道 + 当前温度发光游标 */
@@ -1049,9 +1041,9 @@
 }
 
 .dash-weather.is-night {
-  --wx-tint: rgba(129, 140, 248, 0.45);
-  --wx-glow: rgba(99, 102, 241, 0.38);
-  --wx-deep: rgba(12, 14, 36, 0.42);
+  --wx-tint: rgba(59, 130, 246, 0.42);
+  --wx-glow: rgba(37, 99, 235, 0.34);
+  --wx-deep: rgba(10, 18, 36, 0.44);
 }
 
 .dash-weather.is-cloudy {
@@ -1073,9 +1065,9 @@
 }
 
 .dash-weather.is-thunder {
-  --wx-tint: rgba(167, 139, 250, 0.45);
-  --wx-glow: rgba(139, 92, 246, 0.38);
-  --wx-deep: rgba(22, 12, 40, 0.42);
+  --wx-tint: rgba(96, 165, 250, 0.42);
+  --wx-glow: rgba(245, 158, 11, 0.32);
+  --wx-deep: rgba(14, 20, 36, 0.46);
 }
 
 .dash-weather.is-snow {
@@ -1241,45 +1233,7 @@
     radial-gradient(ellipse 85% 70% at 100% 0%, var(--tint, transparent), transparent 65%);
 }
 
-/* 进场:依次浮出水面(--i 为卡片序号)。
-   fill 必须是 backwards:delay 期间隐藏,结束后放开 transform,
-   否则动画终帧会永久压住 hover 的 translateY */
-.glass-rise {
-  animation: glass-rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 70ms);
-}
-
-/* 图标浮雕:上缘受光 + 下缘暗边,变成一枚凸玻璃徽章;hover 轻微上浮偏转 */
-.stat-card-icon {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -1.5px 0 rgba(0, 0, 0, 0.22),
-    0 8px 20px var(--icon-shadow, rgba(0, 0, 0, 0.3));
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.stat-card:hover .stat-card-icon {
-  transform: translateY(-2px) scale(1.05) rotate(-4deg);
-}
-
-/* 卡片标题图标与图例点:主题感知(替换页面里的内联色) */
-.card-title-icon {
-  margin-right: 8px;
-  color: #818cf8;
-}
-
-.card-title-icon-warn {
-  margin-right: 8px;
-  color: #fbbf24;
-}
-
-[data-theme='light'] .card-title-icon {
-  color: #2563eb;
-}
-
-[data-theme='light'] .card-title-icon-warn {
-  color: #d97706;
-}
+/* .glass-rise / .stat-card-icon / .card-title-icon / .live-dot 统一归口至 styles/shared-cards.css */
 
 .trend-legend-dot-success {
   background: #818cf8;
@@ -1303,43 +1257,20 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-/* 在线用户:呼吸的活性指示点 */
-.live-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-right: 7px;
-  vertical-align: 1px;
-  background: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
-  animation: live-pulse 2.4s ease-in-out infinite;
-}
-
-[data-theme='light'] .live-dot {
-  background: #059669;
-  box-shadow: 0 0 8px rgba(5, 150, 105, 0.55);
-}
-
 /* ============================================================
    仪表盘 · 液态玻璃波浪（liquid-glass-player）
    配色：项目 indigo/violet；hero 全套；统计卡柔光不浮动
    ============================================================ */
 
-/* —— Hero：慢浮 + 径向柔光 + 水平涟漪 —— */
+/* —— Hero：平滑极光柔光 + 水平涟漪（无 backdrop-filter / 无 filter: blur） —— */
 .dash-hero.liquid-dash {
+  background-color: #121422;
   isolation: isolate;
-  will-change: transform;
-  backdrop-filter: blur(28px) saturate(1.55);
-  -webkit-backdrop-filter: blur(28px) saturate(1.55);
   border: 1px solid rgba(148, 163, 184, 0.2);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.12),
     inset 1px 0 0 rgba(255, 255, 255, 0.05),
-    inset -1px 0 0 rgba(255, 255, 255, 0.05),
-    0 24px 60px rgba(0, 0, 0, 0.4),
-    0 0 0 1px rgba(99, 102, 241, 0.08),
-    0 0 64px rgba(99, 102, 241, 0.12);
+    inset -1px 0 0 rgba(255, 255, 255, 0.05);
 }
 
 /* 顶缘高光改用 inset，腾出 ::before/::after 给波浪 */
@@ -1356,10 +1287,9 @@
 .dash-hero.liquid-dash::before {
   inset: -50% -30%;
   background:
-    radial-gradient(ellipse 55% 70% at 15% 40%, rgba(129, 140, 248, 0.2), transparent 58%),
-    radial-gradient(ellipse 50% 65% at 85% 55%, rgba(167, 139, 250, 0.16), transparent 55%),
-    radial-gradient(ellipse 45% 50% at 50% 15%, rgba(255, 255, 255, 0.1), transparent 60%);
-  filter: blur(14px);
+    radial-gradient(ellipse 55% 70% at 15% 40%, rgba(56, 189, 248, 0.18) 0%, rgba(56, 189, 248, 0.05) 36%, transparent 62%),
+    radial-gradient(ellipse 50% 65% at 85% 55%, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.04) 36%, transparent 60%),
+    radial-gradient(ellipse 45% 50% at 50% 15%, rgba(255, 255, 255, 0.1) 0%, transparent 62%);
 }
 
 .dash-hero.liquid-dash::after {
@@ -1368,9 +1298,8 @@
   top: 15%;
   bottom: -45%;
   background:
-    radial-gradient(ellipse 80% 50% at 30% 80%, rgba(99, 102, 241, 0.14), transparent 62%),
-    radial-gradient(ellipse 70% 45% at 75% 90%, rgba(168, 85, 247, 0.12), transparent 60%);
-  filter: blur(18px);
+    radial-gradient(ellipse 80% 50% at 30% 80%, rgba(56, 189, 248, 0.12) 0%, rgba(56, 189, 248, 0.03) 40%, transparent 66%),
+    radial-gradient(ellipse 70% 45% at 75% 90%, rgba(14, 165, 233, 0.1) 0%, rgba(14, 165, 233, 0.03) 40%, transparent 64%);
 }
 
 .dash-hero.liquid-dash > .liquid-sheen {
@@ -1388,17 +1317,16 @@
   position: absolute;
   left: -10%;
   right: -10%;
-  height: 42%;
+  height: 44%;
   border-radius: 50%;
-  filter: blur(10px);
   display: block;
   opacity: 0.7;
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.03) 35%,
-    rgba(165, 180, 252, 0.16) 50%,
-    rgba(255, 255, 255, 0.05) 65%,
+    rgba(255, 255, 255, 0.03) 32%,
+    rgba(165, 180, 252, 0.14) 50%,
+    rgba(255, 255, 255, 0.04) 68%,
     transparent 100%
   );
 }
@@ -1442,34 +1370,9 @@
   }
 }
 
-.ai-quota-page {
-  padding: 24px;
-}
-
-.ai-usage-page {
-  padding: 24px;
-}
-
-.ai-model-page {
-  padding: 24px;
-}
-
-.ai-usage-trend-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-}
-
-@media (max-width: 575px) {
-  .ai-quota-page,
-  .ai-model-page,
-  .ai-usage-page {
-    padding: 0;
-  }
-}
-
+/* Hero 本身保持几何静止，避免内部 WebGL2 玻璃控件采样偏移；波浪交由内部 ::before/::after/.liquid-sheen 承载 */
 .dash-hero.liquid-dash.is-alive {
-  animation: dash-hero-float 9s ease-in-out infinite;
+  animation: none;
 }
 
 .dash-hero.liquid-dash.is-alive::before {
@@ -1492,16 +1395,6 @@
 
 .dash-hero.liquid-dash.is-alive > .liquid-sheen i:nth-child(2) {
   animation: dash-ripple-2 15s ease-in-out infinite;
-}
-
-@keyframes dash-hero-float {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
-  }
-  50% {
-    transform: translateY(-2px) scale(1.004);
-  }
 }
 
 @keyframes dash-wave-a {
@@ -1597,17 +1490,16 @@
   position: absolute;
   left: -12%;
   right: -12%;
-  height: 48%;
+  height: 50%;
   border-radius: 50%;
-  filter: blur(12px);
   display: block;
   opacity: 0.65;
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.03) 35%,
-    rgba(165, 180, 252, 0.12) 50%,
-    rgba(255, 255, 255, 0.04) 65%,
+    rgba(255, 255, 255, 0.025) 30%,
+    rgba(165, 180, 252, 0.11) 50%,
+    rgba(255, 255, 255, 0.035) 70%,
     transparent 100%
   );
 }
@@ -1625,9 +1517,9 @@
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(99, 102, 241, 0.07) 40%,
+    rgba(56, 189, 248, 0.07) 40%,
     rgba(255, 255, 255, 0.09) 52%,
-    rgba(168, 85, 247, 0.07) 65%,
+    rgba(37, 99, 235, 0.06) 65%,
     transparent 100%
   );
 }
@@ -1670,10 +1562,11 @@
 
 /* 亮色主题 */
 [data-theme='light'] .dash-hero.liquid-dash {
-  background:
-    radial-gradient(circle at 0% 0%, rgba(59, 130, 246, 0.35), transparent 52%),
-    radial-gradient(circle at 100% 120%, rgba(99, 102, 241, 0.28), transparent 55%),
-    linear-gradient(125deg, #2563eb 0%, #4f46e5 48%, #6366f1 100%);
+  background-color: #2563eb;
+  background-image:
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.34), transparent 52%),
+    radial-gradient(circle at 100% 120%, rgba(14, 165, 233, 0.28), transparent 55%),
+    linear-gradient(125deg, #1d4ed8 0%, #2563eb 52%, #0284c7 100%);
   border-color: rgba(255, 255, 255, 0.35);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
@@ -1700,7 +1593,7 @@
     180deg,
     transparent 0%,
     rgba(255, 255, 255, 0.2) 35%,
-    rgba(99, 102, 241, 0.1) 50%,
+    rgba(37, 99, 235, 0.08) 50%,
     rgba(255, 255, 255, 0.18) 65%,
     transparent 100%
   );
@@ -1732,38 +1625,7 @@
   }
 }
 
-/* ===== Monitor stat tiles ===== */
-.monitor-stat {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.monitor-stat-icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  color: #fff;
-  flex-shrink: 0;
-}
-
-.monitor-stat-label {
-  font-size: 12.5px;
-  color: rgba(148, 163, 184, 0.8);
-  letter-spacing: 1.5px;
-}
-
-.monitor-stat-value {
-  font-size: 20px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  line-height: 1.3;
-  word-break: break-all;
-}
+/* .monitor-stat* 已统一归口至 styles/shared-cards.css */
 
 /* ---------- 仪表盘：登录趋势柱状图 ---------- */
 .trend-chart {
@@ -1892,17 +1754,15 @@
 }
 
 .trend-days-btn:focus-visible {
-  outline: 2px solid rgba(165, 180, 252, 0.85);
+  outline: 2px solid #0284c7;
   outline-offset: 2px;
 }
 
 .trend-days-btn.is-active {
   color: #fff;
-  background: linear-gradient(100deg, #6366f1 0%, #7c3aed 50%, #4f46e5 100%);
-  border-color: rgba(199, 210, 254, 0.45);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 4px 14px rgba(99, 102, 241, 0.45);
+  background: linear-gradient(100deg, #2563eb 0%, #0284c7 100%);
+  border-color: rgba(125, 211, 252, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .trend-days-btn.is-active:hover {
@@ -1970,7 +1830,7 @@
 }
 
 .dash-notice-item:hover {
-  background: rgba(99, 102, 241, 0.1);
+  background: rgba(56, 189, 248, 0.08);
   transform: translateX(3px);
   border-bottom-color: transparent;
 }
@@ -2001,11 +1861,142 @@
 
 .dash-online-num {
   font-size: 36px;
-  font-weight: 700;
-  letter-spacing: -1.5px;
-  background: linear-gradient(120deg, #c7d2fe 0%, #818cf8 100%);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  background: linear-gradient(120deg, #e0f2fe 0%, #38bdf8 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   line-height: 1;
+}
+
+/* 仪表盘 · 客服闭环平铺子瓦片（去 Card 嵌套，保留蓝紫双色与细边框） */
+.cs-loop-panel .cs-loop-desc {
+  margin: -2px 0 12px;
+  font-size: 13px;
+  color: var(--text-secondary, rgba(148, 163, 184, 0.85));
+}
+
+.cs-loop-tile {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--tint, transparent), transparent 62%),
+    var(--surface-subtle, rgba(255, 255, 255, 0.03));
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color var(--dur-fast, 0.18s) ease, background var(--dur-fast, 0.18s) ease, transform var(--dur-fast, 0.18s) ease;
+}
+
+.cs-loop-tile:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.38);
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--tint, transparent), transparent 62%),
+    var(--surface-hover, rgba(56, 189, 248, 0.065));
+}
+
+.cs-loop-tile:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.cs-loop-tile.is-alert {
+  border-color: color-mix(in srgb, var(--c-error, #f87171) 42%, transparent);
+}
+
+.cs-loop-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cs-loop-tile-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-on-accent, #fff);
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+
+.cs-loop-tile-title {
+  font-size: 13px;
+  color: var(--text-secondary, rgba(203, 213, 225, 0.9));
+  line-height: 1.25;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-loop-tile-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  min-height: 28px;
+  color: rgba(248, 250, 252, 0.96);
+}
+
+.cs-loop-tile.is-alert .cs-loop-tile-value {
+  color: var(--c-error, #f87171);
+}
+
+.cs-loop-tile-foot {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-tertiary, rgba(148, 163, 184, 0.75));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cs-loop-tile-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-theme='light'] .cs-loop-tile {
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--tint, transparent), transparent 62%),
+    rgba(255, 255, 255, 0.68);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme='light'] .cs-loop-tile:hover {
+  border-color: rgba(37, 99, 235, 0.35);
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--tint, transparent), transparent 62%),
+    rgba(37, 99, 235, 0.04);
+}
+
+[data-theme='light'] .cs-loop-tile-value {
+  color: #0f172a;
+}
+
+[data-theme='light'] .cs-loop-tile.is-alert {
+  border-color: rgba(220, 38, 38, 0.32);
+}
+
+[data-theme='light'] .cs-loop-tile.is-alert .cs-loop-tile-value {
+  color: var(--c-error, #dc2626);
 }

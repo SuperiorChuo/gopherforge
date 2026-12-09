@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Card, Input, Popconfirm, Spin, Switch, Tooltip } from 'antd'
+import { Alert, Button, Card, Input, Popconfirm, Spin, Tooltip } from 'antd'
 import {
   DeleteOutlined,
   DatabaseOutlined,
-  LoadingOutlined,
   PlusOutlined,
   RobotOutlined,
   SendOutlined,
@@ -16,6 +15,8 @@ import * as AiAPI from '@/api/ai'
 import type { AiConversation, AiStatus } from '@/types'
 import AiMarkdown from '@/components/common/AiMarkdown'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { GlassButton } from '@/components/liquid-glass'
+import { AiThinkingPill, FluidToggle, GyroOrb, SpecularBeamFrame } from '@/components/dinggao'
 import { formatDateTime } from '@/utils/format'
 
 interface LocalMessage {
@@ -187,6 +188,21 @@ export default function AiAssistantPage() {
       setMessages((prev) => prev.map((m) => (m.key === assistantKey ? updater(m) : m)))
     }
 
+    // Coalesce high-frequency SSE token deltas into one React state update per animation frame
+    // to eliminate O(N^2) re-render & markdown re-parse jank on long conversations.
+    let pendingDelta = ''
+    let flushRafId = 0
+    const flushPendingDelta = () => {
+      if (flushRafId) {
+        cancelAnimationFrame(flushRafId)
+        flushRafId = 0
+      }
+      if (!pendingDelta) return
+      const chunk = pendingDelta
+      pendingDelta = ''
+      appendToAssistant((m) => ({ ...m, content: m.content + chunk }))
+    }
+
     try {
       await AiAPI.chatStream(
         {
@@ -197,14 +213,19 @@ export default function AiAssistantPage() {
         (event) => {
           if (abortRef.current !== controller) return
           if (event.type === 'delta') {
-            appendToAssistant((m) => ({ ...m, content: m.content + event.content }))
+            pendingDelta += event.content
+            if (!flushRafId) {
+              flushRafId = requestAnimationFrame(flushPendingDelta)
+            }
           } else if (event.type === 'done') {
+            flushPendingDelta()
             if (!conversationBeforeSend) {
               activeIdRef.current = event.conversation_id
               setActiveId(event.conversation_id)
             }
             fetchConversations()
           } else if (event.type === 'error') {
+            flushPendingDelta()
             appendToAssistant((m) => ({
               ...m,
               error: true,
@@ -215,13 +236,16 @@ export default function AiAssistantPage() {
         },
         controller.signal,
       )
+      flushPendingDelta()
     } catch (err) {
+      flushPendingDelta()
       if (abortRef.current === controller && (err as Error)?.name !== 'AbortError') {
         const msg = (err as Error)?.message || t('发送失败')
         appendToAssistant((m) => ({ ...m, error: true, content: m.content || msg }))
         message.error(msg)
       }
     } finally {
+      if (flushRafId) cancelAnimationFrame(flushRafId)
       if (abortRef.current === controller) {
         abortRef.current = null
         setStreaming(false)
@@ -236,7 +260,7 @@ export default function AiAssistantPage() {
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={t('AI 服务未配置')}
+          title={t('AI 服务未配置')}
           description={
             <span>
               {t('未检测到可用的模型凭证。管理员可在')}
@@ -249,7 +273,7 @@ export default function AiAssistantPage() {
 
       <div className="ai-chat-layout">
         {/* 左侧：会话列表 */}
-        <Card className="ai-conv-panel" styles={{ body: { padding: 12, height: '100%', display: 'flex', flexDirection: 'column' } }}>
+        <Card variant="borderless" className="ai-conv-panel" styles={{ body: { padding: 12, height: '100%', display: 'flex', flexDirection: 'column' } }}>
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -296,7 +320,7 @@ export default function AiAssistantPage() {
         </Card>
 
         {/* 右侧：消息流 + 输入区 */}
-        <Card className="ai-msg-panel" styles={{ body: { padding: 0, height: '100%', display: 'flex', flexDirection: 'column' } }}>
+        <Card variant="borderless" className="ai-msg-panel" styles={{ body: { padding: 0, height: '100%', display: 'flex', flexDirection: 'column' } }}>
           <div className="ai-msg-scroll" ref={scrollRef}>
             {msgLoading ? (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}>
@@ -304,7 +328,9 @@ export default function AiAssistantPage() {
               </div>
             ) : messages.length === 0 ? (
               <div className="ai-msg-welcome">
-                <div className="ai-msg-welcome-icon"><RobotOutlined /></div>
+                <div className="ai-msg-welcome-orb">
+                  <GyroOrb size={136} />
+                </div>
                 <div className="ai-msg-welcome-title">{t('AI 助手')}</div>
                 <div className="ai-msg-welcome-sub">
                   {status?.configured
@@ -329,7 +355,7 @@ export default function AiAssistantPage() {
                     <div className={`ai-msg-bubble ai-msg-bubble-${m.role} ${m.error ? 'ai-msg-bubble-error' : ''}`}>
                       {m.role === 'assistant' ? (
                         m.content === '' && streaming ? (
-                          <span className="ai-msg-typing"><LoadingOutlined /> {t('思考中…')}</span>
+                          <AiThinkingPill label={t('思考中…')} />
                         ) : (
                           <AiMarkdown content={m.content} />
                         )
@@ -344,43 +370,62 @@ export default function AiAssistantPage() {
           </div>
 
           <div className="ai-input-bar">
-            <div className="ai-input-tools">
-              <Tooltip title={t('开启后，回答会先检索知识库文档作为上下文')}>
-                <span className="ai-kb-switch">
-                  <DatabaseOutlined />
-                  <span>{t('知识库增强')}</span>
-                  <Switch size="small" checked={useKb} onChange={setUseKb} />
-                </span>
-              </Tooltip>
-            </div>
-            <div className="ai-input-row">
-              <Input.TextArea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={status && !status.configured ? t('AI 服务未配置，暂不可用') : t('输入消息，Enter 发送，Shift+Enter 换行')}
-                autoSize={{ minRows: 1, maxRows: 5 }}
-                disabled={!!status && !status.configured}
-                onPressEnter={(e) => {
-                  if (!e.shiftKey) {
-                    e.preventDefault()
-                    handleSend()
-                  }
-                }}
-              />
-              {streaming ? (
-                <Button danger icon={<StopOutlined />} onClick={stopStreaming}>
-                  {t('停止')}
-                </Button>
-              ) : (
-                <Button
-                  type="primary"
-                  icon={<SendOutlined />}
-                  disabled={msgLoading || !input.trim() || (!!status && !status.configured)}
-                  onClick={handleSend}
-                >
-                  {t('发送')}
-                </Button>
-              )}
+            <div className="ai-input-inner">
+              <div className="ai-input-tools">
+                <Tooltip title={t('开启后，回答会先检索知识库文档作为上下文')}>
+                  <span className="ai-kb-switch">
+                    <DatabaseOutlined />
+                    <span>{t('知识库增强')}</span>
+                    <FluidToggle
+                      checked={useKb}
+                      onChange={setUseKb}
+                      size="sm"
+                      ariaLabel={t('知识库增强')}
+                    />
+                  </span>
+                </Tooltip>
+              </div>
+              <div className="ai-input-row">
+                <div className="dinggao-prompt-shell">
+                  <SpecularBeamFrame radius={12} speed={0.75} />
+                  <Input.TextArea
+                    variant="borderless"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder={status && !status.configured ? t('AI 服务未配置，暂不可用') : t('输入消息，Enter 发送，Shift+Enter 换行')}
+                    autoSize={{ minRows: 1, maxRows: 5 }}
+                    disabled={!!status && !status.configured}
+                    onPressEnter={(e) => {
+                      if (!e.shiftKey) {
+                        e.preventDefault()
+                        handleSend()
+                      }
+                    }}
+                  />
+                </div>
+                {streaming ? (
+                  <GlassButton
+                    size="md"
+                    material="tinted"
+                    className="shrink-0 bg-red-600 text-white dark:bg-rose-600"
+                    onClick={stopStreaming}
+                  >
+                    <StopOutlined />
+                    <span>{t('停止')}</span>
+                  </GlassButton>
+                ) : (
+                  <GlassButton
+                    size="md"
+                    material="tinted"
+                    className="shrink-0 bg-[#2563eb] text-white dark:bg-[#4f46e5]"
+                    disabled={msgLoading || !input.trim() || (!!status && !status.configured)}
+                    onClick={handleSend}
+                  >
+                    <SendOutlined />
+                    <span>{t('发送')}</span>
+                  </GlassButton>
+                )}
+              </div>
             </div>
           </div>
         </Card>

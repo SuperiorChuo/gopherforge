@@ -18,7 +18,7 @@ export default function MobileAuditLogPage() {
       load={load}
       rowKey={(row: AuditLog) => row.id}
       render={(row) => (
-        <article className="m-row">
+        <article className="m-row is-static">
           <div className="m-row-top">
             <span className="m-pill">{row.action || t('审计')}</span>
             <time>{row.created_at ? dayjs(row.created_at).format('MM-DD HH:mm') : '--'}</time>

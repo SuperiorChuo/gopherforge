@@ -19,9 +19,9 @@ export default function MobileLoginLogPage() {
       load={load}
       rowKey={(row: LoginLog) => row.id}
       render={(row) => (
-        <article className="m-row">
+        <article className="m-row is-static">
           <div className="m-row-top">
-            <span className={`m-pill${row.status === 1 ? '' : ' is-bad'}`}>
+            <span className={`m-pill ${row.status === 1 ? 'is-ok' : 'is-bad'}`}>
               {row.status === 1 ? t('成功') : t('失败')}
             </span>
             <time>{row.created_at ? dayjs(row.created_at).format('MM-DD HH:mm') : '--'}</time>

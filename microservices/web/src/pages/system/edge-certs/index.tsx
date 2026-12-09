@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Alert, Button, Grid, Modal, Space } from 'antd'
 import { PlusOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import { message } from '@/utils/feedback'
 import { usePermission } from '@/hooks/usePermission'
@@ -93,80 +94,86 @@ export default function EdgeCertsPage() {
   )
 
   return (
-    <div className="page-list edge-certs-page">
+    <>
       {confirmContextHolder}
-      <TableToolbar
-        title="边缘证书"
-        description="签发、部署、线上使用是三个独立状态；本系统不会自动接管 Caddy 等外部 TLS"
-        extra={(
-          <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={refreshAll}>
-              刷新
-            </Button>
-            {canIssue && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                添加域名
-              </Button>
+      <ListPageShell
+        className="edge-certs-page"
+        toolbar={(
+          <TableToolbar
+            title="边缘证书"
+            total={rows.length}
+            description="签发、部署、线上使用是三个独立状态；本系统不会自动接管 Caddy 等外部 TLS"
+            extra={(
+              <Space wrap>
+                <Button icon={<ReloadOutlined />} onClick={refreshAll}>
+                  刷新
+                </Button>
+                {canIssue && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                    添加域名
+                  </Button>
+                )}
+              </Space>
             )}
-          </Space>
+          />
         )}
-      />
-
-      <Alert
-        type="info"
-        showIcon
-        icon={<SafetyCertificateOutlined />}
-        style={{ marginBottom: 12 }}
-        message="签发不等于已经上线"
-        description="证书签发成功，只代表 PEM 已安全保存。只有部署状态成功且线上探测匹配，才能确认访客实际使用了该证书。若显示“外部托管”，Caddy/外部网关仍是线上证书来源，本系统只管理记录和探测，不会覆盖它。"
-      />
-      <Alert
-        type="warning"
-        showIcon
-        style={{ marginBottom: capabilityWarnings.length ? 8 : 16 }}
-        message="Staging 仅用于流程验证"
-        description="Staging 证书不受浏览器信任，不可用于正式流量。测试通过后应新建或切换为 Production，再重新签发、部署和探测。"
-      />
-      {capabilityWarnings.length > 0 && (
+      >
+        <Alert
+          type="info"
+          showIcon
+          icon={<SafetyCertificateOutlined />}
+          style={{ marginBottom: 12 }}
+          title="签发不等于已经上线"
+          description="证书签发成功，只代表 PEM 已安全保存。只有部署状态成功且线上探测匹配，才能确认访客实际使用了该证书。若显示“外部托管”，Caddy/外部网关仍是线上证书来源，本系统只管理记录和探测，不会覆盖它。"
+        />
         <Alert
           type="warning"
           showIcon
-          closable
-          style={{ marginBottom: 16 }}
-          message="部分能力当前不可用"
-          description={capabilityWarnings.join('；')}
+          style={{ marginBottom: capabilityWarnings.length ? 8 : 16 }}
+          title="Staging 仅用于流程验证"
+          description="Staging 证书不受浏览器信任，不可用于正式流量。测试通过后应新建或切换为 Production，再重新签发、部署和探测。"
         />
-      )}
-      {loadFailed && loaded && (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="刷新失败，当前显示上次成功加载的数据"
-          action={<Button size="small" onClick={handleRetry}>重试</Button>}
-        />
-      )}
+        {capabilityWarnings.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            closable
+            style={{ marginBottom: 16 }}
+            title="部分能力当前不可用"
+            description={capabilityWarnings.join('；')}
+          />
+        )}
+        {loadFailed && loaded && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="刷新失败，当前显示上次成功加载的数据"
+            action={<Button size="small" onClick={handleRetry}>重试</Button>}
+          />
+        )}
 
-      <CertList
-        rows={rows}
-        loading={loading}
-        loaded={loaded}
-        loadFailed={loadFailed}
-        compact={compact}
-        canIssue={canIssue}
-        canExport={canExport}
-        canDelete={canDelete}
-        totpEnabled={totpEnabled}
-        runningAction={runningAction}
-        getCapability={capability}
-        onRetry={handleRetry}
-        onEdit={openEdit}
-        onEnqueue={enqueue}
-        onDownloadCertificate={downloadCertificate}
-        onOpenExport={openExport}
-        onLoadTaskHistory={loadTaskHistory}
-        onDelete={confirmDelete}
-      />
+        <CertList
+          rows={rows}
+          loading={loading}
+          loaded={loaded}
+          loadFailed={loadFailed}
+          compact={compact}
+          canIssue={canIssue}
+          canExport={canExport}
+          canDelete={canDelete}
+          totpEnabled={totpEnabled}
+          runningAction={runningAction}
+          getCapability={capability}
+          onRetry={handleRetry}
+          onEdit={openEdit}
+          onEnqueue={enqueue}
+          onDownloadCertificate={downloadCertificate}
+          onOpenExport={openExport}
+          onLoadTaskHistory={loadTaskHistory}
+          onDelete={confirmDelete}
+        />
+      </ListPageShell>
 
       <CertFormModal
         open={createOpen}
@@ -186,6 +193,6 @@ export default function EdgeCertsPage() {
         compact={compact}
         onClose={closeTaskHistory}
       />
-    </div>
+    </>
   )
 }

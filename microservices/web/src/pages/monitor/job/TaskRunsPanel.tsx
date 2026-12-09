@@ -137,7 +137,7 @@ export default function TaskRunsPanel() {
     {
       title: t('任务'),
       dataIndex: 'task_key',
-      width: 250,
+      width: 200,
       render: (value: string, row) => (
         <div className="task-run-name">
           <Tooltip title={value}><span className="cell-mono job-cell-ellipsis">{value}</span></Tooltip>
@@ -150,7 +150,7 @@ export default function TaskRunsPanel() {
     {
       title: t('来源'),
       key: 'source',
-      width: 155,
+      width: 136,
       render: (_, row) => (
         <div className="task-run-source">
           <Tag variant="filled">{t(SOURCE_LABELS[row.source] ?? row.source)}</Tag>
@@ -161,14 +161,14 @@ export default function TaskRunsPanel() {
     {
       title: t('服务'),
       dataIndex: 'service',
-      width: 150,
+      width: 120,
       ellipsis: { showTitle: false },
       render: (value: string) => <Tooltip title={value}><span>{value}</span></Tooltip>,
     },
     {
       title: t('状态'),
       dataIndex: 'status',
-      width: 100,
+      width: 88,
       render: (value: TaskRunStatus) => {
         const meta = STATUS_META[value]
         return <Tag color={meta?.color}>{t(meta?.label ?? value)}</Tag>
@@ -177,21 +177,21 @@ export default function TaskRunsPanel() {
     {
       title: t('耗时'),
       dataIndex: 'duration_ms',
-      width: 110,
+      width: 84,
       align: 'right',
       render: (value: number, row) => row.status === 'running' ? '—' : <span className="cell-mono">{formatDuration(value)}</span>,
     },
     {
       title: t('开始时间'),
       dataIndex: 'started_at',
-      width: 180,
+      width: 160,
       className: 'cell-time',
       render: formatDateTime,
     },
     {
       title: t('结果摘要'),
       key: 'result',
-      width: 260,
+      width: 192,
       ellipsis: { showTitle: false },
       render: (_, row) => {
         const text = row.error_message || row.message
@@ -201,7 +201,7 @@ export default function TaskRunsPanel() {
     {
       title: t('操作'),
       key: 'actions',
-      width: 60,
+      width: 56,
       fixed: 'right',
       align: 'center',
       render: (_, row) => (
@@ -226,9 +226,9 @@ export default function TaskRunsPanel() {
   return (
     <section className="task-runs-panel" aria-label={t('统一执行记录')}>
       {summaryError && (
-        <Alert type="warning" showIcon message={t('任务汇总暂时不可用，执行记录仍可继续查看')} closable />
+        <Alert type="warning" showIcon title={t('任务汇总暂时不可用，执行记录仍可继续查看')} closable />
       )}
-      <Card className="list-filter-card task-summary-card" bordered={false} styles={{ body: { padding: '14px 24px' } }}>
+      <Card className="list-filter-card task-summary-card" variant="borderless" styles={{ body: { padding: '14px 24px' } }}>
         <StatsGrid className={summaryLoading ? 'task-summary-loading' : undefined}>
           <MetricCard label={t('近 24 小时执行')} value={summary?.total ?? '—'} />
           <MetricCard label={t('运行中')} value={summary?.running ?? '—'} />
@@ -268,8 +268,8 @@ export default function TaskRunsPanel() {
         </Form.Item>
       </ListFilterForm>
 
-      <Card className="list-main-card" bordered={false}>
-        {error && list.length > 0 && <Alert type="warning" showIcon message={t('刷新失败，当前保留上次成功数据')} />}
+      <Card className="list-main-card" variant="borderless">
+        {error && list.length > 0 && <Alert type="warning" showIcon title={t('刷新失败，当前保留上次成功数据')} />}
         <TableToolbar
           title="统一执行记录"
           total={total}

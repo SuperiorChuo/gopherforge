@@ -52,10 +52,10 @@ interface SearchParams {
 }
 
 const STATUS_GRADIENT: Record<string, string> = {
-  open: 'linear-gradient(90deg, #1677ff, #69b1ff)',
-  in_progress: 'linear-gradient(90deg, #fa8c16, #ffc53d)',
-  resolved: 'linear-gradient(90deg, #52c41a, #95de64)',
-  closed: 'linear-gradient(90deg, #8c8c8c, #bfbfbf)',
+  open: 'linear-gradient(90deg, #2563eb, #38bdf8)',
+  in_progress: 'linear-gradient(90deg, #d97706, #fbbf24)',
+  resolved: 'linear-gradient(90deg, #059669, #34d399)',
+  closed: 'linear-gradient(90deg, #475569, #94a3b8)',
 }
 
 export default function TicketPage() {
@@ -222,47 +222,79 @@ export default function TicketPage() {
     : null
 
   return (
-    <div className="page-wrap">
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+    <div className="page-list">
+      <Row gutter={[16, 16]}>
         <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card" hoverable onClick={() => setParams({ ...params, page: 1, status: 'open', overdue: undefined })}>
-            <Statistic title={t('待处理')} value={stats?.open ?? 0} valueStyle={{ color: 'var(--c-primary)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card" hoverable onClick={() => setParams({ ...params, page: 1, status: 'in_progress', overdue: undefined })}>
-            <Statistic title={t('处理中')} value={stats?.in_progress ?? 0} valueStyle={{ color: 'var(--c-orange)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card" hoverable onClick={() => setParams({ ...params, page: 1, status: undefined, overdue: '1' })}>
-            <Statistic title={t('已超时')} value={stats?.overdue ?? 0} valueStyle={{ color: 'var(--c-error)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card" hoverable onClick={() => setParams({ ...params, page: 1, scope: 'mine', status: undefined, overdue: undefined })}>
-            <Statistic title={t('我的未结')} value={stats?.mine_open ?? 0} valueStyle={{ color: 'var(--c-purple)' }} />
+          <Card
+            size="small"
+            variant="borderless"
+            hoverable
+            className={`stat-card ticket-kpi-card${params.status === 'open' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: params.status === 'open' && !params.overdue ? undefined : 'open', overdue: undefined })}
+          >
+            <Statistic title={t('待处理')} value={stats?.open ?? 0} styles={{ content: { color: 'var(--c-primary)' } }} />
           </Card>
         </Col>
         <Col xs={12} sm={8} md={4}>
           <Card
             size="small"
-            className="glass-card"
+            variant="borderless"
             hoverable
-            onClick={() => setParams({ ...params, page: 1, scope: 'mine', overdue: '1', status: undefined })}
+            className={`stat-card ticket-kpi-card${params.status === 'in_progress' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: params.status === 'in_progress' && !params.overdue ? undefined : 'in_progress', overdue: undefined })}
           >
-            <Statistic title={t('我的超时')} value={stats?.mine_overdue ?? 0} valueStyle={{ color: 'var(--c-error-strong)' }} />
+            <Statistic title={t('处理中')} value={stats?.in_progress ?? 0} styles={{ content: { color: 'var(--c-orange)' } }} />
           </Card>
         </Col>
         <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic title={t('已解决')} value={stats?.resolved ?? 0} valueStyle={{ color: 'var(--c-success)' }} />
+          <Card
+            size="small"
+            variant="borderless"
+            hoverable
+            className={`stat-card ticket-kpi-card${params.overdue === '1' && !params.scope ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: undefined, overdue: params.overdue === '1' && !params.scope ? undefined : '1' })}
+          >
+            <Statistic title={t('已超时')} value={stats?.overdue ?? 0} styles={{ content: { color: 'var(--c-error)' } }} />
+          </Card>
+        </Col>
+        <Col xs={12} sm={8} md={4}>
+          <Card
+            size="small"
+            variant="borderless"
+            hoverable
+            className={`stat-card ticket-kpi-card${params.scope === 'mine' && !params.overdue ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, page: 1, scope: params.scope === 'mine' && !params.overdue ? undefined : 'mine', status: undefined, overdue: undefined })}
+          >
+            <Statistic title={t('我的未结')} value={stats?.mine_open ?? 0} styles={{ content: { color: 'var(--c-purple)' } }} />
+          </Card>
+        </Col>
+        <Col xs={12} sm={8} md={4}>
+          <Card
+            size="small"
+            variant="borderless"
+            hoverable
+            className={`stat-card ticket-kpi-card${params.scope === 'mine' && params.overdue === '1' ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, page: 1, scope: params.scope === 'mine' && params.overdue === '1' ? undefined : 'mine', overdue: params.scope === 'mine' && params.overdue === '1' ? undefined : '1', status: undefined })}
+          >
+            <Statistic title={t('我的超时')} value={stats?.mine_overdue ?? 0} styles={{ content: { color: 'var(--c-error-strong)' } }} />
+          </Card>
+        </Col>
+        <Col xs={12} sm={8} md={4}>
+          <Card
+            size="small"
+            variant="borderless"
+            hoverable
+            className={`stat-card ticket-kpi-card${params.status === 'resolved' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: params.status === 'resolved' ? undefined : 'resolved', overdue: undefined })}
+          >
+            <Statistic title={t('已解决')} value={stats?.resolved ?? 0} styles={{ content: { color: 'var(--c-success)' } }} />
           </Card>
         </Col>
       </Row>
 
       <Card
-        className="glass-card"
+        className="list-main-card"
+        variant="borderless"
         title={t('工单中心')}
         extra={
           <Space>
@@ -282,12 +314,12 @@ export default function TicketPage() {
         }
       >
         {slaHint ? (
-          <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>
+          <Text type="secondary" className="ticket-sla-banner">
             {slaHint}
           </Text>
         ) : null}
 
-        <Form form={searchForm} layout="inline" style={{ marginBottom: 16, rowGap: 8 }} onFinish={() => void onSearch()}>
+        <Form form={searchForm} layout="inline" className="list-filter-form" style={{ marginBottom: 16, rowGap: 8 }} onFinish={() => void onSearch()}>
           <Form.Item name="keyword">
             <Input allowClear placeholder={t('单号/标题/联系人')} prefix={<SearchOutlined />} style={{ width: 200 }} />
           </Form.Item>
@@ -329,51 +361,57 @@ export default function TicketPage() {
               const pm = PRIORITY_META[card.priority] || { label: card.priority, color: 'default' }
               const overdue = isTicketOverdue(card)
               return (
-                <Col key={card.id} xs={24} sm={12} lg={8} xl={6}>
-                  <Card
-                    hoverable
-                    className={`glass-card${overdue ? ' ticket-card-overdue' : ''}`}
+                <Col key={card.id} xs={24} sm={12} lg={8} xl={6} style={{ display: 'flex' }}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className={`ticket-card${overdue ? ' ticket-card-overdue' : ''}`}
                     onClick={() => openDetail(card)}
-                    styles={{ body: { paddingTop: 12 } }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        openDetail(card)
+                      }
+                    }}
                   >
                     <div
+                      className="ticket-card-bar"
                       style={{
-                        height: 4,
-                        borderRadius: 2,
-                        margin: '-12px -12px 12px',
                         background: overdue
-                          ? 'linear-gradient(90deg, #ff4d4f, #ff7875)'
+                          ? 'linear-gradient(90deg, #ef4444, #f87171)'
                           : STATUS_GRADIENT[card.status] || STATUS_GRADIENT.open,
                       }}
                     />
-                    <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                      <Space wrap>
-                        <Text code>{card.ticket_no}</Text>
-                        <Tag color={sm.color}>{t(sm.label)}</Tag>
-                        <Tag color={pm.color}>{t(pm.label)}</Tag>
-                        {overdue ? <Tag color="red">{t('超时')}</Tag> : null}
+                    <div className="ticket-card-body">
+                      <Space orientation="vertical" size={6} style={{ width: '100%', flex: 1 }}>
+                        <Space wrap>
+                          <Text code>{card.ticket_no}</Text>
+                          <Tag color={sm.color}>{t(sm.label)}</Tag>
+                          <Tag color={pm.color}>{t(pm.label)}</Tag>
+                          {overdue ? <Tag color="red">{t('超时')}</Tag> : null}
+                        </Space>
+                        <Text strong ellipsis>
+                          {card.title}
+                        </Text>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {t(SOURCE_META[card.source] ?? '') || card.source}
+                          {card.contact_name ? ` · ${card.contact_name}` : ''}
+                          {card.contact_phone ? ` · ${card.contact_phone}` : ''}
+                        </Text>
+                        <Text type="secondary" className="cell-time" style={{ fontSize: 12, color: overdue ? 'var(--c-error)' : undefined }}>
+                          {formatDateTime(card.created_at)}
+                          {card.due_at ? ` · ${t('截止')} ${formatDateTime(card.due_at)}` : ''}
+                        </Text>
                       </Space>
-                      <Text strong ellipsis>
-                        {card.title}
-                      </Text>
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {t(SOURCE_META[card.source] ?? '') || card.source}
-                        {card.contact_name ? ` · ${card.contact_name}` : ''}
-                        {card.contact_phone ? ` · ${card.contact_phone}` : ''}
-                      </Text>
-                      <Text type="secondary" style={{ fontSize: 12, color: overdue ? 'var(--c-error)' : undefined }}>
-                        {formatDateTime(card.created_at)}
-                        {card.due_at ? ` · ${t('截止')} ${formatDateTime(card.due_at)}` : ''}
-                      </Text>
-                    </Space>
-                  </Card>
+                    </div>
+                  </div>
                 </Col>
               )
             })}
           </Row>
         )}
 
-        <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
+        <div className="ticket-pagination">
           <Space>
             <Text type="secondary">{t('共 {{n}} 条', { n: total })}</Text>
             <Button

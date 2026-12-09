@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Col, Form, InputNumber, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Grid } from 'antd'
+import { Button, Card, Col, Form, InputNumber, Row, Select, Space, Spin, Table, Tag, Grid } from 'antd'
 import { message } from '@/utils/feedback'
 import { CheckOutlined, ReloadOutlined, SafetyCertificateOutlined, SaveOutlined, UnlockOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
@@ -8,8 +8,11 @@ import { getSettingList, upsertSetting } from '@/api/system/setting'
 import { getBlockedIPs, unblockIP, type BlockedIPEntry } from '@/api/system/login-security'
 import { getLoginRiskEvents, processLoginRiskEvent, type LoginRiskEvent } from '@/api/system/login-risk-events'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
+import { GlassActionButton } from '@/components/liquid-glass'
+import { FluidToggle } from '@/components/dinggao'
 import { formatDateTime } from '@/utils/format'
 import './styles.css'
 
@@ -26,7 +29,6 @@ export default function LoginSecurityPage() {
 
   // ── 风控参数 ──
   const [configLoading, setConfigLoading] = useState(false)
-  const [configSaving, setConfigSaving] = useState(false)
   const loadConfig = useCallback(async () => {
     setConfigLoading(true)
     try {
@@ -61,20 +63,14 @@ export default function LoginSecurityPage() {
     }
   }, [loadConfig])
   const saveConfig = async () => {
-    const values = await form.validateFields().catch(() => null)
-    if (!values) return
-    setConfigSaving(true)
+    const values = await form.validateFields()
+    let existing: Record<string, unknown> = {}
     try {
-      let existing: Record<string, unknown> = {}
-      try {
-        const list = await getSettingList('security')
-        existing = list.find((s) => s.setting_key === 'security.policy')?.value_json ?? {}
-      } catch { /* 列表读取失败，按无既有行处理 */ }
-      await upsertSetting('security.policy', { ...existing, ...values })
-      message.success(t('保存成功'))
-    } finally {
-      setConfigSaving(false)
-    }
+      const list = await getSettingList('security')
+      existing = list.find((s) => s.setting_key === 'security.policy')?.value_json ?? {}
+    } catch { /* 列表读取失败，按无既有行处理 */ }
+    await upsertSetting('security.policy', { ...existing, ...values })
+    message.success(t('保存成功'))
   }
 
   // ── 被屏蔽 IP ──
@@ -171,7 +167,7 @@ export default function LoginSecurityPage() {
   ]
 
   const eventColumns: ColumnsType<LoginRiskEvent> = [
-    { title: t('时间'), dataIndex: 'created_at', width: 170, render: (v: string) => formatDateTime(v) },
+    { title: t('时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', render: (v: string) => formatDateTime(v) },
     { title: t('用户'), dataIndex: 'username', width: 120, ellipsis: true },
     {
       title: t('类型'),
@@ -224,24 +220,21 @@ export default function LoginSecurityPage() {
   ]
 
   return (
-    <Card
-      className="glass-rise"
-      title={
-        <Space>
-          <SafetyCertificateOutlined className="card-title-icon" /> {t('登录安全')}
-        </Space>
-      }
-    >
-      <Tabs
-        defaultActiveKey="config"
-        items={[
-          {
-            key: 'config',
-            label: t('风控参数'),
-            children: (
+    <TabbedPageShell
+      className="login-security-page"
+      defaultActiveKey="config"
+      items={[
+        {
+          key: 'config',
+          label: t('风控参数'),
+          children: (
+            <Card
+              variant="borderless"
+              style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}
+            >
               <Spin spinning={configLoading}>
                 <Form form={form} layout="vertical">
-                  <div className="login-security-section-title">{t('账号锁定')}</div>
+                  <div className="login-security-section-title" style={{ color: 'var(--text-secondary)' }}>{t('账号锁定')}</div>
                   <Row gutter={24}>
                     <Col xs={24} sm={8}>
                       <Form.Item name="login_limit_max_failures" label={t('登录失败锁定阈值（次）')}>
@@ -260,7 +253,7 @@ export default function LoginSecurityPage() {
                     </Col>
                   </Row>
 
-                  <div className="login-security-section-title">{t('IP 级失败护盾')}</div>
+                  <div className="login-security-section-title" style={{ color: 'var(--text-secondary)' }}>{t('IP 级失败护盾')}</div>
                   <Row gutter={24}>
                     <Col xs={24} sm={8}>
                       <Form.Item name="login_ip_shield_max_failures" label={t('单 IP 失败阈值（次）')}>
@@ -279,103 +272,120 @@ export default function LoginSecurityPage() {
                     </Col>
                   </Row>
 
-                  <div className="login-security-section-title">{t('新设备 / 新 IP 提醒')}</div>
+                  <div className="login-security-section-title" style={{ color: 'var(--text-secondary)' }}>{t('新设备 / 新 IP 提醒')}</div>
                   <Row gutter={24}>
                     <Col xs={24} sm={8}>
                       <Form.Item name="login_alert_enabled" label={t('启用登录提醒')} valuePropName="checked">
-                        <Switch />
+                        <FluidToggle size="md" ariaLabel={t('启用登录提醒')} />
                       </Form.Item>
                     </Col>
                   </Row>
-                  <Button type="primary" icon={<SaveOutlined />} loading={configSaving} onClick={saveConfig}>
-                    {t('保存配置')}
-                  </Button>
+                  <div style={{ marginTop: 8 }}>
+                    <GlassActionButton
+                      size="md"
+                      material="tinted"
+                      className="bg-blue-600 text-white dark:bg-indigo-600"
+                      icon={<SaveOutlined />}
+                      disabled={configLoading}
+                      pendingLabel={t('保存中')}
+                      successLabel={t('已保存')}
+                      errorLabel={t('保存失败')}
+                      resetAfter={1800}
+                      onAction={saveConfig}
+                    >
+                      {t('保存配置')}
+                    </GlassActionButton>
+                  </div>
                 </Form>
               </Spin>
-            ),
-          },
-          {
-            key: 'blocked',
-            label: t('被屏蔽 IP'),
-            children: (
-              <>
-                <TableToolbar
-                  title="被屏蔽 IP"
-                  total={blocked.length}
-                  icon={<SafetyCertificateOutlined />}
-                  extra={
+            </Card>
+          ),
+        },
+        {
+          key: 'blocked',
+          label: t('被屏蔽 IP'),
+          children: (
+            <Card className="list-main-card" variant="borderless">
+              <TableToolbar
+                title="被屏蔽 IP"
+                total={blocked.length}
+                icon={<SafetyCertificateOutlined />}
+                extra={
+                  <Space wrap>
                     <Button icon={<ReloadOutlined />} onClick={loadBlocked} loading={blockedLoading}>
                       {t('刷新')}
                     </Button>
-                  }
-                />
-                <Table
-                  rowKey="ip"
-                  className="list-table"
-                  loading={blockedLoading}
-                  dataSource={blocked}
-                  columns={blockedColumns}
-                  pagination={false}
-                  locale={{ emptyText: <GlassEmpty text={t('当前没有被屏蔽的 IP')} compact /> }}
-                 scroll={{ x: 960 }} />
-              </>
-            ),
-          },
-          {
-            key: 'events',
-            label: t('异常登录事件'),
-            children: (
-              <>
-                <TableToolbar
-                  title="异常登录事件"
-                  total={eventTotal}
-                  icon={<SafetyCertificateOutlined />}
-                  extra={
-                    <Space>
-                      <Select
-                        allowClear
-                        placeholder={t('全部类型')}
-                        style={{ width: 120 }}
-                        onChange={(v?: string) => setEventParams({ ...eventParams, page: 1, reason: v })}
-                        options={Object.entries(REASON_LABELS).map(([value, label]) => ({ value, label }))}
-                      />
-                      <Select
-                        allowClear
-                        placeholder={t('全部处理状态')}
-                        style={{ width: 130 }}
-                        onChange={(v?: string) => setEventParams({ ...eventParams, page: 1, processed: v })}
-                        options={[
-                          { value: 'false', label: t('未处理') },
-                          { value: 'true', label: t('已处理') },
-                        ]}
-                      />
-                      <Button icon={<ReloadOutlined />} onClick={() => fetchEvents(eventParams)} loading={eventLoading}>
-                        {t('刷新')}
-                      </Button>
-                    </Space>
-                  }
-                />
-                <Table
-                  rowKey="id"
-                  className="list-table"
-                  loading={eventLoading}
-                  dataSource={events}
-                  columns={eventColumns}
-                  locale={{ emptyText: <GlassEmpty text={t('暂无异常登录事件')} compact /> }}
-                  pagination={{
-                    total: eventTotal,
-                    current: eventParams.page,
-                    pageSize: eventParams.page_size,
-                    showSizeChanger: true,
-                    showTotal: (t2) => `共 ${t2} 条`,
-                    onChange: (page, page_size) => setEventParams({ ...eventParams, page, page_size }),
-                  }}
-                 scroll={{ x: 960 }} />
-              </>
-            ),
-          },
-        ]}
-      />
-    </Card>
+                  </Space>
+                }
+              />
+              <Table
+                rowKey="ip"
+                className="list-table"
+                loading={blockedLoading}
+                dataSource={blocked}
+                columns={blockedColumns}
+                pagination={false}
+                locale={{ emptyText: <GlassEmpty text={t('当前没有被屏蔽的 IP')} compact /> }}
+                scroll={{ x: 'max-content' }}
+              />
+            </Card>
+          ),
+        },
+        {
+          key: 'events',
+          label: t('异常登录事件'),
+          children: (
+            <Card className="list-main-card" variant="borderless">
+              <TableToolbar
+                title="异常登录事件"
+                total={eventTotal}
+                icon={<SafetyCertificateOutlined />}
+                extra={
+                  <Space wrap>
+                    <Select
+                      allowClear
+                      placeholder={t('全部类型')}
+                      style={{ width: 120 }}
+                      onChange={(v?: string) => setEventParams({ ...eventParams, page: 1, reason: v })}
+                      options={Object.entries(REASON_LABELS).map(([value, label]) => ({ value, label }))}
+                    />
+                    <Select
+                      allowClear
+                      placeholder={t('全部处理状态')}
+                      style={{ width: 130 }}
+                      onChange={(v?: string) => setEventParams({ ...eventParams, page: 1, processed: v })}
+                      options={[
+                        { value: 'false', label: t('未处理') },
+                        { value: 'true', label: t('已处理') },
+                      ]}
+                    />
+                    <Button icon={<ReloadOutlined />} onClick={() => fetchEvents(eventParams)} loading={eventLoading}>
+                      {t('刷新')}
+                    </Button>
+                  </Space>
+                }
+              />
+              <Table
+                rowKey="id"
+                className="list-table"
+                loading={eventLoading}
+                dataSource={events}
+                columns={eventColumns}
+                locale={{ emptyText: <GlassEmpty text={t('暂无异常登录事件')} compact /> }}
+                pagination={{
+                  total: eventTotal,
+                  current: eventParams.page,
+                  pageSize: eventParams.page_size,
+                  showSizeChanger: true,
+                  showTotal: (t2) => t('共 {{n}} 条', { n: t2 }),
+                  onChange: (page, page_size) => setEventParams({ ...eventParams, page, page_size }),
+                }}
+                scroll={{ x: 'max-content' }}
+              />
+            </Card>
+          ),
+        },
+      ]}
+    />
   )
 }

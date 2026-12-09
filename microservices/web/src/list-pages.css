@@ -182,22 +182,25 @@
 }
 
 /* ===== List page tables ===== */
+/* 工具条拍平：与 list-main-card 共用同一张面板，用 1px 细底线分隔，消除玻璃套玻璃 */
 .table-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  padding: 2px 0 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.1));
 }
 
 .table-toolbar-title {
   display: flex;
-  flex: 1 1 320px;
+  flex: 1 1 260px;
   min-width: 0;
   align-items: center;
   gap: 10px;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
   letter-spacing: 0;
   color: rgba(255, 255, 255, 0.92);
@@ -205,33 +208,29 @@
 
 .table-toolbar-title::before {
   content: '';
-  width: 4px;
-  height: 16px;
+  width: 3px;
+  height: 15px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #818cf8, #4f46e5);
+  background: var(--accent-gradient, linear-gradient(180deg, #818cf8, #4f46e5));
 }
 
-/* 有徽章图标时去掉竖线,改用玻璃徽章 */
+/* 有徽章图标时去掉竖线,改用克制的小尺寸色块图标 */
 .table-toolbar-title-iconed::before {
   display: none;
 }
 
 .table-toolbar-badge {
   flex-shrink: 0;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control, 8px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: 14px;
   color: #fff;
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -1.5px 0 rgba(0, 0, 0, 0.2),
-    0 6px 16px var(--badge-glow, rgba(79, 70, 229, 0.4)),
-    0 0 24px var(--badge-glow, rgba(79, 70, 229, 0.25));
+  background: var(--accent-gradient, linear-gradient(135deg, #6366f1, #4f46e5));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .table-toolbar-text {
@@ -245,47 +244,29 @@
 .table-toolbar-heading {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
   letter-spacing: 0;
 }
 
 .table-toolbar-desc {
   font-size: 12px;
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.38;
   letter-spacing: 0;
   overflow-wrap: anywhere;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-secondary, rgba(148, 163, 184, 0.78));
 }
 
-[data-theme='light'] .table-toolbar-desc {
-  color: #94a3b8;
-}
-
-/* ============================================================
-   全站精修 · 内页表格/工具条玻璃 + 亮色校对 + 移动侧栏遮罩
-   ============================================================ */
-
-/* —— 列表页工具条：玻璃条 —— */
-.table-toolbar {
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.12);
-  background: rgba(18, 20, 34, 0.35);
-  backdrop-filter: blur(16px) saturate(1.35);
-  -webkit-backdrop-filter: blur(16px) saturate(1.35);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 8px 24px rgba(0, 0, 0, 0.12);
-}
-
-[data-theme='light'] .table-toolbar {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(15, 23, 42, 0.08);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 8px 22px rgba(37, 99, 235, 0.06);
+/* 独立放置在 .page-list 顶层（未被 .list-main-card 包裹）时补一层简洁面板容器 */
+.page-list > .table-toolbar {
+  padding: 10px 14px;
+  margin-bottom: 0;
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background: var(--surface-panel, rgba(18, 20, 34, 0.72));
+  box-shadow: var(--card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.07));
 }
 
 [data-theme='light'] .table-toolbar-title {
@@ -297,44 +278,10 @@
 }
 
 [data-theme='light'] .table-toolbar-badge {
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 6px 16px var(--badge-glow, rgba(37, 99, 235, 0.35)),
-    0 0 20px var(--badge-glow, rgba(37, 99, 235, 0.18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* —— 表格卡片 / 包装：亮色更干净 —— */
-[data-theme='light'] .ant-card {
-  background: rgba(255, 255, 255, 0.78) !important;
-  border-color: rgba(15, 23, 42, 0.07) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 10px 28px rgba(37, 99, 235, 0.06) !important;
-}
-
-[data-theme='light'] .ant-table-wrapper .ant-table {
-  background: transparent;
-}
-
-[data-theme='light'] .ant-table-thead > tr > th {
-  background: rgba(248, 250, 252, 0.92) !important;
-  color: #475569 !important;
-  border-bottom-color: rgba(15, 23, 42, 0.06) !important;
-}
-
-[data-theme='light'] .ant-table-tbody > tr > td {
-  border-bottom-color: rgba(15, 23, 42, 0.05) !important;
-}
-
-[data-theme='light'] .ant-table-tbody > tr:nth-child(even) > td {
-  background: rgba(241, 245, 249, 0.45);
-}
-
-[data-theme='light'] .ant-table-tbody > tr:hover > td {
-  background: rgba(239, 246, 255, 0.85) !important;
-}
-
+/* 表格卡片与表头/行底色已收敛至 tokens.css + glass-system.css 单一真源，此处仅保留分页与表单微调 */
 [data-theme='light'] .ant-table-wrapper .ant-pagination .ant-pagination-item-active {
   border-color: #3b82f6;
   background: rgba(59, 130, 246, 0.08);
@@ -360,16 +307,25 @@
 }
 
 /* ============================================================
-   页面打磨 · 列表页通用 —— 搜索条玻璃化 + 定时任务健康胶囊
+   页面打磨 · 列表页通用 —— 紧凑行高 + 非 ListFilterForm 搜索卡收窄 + 健康胶囊
    ============================================================ */
 
-/* 所有"搜索表单卡"(内联表单打头的卡片)自动变成更薄的玻璃条:
-   收窄内边距、去掉标题占位感,和数据卡拉开层级 */
-.ant-card:has(> .ant-card-body > .ant-form-inline:first-child) > .ant-card-body {
-  padding: 14px 20px 8px !important;
+/* 列表页表格数据行略收紧（不覆盖紧凑模式 7px），在不牺牲可读性的前提下提升首屏信息密度 */
+html:not([data-density='compact']) .list-table .ant-table-tbody > tr > td {
+  padding-block: 10px !important;
 }
 
-/* 定时任务健康态:玻璃胶囊组 */
+.list-table .ant-table-wrapper .ant-pagination,
+.list-main-card .ant-table-wrapper .ant-pagination {
+  margin-top: 14px !important;
+}
+
+/* 非 ListFilterForm 的遗留内联搜索卡片自动收窄，避免覆盖 .list-filter-card */
+.ant-card:not(.list-filter-card):has(> .ant-card-body > .ant-form-inline:first-child) > .ant-card-body {
+  padding: 12px 16px 6px !important;
+}
+
+/* 定时任务健康态:轻盈细描边胶囊（无 backdrop-filter） */
 .health-pill {
   display: inline-flex;
   align-items: center;
@@ -380,8 +336,6 @@
   color: rgba(203, 213, 225, 0.85);
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(148, 163, 184, 0.2);
-  backdrop-filter: blur(6px) saturate(1.3);
-  -webkit-backdrop-filter: blur(6px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   line-height: 22px;
 }
@@ -421,10 +375,9 @@
   border-color: rgba(220, 38, 38, 0.24);
 }
 
-/* 列表页通用进场:根层卡片依次浮出(覆盖全部 CRUD 页,无需逐页加类)。
-   inline style 里的 --i 优先级更高,已手工编排的页面不受影响 */
-.page-fade-in > div > .ant-card,
-.page-tabs .ant-tabs-tabpane > .ant-card {
+/* 列表页通用进场:根层卡片依次浮出（含 WebGL2 宿主时跳过，避免首帧透明采样） */
+.page-fade-in > div > .ant-card:not(:has([data-glass-host])),
+.page-tabs .ant-tabs-tabpane > .ant-card:not(:has([data-glass-host])) {
   animation: glass-rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-delay: calc(var(--i, 0) * 70ms);
 }
@@ -445,8 +398,7 @@
 }
 
 /* ============================================================
-   页面打磨 · 状态胶囊(StatusPill) —— 呼吸点 + 玻璃底
-   取代列表页的纯色 Tag,与 health-pill/kv-pill 同语言但更小号
+   页面打磨 · 状态胶囊(StatusPill) —— 细描边状态胶囊（免批量 backdrop-filter 与行级无限脉冲）
    ============================================================ */
 
 .status-pill {
@@ -456,11 +408,12 @@
   padding: 1px 10px;
   border-radius: 999px;
   font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.15px;
   line-height: 20px;
   white-space: nowrap;
-  backdrop-filter: blur(6px) saturate(1.3);
-  -webkit-backdrop-filter: blur(6px) saturate(1.3);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .status-pill-dot {
@@ -472,19 +425,7 @@
 }
 
 .status-pill-dot-pulse {
-  animation: live-pulse 2.4s ease-in-out infinite, status-pill-halo 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-@keyframes status-pill-halo {
-  0% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6);
-  }
-  70% {
-    box-shadow: 0 0 0 4.5px rgba(52, 211, 153, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
-  }
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 24%, transparent);
 }
 
 .status-pill-success {
@@ -506,9 +447,9 @@
 }
 
 .status-pill-info {
-  color: #a5b4fc;
-  background: rgba(99, 102, 241, 0.11);
-  border: 1px solid rgba(129, 140, 248, 0.3);
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.28);
 }
 
 .status-pill-warning {
@@ -586,12 +527,10 @@
 
 @keyframes bpm-node-breathe {
   0%, 100% {
-    box-shadow: 0 0 12px rgba(99, 102, 241, 0.15);
-    border-color: rgba(129, 140, 248, 0.25);
+    opacity: 1;
   }
   50% {
-    box-shadow: 0 0 24px rgba(99, 102, 241, 0.4);
-    border-color: rgba(129, 140, 248, 0.6);
+    opacity: 0.78;
   }
 }
 
@@ -615,4 +554,233 @@
   color: #f87171 !important;
   border-color: #f87171 !important;
   box-shadow: 0 0 8px rgba(248, 113, 113, 0.5);
+}
+
+/* ============================================================
+   系统列表页（用户 / 角色 / 部门 / 岗位 / 菜单）去重后的专属表格样式
+   （从全局 typography.css 迁出，仅随认证管理台加载）
+   ============================================================ */
+
+.user-page .user-row-actions,
+.role-page .role-row-actions,
+.department-page .department-row-actions,
+.post-page .post-row-actions,
+.menu-page .menu-row-actions {
+  flex-wrap: nowrap;
+}
+
+.user-page .user-row-actions .ant-btn,
+.role-page .role-row-actions .ant-btn,
+.department-page .department-row-actions .ant-btn,
+.post-page .post-row-actions .ant-btn,
+.menu-page .menu-row-actions .ant-btn {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding-inline: 0;
+  border: 1px solid transparent;
+}
+
+.user-page .user-row-actions .ant-btn:hover,
+.role-page .role-row-actions .ant-btn:hover,
+.department-page .department-row-actions .ant-btn:hover,
+.post-page .post-row-actions .ant-btn:hover,
+.menu-page .menu-row-actions .ant-btn:hover {
+  border-color: rgba(129, 140, 248, 0.2);
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.user-page .user-tag-list {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+
+.user-page .user-tag-list > .ant-space-item {
+  min-width: 0;
+}
+
+.user-page .user-tag-list .ant-tag {
+  max-width: 78px;
+  margin-inline-end: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-page .user-tag-list .user-tag-more {
+  min-width: 34px;
+  max-width: none;
+  cursor: help;
+  text-align: center;
+}
+
+.role-page .role-cell-name {
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.94);
+}
+
+.department-page .department-name-cell,
+.post-page .post-name-cell,
+.menu-page .menu-title-cell {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 8px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.94);
+  vertical-align: middle;
+}
+
+.post-page .post-name-cell .tree-title-icon,
+.menu-page .menu-title-cell .tree-title-icon {
+  margin-right: 0;
+}
+
+.role-page .role-code-tag,
+.department-page .department-name-text,
+.department-page .department-code-tag,
+.post-page .post-name-text,
+.post-page .post-code-tag,
+.menu-page .menu-title-text,
+.menu-page .menu-name-cell,
+.menu-page .menu-path-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.department-page .department-name-text,
+.post-page .post-name-text,
+.menu-page .menu-title-text {
+  min-width: 0;
+}
+
+.role-page .role-code-tag {
+  max-width: 190px;
+  margin-inline-end: 0;
+}
+
+.department-page .department-code-tag,
+.post-page .post-code-tag {
+  max-width: 170px;
+  margin-inline-end: 0;
+}
+
+.menu-page .menu-name-cell {
+  display: block;
+  font-size: 12px;
+}
+
+.menu-page .menu-path-cell {
+  display: block;
+}
+
+.menu-page .menu-view-switch {
+  margin-inline-end: 0;
+}
+
+.post-page .post-row-actions .post-status-stop {
+  color: #fbbf24;
+}
+
+.post-page .post-row-actions .post-status-start {
+  color: #34d399;
+}
+
+.user-page .user-row-disabled > td,
+.department-page .department-row-disabled > td,
+.post-page .post-row-disabled > td,
+.menu-page .menu-row-disabled > td {
+  background: rgba(100, 116, 139, 0.045) !important;
+}
+
+.user-page .user-row-disabled:hover > td,
+.post-page .post-row-disabled:hover > td,
+.menu-page .menu-row-disabled:hover > td {
+  background: rgba(100, 116, 139, 0.08) !important;
+}
+
+.user-page .user-row-disabled .user-cell .ant-avatar {
+  opacity: 0.62;
+  filter: grayscale(0.72);
+}
+
+.post-page .post-row-disabled .post-code-tag {
+  opacity: 0.62;
+}
+
+.user-page .user-row-disabled .user-cell-name,
+.user-page .user-row-disabled .user-contact-main,
+.department-page .department-row-disabled .department-name-cell,
+.post-page .post-row-disabled .post-name-cell,
+.menu-page .menu-row-disabled .menu-title-cell,
+.menu-page .menu-row-disabled .menu-name-cell,
+.menu-page .menu-row-disabled .menu-path-cell {
+  color: rgba(148, 163, 184, 0.72);
+}
+
+[data-theme='light'] .role-page .role-cell-name,
+[data-theme='light'] .department-page .department-name-cell,
+[data-theme='light'] .post-page .post-name-cell,
+[data-theme='light'] .menu-page .menu-title-cell {
+  color: #1e293b;
+}
+
+[data-theme='light'] .user-page .user-row-disabled > td,
+[data-theme='light'] .department-page .department-row-disabled > td,
+[data-theme='light'] .post-page .post-row-disabled > td,
+[data-theme='light'] .menu-page .menu-row-disabled > td {
+  background: rgba(148, 163, 184, 0.08) !important;
+}
+
+[data-theme='light'] .user-page .user-row-disabled:hover > td,
+[data-theme='light'] .post-page .post-row-disabled:hover > td,
+[data-theme='light'] .menu-page .menu-row-disabled:hover > td {
+  background: rgba(148, 163, 184, 0.13) !important;
+}
+
+[data-theme='light'] .user-page .user-row-disabled .user-cell-name,
+[data-theme='light'] .user-page .user-row-disabled .user-contact-main,
+[data-theme='light'] .department-page .department-row-disabled .department-name-cell,
+[data-theme='light'] .post-page .post-row-disabled .post-name-cell,
+[data-theme='light'] .menu-page .menu-row-disabled .menu-title-cell,
+[data-theme='light'] .menu-page .menu-row-disabled .menu-name-cell,
+[data-theme='light'] .menu-page .menu-row-disabled .menu-path-cell {
+  color: #64748b;
+}
+
+@media (max-width: 767px) {
+  .menu-page .menu-view-switch,
+  .menu-page .menu-view-switch .ant-segmented {
+    width: 100%;
+  }
+}
+
+@media (max-width: 575px) {
+  .user-page .table-actions .ant-btn {
+    width: 32px;
+    min-width: 32px;
+    padding-inline: 0;
+  }
+
+  .user-page .table-actions .ant-btn > span:not(.ant-btn-icon) {
+    display: none;
+  }
+
+  .user-page .list-table col:last-child {
+    width: 132px !important;
+    min-width: 132px !important;
+  }
+
+  .user-page .user-cell {
+    gap: 9px;
+  }
+
+  .user-page .user-cell .ant-avatar {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    line-height: 34px;
+  }
 }

@@ -58,6 +58,12 @@ services:
     image: quay.io/prometheuscommunity/postgres-exporter:v0.17.0
     container_name: go-admin-kit-postgres-exporter
     restart: unless-stopped
+    # 关闭按表全扫采集器：实测 pg_stat_user_tables 单次抓取耗时 919ms（占 PG 总执行时间 >80%），
+    # 现有告警规则仅依赖 pg_up / pg_stat_database_* / pg_stat_statements_*。
+    command:
+      - --no-collector.stat_user_tables
+      - --no-collector.statio_user_tables
+      - --no-collector.statio_user_indexes
     environment:
       DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@go-admin-kit-postgres:5432/${POSTGRES_DB:-go_admin_kit}?sslmode=${DB_SSLMODE:-disable}"
       PG_EXPORTER_AUTO_DISCOVER_DATABASES: "true"
@@ -124,6 +130,11 @@ services:
     image: oliver006/redis_exporter:v1.71.0
     container_name: go-admin-kit-redis-exporter
     restart: unless-stopped
+    # 禁采 LATENCY HISTOGRAM（单次均值 15.8ms、峰值阻塞单线程 Redis 2.1s）与 CONFIG GET（峰值 2.0s），
+    # 告警规则所需的 redis_up / redis_memory_* / redis_errors_total 全部来自轻量 INFO。
+    command:
+      - -exclude-latency-histogram-metrics
+      - -config-command=-
     environment:
       REDIS_ADDR: "go-admin-kit-redis:6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -160,7 +171,6 @@ services:
   go-admin-kit-minio:
     image: gopherforge-local/minio:RELEASE.2025-09-07T16-13-09Z
     build: ./infra/minio
-    pull_policy: build
     container_name: go-admin-kit-minio
     restart: unless-stopped
     profiles:

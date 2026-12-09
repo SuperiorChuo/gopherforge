@@ -58,8 +58,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   菜单结构: {
     icon: <MenuOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #db2777)',
-    glow: 'rgba(219, 39, 119, 0.4)',
+    gradient: 'linear-gradient(135deg, #818cf8, #7c3aed)',
+    glow: 'rgba(124, 58, 237, 0.4)',
     description: '导航菜单树与路由可见性',
   },
   部门架构: {
@@ -244,8 +244,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   导航层级总览: {
     icon: <ForkOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #be185d)',
-    glow: 'rgba(190, 24, 93, 0.4)',
+    gradient: 'linear-gradient(135deg, #38bdf8, #4f46e5)',
+    glow: 'rgba(79, 70, 229, 0.4)',
     description: 'IVR 按键分支、子菜单与转接去向',
   },
   'AI 模型配置': {
@@ -383,8 +383,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   响铃组: {
     icon: <SoundOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #db2777)',
-    glow: 'rgba(219, 39, 119, 0.4)',
+    gradient: 'linear-gradient(135deg, #6366f1, #7c3aed)',
+    glow: 'rgba(99, 102, 241, 0.4)',
     description: '并振/顺振分机组与超时',
   },
   'IVR 语音导航': {
@@ -467,8 +467,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   关键词库: {
     icon: <ReadOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #be185d)',
-    glow: 'rgba(190, 24, 93, 0.4)',
+    gradient: 'linear-gradient(135deg, #0ea5e9, #6366f1)',
+    glow: 'rgba(99, 102, 241, 0.4)',
     description: '质检关键词与命中权重',
   },
   质检结果: {
@@ -554,8 +554,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   'AI 文章': {
     icon: <ReadOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #db2777)',
-    glow: 'rgba(219, 39, 119, 0.4)',
+    gradient: 'linear-gradient(135deg, #818cf8, #7c3aed)',
+    glow: 'rgba(124, 58, 237, 0.4)',
     description: '图文素材生成与发布状态',
   },
   内容中心: {
@@ -591,8 +591,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   跨引擎对比: {
     icon: <SwapOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #be185d)',
-    glow: 'rgba(190, 24, 93, 0.4)',
+    gradient: 'linear-gradient(135deg, #0ea5e9, #7c3aed)',
+    glow: 'rgba(124, 58, 237, 0.4)',
     description: '多引擎同题回答并排对比',
   },
   品牌与竞品: {
@@ -664,8 +664,8 @@ export const TABLE_TOOLBAR_PRESETS: Record<string, ToolbarPreset> = {
   },
   技能市场: {
     icon: <AppstoreOutlined />,
-    gradient: 'linear-gradient(135deg, #f472b6, #db2777)',
-    glow: 'rgba(219, 39, 119, 0.4)',
+    gradient: 'linear-gradient(135deg, #6366f1, #0ea5e9)',
+    glow: 'rgba(99, 102, 241, 0.4)',
     description: '可安装 skill 目录与版本',
   },
   'MCP 工具': {

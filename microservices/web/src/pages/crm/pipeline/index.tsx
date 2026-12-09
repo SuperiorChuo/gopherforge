@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Button, Card, Drawer, Form, Input, InputNumber, Modal, Segmented, Select, Space, Steps, Tag, Timeline, Typography,
+  Button, Card, Drawer, Form, Input, InputNumber, Modal, Select, Space, Steps, Tag, Timeline, Typography,
 } from 'antd'
 import { PlusOutlined, ReloadOutlined, DollarOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
@@ -10,6 +10,7 @@ import {
   yuanToFen, STAGE_META,
   type CrmCustomer, type CrmOpportunity, type CrmStageLog,
 } from '@/api/crm'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import TableToolbar from '@/components/common/TableToolbar'
 import { useAppSelector } from '@/hooks/store'
 import { formatDateTime } from '@/utils/format'
@@ -20,14 +21,14 @@ const { Text } = Typography
 const BOARD_STAGES = ['initial', 'demand', 'proposal', 'negotiation', 'won', 'lost'] as const
 const FLOW_STAGES = ['initial', 'demand', 'proposal', 'negotiation'] as const
 
-// 列头渐变（与客户卡片墙同一视觉语言）
+// 列头光学渐变（与客户卡片墙同一冷蓝/语义视觉语言）
 const STAGE_GRADIENTS: Record<string, string> = {
-  initial: 'linear-gradient(90deg, #8c8c8c, #bfbfbf)',
-  demand: 'linear-gradient(90deg, #1677ff, #36cfc9)',
-  proposal: 'linear-gradient(90deg, #722ed1, #b37feb)',
-  negotiation: 'linear-gradient(90deg, #f5c518, #fa8c16)',
-  won: 'linear-gradient(90deg, #52c41a, #95de64)',
-  lost: 'linear-gradient(90deg, #ff4d4f, #ff7875)',
+  initial: 'linear-gradient(90deg, #64748b, #94a3b8)',
+  demand: 'linear-gradient(90deg, #2563eb, #60a5fa)',
+  proposal: 'linear-gradient(90deg, #0284c7, #38bdf8)',
+  negotiation: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
+  won: 'linear-gradient(90deg, #10b981, #34d399)',
+  lost: 'linear-gradient(90deg, #ef4444, #f87171)',
 }
 
 export default function CrmPipelinePage() {
@@ -149,19 +150,38 @@ export default function CrmPipelinePage() {
   const isTerminalStage = (st: string) => st === 'won' || st === 'lost'
 
   return (
-    <div className="page-list crm-pipeline-page">
-      <Card className="list-main-card" bordered={false}>
+    <div
+      className="page-list crm-pipeline-page"
+      style={{
+        flex: 1,
+        height: '100%',
+        minHeight: 480,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      <Card
+        className="list-main-card"
+        variant="borderless"
+        style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+        styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }}
+      >
         <TableToolbar title="商机管道" total={opps.length}
           description="拖拽卡片到目标列即可推进阶段（弹窗确认留痕）；赢单后可在合同回款页签约"
           extra={
-            <Space>
-              <Segmented options={[{ label: t('全部'), value: 'all' }, { label: t('我的'), value: 'mine' }]}
-                value={mineOnly ? 'mine' : 'all'} onChange={(v) => setMineOnly(v === 'mine')} />
+            <Space wrap>
+              <GlassSegmented
+                size="sm"
+                aria-label={t('商机管道')}
+                options={[{ label: t('全部'), value: 'all' }, { label: t('我的'), value: 'mine' }]}
+                value={mineOnly ? 'mine' : 'all'}
+                onChange={(v) => setMineOnly(v === 'mine')}
+              />
               <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>{t('新建商机')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>{t('刷新')}</Button>
             </Space>
           } />
-        <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingTop: 8, alignItems: 'stretch' }}>
+        <div style={{ display: 'flex', gap: 12, overflowX: 'auto', overflowY: 'auto', flex: 1, minHeight: 360, paddingTop: 8, alignItems: 'stretch' }}>
           {BOARD_STAGES.map((st) => {
             const meta = STAGE_META[st]
             const items = board[st] ?? []
@@ -172,12 +192,12 @@ export default function CrmPipelinePage() {
               <div
                 key={st}
                 style={{
-                  minWidth: 220, flex: 1, borderRadius: 12, overflow: 'hidden',
-                  background: hovering ? 'rgba(99,102,241,0.14)' : 'rgba(255,255,255,0.025)',
-                  border: `1px solid ${hovering ? 'rgba(129,140,248,0.6)' : 'rgba(148,163,184,0.12)'}`,
-                  backdropFilter: 'blur(12px)',
-                  WebkitBackdropFilter: 'blur(12px)',
-                  boxShadow: hovering ? '0 8px 24px rgba(99,102,241,0.2)' : 'inset 0 1px 0 rgba(255,255,255,0.04)',
+                  minWidth: 205, flex: 1, borderRadius: 12, overflow: 'hidden',
+                  background: hovering
+                    ? 'var(--surface-hover, rgba(56, 189, 248, 0.1))'
+                    : 'var(--surface-subtle, rgba(148, 163, 184, 0.04))',
+                  border: `1px solid ${hovering ? 'var(--accent-blue, #38bdf8)' : 'var(--border-hairline, rgba(148, 163, 184, 0.14))'}`,
+                  boxShadow: hovering ? '0 8px 24px color-mix(in srgb, var(--accent-blue, #38bdf8) 18%, transparent)' : 'none',
                   transition: 'all 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                   display: 'flex', flexDirection: 'column',
                 }}
@@ -185,7 +205,7 @@ export default function CrmPipelinePage() {
                 onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver((v) => (v === st ? null : v)) }}
                 onDrop={(e) => { e.preventDefault(); onDropTo(st) }}
               >
-                <div style={{ height: 4, background: STAGE_GRADIENTS[st] }} />
+                <div style={{ height: 2, background: STAGE_GRADIENTS[st] }} />
                 <div style={{ padding: '12px 14px 14px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                     <Space size={6}>
@@ -194,12 +214,12 @@ export default function CrmPipelinePage() {
                     </Space>
                     <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>¥{fenToYuan(stageValue(st))}</Text>
                   </div>
-                  <Space direction="vertical" size={10} style={{ width: '100%', flex: 1 }}>
+                  <Space orientation="vertical" size={10} style={{ width: '100%', flex: 1 }}>
                     {items.length === 0 ? (
                       <div style={{
-                        border: '1px dashed rgba(148,163,184,0.2)', borderRadius: 10,
-                        padding: '24px 0', textAlign: 'center', opacity: 0.6,
-                        background: 'rgba(255,255,255,0.01)',
+                        border: '1px dashed var(--border-hairline, rgba(148, 163, 184, 0.2))', borderRadius: 10,
+                        padding: '24px 0', textAlign: 'center', opacity: 0.68,
+                        background: 'transparent',
                       }}>
                         <Text type="secondary" style={{ fontSize: 12 }}>{droppable ? t('拖到这里') : t('暂无商机')}</Text>
                       </div>
@@ -215,26 +235,26 @@ export default function CrmPipelinePage() {
                             cursor: isTerminal ? 'pointer' : 'grab',
                             opacity: dragging?.id === o.id ? 0.35 : 1,
                             borderRadius: 10,
-                            border: '1px solid rgba(148,163,184,0.16)',
-                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                            border: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.16))',
+                            boxShadow: 'none',
                             transition: 'all 0.2s ease',
                           }}
                         >
-                          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 4, color: 'rgba(226,232,240,0.95)' }}>{o.name}</div>
+                          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 4, color: 'var(--ant-color-text)' }}>{o.name}</div>
                           <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>{customerName(o.customer_id)}</Text>
                           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, alignItems: 'center' }}>
-                            <Text strong style={{ fontSize: 13.5, color: '#38bdf8' }}><DollarOutlined /> {fenToYuan(o.amount_cents)}</Text>
+                            <Text strong style={{ fontSize: 13.5, color: 'var(--accent-blue, #0ea5e9)', fontVariantNumeric: 'tabular-nums' }}><DollarOutlined /> {fenToYuan(o.amount_cents)}</Text>
                             {!isTerminal ? (
                               <Button size="small" type="link" style={{ padding: '0 4px', fontSize: 12 }}
                                 onClick={(e) => { e.stopPropagation(); openAdvance(o) }}>
                                 {t('推进')}
                               </Button>
                             ) : (
-                              <Text type="secondary" style={{ fontSize: 12 }}>{o.probability}%</Text>
+                              <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{o.probability}%</Text>
                             )}
                           </div>
                           {!isTerminal && o.probability > 0 ? (
-                            <div style={{ marginTop: 8, height: 4, borderRadius: 2, background: 'rgba(148,163,184,0.15)', overflow: 'hidden' }}>
+                            <div style={{ marginTop: 8, height: 4, borderRadius: 2, background: 'var(--border-subtle, rgba(148, 163, 184, 0.15))', overflow: 'hidden' }}>
                               <div style={{ width: `${o.probability}%`, height: '100%', background: STAGE_GRADIENTS[st], borderRadius: 2 }} />
                             </div>
                           ) : null}
@@ -292,12 +312,12 @@ export default function CrmPipelinePage() {
       <Drawer title={detail ? t('商机：{{name}}', { name: detail.opportunity.name }) : ''} open={!!detail}
         onClose={() => setDetail(null)} width={460} destroyOnHidden>
         {detail && (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
             <Space size={8} wrap>
               <Tag color={(STAGE_META[detail.opportunity.stage] ?? { color: 'default' }).color} variant="filled">
                 {t((STAGE_META[detail.opportunity.stage] ?? { label: detail.opportunity.stage }).label)}
               </Tag>
-              <Text strong>¥{fenToYuan(detail.opportunity.amount_cents)}</Text>
+              <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>¥{fenToYuan(detail.opportunity.amount_cents)}</Text>
               <Text type="secondary">{t('赢率 {{n}}%', { n: detail.opportunity.probability })}</Text>
             </Space>
             <div>
@@ -309,7 +329,7 @@ export default function CrmPipelinePage() {
                 <div><Text type="secondary">{t('输单原因：')}</Text>{detail.opportunity.lost_reason}</div>
               ) : null}
             </div>
-            <Steps size="small" direction="vertical"
+            <Steps size="small" orientation="vertical"
               current={FLOW_STAGES.indexOf(detail.opportunity.stage as (typeof FLOW_STAGES)[number])}
               items={FLOW_STAGES.map((s) => ({ title: t(STAGE_META[s].label) }))} />
             <div>

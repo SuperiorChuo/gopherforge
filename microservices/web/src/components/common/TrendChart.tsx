@@ -13,7 +13,7 @@ interface TrendChartProps {
   loading?: boolean
 }
 
-const PAD = { top: 14, right: 14, bottom: 26, left: 46 }
+const PAD = { top: 22, right: 16, bottom: 26, left: 60 }
 
 /**
  * Lightweight self-drawn SVG line chart for metric trends. No chart
@@ -92,7 +92,16 @@ export default function TrendChart({ points, height = 168, unit = '', loading }:
           return (
             <g key={f}>
               <line x1={PAD.left} x2={width - PAD.right} y1={gy} y2={gy} stroke="var(--c-border, rgba(148,163,184,.16))" strokeDasharray="3 3" />
-              <text x={PAD.left - 6} y={gy + 4} textAnchor="end" fontSize={11} fill="var(--text-tertiary)">{fmtValue(val, unit)}</text>
+              <text
+                x={PAD.left - 8}
+                y={gy + 4}
+                textAnchor="end"
+                fontSize={11}
+                fill="var(--text-tertiary)"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {fmtValue(val, unit)}
+              </text>
             </g>
           )
         })}
@@ -104,23 +113,54 @@ export default function TrendChart({ points, height = 168, unit = '', loading }:
             <path d={chart.line} fill="none" stroke="var(--c-cyan)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
           </>
         )}
-        {hover !== null && hoverPoint && (
-          <g>
-            <line x1={chart.x(hover)} x2={chart.x(hover)} y1={PAD.top} y2={height - PAD.bottom} stroke="var(--text-tertiary)" strokeDasharray="2 3" />
-            <circle cx={chart.x(hover)} cy={chart.y(hoverPoint.value)} r={4} fill="var(--c-cyan)" stroke="var(--app-bg)" strokeWidth={2} />
-            <text x={chart.x(hover)} y={PAD.top - 4} textAnchor="middle" fontSize={11} fill="var(--text-secondary)">
-              {fmtValue(hoverPoint.value, unit)} · {fmtTime(hoverPoint.t)}
-            </text>
-          </g>
-        )}
+        {hover !== null && hoverPoint && (() => {
+          const hx = chart.x(hover)
+          const labelX = Math.max(PAD.left + 44, Math.min(width - PAD.right - 44, hx))
+          return (
+            <g>
+              <line x1={hx} x2={hx} y1={PAD.top} y2={height - PAD.bottom} stroke="var(--text-tertiary)" strokeDasharray="2 3" />
+              <circle cx={hx} cy={chart.y(hoverPoint.value)} r={4} fill="var(--c-cyan)" stroke="var(--app-bg)" strokeWidth={2} />
+              <text
+                x={labelX}
+                y={PAD.top - 7}
+                textAnchor="middle"
+                fontSize={11}
+                fill="var(--text-secondary)"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {fmtValue(hoverPoint.value, unit)} · {fmtTime(hoverPoint.t)}
+              </text>
+            </g>
+          )
+        })()}
       </svg>
     </div>
   )
 }
 
 function fmtValue(v: number, unit: string): string {
+  const norm = unit.trim().toLowerCase()
+  if (norm === 'percent' || norm === '%') {
+    const rounded = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)
+    return `${rounded}%`
+  }
+  if (norm === 'bytes' || norm === 'byte' || norm === 'b') {
+    const abs = Math.abs(v)
+    if (abs >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(1)} GB`
+    if (abs >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`
+    if (abs >= 1024) return `${(v / 1024).toFixed(1)} KB`
+    return `${Math.round(v)} B`
+  }
+  if (norm === 'ms') {
+    const rounded = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)
+    return `${rounded}ms`
+  }
+  if (norm === 'count' || !norm) {
+    if (Math.abs(v) >= 1000) return v.toFixed(0)
+    return Number.isInteger(v) ? String(v) : v.toFixed(1)
+  }
   const rounded = Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(1)
-  return `${rounded}${unit ? ` ${unit}` : ''}`
+  return `${rounded} ${unit}`
 }
 
 function fmtTime(t: number): string {

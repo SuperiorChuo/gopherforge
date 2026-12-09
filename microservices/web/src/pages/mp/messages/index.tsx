@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Form, Input, Modal, Segmented, Select, Space, Table, Tag, Tooltip, Typography, Upload } from 'antd'
+import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography, Upload } from 'antd'
 import { MessageOutlined, PictureOutlined, ReloadOutlined, SearchOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
@@ -12,6 +12,7 @@ import ListFilterForm from '@/components/common/ListFilterForm'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import StatusPill from '@/components/common/StatusPill'
 import { usePermission } from '@/hooks/usePermission'
 import { useTableQuery } from '@/hooks/useTableQuery'
@@ -298,8 +299,11 @@ export default function MpMessagesPage() {
             />
             <Form form={replyForm} layout="vertical" initialValues={{ msg_type: 'text' }} disabled={replyBusy}>
               <Form.Item name="msg_type" label={t('消息类型')}>
-                <Segmented
+                <GlassSegmented<'text' | 'image'>
+                  size="sm"
                   block
+                  disabled={replyBusy}
+                  aria-label={t('消息类型')}
                   options={[
                     { label: t('文本'), value: 'text', icon: <MessageOutlined /> },
                     { label: t('图片'), value: 'image', icon: <PictureOutlined /> },

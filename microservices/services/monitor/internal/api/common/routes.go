@@ -18,11 +18,13 @@ func RegisterPublicRoutes(r gin.IRoutes) {
 // RegisterPublicRoutesWithDeps mounts unauthenticated health, metrics, and IP
 // lookup routes with injected infrastructure handles.
 func RegisterPublicRoutesWithDeps(r gin.IRoutes, deps sharedapi.Dependencies) {
-	healthAPI := newHealthAPIFromDeps(deps)
-	r.GET("/health", healthAPI.Health)
-	r.GET("/health/check", healthAPI.HealthCheck)
-	r.GET("/health/live", healthAPI.Liveness)
-	r.GET("/health/ready", healthAPI.Readiness)
+	if !deps.SkipHealthRoutes {
+		healthAPI := newHealthAPIFromDeps(deps)
+		r.GET("/health", healthAPI.Health)
+		r.GET("/health/check", healthAPI.HealthCheck)
+		r.GET("/health/live", healthAPI.Liveness)
+		r.GET("/health/ready", healthAPI.Readiness)
+	}
 	r.GET("/metrics/json", func(c *gin.Context) {
 		response.Success(c, middleware.MetricsSnapshot())
 	})

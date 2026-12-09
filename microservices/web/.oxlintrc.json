@@ -11,6 +11,17 @@
   "overrides": [
     {
       "files": [
+        "src/components/liquid-glass/**"
+      ],
+      "rules": {
+        "react/refs": "off",
+        "react/only-export-components": "off",
+        "react-hooks/exhaustive-deps": "off",
+        "no-unused-expressions": "off"
+      }
+    },
+    {
+      "files": [
         "src/pages/system/ai-quotas/index.tsx",
         "src/pages/system/ai-usage/index.tsx",
         "src/pages/ticket/index.tsx",

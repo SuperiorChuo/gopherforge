@@ -12,6 +12,8 @@ import {
 } from '@ant-design/icons'
 import StatusPill from '@/components/common/StatusPill'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
+import { HarmonicWaveField, SpecularBeamFrame } from '@/components/dinggao'
 import type { ColumnsType } from 'antd/es/table'
 import { useAppSelector } from '@/hooks/store'
 import { usePermission } from '@/hooks/usePermission'
@@ -119,30 +121,30 @@ export default function ProfilePage() {
   }
 
   const handleSaveProfile = async () => {
-    const values = await profileForm.validateFields().catch(() => null)
-    if (!values) return
+    const values = await profileForm.validateFields()
     setProfileLoading(true)
     try {
       await updateProfile(values)
       message.success(t('保存成功'))
       dispatch(fetchCurrentUser())
-    } catch {
+    } catch (err) {
       message.error(t('保存失败'))
+      throw err
     } finally {
       setProfileLoading(false)
     }
   }
 
   const handleChangePassword = async () => {
-    const values = await pwdForm.validateFields().catch(() => null)
-    if (!values) return
+    const values = await pwdForm.validateFields()
     setPwdLoading(true)
     try {
       await changePassword({ old_password: values.old_password, new_password: values.new_password })
       message.success(t('密码修改成功'))
       pwdForm.resetFields()
-    } catch {
+    } catch (err) {
       message.error(t('密码修改失败'))
+      throw err
     } finally {
       setPwdLoading(false)
     }
@@ -235,8 +237,10 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="page-list profile-page">
+    <div className="page-list profile-page" style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}>
       <div className="profile-hero">
+        <HarmonicWaveField className="dinggao-dash-wave" variant="hero" opacity={0.5} />
+        <SpecularBeamFrame radius={14} speed={0.55} />
         <Upload
           accept="image/jpeg,image/png"
           beforeUpload={handleAvatarUpload}
@@ -281,6 +285,7 @@ export default function ProfilePage() {
             <Form
               form={profileForm}
               layout="vertical"
+              disabled={profileLoading}
               initialValues={{
                 nickname: userInfo?.nickname,
                 email: userInfo?.email,
@@ -297,9 +302,17 @@ export default function ProfilePage() {
                 <Input />
               </Form.Item>
               <Form.Item>
-                <Button type="primary" onClick={handleSaveProfile} loading={profileLoading}>
+                <GlassActionButton
+                  size="md"
+                  material="tinted"
+                  className="bg-blue-600 text-white dark:bg-indigo-600"
+                  pendingLabel={t('保存中')}
+                  successLabel={t('已保存')}
+                  resetAfter={1600}
+                  onAction={handleSaveProfile}
+                >
                   {t('保存')}
-                </Button>
+                </GlassActionButton>
               </Form.Item>
             </Form>
           </Card>
@@ -311,7 +324,7 @@ export default function ProfilePage() {
             className="glass-rise"
             style={{ height: '100%', '--i': 1 } as React.CSSProperties}
           >
-            <Form form={pwdForm} layout="vertical">
+            <Form form={pwdForm} layout="vertical" disabled={pwdLoading}>
               <Form.Item name="old_password" label={t('当前密码')} rules={[{ required: true, message: t('请输入当前密码') }]}>
                 <Input.Password />
               </Form.Item>
@@ -337,9 +350,17 @@ export default function ProfilePage() {
                 <Input.Password />
               </Form.Item>
               <Form.Item>
-                <Button type="primary" onClick={handleChangePassword} loading={pwdLoading}>
+                <GlassActionButton
+                  size="md"
+                  material="tinted"
+                  className="bg-blue-600 text-white dark:bg-indigo-600"
+                  pendingLabel={t('保存中')}
+                  successLabel={t('已保存')}
+                  resetAfter={1600}
+                  onAction={handleChangePassword}
+                >
                   {t('保存')}
-                </Button>
+                </GlassActionButton>
               </Form.Item>
             </Form>
           </Card>
@@ -358,6 +379,7 @@ export default function ProfilePage() {
           columns={loginLogColumns}
           dataSource={myLogs}
           loading={logsLoading}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="暂无登录记录" compact /> }}
           pagination={false}
         />
@@ -384,18 +406,33 @@ export default function ProfilePage() {
           </div>
           <div className="totp-panel-actions">
             {userInfo?.totp_enabled ? (
-              <Space>
-                <Button danger onClick={() => { disableForm.resetFields(); setDisableTotpOpen(true) }}>
+              <Space size={10}>
+                <GlassButton
+                  size="md"
+                  material="tinted"
+                  className="bg-red-600 text-white dark:bg-rose-600"
+                  onClick={() => { disableForm.resetFields(); setDisableTotpOpen(true) }}
+                >
                   {t('禁用 TOTP')}
-                </Button>
-                <Button onClick={() => { regenForm.resetFields(); setRegenOpen(true) }}>
+                </GlassButton>
+                <GlassButton
+                  size="md"
+                  material="tinted"
+                  className="bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22"
+                  onClick={() => { regenForm.resetFields(); setRegenOpen(true) }}
+                >
                   {t('重新生成恢复码')}
-                </Button>
+                </GlassButton>
               </Space>
             ) : (
-              <Button type="primary" onClick={openEnableTotp}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className="bg-blue-600 text-white dark:bg-indigo-600"
+                onClick={openEnableTotp}
+              >
                 {t('启用 TOTP')}
-              </Button>
+              </GlassButton>
             )}
           </div>
         </div>

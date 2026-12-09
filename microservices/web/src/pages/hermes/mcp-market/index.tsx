@@ -337,8 +337,8 @@ export default function HermesMcpMarketPage() {
         title="MCP 工具"
         total={total}
         icon={<ApiOutlined />}
-        gradient="linear-gradient(135deg, #ec4899, #f59e0b)"
-        glow="rgba(236, 72, 153, 0.24)"
+        gradient="linear-gradient(135deg, #fbbf24, #d97706)"
+        glow="rgba(251, 191, 36, 0.28)"
         description={t('{{n}} 个待审批 · 员工 Hermes 经批准工具连企业系统', { n: pendingCount })}
         extra={
           <Space wrap>

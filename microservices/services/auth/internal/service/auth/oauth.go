@@ -422,6 +422,6 @@ func (s *OAuthService) securityPolicy(ctx context.Context) runtimeconfig.Securit
 
 func generateRandomPassword() string {
 	password := "random_password_" + uuid.New().String()[:8]
-	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
 	return string(hashedPassword)
 }

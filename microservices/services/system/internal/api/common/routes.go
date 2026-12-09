@@ -13,6 +13,9 @@ func RegisterPublicRoutes(r gin.IRoutes) {
 
 // RegisterPublicRoutesWithDeps 使用注入的基础设施句柄挂载无需认证的健康路由。
 func RegisterPublicRoutesWithDeps(r gin.IRoutes, deps sharedapi.Dependencies) {
+	if deps.SkipHealthRoutes {
+		return
+	}
 	healthAPI := newHealthAPIFromDeps(deps)
 	r.GET("/health", healthAPI.Health)
 	r.GET("/health/check", healthAPI.HealthCheck)

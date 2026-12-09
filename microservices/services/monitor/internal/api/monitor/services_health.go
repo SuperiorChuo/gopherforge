@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -78,7 +79,14 @@ type ServiceHealthRow struct {
 	Error     string `json:"error,omitempty"`
 }
 
-var healthProbeClient = &http.Client{Timeout: 3 * time.Second}
+var healthProbeClient = &http.Client{
+	Timeout: 3 * time.Second,
+	Transport: &http.Transport{
+		MaxIdleConns:        64,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     90 * time.Second,
+	},
+}
 
 // GetServicesHealth handles GET /monitor/services — concurrent readiness sweep.
 func (a *ServerAPI) GetServicesHealth(c *gin.Context) {
@@ -131,7 +139,10 @@ func probeHealth(ctx context.Context, t healthTarget) ServiceHealthRow {
 		row.Error = msg
 		return row
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	row.HTTPCode = resp.StatusCode
 	row.OK = resp.StatusCode == http.StatusOK
 	return row

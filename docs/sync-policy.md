@@ -4,7 +4,7 @@
 
 ## 公开范围
 
-- `microservices/`：16 个 API 服务 + 独立 `migrator` 迁移服务、`ai-service` 内嵌 agent worker、Protobuf/gRPC 契约（`api/`）、共享库（`shared/`）及完整 React 管理台（含静态 Demo 模式与 PWA/Capacitor 移动壳）。
+- `microservices/`：16 个 API 服务 + 独立 `migrator` 迁移服务 + 可选双模核心合一入口（`cmd/allinone` / `docker-stack.allinone.yml`）、`ai-service` 内嵌 agent worker、Protobuf/gRPC 契约（`api/`）、共享库（`shared/`）及完整 React 管理台（含液态玻璃视觉体系、静态 Demo 模式与 PWA/Capacitor 移动壳）。
 - `website/`：VitePress 中英文文档站，随 `main` 分支自动构建部署至 GitHub Pages `/docs/`。
 - `clients/`：Hermes 员工终端管理守护程序。
 - `freeswitch-cc/`：独立部署的 FreeSWITCH 媒体栈与 control-api。

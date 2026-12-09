@@ -167,35 +167,35 @@ export default function OperationLogPage() {
   }
 
   const columns: ColumnsType<OperationLog> = [
-    { title: 'ID', dataIndex: 'id', width: 60, responsive: ['lg'] },
-    { title: t('用户名'), dataIndex: 'username', width: 160, ellipsis: true, responsive: ['sm'], render: (v: string) => <ScanText value={v} /> },
+    { title: 'ID', dataIndex: 'id', width: 56, responsive: ['lg'] },
+    { title: t('用户名'), dataIndex: 'username', width: 112, ellipsis: true, responsive: ['sm'], render: (v: string) => <ScanText value={v} /> },
     {
       title: t('方法'),
       dataIndex: 'method',
-      width: 90,
+      width: 74,
       responsive: ['md'],
       render: (v: string) => <Tag variant="filled" className="cell-mono operation-method-tag">{v}</Tag>,
     },
     {
       title: t('路径'),
       dataIndex: 'path',
-      width: 300,
+      width: 220,
       ellipsis: true,
       render: (v: string) => <ScanText value={v} mono />,
     },
-    { title: t('模块'), dataIndex: 'module', width: 140, ellipsis: true, responsive: ['md'], render: (v: string) => <ScanText value={v} /> },
-    { title: t('动作'), dataIndex: 'action', width: 160, ellipsis: true, responsive: ['lg'], render: (v: string) => <ScanText value={v} mono /> },
+    { title: t('模块'), dataIndex: 'module', width: 104, ellipsis: true, responsive: ['md'], render: (v: string) => <ScanText value={v} /> },
+    { title: t('动作'), dataIndex: 'action', width: 116, ellipsis: true, responsive: ['lg'], render: (v: string) => <ScanText value={v} mono /> },
     {
       title: t('状态'),
       dataIndex: 'status',
-      width: 80,
+      width: 68,
       responsive: ['sm'],
       render: (v: number) => <Tag color={statusColor(v)} variant="filled" className="cell-mono operation-status-tag">{v}</Tag>,
     },
     {
       title: t('耗时'),
       dataIndex: 'latency',
-      width: 90,
+      width: 68,
       responsive: ['lg'],
       render: (v?: number) =>
         typeof v === 'number' ? (
@@ -204,10 +204,10 @@ export default function OperationLogPage() {
           <span className="cell-muted">—</span>
         ),
     },
-    { title: t('时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', render: formatDateTime, responsive: ['md'] },
+    { title: t('时间'), dataIndex: 'created_at', width: 160, className: 'cell-time', render: formatDateTime, responsive: ['md'] },
     {
       title: t('操作'),
-      width: 64,
+      width: 56,
       fixed: 'right',
       render: (_, record) => (
         <Tooltip title={t('查看详情')}>
@@ -231,7 +231,7 @@ export default function OperationLogPage() {
   return (
     <div className="page-list operation-log-page">
       {stats && (
-        <Card className="list-filter-card operation-stats-card" bordered={false} styles={{ body: { padding: '14px 24px' } }}>
+        <Card className="list-filter-card operation-stats-card" variant="borderless" styles={{ body: { padding: '14px 24px' } }}>
           <StatsGrid className="operation-stats-grid">
             <MetricCard label={t('近 7 天操作')} value={<CountUpValue value={stats.total} />} />
             <MetricCard

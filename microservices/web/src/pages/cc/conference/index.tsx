@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Input, InputNumber, Form, Badge, Modal, Switch, Tooltip, Alert,
-  Grid,
+  Table, Button, Space, Tag, Input, InputNumber, Form, Badge, Modal, Tooltip, Alert,
+  Grid, Row, Col,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
@@ -20,6 +20,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 export default function CcConferencePage() {
@@ -286,7 +287,7 @@ export default function CcConferencePage() {
           title="会议室"
           total={list.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建会议室')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
             </Space>
@@ -297,12 +298,12 @@ export default function CcConferencePage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message={t('拨接入号进会，39xx 随拨随建')}
+          title={t('拨接入号进会，39xx 随拨随建')}
           description={t('固定会议室拨其 3xxx 接入号入会（39xx 段保留给动态会议）；直接拨 39xx（如 3901）即可随拨随建临时会议室，无需预先配置。')}
         />
         <Table
           rowKey="name"
-          scroll={{ x: 800 }}
+          scroll={{ x: 'max-content' }}
           className="list-table"
           columns={columns}
           dataSource={list}
@@ -312,7 +313,7 @@ export default function CcConferencePage() {
             expandedRowRender: (r) => (
               <Table
                 rowKey="member_id"
-                scroll={{ x: 800 }}
+                scroll={{ x: 'max-content' }}
                 size="small"
                 columns={memberColumns(r)}
                 dataSource={r.members}
@@ -333,56 +334,61 @@ export default function CcConferencePage() {
         confirmLoading={saving}
         okText={editing ? t('保存并重载') : t('创建')}
         destroyOnHidden
-        width={560}
+        width="min(560px, calc(100vw - 32px))"
       >
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
-          <Space size={16} style={{ display: 'flex' }} align="start">
-            <Form.Item
-              name="name"
-              label={t('会议室名')}
-              style={{ flex: 1 }}
-              rules={[
-                { required: true, message: t('请输入会议室名') },
-                { pattern: /^[a-z0-9][a-z0-9_-]{1,31}$/, message: t('2-32 位小写字母/数字/_-') },
-              ]}
-            >
-              <Input placeholder={t('如 board')} disabled={!!editing} />
-            </Form.Item>
-            <Form.Item
-              name="number"
-              label={t('接入号')}
-              style={{ flex: 1 }}
-              tooltip={t('3xxx 四位数字；39xx 段保留给动态会议，不能占用')}
-              rules={[
-                { required: true, message: t('请输入接入号') },
-                { pattern: /^3[0-9]{3}$/, message: t('需 3xxx 四位数字') },
-                {
-                  validator: (_, v) =>
-                    v && /^39/.test(v)
-                      ? Promise.reject(new Error(t('39xx 是动态会议段，请换个号')))
-                      : Promise.resolve(),
-                },
-              ]}
-            >
-              <Input placeholder={t('如 3001')} prefix={<PhoneOutlined />} />
-            </Form.Item>
-          </Space>
-          <Space size={16} style={{ display: 'flex' }} align="start">
-            <Form.Item
-              name="pin"
-              label={t('入会密码 PIN')}
-              style={{ flex: 1 }}
-              tooltip={t('留空则拨号即入；填 4-8 位数字则入会需输密码')}
-              rules={[{ pattern: /^[0-9]{4,8}$/, message: t('4-8 位数字') }]}
-            >
-              <Input placeholder={t('可空，如 1234')} />
-            </Form.Item>
-            <Form.Item name="max_members" label={t('人数上限')} tooltip={t('0=不限')} style={{ width: 140 }}>
-              <InputNumber min={0} max={1000} style={{ width: '100%' }} />
-            </Form.Item>
-          </Space>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="name"
+                label={t('会议室名')}
+                rules={[
+                  { required: true, message: t('请输入会议室名') },
+                  { pattern: /^[a-z0-9][a-z0-9_-]{1,31}$/, message: t('2-32 位小写字母/数字/_-') },
+                ]}
+              >
+                <Input placeholder={t('如 board')} disabled={!!editing} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="number"
+                label={t('接入号')}
+                tooltip={t('3xxx 四位数字；39xx 段保留给动态会议，不能占用')}
+                rules={[
+                  { required: true, message: t('请输入接入号') },
+                  { pattern: /^3[0-9]{3}$/, message: t('需 3xxx 四位数字') },
+                  {
+                    validator: (_, v) =>
+                      v && /^39/.test(v)
+                        ? Promise.reject(new Error(t('39xx 是动态会议段，请换个号')))
+                        : Promise.resolve(),
+                  },
+                ]}
+              >
+                <Input placeholder={t('如 3001')} prefix={<PhoneOutlined />} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} sm={15}>
+              <Form.Item
+                name="pin"
+                label={t('入会密码 PIN')}
+                tooltip={t('留空则拨号即入；填 4-8 位数字则入会需输密码')}
+                rules={[{ pattern: /^[0-9]{4,8}$/, message: t('4-8 位数字') }]}
+              >
+                <Input placeholder={t('可空，如 1234')} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={9}>
+              <Form.Item name="max_members" label={t('人数上限')} tooltip={t('0=不限')}>
+                <InputNumber min={0} max={1000} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item name="auto_record" label={t('进会自动录音')} valuePropName="checked" tooltip={t('开启后有人进会即自动录音，落录音目录')}>
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('进会自动录音')} />
           </Form.Item>
           <Form.Item
             name="description"

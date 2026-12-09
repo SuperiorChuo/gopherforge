@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
   Button, Card, DatePicker, Form, Input, InputNumber, Modal,
-  Space, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography, Grid } from 'antd'
+  Space, Statistic, Switch, Table, Tag, Tooltip, Typography, Grid } from 'antd'
 import {
   PlusOutlined, ReloadOutlined, PayCircleOutlined, DeleteOutlined, EditOutlined,
   DownloadOutlined, FileDoneOutlined,
@@ -20,6 +20,7 @@ import {
   type CcBill, type CcAccountOverviewRow,
 } from '@/api/cc'
 import TableToolbar from '@/components/common/TableToolbar'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { formatDateTime } from '@/utils/format'
@@ -80,14 +81,14 @@ function AccountTab() {
   const frozen = acc?.status === 'frozen'
 
   return (
-    <Card bordered={false} loading={loading}>
+    <Card className="list-main-card" variant="borderless" loading={loading}>
       <Space size={48} wrap style={{ marginBottom: 24 }}>
         <Statistic
           title={<Space>{t('账户余额（元）')}{frozen && <Tag color="error">{t('已冻结')}</Tag>}</Space>}
           value={Number(((acc?.balance ?? 0) / 100).toFixed(2))}
           precision={2}
           prefix="¥"
-          valueStyle={{ color: (acc?.balance ?? 0) < 0 ? 'var(--c-error-strong)' : 'var(--c-success)', fontSize: 32 }}
+          styles={{ content: { color: (acc?.balance ?? 0) < 0 ? 'var(--c-error-strong)' : 'var(--c-success)', fontSize: 32 } }}
         />
         <Statistic title={t('透支额度（元）')} value={ccFenToYuan(acc?.credit_limit)} prefix="¥" />
         <Statistic title={t('本月消费（元）')} value={ccFenToYuan(data?.month_spent)} prefix="¥" />
@@ -200,7 +201,7 @@ function TxnsTab() {
   ]
 
   return (
-    <Card bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="资金流水"
         total={total}
@@ -306,12 +307,12 @@ function BillsTab({ isPlatform }: { isPlatform: boolean }) {
   ]
 
   return (
-    <Card bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="月账单"
         total={list.length}
         extra={
-          <Space>
+          <Space wrap>
             <DatePicker picker="month" value={period} onChange={setPeriod} allowClear placeholder={t('全部账期')} />
             {isPlatform && (
               <Tooltip title={t('按所选账期（默认上月）汇总各租户话费流水出账；重复出账按最新流水覆盖重算')}>
@@ -445,7 +446,7 @@ function OverviewTab() {
   ]
 
   return (
-    <Card bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="租户账务总览"
         total={list.length}
@@ -611,12 +612,12 @@ function RatesTab() {
   ]
 
   return (
-    <Card bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="费率表"
         total={list.length}
         extra={
-          <Space>
+          <Space wrap>
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建费率')}</Button>
             <Button icon={<ReloadOutlined />} onClick={() => void load()}>{t('刷新')}</Button>
           </Space>
@@ -739,12 +740,12 @@ function ChargesTab() {
   ]
 
   return (
-    <Card bordered={false}>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="话费流水"
         total={total}
         extra={
-          <Space>
+          <Space wrap>
             <RangePicker
               value={range}
               onChange={(v) => { setRange(v as [Dayjs, Dayjs] | null); setPage(1) }}
@@ -784,20 +785,19 @@ export default function CcBillingPage() {
   }, [])
 
   return (
-    <div className="page-list cc-billing-page">
-      <Tabs
-        defaultActiveKey="account"
-        items={[
-          { key: 'account', label: t('账户'), children: <AccountTab /> },
-          { key: 'rates', label: t('费率'), children: <RatesTab /> },
-          { key: 'charges', label: t('话费流水'), children: <ChargesTab /> },
-          { key: 'txns', label: t('资金流水'), children: <TxnsTab /> },
-          { key: 'bills', label: t('月账单'), children: <BillsTab isPlatform={isPlatform} /> },
-          ...(isPlatform
-            ? [{ key: 'overview', label: t('租户总览'), children: <OverviewTab /> }]
-            : []),
-        ]}
-      />
-    </div>
+    <TabbedPageShell
+      className="cc-billing-page"
+      defaultActiveKey="account"
+      items={[
+        { key: 'account', label: t('账户'), children: <AccountTab /> },
+        { key: 'rates', label: t('费率'), children: <RatesTab /> },
+        { key: 'charges', label: t('话费流水'), children: <ChargesTab /> },
+        { key: 'txns', label: t('资金流水'), children: <TxnsTab /> },
+        { key: 'bills', label: t('月账单'), children: <BillsTab isPlatform={isPlatform} /> },
+        ...(isPlatform
+          ? [{ key: 'overview', label: t('租户总览'), children: <OverviewTab /> }]
+          : []),
+      ]}
+    />
   )
 }

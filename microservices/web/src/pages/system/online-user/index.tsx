@@ -53,7 +53,7 @@ export default function OnlineUserPage() {
     {
       title: t('用户'),
       dataIndex: 'username',
-      width: 220,
+      width: 176,
       ellipsis: true,
       render: (v: string, record) => {
         const text = record.nickname ? `${v}（${record.nickname}）` : v
@@ -68,7 +68,7 @@ export default function OnlineUserPage() {
     {
       title: 'Token',
       dataIndex: 'token_id',
-      width: 190,
+      width: 148,
       responsive: ['lg'],
       render: (v: string) => (
         <Tooltip title={v}>
@@ -79,7 +79,7 @@ export default function OnlineUserPage() {
     {
       title: t('IP / 位置'),
       dataIndex: 'ip',
-      width: 220,
+      width: 168,
       ellipsis: true,
       responsive: ['sm'],
       render: (v: string, record) => {
@@ -90,7 +90,7 @@ export default function OnlineUserPage() {
     {
       title: t('浏览器 / 系统'),
       dataIndex: 'browser',
-      width: 200,
+      width: 156,
       ellipsis: true,
       responsive: ['md'],
       render: (v: string, record) => {
@@ -101,21 +101,21 @@ export default function OnlineUserPage() {
     {
       title: t('登录时间'),
       dataIndex: 'login_time',
-      width: 170,
+      width: 160,
       className: 'cell-time',
       render: formatDateTime,
     },
     {
       title: t('过期时间'),
       dataIndex: 'access_token_expires_at',
-      width: 170,
+      width: 160,
       className: 'cell-time',
       responsive: ['lg'],
       render: formatDateTime,
     },
     {
       title: t('操作'),
-      width: 80,
+      width: 68,
       fixed: 'right',
       align: 'center',
       render: (_, record) => (

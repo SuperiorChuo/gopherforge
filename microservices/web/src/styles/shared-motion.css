@@ -13,10 +13,10 @@
 @keyframes live-pulse {
   0%, 100% {
     opacity: 1;
-    box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
+    transform: scale(1);
   }
   50% {
-    opacity: 0.5;
-    box-shadow: 0 0 3px rgba(52, 211, 153, 0.3);
+    opacity: 0.45;
+    transform: scale(0.88);
   }
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Card, Row, Col, Statistic, Input, Space, Tag, Table, Button, Dropdown, Badge, Switch, Alert, Spin,
+  Card, Row, Col, Statistic, Input, Space, Tag, Table, Button, Dropdown, Badge, Alert, Spin,
   Grid,
 } from 'antd'
 import { message } from '@/utils/feedback'
@@ -21,6 +21,8 @@ import {
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import StatusPill, { type StatusTone } from '@/components/common/StatusPill'
+import { FluidToggle } from '@/components/dinggao'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import { subscribeCcEvents } from '@/utils/ccSocket'
 
@@ -43,21 +45,21 @@ function channelDurationSec(created: string): number {
   return d > 0 ? d : 0
 }
 
-// 坐席状态 → 颜色 + 文案（文案为词典 key，渲染处 t() 翻译）
-function agentStatusMeta(a: CcMonitorAgent): { color: string; text: string } {
+// 坐席状态 → 语义色 + 圆点色 + 文案（文案为词典 key，渲染处 t() 翻译）
+function agentStatusMeta(a: CcMonitorAgent): { tone: StatusTone; dotColor: string; text: string } {
   // 通话中优先于签入态展示
   if (a.state === 'In a queue call' || a.state === 'Receiving') {
-    return { color: 'blue', text: '通话中' }
+    return { tone: 'info', dotColor: '#3b82f6', text: '通话中' }
   }
   switch (a.status) {
     case 'Available':
-      return { color: 'green', text: '已签入' }
+      return { tone: 'success', dotColor: '#10b981', text: '已签入' }
     case 'On Break':
-      return { color: 'orange', text: '示忙' }
+      return { tone: 'warning', dotColor: '#f59e0b', text: '示忙' }
     case 'Logged Out':
-      return { color: 'default', text: '已签出' }
+      return { tone: 'muted', dotColor: '#94a3b8', text: '已签出' }
     default:
-      return { color: 'default', text: a.status || '未知' }
+      return { tone: 'muted', dotColor: '#94a3b8', text: a.status || '未知' }
   }
 }
 
@@ -312,7 +314,7 @@ export default function CcMonitorPage() {
         <Alert
           type="warning"
           showIcon
-          message={t('话务监控服务暂不可用')}
+          title={t('话务监控服务暂不可用')}
           description={t('请检查 FreeSWITCH 控制接口配置或稍后重试。已有监控数据将继续保留。')}
           action={<Button size="small" onClick={() => void fetchMonitor()}>{t('重试')}</Button>}
           style={{ marginBottom: 16 }}
@@ -323,10 +325,10 @@ export default function CcMonitorPage() {
       ) : (
         <>
       {/* 顶部班长条 + 概览 */}
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <Row gutter={[16, 16]} align="middle">
           <Col xs={24} md={8}>
-            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            <Space orientation="vertical" size={4} style={{ width: '100%' }}>
               <span className="cell-dim" style={{ fontSize: 13 }}>{t('班长分机（监听/耳语/强插用）')}</span>
               <Input
                 placeholder={t('班长分机号（话机或网页坐席，如 1000）')}
@@ -342,7 +344,7 @@ export default function CcMonitorPage() {
           </Col>
           <Col xs={8} md={5}>
             <Statistic title={t('排队总数')} value={queuedTotal} prefix={<ClockCircleOutlined />}
-              valueStyle={queuedTotal > 0 ? { color: 'var(--c-orange)' } : undefined} />
+              styles={{ content: queuedTotal > 0 ? { color: 'var(--c-orange)' } : undefined }} />
           </Col>
           <Col xs={8} md={4}>
             <Statistic title={t('在线坐席')} value={onlineAgents} prefix={<TeamOutlined />} />
@@ -350,14 +352,14 @@ export default function CcMonitorPage() {
           <Col xs={24} md={2} style={{ textAlign: 'right' }}>
             <Space size={6}>
               <span className="cell-dim" style={{ fontSize: 12 }}>{t('自动')}</span>
-              <Switch size="small" checked={autoRefresh} onChange={setAutoRefresh} />
+              <FluidToggle size="sm" checked={autoRefresh} onChange={setAutoRefresh} ariaLabel={t('自动')} />
             </Space>
           </Col>
         </Row>
       </Card>
 
       {/* 队列区 */}
-      <Card className="list-main-card" bordered={false} style={{ marginTop: 16 }}>
+      <Card className="list-main-card" variant="borderless" style={{ marginTop: 16 }}>
         <TableToolbar title="队列盯盘" total={queues.length} />
         {queues.length === 0 ? (
           <GlassEmpty text="暂无队列" compact />
@@ -367,18 +369,31 @@ export default function CcMonitorPage() {
               const longest = q.longest_wait_sec
               return (
                 <Col key={q.name} xs={24} sm={12} lg={8} xxl={6}>
-                  <Card size="small" bordered className="cc-monitor-queue-card">
+                  <div
+                    className="cc-monitor-queue-card"
+                    style={{
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-card, 12px)',
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--surface-subtle)',
+                    }}
+                  >
                     <Space style={{ justifyContent: 'space-between', width: '100%' }} align="start">
-                      <Space direction="vertical" size={0}>
+                      <Space orientation="vertical" size={0}>
                         <strong>{q.name}</strong>
                         <span className="cell-dim" style={{ fontSize: 12 }}>{q.strategy || t('默认')}</span>
                       </Space>
                       <Statistic
                         value={q.members.length}
-                        valueStyle={{
-                          fontSize: 32,
-                          color: q.members.length > 0 ? 'var(--c-orange)' : undefined,
-                          lineHeight: 1,
+                        styles={{
+                          content: {
+                            fontSize: 32,
+                            color: q.members.length > 0 ? 'var(--c-orange)' : undefined,
+                            lineHeight: 1,
+                          },
                         }}
                       />
                     </Space>
@@ -401,10 +416,10 @@ export default function CcMonitorPage() {
                       columns={memberColumns}
                       dataSource={q.members}
                       pagination={false}
-                      scroll={{ x: 800 }}
+                      scroll={{ x: 'max-content' }}
                       locale={{ emptyText: <GlassEmpty text="无人排队" compact /> }}
                     />
-                  </Card>
+                  </div>
                 </Col>
               )
             })}
@@ -413,7 +428,7 @@ export default function CcMonitorPage() {
       </Card>
 
       {/* 坐席区 */}
-      <Card className="list-main-card" bordered={false} style={{ marginTop: 16 }}>
+      <Card className="list-main-card" variant="borderless" style={{ marginTop: 16 }}>
         <TableToolbar title="坐席网格" total={agents.length} />
         {agents.length === 0 ? (
           <GlassEmpty text="暂无坐席" compact />
@@ -424,18 +439,34 @@ export default function CcMonitorPage() {
               return (
                 <Col key={a.ext} xs={12} sm={8} md={6} lg={4}>
                   <Dropdown menu={agentMenu(a.ext)} trigger={['click']}>
-                    <Card size="small" hoverable className="cc-monitor-agent-card">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="cc-monitor-agent-card"
+                      style={{
+                        height: '100%',
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-card, 12px)',
+                        border: '1px solid var(--border-hairline)',
+                        background: 'var(--surface-subtle)',
+                        cursor: 'pointer',
+                      }}
+                    >
                       <Space style={{ justifyContent: 'space-between', width: '100%' }}>
                         <Space size={6}>
-                          <Badge color={meta.color} />
+                          <Badge color={meta.dotColor} />
                           <strong className="cell-mono">{a.ext}</strong>
                         </Space>
                         <DownOutlined style={{ fontSize: 10, opacity: 0.45 }} />
                       </Space>
-                      <div style={{ marginTop: 4 }}>
-                        <Tag color={meta.color} variant="filled">{t(meta.text)}</Tag>
+                      <div style={{ marginTop: 6 }}>
+                        <StatusPill
+                          tone={meta.tone}
+                          label={meta.text}
+                          pulse={meta.tone === 'success' || meta.tone === 'info'}
+                        />
                       </div>
-                    </Card>
+                    </div>
                   </Dropdown>
                 </Col>
               )
@@ -445,7 +476,7 @@ export default function CcMonitorPage() {
       </Card>
 
       {/* 通话区 */}
-      <Card className="list-main-card" bordered={false} style={{ marginTop: 16 }}>
+      <Card className="list-main-card" variant="borderless" style={{ marginTop: 16 }}>
         <TableToolbar
           title="进行中通话"
           total={channels.length}
@@ -457,7 +488,7 @@ export default function CcMonitorPage() {
         />
         <Table
           rowKey="uuid"
-          scroll={{ x: 800 }}
+          scroll={{ x: 'max-content' }}
           className="list-table"
           columns={channelColumns}
           dataSource={channels}

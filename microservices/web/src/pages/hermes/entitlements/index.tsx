@@ -19,6 +19,7 @@ import { message } from '@/utils/feedback'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
+import { FluidToggle } from '@/components/dinggao'
 import { usePagination } from '@/hooks/usePagination'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { fetchAllHermesPages } from '../admin-contract'
@@ -225,7 +226,7 @@ export default function HermesEntitlementsPage() {
             />
           </Form.Item>
           <Form.Item name="enabled" label={t('开通状态')} valuePropName="checked">
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('开通状态')} />
           </Form.Item>
           <Form.Item name="policy_id" label={t('策略')}>
             <Select

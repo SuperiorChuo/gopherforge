@@ -18,7 +18,7 @@ export default function MobileRolesPage() {
       load={load}
       rowKey={(row: SystemRole) => row.id}
       render={(row) => (
-        <article className="m-row">
+        <article className="m-row is-static">
           <div className="m-row-top">
             <span className="m-pill">{row.code}</span>
             <span>{row.data_scope || t('角色')}</span>

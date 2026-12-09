@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Popconfirm, Modal, Form, Input, Select, Switch,
-  Card, Alert, Tabs, Typography, InputNumber, Tooltip, Row, Col,
+  Table, Button, Space, Tag, Popconfirm, Modal, Form, Input, Select,
+  Card, Alert, Typography, InputNumber, Tooltip, Row, Col,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -13,9 +13,11 @@ import type { ColumnsType } from 'antd/es/table'
 import * as OAuth2API from '@/api/auth/oauth2'
 import type { OAuth2Client, OAuth2AccessToken, OAuth2ClientSaveData } from '@/api/auth/oauth2'
 import { CLIENT_TYPE } from '@/api/auth/oauth2'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
+import { FluidToggle } from '@/components/dinggao'
 import { formatDateTime } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
 import './styles.css'
@@ -83,12 +85,12 @@ function CopyableCode({ value }: { value: string }) {
 function SecretModal({ secret, onClose }: { secret: string | null; onClose: () => void }) {
   const { t } = useTranslation()
   return (
-    <Modal open={!!secret} onCancel={onClose} onOk={onClose} title={t('客户端密钥（仅显示一次）')} maskClosable={false}>
+    <Modal open={!!secret} onCancel={onClose} onOk={onClose} title={t('客户端密钥（仅显示一次）')} mask={{ closable: false }}>
       <Alert
         type="warning"
         showIcon
         style={{ marginBottom: 12 }}
-        message={t('请立即复制并妥善保存。关闭后将无法再次查看，只能重置。')}
+        title={t('请立即复制并妥善保存。关闭后将无法再次查看，只能重置。')}
       />
       <Paragraph
         copyable={{ text: secret ?? '', onCopy: () => message.success(t('已复制')) }}
@@ -244,7 +246,7 @@ function ClientsTab() {
     {
       title: t('应用名称'),
       dataIndex: 'name',
-      width: 260,
+      width: 220,
       ellipsis: true,
       render: (v, r) => (
         <div className="oauth2-client-cell">
@@ -253,21 +255,21 @@ function ClientsTab() {
         </div>
       ),
     },
-    { title: t('类型'), dataIndex: 'client_type', width: 90, responsive: ['sm'], render: (v) => (
+    { title: t('类型'), dataIndex: 'client_type', width: 80, responsive: ['sm'], render: (v) => (
       v === CLIENT_TYPE.PUBLIC ? <Tag variant="filled" color="orange">{t('公开')}</Tag> : <Tag variant="filled" color="blue">{t('机密')}</Tag>
     ) },
-    { title: t('授权模式'), dataIndex: 'grant_types', width: 220, responsive: ['md'], render: (v: string[]) => (
+    { title: t('授权模式'), dataIndex: 'grant_types', width: 184, responsive: ['md'], render: (v: string[]) => (
       <CompactTagList values={v} labels={GRANT_LABELS} />
     ) },
-    { title: 'Scopes', dataIndex: 'scopes', width: 220, responsive: ['lg'], render: (v: string[]) => (
+    { title: 'Scopes', dataIndex: 'scopes', width: 184, responsive: ['lg'], render: (v: string[]) => (
       <CompactTagList values={v} color="geekblue" />
     ) },
     { title: t('状态'), dataIndex: 'status', width: 80, responsive: ['sm'], render: (v) => (
       v === 1 ? <StatusPill tone="success" label="启用" /> : <StatusPill tone="muted" label="停用" />
     ) },
-    { title: t('创建时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', responsive: ['lg'], render: (v) => formatDateTime(v) },
+    { title: t('创建时间'), dataIndex: 'created_at', width: 164, className: 'cell-time', responsive: ['lg'], render: (v) => formatDateTime(v) },
     {
-      title: t('操作'), key: 'action', width: 132, fixed: 'right', render: (_, record) => (
+      title: t('操作'), key: 'action', width: 116, fixed: 'right', render: (_, record) => (
         <Space size={4} className="table-actions oauth2-row-actions">
           {hasPerm('system:oauth2-client:update') && (
             <Tooltip title={t('编辑')}>
@@ -336,7 +338,7 @@ function ClientsTab() {
         onOk={handleSubmit}
         confirmLoading={submitting}
         width={640}
-        maskClosable={false}
+        mask={{ closable: false }}
       >
         <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
           <Form.Item name="name" label={t('应用名称')} rules={[{ required: true, message: t('请输入应用名称') }]}>
@@ -382,7 +384,7 @@ function ClientsTab() {
             </Col>
             <Col xs={24} sm={6}>
               <Form.Item name="auto_approve" label={t('自动授权')} valuePropName="checked" tooltip={t('跳过用户确认页（仅建议一方可信应用）')}>
-                <Switch />
+                <FluidToggle size="md" ariaLabel={t('自动授权')} />
               </Form.Item>
             </Col>
           </Row>
@@ -470,10 +472,10 @@ function TokensTab() {
   }
 
   const columns: ColumnsType<OAuth2AccessToken> = [
-    { title: 'client_id', dataIndex: 'client_id', width: 260, ellipsis: true, render: (v) => <CopyableCode value={v} /> },
-    { title: t('用户'), dataIndex: 'username', width: 160, responsive: ['sm'], render: (v) => v || <Text type="secondary">{t('（应用自身）')}</Text> },
-    { title: t('授权模式'), dataIndex: 'grant_type', width: 160, responsive: ['md'], render: (v) => t(GRANT_LABELS[v] ?? v) },
-    { title: 'Scopes', dataIndex: 'scopes', width: 220, responsive: ['lg'], render: (v: string[]) => (
+    { title: 'client_id', dataIndex: 'client_id', width: 220, ellipsis: true, render: (v) => <CopyableCode value={v} /> },
+    { title: t('用户'), dataIndex: 'username', width: 140, responsive: ['sm'], render: (v) => v || <Text type="secondary">{t('（应用自身）')}</Text> },
+    { title: t('授权模式'), dataIndex: 'grant_type', width: 140, responsive: ['md'], render: (v) => t(GRANT_LABELS[v] ?? v) },
+    { title: 'Scopes', dataIndex: 'scopes', width: 190, responsive: ['lg'], render: (v: string[]) => (
       <CompactTagList values={v} color="geekblue" />
     ) },
     { title: t('状态'), key: 'state', width: 90, render: (_, r) => {
@@ -481,7 +483,7 @@ function TokensTab() {
       if (new Date(r.expires_at).getTime() < Date.now()) return <StatusPill tone="warning" label="已过期" pulse={false} />
       return <StatusPill tone="success" label="有效" />
     } },
-    { title: t('过期时间'), dataIndex: 'expires_at', width: 170, className: 'cell-time', responsive: ['md'], render: (v) => formatDateTime(v) },
+    { title: t('过期时间'), dataIndex: 'expires_at', width: 164, className: 'cell-time', responsive: ['md'], render: (v) => formatDateTime(v) },
     {
       title: t('操作'), key: 'action', width: 64, fixed: 'right', render: (_, record) => (
         hasPerm('system:oauth2-token:delete') && !record.revoked_at ? (
@@ -533,15 +535,29 @@ function TokensTab() {
 export default function OAuth2Page() {
   const { t } = useTranslation()
   return (
-    <Card variant="borderless" className="oauth2-page" styles={{ body: { padding: 0 } }}>
-      <Tabs
-        defaultActiveKey="clients"
-        style={{ padding: '0 16px' }}
-        items={[
-          { key: 'clients', label: t('应用管理'), children: <div className="oauth2-tab-panel"><ClientsTab /></div> },
-          { key: 'tokens', label: t('令牌管理'), children: <div className="oauth2-tab-panel"><TokensTab /></div> },
-        ]}
-      />
-    </Card>
+    <TabbedPageShell
+      className="oauth2-page"
+      defaultActiveKey="clients"
+      items={[
+        {
+          key: 'clients',
+          label: t('应用管理'),
+          children: (
+            <Card className="list-main-card oauth2-tab-panel" variant="borderless">
+              <ClientsTab />
+            </Card>
+          ),
+        },
+        {
+          key: 'tokens',
+          label: t('令牌管理'),
+          children: (
+            <Card className="list-main-card oauth2-tab-panel" variant="borderless">
+              <TokensTab />
+            </Card>
+          ),
+        },
+      ]}
+    />
   )
 }

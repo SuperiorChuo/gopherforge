@@ -4,9 +4,10 @@
 # 想在容器内完整编译（如排查工具链差异）用原 swarm-redeploy.sh 不带 --prebuilt。
 #
 # 用法：
-#   ./scripts/fast-deploy.sh auth-service im-service   # 后端（可多个）
+#   ./scripts/fast-deploy.sh allinone-core             # 核心 6 域合一服务（双模零停机滚动）
+#   ./scripts/fast-deploy.sh im-service ai-service     # 独立业务微服务（可多个）
 #   ./scripts/fast-deploy.sh frontend                  # 前端
-#   ./scripts/fast-deploy.sh frontend cc-service       # 混合
+#   ./scripts/fast-deploy.sh frontend allinone-core    # 混合
 set -euo pipefail
 
 REMOTE="${REMOTE:-deploy@deploy-host.example}"
@@ -30,9 +31,9 @@ WANT_FRONTEND=0
 for svc in "$@"; do
   case "$svc" in
     frontend) WANT_FRONTEND=1 ;;
-    *-service) BACKENDS+=("$svc") ;;
+    allinone-core|*-service) BACKENDS+=("$svc") ;;
     *)
-      echo "[fast] 不认识的服务：${svc}（后端用 xxx-service，前端用 frontend）" >&2
+      echo "[fast] 不认识的服务：${svc}（后端用 allinone-core 或 xxx-service，前端用 frontend）" >&2
       exit 2
       ;;
   esac
@@ -43,18 +44,27 @@ build_backend() {
   if [ "$svc" = migrate ]; then
     local dir="$MS/services/migrator"
     [ -d "$dir" ] || { echo "[fast] 目录不存在：$dir" >&2; exit 2; }
-    echo "[fast] 交叉编译 migrate（linux/amd64 静态）"
+    echo "[fast] 交叉编译 migrate（linux/amd64 静态 stripped）"
     mkdir -p "$dir/.bin"
     (cd "$dir" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-      go build -trimpath -o .bin/migrate ./cmd/migrate)
+      go build -trimpath -ldflags="-s -w" -o .bin/migrate ./cmd/migrate)
+    return 0
+  fi
+  if [ "$svc" = allinone-core ]; then
+    local dir="$MS/services/cmd/allinone"
+    [ -d "$dir" ] || { echo "[fast] 目录不存在：$dir" >&2; exit 2; }
+    echo "[fast] 交叉编译 allinone-core（linux/amd64 静态 stripped）"
+    mkdir -p "$dir/.bin"
+    (cd "$MS/services" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
+      go build -trimpath -ldflags="-s -w" -o cmd/allinone/.bin/allinone ./cmd/allinone)
     return 0
   fi
   local dir="$MS/services/${1%-service}"
   [ -d "$dir" ] || { echo "[fast] 目录不存在：$dir" >&2; exit 2; }
-  echo "[fast] 交叉编译 ${svc}（linux/amd64 静态）"
+  echo "[fast] 交叉编译 ${svc}（linux/amd64 静态 stripped）"
   mkdir -p "$dir/.bin"
   (cd "$dir" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-    go build -trimpath -o .bin/main ./cmd/main.go)
+    go build -trimpath -ldflags="-s -w" -o .bin/main ./cmd/main.go)
 }
 
 source "$ROOT/scripts/deploy-lock.sh"
@@ -65,10 +75,21 @@ gak_require_lock local "$@"
 bash "$ROOT/scripts/build-info.sh"
 
 if [ ${#BACKENDS[@]} -gt 0 ]; then
-  # 任何后端部署都会同步跑一次独立的 migrator 任务，只额外编译 migrator/.bin/migrate，
-  # 不再牵连无关的 monitor-service。
-  for svc in "${BACKENDS[@]}"; do build_backend "$svc"; done
-  build_backend migrate
+  # 先编译首个后端以单次预热 linux/amd64 共享依赖缓存（~400 包），避免多进程同时冷编译
+  # 重复构建共享依赖并争抢 Go build cache 锁；剩余后端与 migrate 再并发链接。
+  build_backend "${BACKENDS[0]}"
+  build_pids=()
+  for svc in "${BACKENDS[@]:1}"; do
+    build_backend "$svc" &
+    build_pids+=($!)
+  done
+  build_backend migrate &
+  build_pids+=($!)
+  build_status=0
+  for pid in "${build_pids[@]}"; do
+    wait "$pid" || { [ "$build_status" -eq 0 ] && build_status=$?; }
+  done
+  [ "$build_status" -eq 0 ] || exit "$build_status"
 fi
 
 if [ "$WANT_FRONTEND" = 1 ]; then

@@ -6,9 +6,11 @@
 ARG SERVICE
 ARG MAIN_SRC=builder
 
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 ARG SERVICE
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /app
 ENV GOPROXY=https://goproxy.cn,direct
 ENV GOSUMDB=sum.golang.google.cn
@@ -18,14 +20,18 @@ COPY go.mod go.sum ./
 
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-COPY . .
+# 仅拷贝当前服务所需的源码目录，不触发 .bin/ 复制，改单个服务不再击穿其余 15 个服务层缓存。
+COPY shared/pkg ./shared/pkg
+COPY api/gen ./api/gen
+COPY ${SERVICE}/cmd ./${SERVICE}/cmd
+COPY ${SERVICE}/internal ./${SERVICE}/internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -o main ./${SERVICE}/cmd/main.go
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o main ./${SERVICE}/cmd/main.go
 
 # 快路径产物（仅 MAIN_SRC=prebuilt 时被引用）。
-FROM alpine:3.20 AS prebuilt
+FROM scratch AS prebuilt
 ARG SERVICE
 COPY ${SERVICE}/.bin/main /app/main
 

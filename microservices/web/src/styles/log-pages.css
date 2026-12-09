@@ -57,8 +57,8 @@
 
 .log-stat-value {
   font-size: 23px;
-  font-weight: 650;
-  letter-spacing: -0.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: rgba(255, 255, 255, 0.92);
   line-height: 1.2;
 }
@@ -100,9 +100,9 @@
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.06);
-  /* 深空底：中心微光 + 极光色斑，与登录页同语言 */
+  /* 深空底：中心微光 + 光学冷蓝氛围，与登录页同语言 */
   background:
-    radial-gradient(ellipse 60% 55% at 62% 42%, rgba(99, 102, 241, 0.1), transparent 65%),
+    radial-gradient(ellipse 60% 55% at 62% 42%, rgba(56, 189, 248, 0.1), transparent 65%),
     radial-gradient(ellipse 45% 40% at 25% 75%, rgba(34, 211, 238, 0.06), transparent 60%),
     radial-gradient(ellipse 80% 70% at 50% 50%, rgba(15, 23, 42, 0.4), rgba(2, 6, 23, 0.9)),
     #020617;
@@ -124,16 +124,16 @@
 
 /* 省份版图：玻璃填充 + 微光描边；--heat 由组件按登录量写入 */
 .geo-province {
-  fill: rgba(99, 102, 241, calc(var(--heat, 0) * 1));
-  stroke: rgba(129, 140, 248, 0.35);
+  fill: rgba(56, 189, 248, calc(var(--heat, 0) * 0.95));
+  stroke: rgba(56, 189, 248, 0.34);
   stroke-width: 0.7;
   transition: fill 0.3s ease, stroke 0.3s ease;
   cursor: default;
 }
 
 .geo-province:hover {
-  fill: rgba(129, 140, 248, calc(0.12 + var(--heat, 0) * 1));
-  stroke: rgba(165, 180, 252, 0.7);
+  fill: rgba(56, 189, 248, calc(0.14 + var(--heat, 0) * 0.95));
+  stroke: rgba(125, 211, 252, 0.72);
 }
 
 /* 飞线：静态轨迹 + 流动虚线 + 彗星头（animateMotion） */
@@ -163,16 +163,16 @@
 }
 
 .geo-flight-abroad .geo-flight-track {
-  stroke: rgba(167, 139, 250, 0.16);
+  stroke: rgba(251, 191, 36, 0.18);
 }
 
 .geo-flight-abroad .geo-flight-dash {
-  stroke: rgba(167, 139, 250, 0.55);
+  stroke: rgba(251, 191, 36, 0.58);
 }
 
 .geo-flight-abroad .geo-flight-comet {
-  fill: #c4b5fd;
-  filter: drop-shadow(0 0 4px rgba(196, 181, 253, 0.9));
+  fill: #fde68a;
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.9));
 }
 
 /* 城市光点：核心 + 涟漪扩散 */
@@ -217,14 +217,14 @@
   animation-duration: 1.6s;
 }
 
-/* 海外来源：紫色系与国内青色区分 */
+/* 海外来源：琥珀金与国内青色/告警红色清晰区分 */
 .geo-point-abroad .geo-point-core {
-  fill: rgba(167, 139, 250, 0.92);
-  filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.8));
+  fill: rgba(251, 191, 36, 0.92);
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.8));
 }
 
 .geo-point-abroad .geo-point-ripple {
-  stroke: rgba(167, 139, 250, 0.7);
+  stroke: rgba(251, 191, 36, 0.7);
 }
 
 .geo-point-label {
@@ -247,8 +247,8 @@
   border-radius: 10px;
   padding: 8px 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   pointer-events: none;
   white-space: nowrap;
   z-index: 2;
@@ -357,8 +357,16 @@
   color: rgba(15, 23, 42, 0.85);
 }
 
+[data-theme='light'] .geo-rank-name-muted {
+  color: #475569;
+}
+
 [data-theme='light'] .geo-rank-count {
   color: rgba(71, 85, 105, 0.9);
+}
+
+[data-theme='light'] .geo-rank-count em {
+  color: #b91c1c;
 }
 
 [data-theme='light'] .geo-rank-bar {
@@ -392,21 +400,21 @@
 }
 
 [data-theme='light'] .geo-flight-abroad .geo-flight-dash {
-  stroke: rgba(124, 58, 237, 0.45);
+  stroke: rgba(217, 119, 6, 0.48);
 }
 
 [data-theme='light'] .geo-flight-abroad .geo-flight-comet {
-  fill: #7c3aed;
-  filter: drop-shadow(0 0 4px rgba(124, 58, 237, 0.7));
+  fill: #d97706;
+  filter: drop-shadow(0 0 4px rgba(217, 119, 6, 0.65));
 }
 
 [data-theme='light'] .geo-point-abroad .geo-point-core {
-  fill: rgba(124, 58, 237, 0.9);
-  filter: drop-shadow(0 0 5px rgba(124, 58, 237, 0.6));
+  fill: rgba(217, 119, 6, 0.92);
+  filter: drop-shadow(0 0 5px rgba(217, 119, 6, 0.58));
 }
 
 [data-theme='light'] .geo-point-abroad .geo-point-ripple {
-  stroke: rgba(124, 58, 237, 0.55);
+  stroke: rgba(217, 119, 6, 0.55);
 }
 
 [data-theme='light'] .geo-province {
@@ -445,4 +453,11 @@
 
 [data-theme='light'] .geo-map-popup-detail {
   color: rgba(71, 85, 105, 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .geo-flight-dash,
+  .geo-point-ripple {
+    animation: none !important;
+  }
 }

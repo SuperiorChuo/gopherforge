@@ -218,7 +218,7 @@ func TestUserServiceLoginPasswordContextUsesRuntimePasswordMaxAge(t *testing.T) 
 
 func mustHashPasswordForTest(t *testing.T, password string) string {
 	t.Helper()
-	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}

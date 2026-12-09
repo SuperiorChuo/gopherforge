@@ -62,9 +62,26 @@ func (w *Worker) notifyStream(run AgentRun) {
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(w.config.PollInterval)
-	defer ticker.Stop()
+	baseInterval := w.config.PollInterval
+	if baseInterval <= 0 {
+		baseInterval = 2 * time.Second
+	}
+	maxIdle := baseInterval * 5
+	if maxIdle > 10*time.Second {
+		maxIdle = 10 * time.Second
+	}
+	if maxIdle < baseInterval {
+		maxIdle = baseInterval
+	}
+	currentInterval := baseInterval
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
 		worked, err := w.RunOnce(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) && w.config.OnError != nil {
 			w.config.OnError(err)
@@ -73,13 +90,17 @@ func (w *Worker) Run(ctx context.Context) {
 			return
 		}
 		if worked {
+			currentInterval = baseInterval
+			timer.Reset(0)
 			continue
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+		if currentInterval < maxIdle {
+			currentInterval *= 2
+			if currentInterval > maxIdle {
+				currentInterval = maxIdle
+			}
 		}
+		timer.Reset(currentInterval)
 	}
 }
 

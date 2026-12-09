@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { GlassButton } from '@/components/liquid-glass'
 import { usePermission } from '@/hooks/usePermission'
-import { WORKBENCH_GROUPS } from '../nav'
+import { MOBILE_GLASS_SECONDARY, WORKBENCH_GROUPS } from '../nav'
 import { openDesktopConsole } from '../open-desktop'
 
 export default function MobileWorkbenchPage() {
@@ -35,9 +36,16 @@ export default function MobileWorkbenchPage() {
           </section>
         )
       })}
-      <button type="button" className="m-link-btn" onClick={() => openDesktopConsole()}>
-        {t('打开完整控制台')}
-      </button>
+      <div className="m-footer-links">
+        <GlassButton
+          size="sm"
+          material="tinted"
+          className={MOBILE_GLASS_SECONDARY}
+          onClick={() => openDesktopConsole()}
+        >
+          {t('打开完整控制台')}
+        </GlassButton>
+      </div>
     </main>
   )
 }

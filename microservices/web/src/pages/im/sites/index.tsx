@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Checkbox, Form, Input, Space, Switch, Table, TimePicker, Typography, Grid } from 'antd'
+import { Button, Card, Checkbox, Form, Input, Space, Table, TimePicker, Typography, Grid } from 'antd'
 import { ReloadOutlined, GlobalOutlined, EditOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import { message } from '@/utils/feedback'
@@ -11,6 +11,7 @@ import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
+import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 type SiteRow = {
@@ -176,31 +177,31 @@ export default function ImSitesPage() {
   }
 
   return (
-    <ListPageShell
-      className="im-sites-page"
-      toolbar={
-        <TableToolbar
-          title="埋码站点"
-          total={list.length}
-          icon={<GlobalOutlined />}
-          gradient="linear-gradient(135deg, #22d3ee, #0891b2)"
-          glow="rgba(8, 145, 178, 0.4)"
-          description="客服组件埋码接入的站点与来源白名单"
-          extra={
-            <Space wrap>
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                {t('新增站点')}
-              </Button>
-              <Button href="/im/widget/demo.html" target="_blank">
-                {t('打开埋码演示页')}
-              </Button>
-              <Button href="/im/desk">{t('坐席工作台')}</Button>
-              <Button href="/im/skills">{t('技能组')}</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
-            </Space>
-          }
-        />}
-    >
+    <div className="page-list im-sites-page">
+      <ListPageShell
+        toolbar={
+          <TableToolbar
+            title="埋码站点"
+            total={list.length}
+            icon={<GlobalOutlined />}
+            gradient="linear-gradient(135deg, #22d3ee, #0891b2)"
+            glow="rgba(8, 145, 178, 0.4)"
+            description="客服组件埋码接入的站点与来源白名单"
+            extra={
+              <Space wrap>
+                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                  {t('新增站点')}
+                </Button>
+                <Button href="/im/widget/demo.html" target="_blank">
+                  {t('打开埋码演示页')}
+                </Button>
+                <Button href="/im/desk">{t('坐席工作台')}</Button>
+                <Button href="/im/skills">{t('技能组')}</Button>
+                <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
+              </Space>
+            }
+          />}
+      >
         <Typography.Paragraph type="secondary">
           {t('将「埋码」粘贴到客户网站')}<code>&lt;/body&gt;</code>{t('前。聊天在 iframe 中打开，避免污染客户站样式。请把客户站域名加入「允许来源」。')}
         </Typography.Paragraph>
@@ -257,12 +258,15 @@ export default function ImSitesPage() {
               <pre className="cell-mono" style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12 }}>{row.snippet}</pre>
             ),
           }}
-         scroll={{ x: 960 }} />
+          scroll={{ x: 960 }}
+        />
+      </ListPageShell>
 
       {(creating || editing) && (
         <Card
           className="list-main-card"
-          bordered={false}
+          variant="borderless"
+          style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}
           title={creating ? t('新增站点（App Key 自动生成）') : t('编辑站点 #{{id}} ({{app_key}})', { id: editing!.id, app_key: editing!.app_key })}
           extra={<Button onClick={closeEditor}>{t('取消')}</Button>}
         >
@@ -274,7 +278,7 @@ export default function ImSitesPage() {
               <Input.TextArea rows={3} />
             </Form.Item>
             <Form.Item name="bot_enabled" label={t('启用机器人预答')} valuePropName="checked">
-              <Switch />
+              <FluidToggle size="md" ariaLabel={t('启用机器人预答')} />
             </Form.Item>
             <Form.Item
               name="bot_kb_enabled"
@@ -282,7 +286,7 @@ export default function ImSitesPage() {
               valuePropName="checked"
               extra={t('开启后机器人优先检索 AI 知识库，未命中会记入「待补充知识」')}
             >
-              <Switch checkedChildren={t('开')} unCheckedChildren={t('关')} />
+              <FluidToggle size="md" ariaLabel={t('知识库预答')} />
             </Form.Item>
             <Form.Item name="bot_system_prompt" label={t('机器人 System Prompt（可选）')} extra={t('留空则用服务默认提示词')}>
               <Input.TextArea rows={3} placeholder={t('你是企业在线客服助手…')} />
@@ -296,7 +300,7 @@ export default function ImSitesPage() {
             </Form.Item>
             <Form.Item name="bh_enabled" label={t('启用营业时间')} valuePropName="checked"
               extra={t('非营业时间访客仍可留言，会自动收到下方提示语；支持跨夜时段（如 22:00-06:00）。')}>
-              <Switch checkedChildren={t('开')} unCheckedChildren={t('关')} />
+              <FluidToggle size="md" ariaLabel={t('启用营业时间')} />
             </Form.Item>
             <Form.Item noStyle shouldUpdate={(prev, cur) => prev.bh_enabled !== cur.bh_enabled}>
               {({ getFieldValue }) =>
@@ -321,6 +325,6 @@ export default function ImSitesPage() {
           </Form>
         </Card>
       )}
-    </ListPageShell>
+    </div>
   )
 }

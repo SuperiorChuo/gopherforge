@@ -1,0 +1,88 @@
+/* 全局空间、层级与双色主题令牌（单一真源，供控制台外壳与页面组件消费）。
+ * 配色遵循蓝紫双强调体系：
+ *   - 暗色默认：靛蓝/紫罗兰主色 (#6366f1 / #7c3aed) + 天蓝高光 (#0ea5e9)，零暗色卡片外阴影
+ *   - 亮色模式：白蓝操作主色 (#2563eb / #0ea5e9) + 靛蓝极光点缀 (#4f46e5)
+ */
+
+:root {
+  /* ── 外壳几何 ── */
+  --shell-header-h: 56px;
+  --shell-sider-w: 224px;
+  --shell-sider-collapsed-w: 80px;
+  --shell-content-pad: 24px;
+  --shell-max-w: 1600px;
+  --shell-form-max-w: 960px;
+
+  /* ── 4px 基准间距标尺 ── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* ── 圆角体系 ── */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-pill: 9999px;
+
+  /* ── 双色强调体系（暗色） ── */
+  --accent-blue: #0ea5e9;
+  --accent-indigo: #6366f1;
+  --accent-violet: #7c3aed;
+  --accent-gradient: linear-gradient(135deg, #6366f1, #7c3aed);
+
+  /* ── 暗色表面阶梯（Linear 风格：靠亮度与 1px 细描边分层，零暗色外投阴影） ── */
+  --surface-canvas: #0a0b14;
+  --surface-panel: rgba(18, 20, 34, 0.72);
+  --surface-subtle: rgba(255, 255, 255, 0.03);
+  --surface-elevated: rgba(24, 26, 46, 0.88);
+  --surface-hover: rgba(56, 189, 248, 0.065);
+  --border-hairline: rgba(148, 163, 184, 0.14);
+  --border-subtle: rgba(148, 163, 184, 0.09);
+  --border-strong: rgba(148, 163, 184, 0.24);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+
+  /* ── 表格表面令牌（暗色） ── */
+  --table-header-bg: rgba(255, 255, 255, 0.03);
+  --table-header-color: rgba(203, 213, 225, 0.82);
+  --table-row-hover-bg: rgba(56, 189, 248, 0.055);
+  --table-row-zebra-bg: rgba(255, 255, 255, 0.015);
+  --table-border-color: rgba(148, 163, 184, 0.1);
+}
+
+[data-theme='light'] {
+  /* ── 双色强调体系（亮色：白蓝主色 + 靛紫极光点缀） ── */
+  --accent-blue: #2563eb;
+  --accent-indigo: #4f46e5;
+  --accent-violet: #7c3aed;
+  --accent-gradient: linear-gradient(135deg, #2563eb, #4f46e5);
+
+  /* ── 亮色表面阶梯（Vercel 清晰细描边 + 轻盈环境光晕） ── */
+  --surface-canvas: #edf3fb;
+  --surface-panel: rgba(255, 255, 255, 0.82);
+  --surface-subtle: rgba(15, 23, 42, 0.028);
+  --surface-elevated: #ffffff;
+  --surface-hover: rgba(37, 99, 235, 0.055);
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(37, 99, 235, 0.055);
+
+  /* ── 表格表面令牌（亮色） ── */
+  --table-header-bg: rgba(248, 250, 252, 0.92);
+  --table-header-color: #475569;
+  --table-row-hover-bg: rgba(239, 246, 255, 0.85);
+  --table-row-zebra-bg: rgba(241, 245, 249, 0.45);
+  --table-border-color: rgba(15, 23, 42, 0.06);
+}
+
+@media (max-width: 991px) {
+  :root {
+    --shell-header-h: 54px;
+    --shell-content-pad: 12px;
+  }
+}

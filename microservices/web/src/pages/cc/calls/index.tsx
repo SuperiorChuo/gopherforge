@@ -40,8 +40,8 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 
 function statusTag(v: string, t: TFunction) {
   const meta = STATUS_META[v]
-  if (meta) return <Tag color={meta.color} variant="filled">{t(meta.label)}</Tag>
-  return <Tag variant="filled">{v || '—'}</Tag>
+  if (meta) return <Tag color={meta.color} variant="filled" style={{ marginInlineEnd: 0 }}>{t(meta.label)}</Tag>
+  return <Tag variant="filled" style={{ marginInlineEnd: 0 }}>{v || '—'}</Tag>
 }
 
 function formatDuration(sec: number, t: TFunction) {
@@ -248,75 +248,109 @@ export default function CcCallsPage() {
   }
 
   const columns: ColumnsType<CcCall> = [
-    { title: 'ID', dataIndex: 'id', width: 70 },
+    { title: 'ID', dataIndex: 'id', width: 56, responsive: ['xxl'] },
     {
       title: t('呼叫'),
       dataIndex: 'direction',
-      width: 90,
+      width: 80,
       render: (v: string) =>
         v === 'outbound' ? (
-          <Tag icon={<ArrowUpOutlined />} color="cyan" variant="filled">{t('呼出')}</Tag>
+          <Tag icon={<ArrowUpOutlined />} color="cyan" variant="filled" style={{ marginInlineEnd: 0 }}>{t('呼出')}</Tag>
         ) : (
-          <Tag icon={<ArrowDownOutlined />} color="geekblue" variant="filled">{t('呼入')}</Tag>
+          <Tag icon={<ArrowDownOutlined />} color="geekblue" variant="filled" style={{ marginInlineEnd: 0 }}>{t('呼入')}</Tag>
         ),
     },
     {
       title: t('主叫'),
       dataIndex: 'caller',
-      width: 140,
+      width: 112,
+      ellipsis: true,
       render: (v: string) => <span className="cell-mono">{v || '—'}</span>,
     },
     {
       title: t('被叫'),
       dataIndex: 'callee',
-      width: 140,
+      width: 104,
+      ellipsis: true,
       render: (v: string) => <span className="cell-mono">{v || '—'}</span>,
     },
     {
-      title: t('坐席分机'),
-      dataIndex: 'agent_ext',
-      width: 100,
-      render: (v: string) => (v ? <span className="cell-mono">{v}</span> : <span className="cell-dim">—</span>),
+      title: `${t('坐席')} / ${t('队列')}`,
+      key: 'agent_queue',
+      width: 112,
+      ellipsis: true,
+      render: (_, row) => {
+        if (!row.agent_ext && !row.queue) return <span className="cell-dim">—</span>
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, overflow: 'hidden' }}>
+            {row.agent_ext && <span className="cell-mono">{row.agent_ext}</span>}
+            {row.queue && (
+              <Tooltip title={row.queue}>
+                <Tag
+                  variant="filled"
+                  style={{ marginInlineEnd: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {row.queue}
+                </Tag>
+              </Tooltip>
+            )}
+          </div>
+        )
+      },
     },
     {
-      title: t('队列'),
-      dataIndex: 'queue',
-      width: 110,
-      render: (v: string) => (v ? <Tag variant="filled">{v}</Tag> : <span className="cell-dim">—</span>),
-    },
-    { title: t('状态'), dataIndex: 'status', width: 110, render: (v: string) => statusTag(v, t) },
-    {
-      title: t('收号'),
-      dataIndex: 'collected_digits',
-      width: 90,
-      render: (v: string) =>
-        v ? <Tag color="cyan" variant="filled" className="cell-mono">{v}</Tag> : <span className="cell-dim">—</span>,
+      title: `${t('状态')} / ${t('原因')}`,
+      dataIndex: 'status',
+      width: 114,
+      render: (v: string, row: CcCall) => {
+        const reason = (row.hangup_class ? (HANGUP_CLASS_LABEL[row.hangup_class] || row.hangup_class) : '') || row.hangup_cause
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, minWidth: 0 }}>
+            {statusTag(v, t)}
+            {reason && (
+              <Tooltip title={row.hangup_cause || reason}>
+                <span
+                  className="cell-dim"
+                  style={{ fontSize: 12, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {reason}
+                </span>
+              </Tooltip>
+            )}
+          </div>
+        )
+      },
     },
     {
       title: t('时长'),
       dataIndex: 'duration_sec',
-      width: 90,
-      render: (v: number) => formatDuration(v, t),
+      width: 76,
+      render: (v: number, row: CcCall) => (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+          <span>{formatDuration(v, t)}</span>
+          {row.collected_digits && (
+            <Tooltip title={t('收号')}>
+              <span className="cell-mono cell-dim" style={{ fontSize: 12 }}>
+                #{row.collected_digits}
+              </span>
+            </Tooltip>
+          )}
+        </div>
+      ),
     },
     {
-      title: t('挂断原因'),
-      dataIndex: 'hangup_class',
-      width: 120,
-      render: (cls: string, row: CcCall) => {
-        const label = cls ? (HANGUP_CLASS_LABEL[cls] || cls) : ''
-        if (!label && !row.hangup_cause) return '—'
-        return (
-          <Tooltip title={row.hangup_cause || undefined}>
-            <span>{label || <span className="cell-mono cell-dim" style={{ fontSize: 12 }}>{row.hangup_cause}</span>}</span>
-          </Tooltip>
-        )
-      },
+      title: t('收号'),
+      dataIndex: 'collected_digits',
+      width: 76,
+      responsive: ['xxl'],
+      render: (v: string) =>
+        v ? <Tag color="cyan" variant="filled" className="cell-mono" style={{ marginInlineEnd: 0 }}>{v}</Tag> : <span className="cell-dim">—</span>,
     },
-    { title: t('开始时间'), dataIndex: 'started_at', width: 170, className: 'cell-time', render: formatDateTime },
+    { title: t('开始时间'), dataIndex: 'started_at', width: 172, className: 'cell-time', render: formatDateTime },
     {
       title: t('录音'),
       dataIndex: 'recording',
-      width: 90,
+      width: 84,
       render: (v: string) =>
         v ? (
           <Button size="small" icon={<PlayCircleOutlined />} onClick={() => handlePlayRecording(v)}>{t('播放')}</Button>
@@ -327,7 +361,7 @@ export default function CcCallsPage() {
     {
       title: t('转写质检'),
       key: 'transcribe',
-      width: 120,
+      width: 122,
       render: (_, row) =>
         row.recording ? (
           <Button
@@ -345,7 +379,7 @@ export default function CcCallsPage() {
     {
       title: t('操作'),
       key: 'action',
-      width: 48,
+      width: 56,
       fixed: 'right' as const,
       align: 'center' as const,
       render: (_, row) => (
@@ -421,10 +455,11 @@ export default function CcCallsPage() {
         <Table
           rowKey="id"
           className="list-table"
+          tableLayout="fixed"
           columns={columns}
           dataSource={list}
           loading={loading}
-          scroll={{ x: 1600 }}
+          scroll={{ x: 1032 }}
           locale={{ emptyText: <GlassEmpty text="暂无话单记录" compact /> }}
           pagination={{
             total,
@@ -473,11 +508,11 @@ export default function CcCallsPage() {
         onCancel={() => setQc(null)}
         footer={null}
         destroyOnHidden
-        width={720}
+        width="min(720px, calc(100vw - 32px))"
       >
         {qc && (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Space size={24} align="center">
+          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+            <Space size={24} align="center" wrap>
               <Progress
                 type="circle"
                 percent={qc.score ?? 0}

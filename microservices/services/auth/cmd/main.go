@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/auth/internal/api"
 	"github.com/go-admin-kit/services/auth/internal/config"
 	authDAO "github.com/go-admin-kit/services/auth/internal/dao/auth"
@@ -44,10 +45,7 @@ func run(ctx context.Context) error {
 	sh := graceful.New(graceful.WithTimeout(10 * time.Second))
 
 	sh.Register("logger", func(ctx context.Context) error {
-		if logger.Logger != nil {
-			return logger.Logger.Sync()
-		}
-		return nil
+		return logger.Sync()
 	})
 
 	logger.Info("initializing database")
@@ -121,6 +119,14 @@ func run(ctx context.Context) error {
 		})
 	}
 
+	if stopAuthL1, l1Err := cache.StartAuthCacheInvalidationSubscriber(lifecycleCtx, redis.Client); l1Err != nil {
+		logger.Warn("auth L1 cache invalidation subscriber start failed（回退直连 Redis）", logger.Err(l1Err))
+	} else {
+		sh.Register("auth-l1-invalidation-subscriber", func(ctx context.Context) error {
+			return stopAuthL1()
+		})
+	}
+
 	publisher, err := events.ConnectRedis(redis.Client)
 	if err != nil {
 		logger.Warn("redis event publisher connect failed, auth events disabled", logger.Err(err))
@@ -146,6 +152,7 @@ func run(ctx context.Context) error {
 		})
 	}
 
+	deps := sharedapi.Dependencies{DB: database.DB, Redis: redis.Client}
 	router, err := bootstrap.NewRouter(bootstrap.RouterOptions{
 		Env:             config.Cfg.App.Env,
 		TrustedProxies:  config.Cfg.Security.TrustedProxies,
@@ -158,7 +165,13 @@ func run(ctx context.Context) error {
 		SecurityHSTS:    config.Cfg.Security.Headers.HSTS,
 		InstallMetrics:  true,
 		DB:              database.DB,
-		RateLimiter:     middleware.DynamicRateLimit(runtimeconfig.DefaultSecurityPolicyReader()),
+		BeforeRateLimit: func(r *gin.Engine) {
+			// Traefik ForwardAuth subrequest runs on every protected API call;
+			// mount before RateLimiter/RequestLogger/CORS to avoid double-counting
+			// rate_limit:<ip> with downstream services and double access logging.
+			api.RegisterVerifyRouteWithDeps(r, deps)
+		},
+		RateLimiter: middleware.DynamicRateLimit(runtimeconfig.DefaultSecurityPolicyReader()),
 		CORS: bootstrap.CORSOptions{
 			AllowOrigins:     config.Cfg.CORS.AllowOrigins,
 			AllowMethods:     config.Cfg.CORS.AllowMethods,
@@ -171,7 +184,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	api.SetupRoutesWithDeps(router, sharedapi.Dependencies{DB: database.DB, Redis: redis.Client})
+	api.SetupAPIRoutesWithDeps(router, deps)
 
 	return bootstrap.ListenAndServe(ctx, bootstrap.ServerOptions{
 		Port:         config.Cfg.App.Port,

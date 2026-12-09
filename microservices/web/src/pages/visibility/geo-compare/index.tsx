@@ -4,6 +4,7 @@ import { Alert, Button, Col, Row, Select, Space, Statistic, Table, Tag, Tooltip,
 import { PlayCircleOutlined, ReloadOutlined, SwapOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { formatDateTime } from '@/utils/format'
@@ -181,18 +182,26 @@ export default function VisibilityGeoComparePage() {
   }), [allRuns, t])
 
   const summaryCard = (title: string, s: ReturnType<typeof summarize>, b: RunBundle | null) => (
-    <Col span={12}>
-      <div style={{ border: '1px solid rgba(148,163,184,.2)', borderRadius: 10, padding: 16, height: '100%' }}>
+    <Col xs={24} md={12}>
+      <div
+        style={{
+          border: '1px solid var(--border-hairline, rgba(148,163,184,.2))',
+          background: 'var(--surface-subtle)',
+          borderRadius: 10,
+          padding: 16,
+          height: '100%',
+        }}
+      >
         <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
           <Text strong>{t(title)}</Text>
           {s?.running ? <Tag color="processing">{t('进行中 {{a}}/{{b}}', { a: s.done, b: s.prompt })}</Tag> : null}
         </Space>
         {s ? (
           <>
-            <Row gutter={16}>
-              <Col span={8}><Statistic title={t('提及率')} value={s.rate} suffix="%" /></Col>
-              <Col span={8}><Statistic title={t('引用题数')} value={s.cited} suffix={`/${s.total}`} /></Col>
-              <Col span={8}><Statistic title={t('引用总数')} value={s.sources} /></Col>
+            <Row gutter={[16, 12]}>
+              <Col xs={24} sm={8}><Statistic title={t('提及率')} value={s.rate} suffix="%" /></Col>
+              <Col xs={24} sm={8}><Statistic title={t('引用题数')} value={s.cited} suffix={`/${s.total}`} /></Col>
+              <Col xs={24} sm={8}><Statistic title={t('引用总数')} value={s.sources} /></Col>
             </Row>
             {s.brands.length > 0 ? (
               <div style={{ marginTop: 8 }}>
@@ -216,13 +225,14 @@ export default function VisibilityGeoComparePage() {
     allRuns.some((r) => engineName(r) === 'selfhost' && r.status === 'done')
 
   return (
-    <div className="page-list">
-      <div className="list-main-card" style={{ padding: 16 }}>
+    <ListPageShell
+      className="visibility-geo-compare-page"
+      toolbar={
         <TableToolbar
           title="跨引擎对比"
           icon={<SwapOutlined />}
-          gradient="linear-gradient(135deg, #f472b6, #8b5cf6)"
-          glow="rgba(139, 92, 246, 0.4)"
+          gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+          glow="rgba(56, 189, 248, 0.32)"
           description="并排对比不同引擎（ChatGPT 联网搜索 / 自建检索）在同一批问题上的提及与引用情况"
           extra={
             <Space wrap>
@@ -235,67 +245,69 @@ export default function VisibilityGeoComparePage() {
             </Space>
           }
         />
-        <Paragraph type="secondary">
-          {t('对比的是一次检测在两个引擎下的结果：哪个引擎更常提到你的品牌、引用了哪些来源。没有某引擎的检测记录时，先去「AI 提及检测」用对应引擎跑一次，再回来看对比。')}
-        </Paragraph>
+      }
+    >
+      <Paragraph type="secondary">
+        {t('对比的是一次检测在两个引擎下的结果：哪个引擎更常提到你的品牌、引用了哪些来源。没有某引擎的检测记录时，先去「AI 提及检测」用对应引擎跑一次，再回来看对比。')}
+      </Paragraph>
 
-        {!hasAnyRun ? (
-          <GlassEmpty text="还没有任何检测记录，去「AI 提及检测」先跑一次" />
-        ) : (
-          <>
-            {!hasBothEngines ? (
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 16 }}
-                message={t('目前只有一种引擎的检测记录。先跑一轮对比（或去「AI 提及检测」用另一种引擎跑一次），才能横向比较。')}
+      {!hasAnyRun ? (
+        <GlassEmpty text="还没有任何检测记录，去「AI 提及检测」先跑一次" />
+      ) : (
+        <>
+          {!hasBothEngines ? (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title={t('目前只有一种引擎的检测记录。先跑一轮对比（或去「AI 提及检测」用另一种引擎跑一次），才能横向比较。')}
+            />
+          ) : null}
+
+          <Space size="large" wrap style={{ marginBottom: 16, width: '100%' }}>
+            <Space>
+              <Text strong>{t('引擎 A')}</Text>
+              <Select
+                showSearch
+                style={{ width: 'min(320px, calc(100vw - 120px))' }}
+                value={runIdA}
+                onChange={setRunIdA}
+                options={runOptions}
+                placeholder={t('选择一次检测')}
               />
-            ) : null}
-
-            <Space size="large" style={{ marginBottom: 16, width: '100%' }}>
-              <Space>
-                <Text strong>{t('引擎 A')}</Text>
-                <Select
-                  showSearch
-                  style={{ width: 320 }}
-                  value={runIdA}
-                  onChange={setRunIdA}
-                  options={runOptions}
-                  placeholder={t('选择一次检测')}
-                />
-              </Space>
-              <Space>
-                <Text strong>{t('引擎 B')}</Text>
-                <Select
-                  showSearch
-                  style={{ width: 320 }}
-                  value={runIdB}
-                  onChange={setRunIdB}
-                  options={runOptions}
-                  placeholder={t('选择一次检测')}
-                />
-              </Space>
             </Space>
+            <Space>
+              <Text strong>{t('引擎 B')}</Text>
+              <Select
+                showSearch
+                style={{ width: 'min(320px, calc(100vw - 120px))' }}
+                value={runIdB}
+                onChange={setRunIdB}
+                options={runOptions}
+                placeholder={t('选择一次检测')}
+              />
+            </Space>
+          </Space>
 
-            <Row gutter={16} style={{ marginBottom: 24 }}>
-              {summaryCard(bundleA ? engineLabel(engineName(bundleA.run)) : '引擎 A', sumA, bundleA)}
-              {summaryCard(bundleB ? engineLabel(engineName(bundleB.run)) : '引擎 B', sumB, bundleB)}
-            </Row>
+          <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
+            {summaryCard(bundleA ? engineLabel(engineName(bundleA.run)) : '引擎 A', sumA, bundleA)}
+            {summaryCard(bundleB ? engineLabel(engineName(bundleB.run)) : '引擎 B', sumB, bundleB)}
+          </Row>
 
-            <Text strong>{t('逐题对比（{{n}} 题）', { n: rows.length })}</Text>
-            <Table
-              style={{ marginTop: 8 }}
-              rowKey="key"
-              size="small"
-              loading={loading}
-              columns={cols}
-              dataSource={rows}
-              pagination={false}
-              locale={{ emptyText: <GlassEmpty text="选两个引擎的检测记录后看逐题对比" compact /> }}
-             scroll={{ x: 960 }} />
-          </>
-        )}
-      </div>
-    </div>
+          <Text strong>{t('逐题对比（{{n}} 题）', { n: rows.length })}</Text>
+          <Table
+            style={{ marginTop: 8 }}
+            rowKey="key"
+            size="small"
+            loading={loading}
+            columns={cols}
+            dataSource={rows}
+            pagination={false}
+            locale={{ emptyText: <GlassEmpty text="选两个引擎的检测记录后看逐题对比" compact /> }}
+            scroll={{ x: 'max-content' }}
+          />
+        </>
+      )}
+    </ListPageShell>
   )
 }

@@ -76,11 +76,11 @@ export default function AuditLogPage() {
   }
 
   const columns: ColumnsType<AuditLog> = [
-    { title: 'ID', dataIndex: 'id', width: 70, responsive: ['lg'] },
+    { title: 'ID', dataIndex: 'id', width: 60, responsive: ['lg'] },
     {
       title: t('操作者'),
       dataIndex: 'actor_id',
-      width: 160,
+      width: 148,
       responsive: ['sm'],
       render: (v: string, record) => (
         <div className="audit-actor-cell">
@@ -94,7 +94,7 @@ export default function AuditLogPage() {
     {
       title: t('动作'),
       dataIndex: 'action',
-      width: 200,
+      width: 172,
       render: (v: string) => (
         <Tooltip title={v}>
           <Tag color="geekblue" variant="filled" className="cell-mono audit-action-tag">{v}</Tag>
@@ -104,7 +104,7 @@ export default function AuditLogPage() {
     {
       title: t('目标'),
       dataIndex: 'target_type',
-      width: 220,
+      width: 184,
       responsive: ['md'],
       render: (v: string, record) => {
         const target = `${v}#${record.target_id}`
@@ -115,11 +115,11 @@ export default function AuditLogPage() {
         )
       },
     },
-    { title: t('摘要'), dataIndex: 'summary', width: 300, ellipsis: true, responsive: ['lg'] },
-    { title: t('时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', render: formatDateTime, responsive: ['md'] },
+    { title: t('摘要'), dataIndex: 'summary', width: 254, ellipsis: true, responsive: ['lg'] },
+    { title: t('时间'), dataIndex: 'created_at', width: 160, className: 'cell-time', render: formatDateTime, responsive: ['md'] },
     {
       title: t('操作'),
-      width: 64,
+      width: 56,
       fixed: 'right',
       render: (_, record) => (
         <Tooltip title={t('查看详情')}>

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>开源企业级 Go 微服务管理与运营中台</strong><br/>
-  16 个 API 服务 + 独立迁移器 · React 19 + Ant Design 6 · Traefik 网关治理 · 底座与可插拔业务域一体
+  双模架构（经典 16 微服务 / 高密度 <code>allinone-core</code>）· React 19 + Ant Design 6 液态玻璃 · Traefik 零停机治理 · 底座与可插拔业务域一体
 </p>
 
 <p align="center">
@@ -48,9 +48,9 @@
 
 | 维度 | 设计取舍 |
 |---|---|
-| **真实微服务与零停机** | Traefik `ForwardAuth` 集中验签、16 个按域拆分 API 服务 + 独立 `migrator` 迁移器、NATS JetStream 与 gRPC 契约；支持 Compose 一键启动与 Swarm `start-first` 双副本高可用。 |
-| **现代 React 多端统一** | React 19 + TypeScript + Vite 8 + Ant Design 6，内置深空暗色 / 白蓝亮色双主题、中英文 i18n 以及 PWA / Capacitor 移动端工作台。 |
-| **生产级基础设施开箱即用** | 内置 RBAC 数据范围、多租户套餐、OAuth2/OIDC 服务端、BPM 审批流、Traefik 网关策略发布与告警回放、边缘 TLS 自动签发与可视化代码生成器。 |
+| **双模架构与真·零停机** | 同一套代码支持两种运行形态：经典 16 独立微服务，或将 6 个高频核心底座合一为双副本高可用 `allinone-core`（核心容器 **-80%**、内存 **-65%**、零 ForwardAuth 网络跳）；配合 5s 优雅排空与 Traefik 1s 主动探活实现 `start-first` 零停机滚动更新。 |
+| **现代 React 液态玻璃多端统一** | React 19 + TypeScript + Vite 8 + Ant Design 6，全站升级 Dinggao 液态玻璃光学质感与微交互、深空暗色 / 白蓝亮色双主题、中英文 i18n、静态 9 级预压缩与 PWA / Capacitor 移动端工作台。 |
+| **高吞吐底座开箱即用** | 内置 16 分片进程内 L1 鉴权缓存（Pub/Sub 跨副本失效，Redis 鉴权命令 **-99%**）、原生 `dns:///` 无 Consul gRPC 发现、RBAC 数据范围、多租户套餐、OAuth2/OIDC 服务端、BPM 审批流、Traefik 网关策略治理与告警回放、边缘 TLS 自动签发与可视化代码生成器。 |
 | **底座与业务域清晰分层** | 平台底座与 AI / IM 客服 / FreeSWITCH 呼叫中心 / CRM / 公众号与自媒体 / 工单 / AI 可见度松耦合解耦，按需保留或裁剪；与同类项目差异见 [同类对比](docs/comparison.md)。 |
 
 ---
@@ -60,20 +60,38 @@
 依赖 **Docker Desktop / Docker Engine 24+**。克隆仓库后一条命令拉起共享网络、有状态数据栈与应用栈（数据栈与应用栈分离，重建应用不会触碰数据库与缓存卷）：
 
 ```bash
-git clone --branch v1.0.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v1.1.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env
 cd .. && make compose-up
 ```
 
 <details>
-<summary>使用 GHCR 官方多架构镜像直接启动（linux/amd64 · linux/arm64）</summary>
+<summary>使用 GHCR 官方多架构镜像直接启动（linux/amd64 · linux/arm64，共 19 个镜像）</summary>
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.0.0
+export IMAGE_TAG=v1.1.0
 docker compose pull && docker compose up -d --no-build
 ```
+
+</details>
+
+<details>
+<summary>高密度生产模式：Swarm 双模 allinone-core（6 核合一 2×HA + 10 独立业务微服务）</summary>
+
+```bash
+cd microservices
+export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
+export IMAGE_TAG=v1.1.0
+# 核心 6 域（auth/identity/system/audit/file/monitor）以 2 副本零跳模式运行，
+# 内置 8081–8086 兼容端口与 9081–9083 gRPC，其余 10 个业务微服务无缝互通
+docker compose -f docker-stack.allinone.yml config \
+  | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
+  | docker stack deploy --resolve-image never -c - gak-core
+```
+
+详见 [docs/deployment.md](docs/deployment.md) 与 [文档站 · 生产部署指南](https://superiorchuo.github.io/gopherforge/docs/reference/deployment)。
 
 </details>
 
@@ -165,7 +183,8 @@ flowchart LR
     CC <--> FS
 ```
 
-- **统一边界鉴权**：网关经 `ForwardAuth` 集中校验令牌，下游服务通过共享 `shared/pkg/bootstrap` 与 `shared/pkg/middleware` 信任网关注入的 `X-Auth-*` 请求头；宿主机调试端口默认仅绑定 loopback。
+- **双模统一边界鉴权**：经典拆分模式下，网关经 `ForwardAuth` 集中校验令牌，下游服务信任网关注入的 `X-Auth-*` 头；高密度 `allinone-core` 模式下，6 个核心域在进程内经 16 分片 L1 缓存直接验签（免除跨容器 `ForwardAuth` 跳），同时继续在 `:8082/internal/verify` 为外部 10 个独立业务微服务提供零改动鉴权兼容。
+- **原生 DNS gRPC 服务发现**：内部跨服务 gRPC（`:9081` monitor、`:9082` audit、`:9083` identity）默认走原生 `dns:///` 发现，不再强依赖 Consul 进程。
 - **独立迁移执行**：`monitor/migrations/` 持有版本化 goose SQL 真源，`migrator` 作为独立迁移器进程/镜像执行升级与演练；公开升级严格遵循前向追加，禁止对生产库执行 down/reset。
 - **媒体面解耦**：呼叫媒体栈位于独立目录 `freeswitch-cc/`（FreeSWITCH + Go `control-api`），通过 HTTP 控制与 HMAC Webhook 回传话单，不污染业务服务镜像。
 
@@ -177,15 +196,16 @@ gopherforge/
 ├── microservices/
 │   ├── services/
 │   │   ├── auth/ identity/ system/ audit/ file/   # 基础认证、RBAC、系统、审计与存储
-│   │   ├── monitor/ migrator/                     # 监控告警、网关治理与独立数据库迁移器
+│   │   ├── monitor/ migrator/ cmd/allinone/       # 监控告警、独立迁移器与双模 6 核合一入口
 │   │   ├── ai/ notify/ bpm/ pay/                  # AI 平台、通知中心、审批流与支付（mock）
 │   │   ├── im/ cc/ crm/ mp/ visibility/ ticket/   # 可插拔实验业务域
 │   │   ├── api/                                   # Protobuf / gRPC 契约与生成代码
-│   │   └── shared/                                # 跨服务公共库（启动/鉴权/缓存/指标/审计）
-│   ├── web/                                       # React 19 + Ant Design 6 + PWA/Capacitor + 静态 Demo
+│   │   └── shared/                                # 跨服务公共库（启动/鉴权/L1缓存/指标/审计）
+│   ├── web/                                       # React 19 + Ant Design 6 液态玻璃 + PWA/Capacitor + 静态 Demo
 │   ├── docker-compose.yml                         # 单机 Compose 应用栈
 │   ├── docker-compose.infra.yml                   # 独立有状态数据栈（PG / Redis / NATS / MinIO）
-│   └── docker-stack.yml                           # Docker Swarm 零停机滚动更新栈定义
+│   ├── docker-stack.yml                           # Docker Swarm 经典 16 微服务滚动栈
+│   └── docker-stack.allinone.yml                  # Docker Swarm 双模高密度核心栈（allinone-core 2×HA）
 ├── website/                                       # VitePress 中英文文档站（自动部署至 /docs/）
 ├── freeswitch-cc/                                 # FreeSWITCH 媒体服务与 control-api（独立部署）
 ├── clients/hermes-manager/                        # 跨平台终端 Go 管理守护程序
@@ -223,7 +243,7 @@ gopherforge/
 | **搜索与 AI 可见度** | 品牌竞品管理、SEO 排名监测、GEO 大模型提及分析与批次对比 | `Experimental` |
 | **支付中心** | 订单/退款状态机、幂等建单、独立收银台与回调重推（**仅内置 mock 渠道，微信/支付宝适配器尚未实现**） | `Mock only` |
 
-> **v1.0.0 兼容边界**：核心平台底座与稳定 API 自 `1.0.0` 起遵循 SemVer 向后兼容约定；上表 `Experimental` 业务域及 `Mock only` 支付渠道仍可能随版本演进，上线生产前请单独评估并按 [升级指南](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade) 完成隔离演练。
+> **v1.x 兼容边界**：核心平台底座与稳定 API 自 `1.0.0` 起遵循 SemVer 向后兼容约定（`1.1.0` 全量兼容既有契约与独立 16 服务部署形态）；上表 `Experimental` 业务域及 `Mock only` 支付渠道仍可能随版本演进，上线生产前请单独评估并按 [升级指南](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade) 完成隔离演练。
 
 ---
 

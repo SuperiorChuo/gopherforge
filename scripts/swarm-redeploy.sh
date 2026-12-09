@@ -24,15 +24,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 MS="${MS:-/opt/go-admin-kit/src/microservices}"
 STACK="${STACK:-gak}"
+CORE_STACK="${CORE_STACK:-gak-core}"
 APP_PROJECT="${APP_PROJECT:-go-admin-kit}"
 INFRA_PROJECT="${INFRA_PROJECT:-go-admin-kit-infra}"
 NETWORK="${NETWORK:-go-admin-kit-net}"
 NETWORK_SUBNET="${NETWORK_SUBNET:-172.28.0.0/16}"
 GATEWAY_PORT="${GATEWAY_PORT:-18100}"
 FRONTEND_PORT="${FRONTEND_PORT:-13100}"
-ALL=(monitor-service auth-service identity-service system-service audit-service \
-  file-service ai-service im-service cc-service crm-service mp-service \
+CORE_LEGACY_SVCS=(monitor-service auth-service identity-service system-service audit-service file-service)
+BIZ_SVCS=(ai-service im-service cc-service crm-service mp-service \
   visibility-service ticket-service notify-service bpm-service pay-service frontend)
+ALL=("${CORE_LEGACY_SVCS[@]}" "${BIZ_SVCS[@]}")
 cd "$MS"
 # Preserve relative MS overrides when the lock wrapper re-executes this entry.
 MS="$(pwd -P)"
@@ -84,14 +86,25 @@ for arg in "$@"; do
   esac
 done
 
-SVCS=("${ARGS[@]}")
+EXPLICIT_SVCS=${#ARGS[@]}
+SVCS=(${ARGS[@]+"${ARGS[@]}"})
 # 不指定服务即全量部署，语义上本就包含"同步所有 spec"
-[ ${#SVCS[@]} -gt 0 ] || { SVCS=("${ALL[@]}"); SYNC_ALL=1; }
+[ "$EXPLICIT_SVCS" -gt 0 ] || { SVCS=("${ALL[@]}"); SYNC_ALL=1; }
 
 contains_service() {
   local wanted="$1"
+  [ "$wanted" = allinone-core ] && return 0
   local service
   for service in "${ALL[@]}"; do
+    [ "$service" = "$wanted" ] && return 0
+  done
+  return 1
+}
+
+is_legacy_core_service() {
+  local wanted="$1"
+  local service
+  for service in "${CORE_LEGACY_SVCS[@]}"; do
     [ "$service" = "$wanted" ] && return 0
   done
   return 1
@@ -100,7 +113,7 @@ contains_service() {
 for service in "${SVCS[@]}"; do
   contains_service "$service" || {
     echo "[swarm] 不支持的服务：$service" >&2
-    echo "[swarm] 可用服务：${ALL[*]}" >&2
+    echo "[swarm] 可用服务：allinone-core ${ALL[*]}" >&2
     exit 2
   }
 done
@@ -116,6 +129,36 @@ else
   query_status=$?
   echo "[swarm] 无法读取既有服务，停止部署（exit=${query_status}）" >&2
   exit "$query_status"
+fi
+
+BEFORE_CORE=$(docker service ls --filter "label=com.docker.stack.namespace=$CORE_STACK" --format '{{.Name}}' 2>/dev/null || true)
+ALLINONE_RUNNING=0
+if printf '%s\n' "$BEFORE_CORE" | grep -qx "${CORE_STACK}_allinone-core"; then
+  ALLINONE_RUNNING=1
+fi
+
+# 全量无参部署在双模集群上自动替换为 allinone-core + 业务服务，防止误把已下线的旧 6 个核心服务重新拉起。
+if [ "$EXPLICIT_SVCS" -eq 0 ] && [ "$ALLINONE_RUNNING" = 1 ]; then
+  SVCS=(allinone-core "${BIZ_SVCS[@]}")
+fi
+
+WANT_ALLINONE=0
+GAK_SVCS=()
+for service in "${SVCS[@]}"; do
+  if [ "$service" = allinone-core ]; then
+    WANT_ALLINONE=1
+  else
+    if [ "$ALLINONE_RUNNING" = 1 ] && [ "${ALLOW_LEGACY_CORE_COEXIST:-0}" != 1 ] && is_legacy_core_service "$service"; then
+      echo "[swarm] 当前集群运行在 allinone-core 双模模式（${CORE_STACK}_allinone-core 承载 auth/identity/system/audit/file/monitor）。" >&2
+      echo "[swarm] 更新核心模块请改用：./scripts/fast-deploy.sh allinone-core（如需回退独立 6 服务，请先设 ALLOW_LEGACY_CORE_COEXIST=1）" >&2
+      exit 2
+    fi
+    GAK_SVCS+=("$service")
+  fi
+done
+ALLINONE_ACTIVE=0
+if [ "$ALLINONE_RUNNING" = 1 ] || [ "$WANT_ALLINONE" = 1 ]; then
+  ALLINONE_ACTIVE=1
 fi
 
 # 源码指纹（dev-sync 生成）：本次构建用的是哪份源码；dirty>0 = 脏树构建（先部署验证后 commit 的常规流程）
@@ -150,19 +193,22 @@ ensure_edge_cert_storage() {
       ;;
   esac
   echo "[swarm] 准备边缘证书持久目录：$EDGE_CERT_HOST_DIR"
-  install -d -m 0700 -o 10001 -g 10001 \
+  # 0770 + 10001:10001 同时兼容独立 system-service(uid=10001) 与 allinone-core(补充组 gid=10001)。
+  install -d -m 0770 -o 10001 -g 10001 \
     "$EDGE_CERT_HOST_DIR" \
     "$EDGE_CERT_HOST_DIR/edge" \
     "$EDGE_CERT_HOST_DIR/traefik-dynamic"
-  # services/Dockerfile runs monitor as Alpine app (UID 100 / GID 101).
+  # services/Dockerfile runs monitor/allinone as Alpine app (UID 100 / GID 101).
   install -d -m 0700 -o "${GATEWAY_POLICY_UID:-100}" -g "${GATEWAY_POLICY_GID:-101}" \
     "$EDGE_CERT_HOST_DIR/traefik-dynamic/gateway"
 }
 
 require_webhook_secret() {
   local service
-  for service in "${DEPLOY_SVCS[@]}"; do
-    [ "$service" = audit-service ] || continue
+  local targets=(${DEPLOY_SVCS[@]+"${DEPLOY_SVCS[@]}"})
+  [ "$WANT_ALLINONE" = 1 ] && targets+=(allinone-core)
+  for service in ${targets[@]+"${targets[@]}"}; do
+    [ "$service" = audit-service ] || [ "$service" = allinone-core ] || continue
     docker secret inspect "$WEBHOOK_ENCRYPTION_SECRET_NAME" >/dev/null 2>&1 || {
       echo "[swarm] 缺少 Swarm secret：$WEBHOOK_ENCRYPTION_SECRET_NAME" >&2
       echo "[swarm] 生成 base64(raw 32 bytes) 后执行：printf '%s' \"\$KEY\" | docker secret create $WEBHOOK_ENCRYPTION_SECRET_NAME -" >&2
@@ -173,8 +219,10 @@ require_webhook_secret() {
 
 require_edge_cert_secret() {
   local service
-  for service in "${DEPLOY_SVCS[@]}"; do
-    [ "$service" = system-service ] || continue
+  local targets=(${DEPLOY_SVCS[@]+"${DEPLOY_SVCS[@]}"})
+  [ "$WANT_ALLINONE" = 1 ] && targets+=(allinone-core)
+  for service in ${targets[@]+"${targets[@]}"}; do
+    [ "$service" = system-service ] || [ "$service" = allinone-core ] || continue
     [ -n "${EDGE_CERT_CURRENT_KEY_ID:-}" ] || {
       echo "[swarm] 部署 system-service 必须设置 EDGE_CERT_CURRENT_KEY_ID" >&2
       exit 1
@@ -210,8 +258,20 @@ wait_for_container() {
   return 1
 }
 
+containers_all_healthy() {
+  local container status
+  for container in "$@"; do
+    status=$(docker inspect -f '{{.State.Health.Status}}' "$container" 2>/dev/null || true)
+    [ "$status" = healthy ] || return 1
+  done
+  return 0
+}
+
 ensure_infra() {
   echo "[swarm] 1/5 确保 infra 栈存在（PostgreSQL、Redis、NATS、MinIO）"
+  if containers_all_healthy go-admin-kit-postgres go-admin-kit-redis go-admin-kit-nats go-admin-kit-minio; then
+    return 0
+  fi
   docker compose -p "$INFRA_PROJECT" -f docker-compose.infra.yml --profile storage up -d
   for container in go-admin-kit-postgres go-admin-kit-redis go-admin-kit-nats go-admin-kit-minio; do
     wait_for_container "$container"
@@ -220,7 +280,10 @@ ensure_infra() {
 
 ensure_gateway() {
   echo "[swarm] 1/5 确保 Compose gateway 存在（业务服务不走 Compose）"
-  docker compose -p "$APP_PROJECT" --profile compose-fallback up -d --build gateway
+  if containers_all_healthy go-admin-kit-gateway; then
+    return 0
+  fi
+  docker compose -p "$APP_PROJECT" --profile compose-fallback up -d gateway
   wait_for_container go-admin-kit-gateway
 }
 
@@ -234,7 +297,7 @@ for service in "${SVCS[@]}"; do
   [ "$service" != frontend ] && NEED_MIGRATE=1
 done
 
-BUILD_SVCS=("${SVCS[@]}")
+BUILD_SVCS=(${GAK_SVCS[@]+"${GAK_SVCS[@]}"})
 [ "$NEED_MIGRATE" = 1 ] && BUILD_SVCS+=(migrate)
 
 # --prebuilt 快路径：镜像里的产物直接取 fast-deploy.sh 交叉编译并同步来的 .bin/，
@@ -253,6 +316,7 @@ if [ "$PREBUILT" = 1 ]; then
       exit 1
     }
   }
+  [ "$WANT_ALLINONE" = 1 ] && check_fresh "services/cmd/allinone/.bin/allinone" "allinone-core 二进制"
   for service in "${BUILD_SVCS[@]}"; do
     case "$service" in
       frontend) check_fresh "web/.bin/html/index.html" "本机 npm run build 产物" ;;
@@ -265,7 +329,15 @@ if [ "$PREBUILT" = 1 ]; then
 else
   echo "[swarm] 2/5 构建镜像（复用 Compose build 定义，显式启用 profile）"
 fi
-docker compose -p "$APP_PROJECT" --profile compose-fallback build ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} "${BUILD_SVCS[@]}"
+IMAGE_PREFIX_EFF="${IMAGE_PREFIX:-go-admin-kit}"
+IMAGE_TAG_EFF="${IMAGE_TAG:-latest}"
+if [ "$WANT_ALLINONE" = 1 ]; then
+  DOCKER_BUILDKIT=1 docker build -f services/Dockerfile.allinone ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} \
+    -t "${IMAGE_PREFIX_EFF}-allinone:${IMAGE_TAG_EFF}" .
+fi
+if [ ${#BUILD_SVCS[@]} -gt 0 ]; then
+  docker compose -p "$APP_PROJECT" --profile compose-fallback build ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} "${BUILD_SVCS[@]}"
+fi
 
 echo "[swarm] 3/5 数据库迁移（goose 幂等；仅纯前端更新时跳过）"
 if [ "$NEED_MIGRATE" = 1 ]; then
@@ -308,11 +380,17 @@ warn_env_drift
 # 只渲染本次要动的服务：stack deploy 不带 --prune 不会删除声明里缺席的服务，
 # 所以局部声明只同步这些服务的 spec，不会顺带滚动其它服务。
 if [ "$SYNC_ALL" = 1 ]; then
-  DEPLOY_SVCS=("${ALL[@]}")
-  echo "  同步范围：全部 ${#DEPLOY_SVCS[@]} 个服务（--sync-all）"
+  if [ "$ALLINONE_ACTIVE" = 1 ]; then
+    DEPLOY_SVCS=("${BIZ_SVCS[@]}")
+    WANT_ALLINONE=1
+    echo "  同步范围：allinone-core + ${#DEPLOY_SVCS[@]} 个业务服务（--sync-all 双模）"
+  else
+    DEPLOY_SVCS=("${ALL[@]}")
+    echo "  同步范围：全部 ${#DEPLOY_SVCS[@]} 个服务（--sync-all）"
+  fi
 else
-  DEPLOY_SVCS=("${SVCS[@]}")
-  echo "  同步范围：${DEPLOY_SVCS[*]}"
+  DEPLOY_SVCS=(${GAK_SVCS[@]+"${GAK_SVCS[@]}"})
+  echo "  同步范围：${SVCS[*]}"
 fi
 require_edge_cert_secret
 require_webhook_secret
@@ -321,31 +399,64 @@ require_webhook_secret
 #   published: "13100" → 13100     stack deploy 要求整数
 #   cpus: '2.0'        → cpus: "2.0"  stack deploy 要求字符串
 # 任一不还原，stack 同步都会直接报错退出
-STACK_CONFIG_FILES=(-f docker-stack.yml)
-if [ -n "${EDGE_CERT_PREVIOUS_KEY_ID:-}" ]; then
-  STACK_CONFIG_FILES+=(-f docker-stack.edge-cert-rotation.yml)
+if [ "$WANT_ALLINONE" = 1 ]; then
+  docker compose -f docker-stack.allinone.yml config \
+    | sed -e '/^name:/d' \
+          -e 's/published: "\([0-9][0-9]*\)"/published: \1/' \
+          -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
+    | docker stack deploy --resolve-image never --detach=true -c - "$CORE_STACK"
 fi
-docker compose "${STACK_CONFIG_FILES[@]}" config "${DEPLOY_SVCS[@]}" \
-  | sed -e '/^name:/d' \
-        -e 's/published: "\([0-9][0-9]*\)"/published: \1/' \
-        -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
-  | docker stack deploy --resolve-image never --detach=true -c - "$STACK"
+
+if [ ${#DEPLOY_SVCS[@]} -gt 0 ]; then
+  STACK_CONFIG_FILES=(-f docker-stack.yml)
+  if [ -n "${EDGE_CERT_PREVIOUS_KEY_ID:-}" ]; then
+    STACK_CONFIG_FILES+=(-f docker-stack.edge-cert-rotation.yml)
+  fi
+  docker compose "${STACK_CONFIG_FILES[@]}" config "${DEPLOY_SVCS[@]}" \
+    | sed -e '/^name:/d' \
+          -e 's/published: "\([0-9][0-9]*\)"/published: \1/' \
+          -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
+    | docker stack deploy --resolve-image never --detach=true -c - "$STACK"
+fi
 
 echo "[swarm] 4/5 按 stack 声明策略更新请求服务（新建服务由 stack deploy 启动）"
-IMAGE_PREFIX_EFF="${IMAGE_PREFIX:-go-admin-kit}"
-IMAGE_TAG_EFF="${IMAGE_TAG:-latest}"
-for service in "${SVCS[@]}"; do
+UPDATE_TARGETS=()
+UPDATE_IMAGES=()
+if [ "$WANT_ALLINONE" = 1 ]; then
+  if printf '%s\n' "$BEFORE_CORE" | grep -qx "${CORE_STACK}_allinone-core"; then
+    UPDATE_TARGETS+=("${CORE_STACK}_allinone-core")
+    UPDATE_IMAGES+=("${IMAGE_PREFIX_EFF}-allinone:${IMAGE_TAG_EFF}")
+  else
+    echo "  ${CORE_STACK}_allinone-core 为新建服务，stack deploy 已启动，跳过 --force"
+  fi
+fi
+for service in ${GAK_SVCS[@]+"${GAK_SVCS[@]}"}; do
   if echo "$BEFORE" | grep -qx "${STACK}_${service}"; then
-    target_image="${IMAGE_PREFIX_EFF}-${service}:${IMAGE_TAG_EFF}"
-    docker service update --image "$target_image" --force --detach=false "${STACK}_${service}"
+    UPDATE_TARGETS+=("${STACK}_${service}")
+    UPDATE_IMAGES+=("${IMAGE_PREFIX_EFF}-${service}:${IMAGE_TAG_EFF}")
   else
     echo "  ${STACK}_${service} 为新建服务，stack deploy 已启动，跳过 --force"
   fi
 done
+if [ ${#UPDATE_TARGETS[@]} -eq 1 ]; then
+  docker service update --no-resolve-image --image "${UPDATE_IMAGES[0]}" --force --detach=false "${UPDATE_TARGETS[0]}"
+elif [ ${#UPDATE_TARGETS[@]} -gt 1 ]; then
+  update_pids=()
+  for idx in "${!UPDATE_TARGETS[@]}"; do
+    docker service update --no-resolve-image --image "${UPDATE_IMAGES[$idx]}" --force --detach=false "${UPDATE_TARGETS[$idx]}" &
+    update_pids+=($!)
+  done
+  update_status=0
+  for pid in "${update_pids[@]}"; do
+    wait "$pid" || { [ "$update_status" -eq 0 ] && update_status=$?; }
+  done
+  [ "$update_status" -eq 0 ] || exit "$update_status"
+fi
 
 wait_for_service() {
   local service="$1"
-  local full_name="${STACK}_${service}"
+  local stack_name="${2:-$STACK}"
+  local full_name="${stack_name}_${service}"
   local replicas=""
   local desired=""
   for _ in $(seq 1 90); do
@@ -372,9 +483,17 @@ wait_for_service() {
 }
 
 echo "[swarm] 5/5 等待全部业务服务副本就绪"
-for service in "${ALL[@]}"; do
-  wait_for_service "$service"
-done
+if [ "$ALLINONE_ACTIVE" = 1 ]; then
+  wait_for_service allinone-core "$CORE_STACK"
+  for service in "${BIZ_SVCS[@]}"; do
+    wait_for_service "$service" "$STACK"
+  done
+  docker stack services "$CORE_STACK"
+else
+  for service in "${ALL[@]}"; do
+    wait_for_service "$service" "$STACK"
+  done
+fi
 
 docker stack services "$STACK"
 curl -fsS --max-time 8 "http://127.0.0.1:${GATEWAY_PORT}/api/v1/health/ready" >/dev/null

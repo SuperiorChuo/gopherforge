@@ -34,7 +34,7 @@ export default function MobileFilesPage() {
       load={load}
       rowKey={(row: FileRecord) => row.id}
       render={(row) => (
-        <article className="m-row">
+        <article className="m-row is-static">
           <div className="m-row-top">
             <span className="m-pill">{row.file_type || row.mime_type || t('附件')}</span>
             <time>{row.created_at ? dayjs(row.created_at).format('MM-DD HH:mm') : '--'}</time>

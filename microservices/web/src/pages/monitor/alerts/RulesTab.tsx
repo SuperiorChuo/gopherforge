@@ -330,7 +330,7 @@ export default function RulesTab({
   return (
     <>
       {confirmContextHolder}
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <Form
           form={filterForm}
           layout="inline"
@@ -380,7 +380,7 @@ export default function RulesTab({
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar
           title="告警规则"
           total={total}
@@ -398,7 +398,7 @@ export default function RulesTab({
             className="alert-list-state"
             type={loaded ? 'warning' : 'error'}
             showIcon
-            message={loaded ? t('规则列表刷新失败，当前显示上次成功数据') : t('告警规则列表暂不可用')}
+            title={loaded ? t('规则列表刷新失败，当前显示上次成功数据') : t('告警规则列表暂不可用')}
             action={(
               <Button size="small" icon={<ReloadOutlined />} onClick={onRefresh}>
                 {t('重试')}

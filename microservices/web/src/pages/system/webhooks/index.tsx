@@ -85,21 +85,31 @@ export default function WebhooksPage() {
   }
 
   const columns: ColumnsType<WebhookSubscription> = [
-    { title: t('名称'), dataIndex: 'name', width: 180, render: (v) => <span className="list-primary-cell">{v}</span> },
-    { title: t('端点'), dataIndex: 'endpoint_url', width: 360, ellipsis: true, render: (v) => <Typography.Text copyable={{ text: v }} className="cell-mono webhook-endpoint">{v}</Typography.Text> },
-    { title: t('事件'), dataIndex: 'event_actions', width: 220, responsive: ['md'], render: (actions: string[]) => <Space size={4} wrap>{actions.map((action) => <Tag key={action}>{action === '*' ? t('全部') : action}</Tag>)}</Space> },
-    { title: t('状态'), dataIndex: 'status', width: 90, render: (value) => value === 1 ? <StatusPill tone="success" label="启用" /> : <StatusPill tone="muted" label="停用" /> },
-    { title: t('连续失败'), dataIndex: 'consecutive_failures', width: 100, responsive: ['lg'], render: (v) => v || 0 },
-    { title: t('最近投递'), dataIndex: 'last_delivered_at', width: 170, responsive: ['lg'], render: formatDateTime },
+    { title: t('名称'), dataIndex: 'name', width: 136, ellipsis: true, render: (v) => <span className="list-primary-cell">{v}</span> },
+    {
+      title: t('端点'),
+      dataIndex: 'endpoint_url',
+      width: 240,
+      ellipsis: { showTitle: false },
+      render: (v: string) => (
+        <Typography.Text copyable={{ text: v }} ellipsis={{ tooltip: v }} className="cell-mono webhook-endpoint" style={{ maxWidth: '100%' }}>
+          {v}
+        </Typography.Text>
+      ),
+    },
+    { title: t('事件'), dataIndex: 'event_actions', width: 168, responsive: ['md'], render: (actions: string[]) => <Space size={4} wrap>{actions.map((action) => <Tag key={action}>{action === '*' ? t('全部') : action}</Tag>)}</Space> },
+    { title: t('状态'), dataIndex: 'status', width: 82, render: (value) => value === 1 ? <StatusPill tone="success" label="启用" /> : <StatusPill tone="muted" label="停用" /> },
+    { title: t('连续失败'), dataIndex: 'consecutive_failures', width: 88, responsive: ['lg'], render: (v) => v || 0 },
+    { title: t('最近投递'), dataIndex: 'last_delivered_at', width: 164, className: 'cell-time', responsive: ['lg'], render: formatDateTime },
     {
       title: t('操作'),
-      width: compactActions ? 48 : 150,
+      width: compactActions ? 48 : 120,
       fixed: 'right',
       align: 'center',
       render: (_, row) => (
         <TableRowActions
           menuOnly={compactActions}
-          maxInline={3}
+          maxInline={2}
           ariaLabel={t('更多操作：{{name}}', { name: row.name })}
           className="webhook-row-actions"
           actions={[
@@ -144,8 +154,8 @@ export default function WebhooksPage() {
       className="webhooks-page"
       toolbar={<TableToolbar title="Webhook 订阅" total={total} icon={<ApiOutlined />} description={t('将审计事件可靠推送到外部 HTTPS 端点，支持 HMAC 签名、重试与自动停投')} extra={<Space><Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>{hasPerm('system:webhook:create') && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建订阅')}</Button>}</Space>} />}
     >
-      <Alert type="info" showIcon message={t('签名密钥仅在创建或重置后显示一次；请求携带 X-GAK-Event-ID、X-GAK-Timestamp 与 X-GAK-Signature。')} />
-      <Table rowKey="id" className="list-table webhook-table" loading={loading} columns={columns} dataSource={list} scroll={{ x: 'max-content' }} locale={{ emptyText: <GlassEmpty text="暂无 Webhook 订阅" compact /> }} pagination={{ total, current: params.page, pageSize: params.page_size, showSizeChanger: true, showTotal: (n) => t('共 {{n}} 条', { n }), onChange: (page, page_size) => setParams({ page, page_size }) }} />
+      <Alert type="info" showIcon title={t('签名密钥仅在创建或重置后显示一次；请求携带 X-GAK-Event-ID、X-GAK-Timestamp 与 X-GAK-Signature。')} />
+      <Table rowKey="id" className="list-table webhook-table" tableLayout="fixed" loading={loading} columns={columns} dataSource={list} scroll={{ x: 998 }} locale={{ emptyText: <GlassEmpty text="暂无 Webhook 订阅" compact /> }} pagination={{ total, current: params.page, pageSize: params.page_size, showSizeChanger: true, showTotal: (n) => t('共 {{n}} 条', { n }), onChange: (page, page_size) => setParams({ page, page_size }) }} />
     </ListPageShell>
 
     <EntityFormModal title={modal.record ? t('编辑 Webhook 订阅') : t('新建 Webhook 订阅')} open={modal.open} form={form} onClose={modal.close} onSubmit={submit} submitting={submitting} width={640}>
@@ -155,8 +165,8 @@ export default function WebhooksPage() {
       <Form.Item name="status" label={t('状态')}><Select options={[{ label: t('启用'), value: 1 }, { label: t('停用'), value: 0 }]} /></Form.Item>
     </EntityFormModal>
 
-    <Modal title={t('请立即保存签名密钥')} open={Boolean(secret)} footer={<Button type="primary" onClick={() => setSecret('')}>{t('我已安全保存')}</Button>} closable={false} maskClosable={false}>
-      <Alert type="warning" showIcon message={t('关闭后无法再次查看，只能重置密钥。')} />
+    <Modal title={t('请立即保存签名密钥')} open={Boolean(secret)} footer={<Button type="primary" onClick={() => setSecret('')}>{t('我已安全保存')}</Button>} closable={false} mask={{ closable: false }}>
+      <Alert type="warning" showIcon title={t('关闭后无法再次查看，只能重置密钥。')} />
       <Typography.Paragraph copyable={{ text: secret }} className="webhook-secret"><code>{secret}</code></Typography.Paragraph>
     </Modal>
 
@@ -178,7 +188,7 @@ function DeliveryPanel({ subscription }: { subscription: WebhookSubscription }) 
     { title: t('尝试次数'), dataIndex: 'attempts', width: 90 },
     { title: 'HTTP', dataIndex: 'response_status', width: 80, render: (v) => v || '—' },
     { title: t('错误'), dataIndex: 'last_error', width: 280, ellipsis: true },
-    { title: t('时间'), dataIndex: 'created_at', width: 170, render: formatDateTime },
+    { title: t('时间'), dataIndex: 'created_at', width: 164, className: 'cell-time', render: formatDateTime },
   ]
   return <><Descriptions size="small" bordered column={1} items={[{ key: 'endpoint', label: t('端点'), children: subscription.endpoint_url }, { key: 'error', label: t('最近错误'), children: subscription.last_error || '—' }]} /><Table rowKey="id" size="small" className="list-table webhook-delivery-table" loading={loading} columns={columns} dataSource={list} scroll={{ x: 'max-content' }} title={() => <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>} pagination={{ total, current: params.page, pageSize: params.page_size, onChange: (page, page_size) => setParams({ ...params, page, page_size }) }} /></>
 }

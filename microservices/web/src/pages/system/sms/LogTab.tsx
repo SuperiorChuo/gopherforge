@@ -6,6 +6,7 @@ import type { ColumnsType } from 'antd/es/table'
 import * as SmsAPI from '@/api/system/sms'
 import type { SmsLog, SmsProvider } from '@/api/system/sms'
 import ListFilterForm from '@/components/common/ListFilterForm'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -100,55 +101,61 @@ export default function LogTab() {
 
   return (
     <>
-      <ListFilterForm
-        form={searchForm}
-        onFinish={handleSearch}
-        style={{ marginBottom: 0 }}
-      >
-        <Form.Item name="mobile">
-          <Input placeholder={t('手机号')} prefix={<SearchOutlined />} allowClear style={{ width: 170 }} />
-        </Form.Item>
-        <Form.Item name="template_code">
-          <Input placeholder={t('模板编码')} allowClear style={{ width: 170 }} />
-        </Form.Item>
-        <Form.Item name="status">
-          <Select placeholder={t('状态')} style={{ width: 110 }} allowClear>
-            <Select.Option value="sending">{t('发送中')}</Select.Option>
-            <Select.Option value="success">{t('成功')}</Select.Option>
-            <Select.Option value="failure">{t('失败')}</Select.Option>
-          </Select>
-        </Form.Item>
-        <Form.Item>
-          <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
-            <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
-          </Space>
-        </Form.Item>
-      </ListFilterForm>
-
-      <TableToolbar
-        title="发送日志"
-        total={total}
-        extra={
-          <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
+      <ListPageShell
+        filter={
+          <ListFilterForm
+            form={searchForm}
+            onFinish={handleSearch}
+          >
+            <Form.Item name="mobile">
+              <Input placeholder={t('手机号')} prefix={<SearchOutlined />} allowClear style={{ width: 170 }} />
+            </Form.Item>
+            <Form.Item name="template_code">
+              <Input placeholder={t('模板编码')} allowClear style={{ width: 170 }} />
+            </Form.Item>
+            <Form.Item name="status">
+              <Select placeholder={t('状态')} style={{ width: 110 }} allowClear>
+                <Select.Option value="sending">{t('发送中')}</Select.Option>
+                <Select.Option value="success">{t('成功')}</Select.Option>
+                <Select.Option value="failure">{t('失败')}</Select.Option>
+              </Select>
+            </Form.Item>
+            <Form.Item>
+              <Space>
+                <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
+                <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
+              </Space>
+            </Form.Item>
+          </ListFilterForm>
         }
-      />
-      <Table
-        rowKey="id"
-        className="list-table"
-        columns={columns}
-        dataSource={list}
-        loading={loading}
-        locale={{ emptyText: <GlassEmpty text="暂无发送日志" compact /> }}
-        pagination={{
-          total,
-          current: params.page,
-          pageSize: params.page_size,
-          showSizeChanger: true,
-          showTotal: (n) => t('共 {{n}} 条', { n }),
-          onChange: (page, page_size) => setParams({ ...params, page, page_size }),
-        }}
-       scroll={{ x: 960 }} />
+        toolbar={
+          <TableToolbar
+            title="发送日志"
+            total={total}
+            extra={
+              <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
+            }
+          />
+        }
+      >
+        <Table
+          rowKey="id"
+          className="list-table"
+          columns={columns}
+          dataSource={list}
+          loading={loading}
+          locale={{ emptyText: <GlassEmpty text="暂无发送日志" compact /> }}
+          pagination={{
+            total,
+            current: params.page,
+            pageSize: params.page_size,
+            showSizeChanger: true,
+            showTotal: (n) => t('共 {{n}} 条', { n }),
+            onChange: (page, page_size) => setParams({ ...params, page, page_size }),
+          }}
+          scroll={{ x: 960 }}
+        />
+      </ListPageShell>
 
       <Modal
         title={t('发送详情')}

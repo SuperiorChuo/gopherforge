@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Alert, Button, Card, Descriptions, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Descriptions, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -62,10 +62,10 @@ export function CertList({
     {
       title: '域名 / 环境',
       key: 'domain',
-      width: 220,
+      width: 196,
       fixed: 'left',
       render: (_, row) => (
-        <Space direction="vertical" size={2} style={{ minWidth: 0 }}>
+        <Space orientation="vertical" size={2} style={{ minWidth: 0 }}>
           <Typography.Text strong ellipsis={{ tooltip: row.domain }}>{row.domain}</Typography.Text>
           <Space size={4} wrap>
             {row.is_staging ? <Tag color="warning">Staging · 不受信任</Tag> : <Tag color="blue">Production</Tag>}
@@ -77,9 +77,9 @@ export function CertList({
     {
       title: '签发',
       key: 'certificate',
-      width: 145,
+      width: 136,
       render: (_, row) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <CertStatusTag value={row.issuance.status} meta={issuanceStatusMeta} />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             证书：{certificateStatusMeta[row.certificate.status]?.label || row.certificate.status}
@@ -91,9 +91,9 @@ export function CertList({
     {
       title: '部署',
       key: 'deployment',
-      width: 145,
+      width: 136,
       render: (_, row) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <CertStatusTag value={row.deployment.status} meta={deploymentStatusMeta} />
           <Tooltip title={isExternal(row) ? '由 Caddy/外部网关管理，本系统不会覆盖线上配置' : undefined}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -106,9 +106,9 @@ export function CertList({
     {
       title: '线上使用',
       key: 'serving',
-      width: 165,
+      width: 152,
       render: (_, row) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <CertServingTag row={row} />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {row.serving.checked_at ? `探测 ${formatDateTime(row.serving.checked_at)}` : '尚未探测'}
@@ -119,9 +119,9 @@ export function CertList({
     {
       title: '续期',
       key: 'renewal',
-      width: 165,
+      width: 156,
       render: (_, row) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           <CertStatusTag value={row.renewal.status} meta={renewalStatusMeta} />
           <Tag color={row.renewal.auto_enabled ? 'blue' : undefined}>
             {row.renewal.auto_enabled ? '自动续期已开启' : '自动续期未开启'}
@@ -135,7 +135,7 @@ export function CertList({
     {
       title: '最近异常',
       key: 'error',
-      width: 220,
+      width: 184,
       ellipsis: true,
       render: (_, row) => {
         const text = row.active_task?.error_message || row.serving.error_message
@@ -185,12 +185,12 @@ export function CertList({
 
   if (loadFailed && !loaded) {
     return (
-      <Card>
+      <div style={{ padding: '24px 0', textAlign: 'center' }}>
         <GlassEmpty text="证书列表加载失败" />
-        <div style={{ textAlign: 'center', marginTop: 12 }}>
+        <div style={{ marginTop: 12 }}>
           <Button icon={<ReloadOutlined />} onClick={onRetry}>重试</Button>
         </div>
-      </Card>
+      </div>
     )
   }
 
@@ -199,11 +199,18 @@ export function CertList({
       <Spin spinning={loading}>
         <div aria-busy={loading}>
           {rows.length ? rows.map((row) => (
-            <Card
+            <div
               key={row.id}
-              size="small"
-              title={<Typography.Text ellipsis={{ tooltip: row.domain }}>{row.domain}</Typography.Text>}
-              extra={(
+              style={{
+                border: '1px solid var(--border-hairline)',
+                borderRadius: 12,
+                padding: '12px 14px',
+                background: 'var(--surface-subtle)',
+                marginBottom: 12,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <Typography.Text strong ellipsis={{ tooltip: row.domain }}>{row.domain}</Typography.Text>
                 <CertActionMenu
                   row={row}
                   canIssue={canIssue}
@@ -219,14 +226,12 @@ export function CertList({
                   onLoadTaskHistory={onLoadTaskHistory}
                   onDelete={onDelete}
                 />
-              )}
-              style={{ marginBottom: 12 }}
-            >
+              </div>
               <Space wrap style={{ marginBottom: 10 }}>
                 {row.is_staging ? <Tag color="warning">Staging · 不受信任</Tag> : <Tag color="blue">Production</Tag>}
                 <CertTaskTag task={row.active_task} />
               </Space>
-              <Descriptions size="small" column={1} colon={false} labelStyle={{ width: 78 }}>
+              <Descriptions size="small" column={1} colon={false} styles={{ label: { width: 78 } }}>
                 <Descriptions.Item label="签发">
                   <CertStatusTag value={row.issuance.status} meta={issuanceStatusMeta} />
                   <Typography.Text type="secondary">
@@ -252,11 +257,11 @@ export function CertList({
                   type="error"
                   showIcon
                   style={{ marginTop: 10 }}
-                  message={row.serving.error_message || row.deployment.last_error || row.issuance.last_error}
+                  title={row.serving.error_message || row.deployment.last_error || row.issuance.last_error}
                 />
               )}
-            </Card>
-          )) : <Card><GlassEmpty text={loading ? '正在加载证书' : '暂无证书域名'} /></Card>}
+            </div>
+          )) : <GlassEmpty text={loading ? '正在加载证书' : '暂无证书域名'} />}
         </div>
       </Spin>
     )
@@ -265,12 +270,13 @@ export function CertList({
   return (
     <Table
       rowKey="id"
+      className="list-table"
       loading={loading}
       columns={columns}
       dataSource={rows}
       pagination={false}
       locale={{ emptyText: <GlassEmpty text="暂无证书域名" /> }}
-      scroll={{ x: 1140 }}
+      scroll={{ x: 'max-content' }}
     />
   )
 }

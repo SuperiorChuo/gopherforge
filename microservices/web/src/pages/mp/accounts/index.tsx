@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, Typography, Grid } from 'antd'
+import { Button, Form, Input, Modal, Select, Space, Table, Tag, Typography, Grid } from 'antd'
 import { PlusOutlined, ReloadOutlined, SearchOutlined, WechatOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 // icons
 import type { ColumnsType } from 'antd/es/table'
@@ -15,6 +15,7 @@ import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
+import { FluidToggle } from '@/components/dinggao'
 import { usePermission } from '@/hooks/usePermission'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { useUrlParams } from '@/hooks/useUrlParams'
@@ -273,7 +274,7 @@ export default function MpAccountsPage() {
             <Select options={Object.entries(MP_ENCRYPT_META).map(([value, m]) => ({ value, label: t(m.label) }))} />
           </Form.Item>
           <Form.Item name="auto_publish" label={t('自动发布')} valuePropName="checked" extra={t('AI 生成文章审核通过后是否自动群发')}>
-            <Switch checkedChildren={t('开')} unCheckedChildren={t('关')} />
+            <FluidToggle size="md" ariaLabel={t('自动发布')} />
           </Form.Item>
         </Form>
       </Modal>

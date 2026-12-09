@@ -69,6 +69,7 @@ export default function TablePicker({ tables, loading, onRefresh, onConfigure }:
         columns={columns}
         dataSource={filtered}
         loading={loading}
+        scroll={{ x: 'max-content' }}
         pagination={{ pageSize: 15, showSizeChanger: false, hideOnSinglePage: true }}
         locale={{ emptyText: <GlassEmpty text={keyword ? '没有匹配的数据表' : '暂无可生成的数据表'} compact /> }}
       />

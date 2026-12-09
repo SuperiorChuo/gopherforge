@@ -2,8 +2,8 @@
  * 顶栏「我的未结工单」下拉：点击弹出我的待处理工单清单，与通知一样在
  * header 内展示而非跳转到页面。统计数据轮询 60s 不变。
  */
-import { useCallback, useEffect, useState } from 'react'
-import { Badge, Button, Popover, Tag, Tooltip } from 'antd'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, Popover, Tag, Tooltip } from 'antd'
 import { FileTextOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -15,6 +15,7 @@ import StatusPill from '@/components/common/StatusPill'
 import { publishTicketMineCounts } from './ticketMeta'
 
 const POLL_MS = 60_000
+const FOCUS_THROTTLE_MS = 10_000
 const PAGE_SIZE = 10
 
 const PRIORITY_META: Record<string, { label: string; color: string }> = {
@@ -37,13 +38,21 @@ export default function TicketMineBadge() {
   const [stats, setStats] = useState<TicketStats | null>(null)
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [open, setOpen] = useState(false)
+  const lastRefreshAtRef = useRef(0)
 
   const refresh = useCallback(async () => {
     if (!getToken()) return
+    lastRefreshAtRef.current = Date.now()
     try {
       const st = await getTicketStats()
-      setStats(st)
-      publishTicketMineCounts({ mineOpen: st.mine_open ?? 0, mineOverdue: st.mine_overdue ?? 0 })
+      const nextOpen = st.mine_open ?? 0
+      const nextOverdue = st.mine_overdue ?? 0
+      setStats((prev) =>
+        prev && (prev.mine_open ?? 0) === nextOpen && (prev.mine_overdue ?? 0) === nextOverdue
+          ? prev
+          : st,
+      )
+      publishTicketMineCounts({ mineOpen: nextOpen, mineOverdue: nextOverdue })
     } catch {
       /* 服务未起时静默 */
     }
@@ -63,18 +72,46 @@ export default function TicketMineBadge() {
 
   useEffect(() => {
     let active = true
+    let pollId: number | null = null
+    const startPoll = () => {
+      if (pollId !== null) window.clearInterval(pollId)
+      pollId = window.setInterval(() => {
+        if (!document.hidden) void refresh()
+      }, POLL_MS)
+    }
+    const stopPoll = () => {
+      if (pollId !== null) {
+        window.clearInterval(pollId)
+        pollId = null
+      }
+    }
     void Promise.resolve().then(() => {
-      if (active) void refresh()
+      if (active && !document.hidden) void refresh()
     })
-    const t = window.setInterval(() => void refresh(), POLL_MS)
-    const onFocus = () => void refresh()
-    window.addEventListener('focus', onFocus)
+    if (!document.hidden) startPoll()
+
+    const refreshThrottled = () => {
+      if (document.hidden) return
+      if (Date.now() - lastRefreshAtRef.current < FOCUS_THROTTLE_MS) return
+      void refresh()
+    }
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopPoll()
+        return
+      }
+      startPoll()
+      refreshThrottled()
+    }
     const onCustom = () => void refresh()
+    window.addEventListener('focus', refreshThrottled)
+    document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('ticket-stats-refresh', onCustom)
     return () => {
       active = false
-      window.clearInterval(t)
-      window.removeEventListener('focus', onFocus)
+      stopPoll()
+      window.removeEventListener('focus', refreshThrottled)
+      document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('ticket-stats-refresh', onCustom)
     }
   }, [refresh])
@@ -173,17 +210,19 @@ export default function TicketMineBadge() {
       onOpenChange={handleOpenChange}
     >
       <Tooltip title={open ? '' : badgeTitle}>
-        <span className="app-trigger" style={{ position: 'relative' }}>
-          <Badge
-            count={mineOpen}
-            size="small"
-            overflowCount={99}
-            color={hasOverdue ? 'var(--c-error)' : undefined}
-            offset={[2, -2]}
-          >
-            <FileTextOutlined style={{ fontSize: 16 }} />
-          </Badge>
-        </span>
+        <button
+          type="button"
+          className={`app-trigger app-header-counter-btn${mineOpen > 0 ? ' has-count' : ''}${open ? ' is-open' : ''}`}
+          aria-label={t('我的未结工单')}
+          aria-expanded={open}
+        >
+          <FileTextOutlined style={{ fontSize: 15 }} />
+          {mineOpen > 0 && (
+            <span className={`app-header-count-pill${hasOverdue ? ' is-danger' : ' is-info'}`}>
+              {mineOpen > 99 ? '99+' : mineOpen}
+            </span>
+          )}
+        </button>
       </Tooltip>
     </Popover>
   )

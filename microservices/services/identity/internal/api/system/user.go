@@ -4,8 +4,9 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/identity/internal/service/system"
+	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
 
@@ -87,6 +88,34 @@ func (a *UserManagementAPI) GetUserList(c *gin.Context) {
 		"page":      req.Page,
 		"page_size": req.PageSize,
 	})
+}
+
+// GetIdentitySummary returns aggregated user/role/permission counts in one round-trip
+// for the dashboard, replacing 3 separate paginated list+preload calls.
+func (a *UserManagementAPI) GetIdentitySummary(c *gin.Context) {
+	wantUsers, wantRoles, wantPermissions := true, true, true
+	if rawPerms := c.GetHeader(gatewayauth.HeaderPermissions); rawPerms != "" {
+		wantUsers, _ = gatewayauth.HasAnyPermission(rawPerms, "system:user:list")
+		wantRoles, _ = gatewayauth.HasAnyPermission(rawPerms, "system:role:list")
+		wantPermissions, _ = gatewayauth.HasAnyPermission(rawPerms, "system:permission:list")
+	}
+
+	var dataScope authz.UserDataScope
+	if wantUsers {
+		var err error
+		dataScope, err = authz.ResolveUserDataScopeFromContext(c)
+		if err != nil {
+			internalServerError(c, "failed to resolve user data scope", err)
+			return
+		}
+	}
+
+	summary, err := a.userService.GetIdentitySummaryContext(c.Request.Context(), dataScope, wantUsers, wantRoles, wantPermissions)
+	if err != nil {
+		internalServerError(c, "failed to get identity summary", err)
+		return
+	}
+	response.Success(c, summary)
 }
 
 // GetUser returns a user by id.

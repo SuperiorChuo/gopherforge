@@ -1,21 +1,25 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Col, Row, Skeleton, Tag, Tooltip } from 'antd'
+import { Card, Col, Row, Skeleton, Space, Tag, Tooltip } from 'antd'
 import {
   ArrowRightOutlined,
   BellOutlined,
   CustomerServiceOutlined,
+  DownOutlined,
   FileTextOutlined,
   ReloadOutlined,
   StarOutlined,
   TeamOutlined,
+  UpOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { getAgentQueue, getImStats, listLowRatings } from '@/api/im'
 import { getTicketStats, type TicketStats } from '@/api/ticket'
 import { getCrmStats } from '@/api/crm'
 import { getNotifyUnreadCount } from '@/api/notify'
+import { usePermission } from '@/hooks/usePermission'
 import CountUpValue from '@/components/common/CountUpValue'
+import { GlassButton } from '@/components/liquid-glass'
 
 type LoopMetric = {
   key: string
@@ -29,13 +33,24 @@ type LoopMetric = {
   tint: string
 }
 
+const CS_LOOP_COLLAPSED_KEY = 'dash_cs_loop_collapsed'
+
 /**
  * 客服闭环一览：排队 / 工单 / 超时 / 低分 / 回访 / 站内信。
- * 各域 API 独立拉取，失败静默，不挡仪表盘主链路。
+ * 各域 API 按权限按需拉取，失败静默，不挡仪表盘主链路。
  */
 export default function CsLoopPanel() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { hasPerm } = usePermission()
+  const canIm = hasPerm('im:agent:access')
+  const canTicket = hasPerm('ticket:read')
+  const canCrm = hasPerm('crm:read')
+  const hasLoopAccess = canIm || canTicket || canCrm
+
+  const [collapsed, setCollapsed] = useState(
+    () => typeof window !== 'undefined' && localStorage.getItem(CS_LOOP_COLLAPSED_KEY) === '1',
+  )
   const [loading, setLoading] = useState(true)
   const [queueSize, setQueueSize] = useState<number | null>(null)
   const [onlineAgents, setOnlineAgents] = useState<number | null>(null)
@@ -46,38 +61,24 @@ export default function CsLoopPanel() {
   const [avgRating, setAvgRating] = useState<number | null>(null)
   const [tick, setTick] = useState(0)
 
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(CS_LOOP_COLLAPSED_KEY, next ? '1' : '0')
+      } catch { /* ignore storage errors */ }
+      return next
+    })
+  }
+
   useEffect(() => {
+    // 面板处于折叠态时不发起 6 个并发域请求（消除仪表盘首屏重复调用与限流压力），展开后再按需拉取。
+    if (!hasLoopAccess || collapsed) return
     let cancelled = false
     void Promise.resolve().then(() => {
       if (cancelled) return
       setLoading(true)
-      const tasks = [
-        getAgentQueue()
-          .then((r) => {
-            if (cancelled) return
-            setQueueSize(Number(r?.queue_size ?? r?.list?.length ?? 0))
-            setOnlineAgents(Array.isArray(r?.online_agents) ? r.online_agents.length : null)
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setQueueSize(null)
-              setOnlineAgents(null)
-            }
-          }),
-        getTicketStats()
-          .then((r) => {
-            if (!cancelled) setTicket(r)
-          })
-          .catch(() => {
-            if (!cancelled) setTicket(null)
-          }),
-        getCrmStats(30)
-          .then((r) => {
-            if (!cancelled) setFollowupsOverdue(Number(r?.stats?.followups_overdue ?? 0))
-          })
-          .catch(() => {
-            if (!cancelled) setFollowupsOverdue(null)
-          }),
+      const tasks: Promise<unknown>[] = [
         getNotifyUnreadCount()
           .then((r) => {
             if (!cancelled) setInboxUnread(Number(r?.count ?? 0))
@@ -85,23 +86,61 @@ export default function CsLoopPanel() {
           .catch(() => {
             if (!cancelled) setInboxUnread(null)
           }),
-        listLowRatings({ max_score: 3, days: 30, page: 1, page_size: 1 })
-          .then((r) => {
-            if (!cancelled) setLowRatings(Number(r?.total ?? 0))
-          })
-          .catch(() => {
-            if (!cancelled) setLowRatings(null)
-          }),
-        getImStats(30)
-          .then((r) => {
-            if (cancelled) return
-            const avg = r?.stats?.avg_rating
-            setAvgRating(typeof avg === 'number' ? avg : null)
-          })
-          .catch(() => {
-            if (!cancelled) setAvgRating(null)
-          }),
       ]
+      if (canIm) {
+        tasks.push(
+          getAgentQueue()
+            .then((r) => {
+              if (cancelled) return
+              setQueueSize(Number(r?.queue_size ?? r?.list?.length ?? 0))
+              setOnlineAgents(Array.isArray(r?.online_agents) ? r.online_agents.length : null)
+            })
+            .catch(() => {
+              if (!cancelled) {
+                setQueueSize(null)
+                setOnlineAgents(null)
+              }
+            }),
+          listLowRatings({ max_score: 3, days: 30, page: 1, page_size: 1 })
+            .then((r) => {
+              if (!cancelled) setLowRatings(Number(r?.total ?? 0))
+            })
+            .catch(() => {
+              if (!cancelled) setLowRatings(null)
+            }),
+          getImStats(30)
+            .then((r) => {
+              if (cancelled) return
+              const avg = r?.stats?.avg_rating
+              setAvgRating(typeof avg === 'number' ? avg : null)
+            })
+            .catch(() => {
+              if (!cancelled) setAvgRating(null)
+            }),
+        )
+      }
+      if (canTicket) {
+        tasks.push(
+          getTicketStats()
+            .then((r) => {
+              if (!cancelled) setTicket(r)
+            })
+            .catch(() => {
+              if (!cancelled) setTicket(null)
+            }),
+        )
+      }
+      if (canCrm) {
+        tasks.push(
+          getCrmStats(30)
+            .then((r) => {
+              if (!cancelled) setFollowupsOverdue(Number(r?.stats?.followups_overdue ?? 0))
+            })
+            .catch(() => {
+              if (!cancelled) setFollowupsOverdue(null)
+            }),
+        )
+      }
       Promise.allSettled(tasks).finally(() => {
         if (!cancelled) setLoading(false)
       })
@@ -109,11 +148,14 @@ export default function CsLoopPanel() {
     return () => {
       cancelled = true
     }
-  }, [tick])
+  }, [tick, collapsed, hasLoopAccess, canIm, canTicket, canCrm])
 
-  const metrics: LoopMetric[] = [
+  if (!hasLoopAccess) return null
+
+  const allMetrics: Array<LoopMetric & { visible: boolean }> = [
     {
       key: 'queue',
+      visible: canIm,
       title: t('IM 排队'),
       value: queueSize,
       hint: onlineAgents != null ? t('在线坐席 {{n}}', { n: onlineAgents }) : t('待接入会话'),
@@ -125,6 +167,7 @@ export default function CsLoopPanel() {
     },
     {
       key: 'mine_open',
+      visible: canTicket,
       title: t('我的工单'),
       value: ticket?.mine_open ?? null,
       hint: t('待办未结'),
@@ -135,6 +178,7 @@ export default function CsLoopPanel() {
     },
     {
       key: 'mine_overdue',
+      visible: canTicket,
       title: t('我的超时'),
       value: ticket?.mine_overdue ?? null,
       hint: t('全局超时 {{n}}', { n: ticket?.overdue ?? '—' }),
@@ -146,6 +190,7 @@ export default function CsLoopPanel() {
     },
     {
       key: 'low_rating',
+      visible: canIm,
       title: t('低分会话'),
       value: lowRatings,
       hint: avgRating != null ? t('近30天均分 {{n}}', { n: avgRating.toFixed(1) }) : t('CSAT ≤3 星'),
@@ -157,6 +202,7 @@ export default function CsLoopPanel() {
     },
     {
       key: 'followup',
+      visible: canCrm,
       title: t('回访到期'),
       value: followupsOverdue,
       hint: t('CRM next_at 已过'),
@@ -168,6 +214,7 @@ export default function CsLoopPanel() {
     },
     {
       key: 'inbox',
+      visible: true,
       title: t('站内信未读'),
       value: inboxUnread,
       hint: t('工单 / IM / 回访提醒'),
@@ -179,12 +226,13 @@ export default function CsLoopPanel() {
     },
   ]
 
+  const metrics = allMetrics.filter((m) => m.visible)
   const alertCount = metrics.filter((m) => m.danger && (m.value ?? 0) > 0).length
 
   return (
     <Card
       className="liquid-dash-panel is-alive cs-loop-panel"
-      style={{ marginTop: 20 }}
+      styles={collapsed ? { body: { display: 'none' } } : undefined}
       title={
         <span>
           <CustomerServiceOutlined className="card-title-icon" />
@@ -201,51 +249,65 @@ export default function CsLoopPanel() {
         </span>
       }
       extra={
-        <Button
-          type="text"
-          size="small"
-          icon={<ReloadOutlined />}
-          onClick={() => setTick((n) => n + 1)}
-        >
-          {t('刷新')}
-        </Button>
+        <Space size={8}>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className="bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22"
+            icon={<ReloadOutlined />}
+            iconPosition="start"
+            onClick={() => setTick((n) => n + 1)}
+          >
+            {t('刷新')}
+          </GlassButton>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className="bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22"
+            icon={collapsed ? <DownOutlined /> : <UpOutlined />}
+            iconPosition="start"
+            aria-expanded={!collapsed}
+            onClick={toggleCollapsed}
+          >
+            {collapsed ? t('展开面板') : t('收起面板')}
+          </GlassButton>
+        </Space>
       }
     >
       <div className="cs-loop-desc">
         {t('排队 → 工单 SLA → 低分质检 → CRM 回访 → 站内信，一点进入对应工作台。')}
       </div>
-      <Row gutter={[16, 16]}>
-        {metrics.map((m, i) => (
+      <Row gutter={[12, 12]}>
+        {metrics.map((m) => (
           <Col xs={12} sm={12} md={8} lg={4} xl={4} key={m.key}>
             <Tooltip title={m.hint || m.title}>
-              <Card
-                size="small"
-                className={`cs-loop-metric${m.danger ? ' is-alert' : ''}`}
-                hoverable
-                styles={{ body: { padding: 14 } }}
-                style={{ '--tint': m.tint, '--i': i } as React.CSSProperties}
+              <button
+                type="button"
+                className={`cs-loop-tile${m.danger ? ' is-alert' : ''}`}
+                style={{ '--tint': m.tint } as React.CSSProperties}
                 onClick={() => navigate(m.path)}
               >
-                <div className="cs-loop-metric-head">
+                <div className="cs-loop-tile-head">
                   <span
-                    className="cs-loop-metric-icon"
+                    className="cs-loop-tile-icon"
                     style={{ background: m.gradient }}
                   >
                     {m.icon}
                   </span>
-                  <span className="cs-loop-metric-title">{m.title}</span>
+                  <span className="cs-loop-tile-title">{m.title}</span>
                 </div>
-                <div className="cs-loop-metric-value">
+                <div className="cs-loop-tile-value">
                   {loading ? (
-                    <Skeleton.Button active size="small" style={{ width: 48, height: 28 }} />
+                    <Skeleton.Button active size="small" style={{ width: 48, height: 26 }} />
                   ) : (
                     <CountUpValue value={m.value ?? 0} />
                   )}
                 </div>
-                <div className="cs-loop-metric-foot">
-                  {m.hint || t('查看')} <ArrowRightOutlined />
+                <div className="cs-loop-tile-foot">
+                  <span className="cs-loop-tile-hint">{m.hint || t('查看')}</span>
+                  <ArrowRightOutlined />
                 </div>
-              </Card>
+              </button>
             </Tooltip>
           </Col>
         ))}

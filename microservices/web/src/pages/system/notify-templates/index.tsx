@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Button, Card, Checkbox, Drawer, Form, Input, Select, Space, Switch, Table, Tabs, Tag,
+  Button, Card, Checkbox, Drawer, Form, Input, Select, Space, Switch, Table, Tag,
   Tooltip, Typography, Alert,
 } from 'antd'
 import {
@@ -20,9 +20,10 @@ import {
   type NotifyDeliveryAdmin,
   type NotifyTemplate,
 } from '@/api/notify'
-import ListPageShell from '@/components/common/ListPageShell'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { FluidToggle } from '@/components/dinggao'
 import { message } from '@/utils/feedback'
 import { useAppSelector } from '@/hooks/store'
 import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
@@ -240,76 +241,75 @@ export default function NotifyTemplatesPage() {
   ]
 
   return (
-    <ListPageShell
-      className="notify-templates-page"
-      toolbar={(
-        <TableToolbar
-          title="通知模板"
-          total={list.length}
-          icon={<NotificationOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.35)"
-          description={t('工单 / IM / CRM 事件站内信文案与渠道；试发到当前账号验证闭环')}
-          extra={
-            <Space wrap>
-              <Tag color="green">{t('站内信 开')}</Tag>
-              <Tag color={channels?.email?.enabled ? 'blue' : 'default'}>
-                {t('邮件')} {channels?.email?.enabled ? t('开') : t('关')}
-              </Tag>
-              {/* stub 只写日志、不真发短信，标签必须说清楚，别让人以为通知已送达 */}
-              <Tag color={channels?.sms?.enabled ? (channels.sms.provider === 'stub' ? 'default' : 'orange') : 'default'}>
-                {t('短信')} {channels?.sms?.enabled ? (channels.sms.provider === 'stub' ? t('演示 stub（不真发）') : t('开')) : t('关')}
-              </Tag>
-              <Button type="link" href="/system/inbox">
-                {t('站内信收件箱')}
-              </Button>
-              <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>
-                {t('刷新')}
-              </Button>
-            </Space>
-          }
-        />
-      )}
-      >
-      <Tabs
-          defaultActiveKey="templates"
-          items={[
-            {
-              key: 'templates',
-              label: t('模板'),
-              children: (
-                <>
-                  <Alert
-                    type="info"
-                    showIcon
-                    style={{ marginBottom: 16 }}
-                    message={t('变量用 {{name}} 占位，如 {{ticket_no}}、{{title}}、{{score}}。邮件/短信需在模板渠道勾选；SMTP 账号在 系统设置 → 通知设置 中配置（DB 热生效，env 兜底）。')}
-                  />
-                  <Table
-                    rowKey="id"
-                    className="list-table notify-template-table"
-                    loading={loading}
-                    columns={columns}
-                    dataSource={list}
-                    rowClassName={(row) => (row.enabled ? '' : 'notify-template-row-disabled')}
-                    scroll={{ x: 'max-content' }}
-                    locale={{ emptyText: <GlassEmpty text="暂无模板" /> }}
-                    pagination={false}
-                  />
-                </>
-              ),
-            },
-            ...(isPlatform
-              ? [
-                  {
-                    key: 'deliveries',
-                    label: t('发送日志'),
-                    children: <DeliveryLogsPanel />,
-                  },
-                ]
-              : []),
-          ]}
-        />
+    <>
+      <TabbedPageShell
+        className="notify-templates-page"
+        header={(
+          <TableToolbar
+            title="通知模板"
+            total={list.length}
+            icon={<NotificationOutlined />}
+            gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
+            glow="rgba(34, 211, 238, 0.3)"
+            description={t('工单 / IM / CRM 事件站内信文案与渠道；试发到当前账号验证闭环')}
+            extra={
+              <Space wrap>
+                <Tag color="green">{t('站内信 开')}</Tag>
+                <Tag color={channels?.email?.enabled ? 'blue' : 'default'}>
+                  {t('邮件')} {channels?.email?.enabled ? t('开') : t('关')}
+                </Tag>
+                {/* stub 只写日志、不真发短信，标签必须说清楚，别让人以为通知已送达 */}
+                <Tag color={channels?.sms?.enabled ? (channels.sms.provider === 'stub' ? 'default' : 'orange') : 'default'}>
+                  {t('短信')} {channels?.sms?.enabled ? (channels.sms.provider === 'stub' ? t('演示 stub（不真发）') : t('开')) : t('关')}
+                </Tag>
+                <Button type="link" href="/system/inbox">
+                  {t('站内信收件箱')}
+                </Button>
+                <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>
+                  {t('刷新')}
+                </Button>
+              </Space>
+            }
+          />
+        )}
+        defaultActiveKey="templates"
+        items={[
+          {
+            key: 'templates',
+            label: t('模板'),
+            children: (
+              <Card className="list-main-card" variant="borderless">
+                <Alert
+                  type="info"
+                  showIcon
+                  style={{ marginBottom: 16 }}
+                  title={t('变量用 {{name}} 占位，如 {{ticket_no}}、{{title}}、{{score}}。邮件/短信需在模板渠道勾选；SMTP 账号在 系统设置 → 通知设置 中配置（DB 热生效，env 兜底）。')}
+                />
+                <Table
+                  rowKey="id"
+                  className="list-table notify-template-table"
+                  loading={loading}
+                  columns={columns}
+                  dataSource={list}
+                  rowClassName={(row) => (row.enabled ? '' : 'notify-template-row-disabled')}
+                  scroll={{ x: 'max-content' }}
+                  locale={{ emptyText: <GlassEmpty text="暂无模板" /> }}
+                  pagination={false}
+                />
+              </Card>
+            ),
+          },
+          ...(isPlatform
+            ? [
+                {
+                  key: 'deliveries',
+                  label: t('发送日志'),
+                  children: <DeliveryLogsPanel />,
+                },
+              ]
+            : []),
+        ]}
+      />
       <Drawer
         title={editModal.record ? t('编辑 · {{name}}', { name: CODE_LABEL[editModal.record.code] || editModal.record.code }) : t('编辑模板')}
         width={560}
@@ -352,7 +352,7 @@ export default function NotifyTemplatesPage() {
               <Checkbox.Group options={CHANNEL_OPTS.map((o) => ({ ...o, label: t(o.label) }))} />
             </Form.Item>
             <Form.Item name="enabled" label={t('启用')} valuePropName="checked">
-              <Switch />
+              <FluidToggle size="md" ariaLabel={t('启用')} />
             </Form.Item>
           </Form>
         )}
@@ -376,7 +376,7 @@ export default function NotifyTemplatesPage() {
           </Card>
         )}
       </Drawer>
-    </ListPageShell>
+    </>
   )
 }
 
@@ -428,7 +428,7 @@ function DeliveryLogsPanel() {
   }, [filter])
 
   const columns: ColumnsType<NotifyDeliveryAdmin> = [
-    { title: t('时间'), dataIndex: 'created_at', width: 170, render: formatDateTime, responsive: ['md'] },
+    { title: t('时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', render: formatDateTime, responsive: ['md'] },
     {
       title: t('渠道'),
       dataIndex: 'channel',
@@ -458,7 +458,7 @@ function DeliveryLogsPanel() {
       responsive: ['md'],
       render: (code?: string) =>
         code ? (
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <span>{CODE_LABEL[code] ? t(CODE_LABEL[code] ?? '') : code}</span>
             <Typography.Text type="secondary" code style={{ fontSize: 12 }}>
               {code}
@@ -482,7 +482,7 @@ function DeliveryLogsPanel() {
   ]
 
   return (
-    <>
+    <Card className="list-main-card" variant="borderless">
       <Space wrap className="notify-delivery-filters" style={{ marginBottom: 12 }}>
         <Select
           placeholder={t('渠道')}
@@ -542,6 +542,6 @@ function DeliveryLogsPanel() {
           onChange: (page, page_size) => setFilter({ ...filter, page, page_size }),
         }}
       />
-    </>
+    </Card>
   )
 }

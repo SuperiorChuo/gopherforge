@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Alert, Button, Card, Col, Drawer, Empty, Form, Input, InputNumber, List, Modal, Pagination, Popconfirm, Progress, Row, Select, Skeleton, Space, Tag, Typography,
+  Alert, Button, Card, Col, Drawer, Form, Input, InputNumber, List, Modal, Pagination, Popconfirm, Progress, Row, Select, Skeleton, Space, Tag, Typography,
 } from 'antd'
 import { AuditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, PayCircleOutlined, FileTextOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
@@ -191,7 +191,7 @@ export default function CrmContractsPage() {
 
   return (
     <div className="page-list crm-contracts-page">
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <Form form={searchForm} layout="inline" className="list-filter-form" initialValues={params}
           onFinish={(v) => setParams({ ...params, page: 1, ...v })}>
           <Form.Item name="keyword">
@@ -210,7 +210,7 @@ export default function CrmContractsPage() {
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
           <Space size={10}>
             <Typography.Title level={5} style={{ margin: 0 }}>{t('合同与回款')}</Typography.Title>
@@ -222,12 +222,14 @@ export default function CrmContractsPage() {
           <Row gutter={[16, 16]}>
             {Array.from({ length: 8 }, (_, i) => (
               <Col xs={24} sm={12} lg={8} xl={6} key={i}>
-                <Card bordered={false}><Skeleton active paragraph={{ rows: 3 }} /></Card>
+                <div style={{ border: '1px solid var(--border-hairline)', borderRadius: 12, padding: 16, background: 'var(--surface-subtle)' }}>
+                  <Skeleton active paragraph={{ rows: 3 }} />
+                </div>
               </Col>
             ))}
           </Row>
         ) : list.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无合同')} style={{ padding: 48 }} />
+          <GlassEmpty text="暂无合同" />
         ) : (
           <Row gutter={[16, 16]}>
             {list.map((row) => {
@@ -236,14 +238,29 @@ export default function CrmContractsPage() {
               const pct = row.amount_cents > 0 ? Math.round((paid / row.amount_cents) * 100) : 0
               return (
                 <Col xs={24} sm={12} lg={8} xl={6} key={row.id}>
-                  <Card
-                    hoverable bordered={false}
-                    styles={{ body: { padding: 0 } }}
-                    style={{ overflow: 'hidden', height: '100%' }}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    style={{
+                      overflow: 'hidden',
+                      height: '100%',
+                      border: '1px solid var(--border-hairline)',
+                      borderRadius: 12,
+                      background: 'var(--surface-subtle)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
                     onClick={() => void openDetail(row.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        void openDetail(row.id)
+                      }
+                    }}
                   >
                     <div style={{ height: 6, background: STATUS_GRADIENTS[row.status] || STATUS_GRADIENTS.draft }} />
-                    <div style={{ padding: '14px 16px 12px' }}>
+                    <div style={{ padding: '14px 16px 12px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                         <div style={{ minWidth: 0 }}>
                           <Typography.Text strong style={{ fontSize: 16, lineHeight: 1.3, display: 'block' }} ellipsis={{ tooltip: row.title }}>
@@ -267,9 +284,9 @@ export default function CrmContractsPage() {
                         status={pct >= 100 ? 'success' : row.status === 'active' ? 'active' : 'normal'} />
                       <div style={{
                         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                        marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(128,128,128,0.15)',
+                        marginTop: 'auto', paddingTop: 8, borderTop: '1px solid var(--border-hairline)',
                       }}>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(row.created_at)}</Typography.Text>
+                        <Typography.Text type="secondary" className="cell-time" style={{ fontSize: 12 }}>{formatDateTime(row.created_at)}</Typography.Text>
                         <Space size={8}>
                           {bpmAvailable && row.status === 'draft' && (
                             <Button
@@ -285,7 +302,7 @@ export default function CrmContractsPage() {
                         </Space>
                       </div>
                     </div>
-                  </Card>
+                  </div>
                 </Col>
               )
             })}
@@ -334,7 +351,7 @@ export default function CrmContractsPage() {
       <Drawer title={detail ? t('合同 {{no}}', { no: detail.contract.no }) : ''} open={!!detail}
         onClose={() => setDetail(null)} width={480} destroyOnHidden>
         {detail && (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
             <div>
               <div style={{ fontWeight: 600, fontSize: 16 }}>{detail.contract.title}</div>
               <Text type="secondary">{customerName(detail.contract.customer_id)}</Text>
@@ -349,7 +366,7 @@ export default function CrmContractsPage() {
             <Progress
               percent={detail.contract.amount_cents > 0 ? Math.round((detail.paid_cents / detail.contract.amount_cents) * 100) : 0} />
             {detail.contract.status === 'approving' ? (
-              <Alert type="warning" showIcon message={t('合同审批中，通过前不可编辑或变更状态')} />
+              <Alert type="warning" showIcon title={t('合同审批中，通过前不可编辑或变更状态')} />
             ) : (
               <Space wrap>
                 {bpmAvailable && detail.contract.status === 'draft' ? (
@@ -373,7 +390,7 @@ export default function CrmContractsPage() {
             )}
 
             {bpmAvailable && detailBpmVisible && (
-              <Card size="small" title={<><AuditOutlined /> {t('审批进度')}</>} bordered={false}>
+              <Card size="small" title={<><AuditOutlined /> {t('审批进度')}</>} variant="borderless">
                 <BpmInstanceTimeline
                   key={`${detail.contract.id}-${detail.contract.status}`}
                   bizType="crm_contract"
@@ -384,7 +401,7 @@ export default function CrmContractsPage() {
               </Card>
             )}
 
-            <Card size="small" title={<><PayCircleOutlined /> {t('登记回款')}</>} bordered={false}>
+            <Card size="small" title={<><PayCircleOutlined /> {t('登记回款')}</>} variant="borderless">
               <Form form={payForm} layout="vertical">
                 <Space size={12} style={{ display: 'flex' }}>
                   <Form.Item name="amount_yuan" label={t('金额（元）')} rules={[{ required: true }]} style={{ flex: 1 }}>

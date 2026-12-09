@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Space, Tag, Modal, Form, Input, Select, Alert,
-  Row, Col, Avatar, Tooltip, Switch, Grid,
+  Row, Col, Avatar, Tooltip, Grid,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -28,6 +28,7 @@ import { useTableQuery } from '@/hooks/useTableQuery'
 import { formatDateTime } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
 import { EnableStatusPill } from '@/components/common/StatusPill'
+import { FluidToggle } from '@/components/dinggao'
 import './styles.css'
 
 const avatarPalette = [
@@ -35,7 +36,7 @@ const avatarPalette = [
   'linear-gradient(135deg, #38bdf8, #0284c7)',
   'linear-gradient(135deg, #34d399, #059669)',
   'linear-gradient(135deg, #fbbf24, #d97706)',
-  'linear-gradient(135deg, #f472b6, #db2777)',
+  'linear-gradient(135deg, #6366f1, #4338ca)',
   'linear-gradient(135deg, #a78bfa, #7c3aed)',
 ]
 const roleTagPalette = ['geekblue', 'cyan', 'purple', 'magenta', 'gold']
@@ -246,7 +247,8 @@ export default function UserPage() {
     {
       title: t('用户'),
       dataIndex: 'username',
-      width: 220,
+      width: 164,
+      ellipsis: true,
       render: (_, record) => (
         <div className="user-cell">
           <Avatar
@@ -269,7 +271,7 @@ export default function UserPage() {
     {
       title: t('联系方式'),
       key: 'contact',
-      width: 240,
+      width: 170,
       ellipsis: true,
       responsive: ['sm'],
       render: (_, record) => (
@@ -284,7 +286,7 @@ export default function UserPage() {
     {
       title: t('部门'),
       dataIndex: 'department_id',
-      width: 140,
+      width: 96,
       ellipsis: true,
       responsive: ['md'],
       render: (id?: number) =>
@@ -297,21 +299,21 @@ export default function UserPage() {
     {
       title: t('岗位'),
       dataIndex: 'posts',
-      width: 180,
+      width: 116,
       responsive: ['lg'],
       render: (userPosts: UserRow['posts']) => <UserTagList items={userPosts} />,
     },
     {
       title: t('状态'),
       dataIndex: 'status',
-      width: 96,
+      width: 76,
       responsive: ['sm'],
       render: (v: number) => <EnableStatusPill value={v} />,
     },
     {
       title: t('角色'),
       dataIndex: 'roles',
-      width: 220,
+      width: 136,
       responsive: ['md'],
       render: (roles: SystemUser['roles']) => (
         <UserTagList items={roles} emptyText="未分配" colorize />
@@ -320,14 +322,14 @@ export default function UserPage() {
     {
       title: t('创建时间'),
       dataIndex: 'created_at',
-      width: 168,
+      width: 160,
       className: 'cell-time',
       responsive: ['lg'],
       render: formatDateTime,
     },
     {
       title: t('操作'),
-      width: compactActions ? 48 : 132,
+      width: compactActions ? 48 : 116,
       align: 'center' as const,
       fixed: 'right' as const,
       render: (_, record) => (
@@ -496,19 +498,19 @@ export default function UserPage() {
       >
         <Form form={form} layout="vertical" className="user-form" style={{ marginTop: 8 }}>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="username" label={t('用户名')} rules={[{ required: true, message: t('请输入用户名') }]}>
                 <Input disabled={!!editRecord} placeholder={t('登录账号')} autoComplete="off" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="nickname" label={t('昵称')}>
                 <Input placeholder={t('显示名称')} />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item
                 name="email"
                 label={t('邮箱')}
@@ -520,7 +522,7 @@ export default function UserPage() {
                 <Input placeholder="name@example.com" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="phone" label={t('手机号')}>
                 <Input placeholder={t('可选')} />
               </Form.Item>
@@ -539,7 +541,7 @@ export default function UserPage() {
             </Form.Item>
           )}
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="status" label={t('状态')} initialValue={1}>
                 <Select
                   options={[
@@ -549,7 +551,7 @@ export default function UserPage() {
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="department_id" label={t('部门')}>
                 <Select
                   allowClear
@@ -588,7 +590,7 @@ export default function UserPage() {
         onOk={submitReset}
         confirmLoading={resetting}
         okText={t('重置')}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={resetForm} layout="vertical" preserve={false}>
           <Form.Item
@@ -620,7 +622,7 @@ export default function UserPage() {
             initialValue={true}
             valuePropName="checked"
           >
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('要求该用户下次登录后修改密码')} />
           </Form.Item>
           <div className="form-hint">{t('重置后该用户的所有登录会话会立即失效，需用新密码重新登录。')}</div>
         </Form>
@@ -642,13 +644,13 @@ export default function UserPage() {
           open
           onCancel={() => setInviteLink(null)}
           footer={<Button type="primary" onClick={() => setInviteLink(null)}>{t('我已复制，关闭')}</Button>}
-          maskClosable={false}
+          mask={{ closable: false }}
         >
           <Alert
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message={t('此链接只显示这一次，请复制后发送给受邀人；对方通过链接注册后将自动加入当前租户。')}
+            title={t('此链接只显示这一次，请复制后发送给受邀人；对方通过链接注册后将自动加入当前租户。')}
           />
           <Input.TextArea
             rows={2}

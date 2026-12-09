@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Card, Input, Select, Form, DatePicker, Modal, InputNumber, Tooltip, Segmented, Skeleton,
+  Table, Button, Space, Tag, Card, Input, Select, Form, DatePicker, Modal, InputNumber, Tooltip, Skeleton,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import { SearchOutlined, ReloadOutlined, ClearOutlined, RobotOutlined, DownloadOutlined } from '@ant-design/icons'
@@ -20,6 +20,7 @@ import StatsGrid, { StatsGridDivider } from '@/components/common/StatsGrid'
 import StatusPill from '@/components/common/StatusPill'
 import AiMarkdown from '@/components/common/AiMarkdown'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
@@ -303,7 +304,7 @@ export default function LoginLogPage() {
   return (
     <div className="page-list login-log-page">
       {stats && (
-        <Card className="list-filter-card login-log-stats-card" bordered={false} styles={{ body: { padding: '14px 24px' } }}>
+        <Card className="list-filter-card login-log-stats-card" variant="borderless" styles={{ body: { padding: '14px 24px' } }}>
           <StatsGrid className="login-log-stats-grid">
             <MetricCard label={t('近 7 天登录')} value={<CountUpValue value={stats.total} />} />
             <StatsGridDivider />
@@ -328,18 +329,19 @@ export default function LoginLogPage() {
       )}
 
       {hasPerm('system:log:login') && (geoData !== null || geoLoading) && (
-        <Card className="list-filter-card" bordered={false}>
+        <Card className="list-filter-card" variant="borderless">
           <div className="geo-dist-header">
             <span className="geo-dist-title">{t('登录地域分布')}</span>
-            <Segmented
-              size="small"
+            <GlassSegmented
+              size="sm"
+              aria-label={t('登录地域分布')}
               options={[
                 { label: t('近 7 天'), value: 7 },
                 { label: t('近 14 天'), value: 14 },
                 { label: t('近 30 天'), value: 30 },
               ]}
               value={geoDays}
-              onChange={(v) => setGeoDays(v as number)}
+              onChange={(v) => setGeoDays(Number(v))}
             />
           </div>
           {geoView ? (
@@ -375,45 +377,43 @@ export default function LoginLogPage() {
         </Card>
       )}
 
-      <Card className="list-filter-card" bordered={false}>
-        <ListFilterForm
-          form={searchForm}
-          onFinish={handleSearch}
-          initialValues={{
-            ...params,
-            // URL 里存 start_time/end_time 字符串,表单字段是 dateRange——
-            // 不反解的话刷新后时间过滤仍生效但选择器显示为空
-            dateRange:
-              params.start_time && params.end_time
-                ? [dayjs(params.start_time), dayjs(params.end_time)]
-                : undefined,
-          }}
-        >
-          <Form.Item name="username">
-            <Input placeholder={t('搜索用户名')} prefix={<SearchOutlined />} allowClear style={{ width: 200 }} />
-          </Form.Item>
-          <Form.Item name="ip">
-            <Input placeholder="IP" allowClear style={{ width: 140 }} />
-          </Form.Item>
-          <Form.Item name="status">
-            <Select placeholder={t('状态')} style={{ width: 100 }} allowClear>
-              <Select.Option value={1}>{t('成功')}</Select.Option>
-              <Select.Option value={0}>{t('失败')}</Select.Option>
-            </Select>
-          </Form.Item>
-          <Form.Item name="dateRange">
-            <RangePicker showTime format="YYYY-MM-DD HH:mm:ss" />
-          </Form.Item>
-          <Form.Item className="list-filter-actions">
-            <Space>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
-              <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
-            </Space>
-          </Form.Item>
-        </ListFilterForm>
-      </Card>
+      <ListFilterForm
+        form={searchForm}
+        onFinish={handleSearch}
+        initialValues={{
+          ...params,
+          // URL 里存 start_time/end_time 字符串,表单字段是 dateRange——
+          // 不反解的话刷新后时间过滤仍生效但选择器显示为空
+          dateRange:
+            params.start_time && params.end_time
+              ? [dayjs(params.start_time), dayjs(params.end_time)]
+              : undefined,
+        }}
+      >
+        <Form.Item name="username">
+          <Input placeholder={t('搜索用户名')} prefix={<SearchOutlined />} allowClear style={{ width: 200 }} />
+        </Form.Item>
+        <Form.Item name="ip">
+          <Input placeholder="IP" allowClear style={{ width: 140 }} />
+        </Form.Item>
+        <Form.Item name="status">
+          <Select placeholder={t('状态')} style={{ width: 100 }} allowClear>
+            <Select.Option value={1}>{t('成功')}</Select.Option>
+            <Select.Option value={0}>{t('失败')}</Select.Option>
+          </Select>
+        </Form.Item>
+        <Form.Item name="dateRange">
+          <RangePicker showTime format="YYYY-MM-DD HH:mm:ss" />
+        </Form.Item>
+        <Form.Item className="list-filter-actions">
+          <Space>
+            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
+            <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
+          </Space>
+        </Form.Item>
+      </ListFilterForm>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar
           title="登录日志"
           total={total}
@@ -500,7 +500,9 @@ export default function LoginLogPage() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '8px 0 16px' }}>
           <span style={{ fontSize: 13, opacity: 0.75 }}>{t('分析范围')}</span>
-          <Segmented
+          <GlassSegmented
+            size="sm"
+            aria-label={t('分析范围')}
             options={[
               { label: t('近 7 天'), value: 7 },
               { label: t('近 14 天'), value: 14 },
@@ -509,7 +511,7 @@ export default function LoginLogPage() {
             value={insightDays}
             disabled={insightLoading}
             onChange={(v) => {
-              const days = v as number
+              const days = Number(v)
               setInsightDays(days)
               runInsight(days)
             }}

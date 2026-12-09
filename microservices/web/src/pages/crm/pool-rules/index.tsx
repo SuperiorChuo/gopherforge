@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Button, Card, Col, InputNumber, List, Popconfirm, Row, Space, Statistic, Switch, Table, Tag, Typography,
+  Button, Card, Col, InputNumber, List, Popconfirm, Row, Space, Statistic, Table, Tag, Typography,
 } from 'antd'
 import {
   SyncOutlined, SafetyOutlined, FieldTimeOutlined, InboxOutlined, ThunderboltOutlined,
@@ -15,6 +15,7 @@ import {
 } from '@/api/crm'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import TableToolbar from '@/components/common/TableToolbar'
+import { FluidToggle } from '@/components/dinggao'
 
 const { Text, Paragraph } = Typography
 
@@ -111,25 +112,25 @@ export default function CrmPoolRulesPage() {
   return (
     <div className="page-list crm-pool-rules-page">
       <TableToolbar title="公海规则" total={stats?.pool_count} />
-      <Row gutter={16}>
+      <Row gutter={[16, 16]}>
         <Col xs={24} sm={8}>
-          <Card bordered={false} loading={loading}>
+          <Card className="stat-card" variant="borderless" loading={loading}>
             <Statistic title={t('当前公海客户')} value={stats?.pool_count ?? 0} prefix={<InboxOutlined style={{ color: 'var(--c-cyan)' }} />} />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card bordered={false} loading={loading}>
+          <Card className="stat-card" variant="borderless" loading={loading}>
             <Statistic title={t('今日已回收')} value={stats?.today_recycled ?? 0} prefix={<SyncOutlined style={{ color: 'var(--c-warning)' }} />} />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card bordered={false} loading={loading}>
+          <Card className="stat-card" variant="borderless" loading={loading}>
             <Statistic title={t('按现行规则待回收')} value={stats?.preview_count ?? 0} prefix={<FieldTimeOutlined style={{ color: 'var(--c-error)' }} />} />
           </Card>
         </Col>
       </Row>
 
-      <Card bordered={false} style={{ marginTop: 16 }} title={t('分级回收规则')}
+      <Card variant="borderless" style={{ marginTop: 16 }} title={t('分级回收规则')}
         extra={
           <Popconfirm title={t('立即按现行规则执行一轮回收？')} onConfirm={() => void onRecycleNow()}>
             <Button type="primary" icon={<ThunderboltOutlined />} loading={recycling}>{t('立即执行回收')}</Button>
@@ -156,16 +157,30 @@ export default function CrmPoolRulesPage() {
                   avatar={<Tag color={meta.color} variant="filled" style={{ width: 64, textAlign: 'center', marginTop: 4 }}>{t(meta.label)}</Tag>}
                   title={
                     <Space size={16} wrap>
-                      <Switch checked={r.enabled} checkedChildren={t('启用')} unCheckedChildren={t('停用')}
-                        onChange={(v) => patch(r.level, { enabled: v })} />
+                      <span className="dinggao-inline-toggle">
+                        <FluidToggle
+                          size="sm"
+                          checked={r.enabled}
+                          ariaLabel={t(meta.label)}
+                          onChange={(v) => patch(r.level, { enabled: v })}
+                        />
+                        <Text type={r.enabled ? undefined : 'secondary'} style={{ fontSize: 12 }}>
+                          {r.enabled ? t('启用') : t('停用')}
+                        </Text>
+                      </span>
                       <InputNumber min={0} max={3650} value={r.idle_days} disabled={!r.enabled}
                         addonAfter={t('天未跟进回收')} style={{ width: 210 }}
                         onChange={(v) => patch(r.level, { idle_days: Number(v ?? 0) })} />
-                      <Space size={6}>
-                        <Switch checked={r.protect_active} disabled={!r.enabled} checkedChildren={t('保护')} unCheckedChildren={t('不保护')}
-                          onChange={(v) => patch(r.level, { protect_active: v })} />
+                      <span className="dinggao-inline-toggle">
+                        <FluidToggle
+                          size="sm"
+                          checked={r.protect_active}
+                          disabled={!r.enabled}
+                          ariaLabel={t('商机/合同保护')}
+                          onChange={(v) => patch(r.level, { protect_active: v })}
+                        />
                         <Text type="secondary" style={{ fontSize: 12 }}>{t('商机/合同保护')}</Text>
-                      </Space>
+                      </span>
                     </Space>
                   }
                   description={t(meta.desc)}
@@ -176,10 +191,10 @@ export default function CrmPoolRulesPage() {
         />
       </Card>
 
-      <Card bordered={false} style={{ marginTop: 16 }}
+      <Card variant="borderless" style={{ marginTop: 16 }}
         title={t('预估回收名单（下轮扫描，最多显示 20 条）')}>
         <Table<PoolPreviewRow> rowKey="id" size="small" columns={previewColumns}
-          dataSource={stats?.preview ?? []} loading={loading} pagination={false}
+          dataSource={stats?.preview ?? []} loading={loading} pagination={false} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="按现行规则暂无待回收客户" compact /> }} />
       </Card>
     </div>

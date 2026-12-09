@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Alert, Button, Drawer, Form, Input, InputNumber, Modal, Progress, Radio, Space, Table, Tag, Typography,
+  Alert, Button, Drawer, Form, Input, InputNumber, Modal, Progress, Space, Table, Tag, Typography,
   Grid,
 } from 'antd'
 import {
@@ -16,6 +16,8 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { GlassActionButton } from '@/components/liquid-glass'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { usePermission } from '@/hooks/usePermission'
 import { useTableQuery } from '@/hooks/useTableQuery'
@@ -39,7 +41,6 @@ export default function AiKnowledgePage() {
   const [uploadForm] = Form.useForm()
 
   const [searchOpen, setSearchOpen] = useState(false)
-  const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<AiKbSearchResult[] | null>(null)
   const [searchMeta, setSearchMeta] = useState<Omit<AiKbSearchResponse, 'list'> | null>(null)
   const [expandedChunks, setExpandedChunks] = useState<Record<string, boolean>>({})
@@ -94,9 +95,7 @@ export default function AiKnowledgePage() {
   }
 
   const handleSearch = async () => {
-    const values = await searchForm.validateFields().catch(() => null)
-    if (!values) return
-    setSearching(true)
+    const values = await searchForm.validateFields()
     setExpandedChunks({})
     try {
       const res = await AiAPI.searchKb({
@@ -113,11 +112,10 @@ export default function AiKnowledgePage() {
         terms: res.terms,
         citations: res.citations,
       })
-    } catch {
+    } catch (err) {
       setSearchResults(null)
       setSearchMeta(null)
-    } finally {
-      setSearching(false)
+      throw err
     }
   }
 
@@ -212,8 +210,8 @@ export default function AiKnowledgePage() {
           title="知识库文档"
           total={total}
           icon={<FileSearchOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.4)"
+          gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+          glow="rgba(56, 189, 248, 0.32)"
           description="AI 助手的检索增强语料，文档入库后自动向量化"
           extra={
             <Space wrap>
@@ -313,31 +311,42 @@ export default function AiKnowledgePage() {
         title={t('知识库检索测试')}
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        width={620}
+        size="min(620px, 100vw)"
         destroyOnHidden
       >
-        <Form form={searchForm} layout="vertical" onFinish={handleSearch}>
+        <Form form={searchForm} layout="vertical">
           <Form.Item name="query" label={t('查询语句')} rules={[{ required: true, message: t('请输入查询内容') }]}>
             <Input.TextArea rows={2} placeholder={t('输入一句话，检索最相关的文档分块')} />
           </Form.Item>
           <Space size={16} wrap align="start">
             <Form.Item name="mode" label={t('检索模式')} initialValue="hybrid">
-              <Radio.Group optionType="button" buttonStyle="solid" size="small">
-                <Radio.Button value="hybrid">{t('混合召回 RRF')}</Radio.Button>
-                <Radio.Button value="vector">{t('向量语义')}</Radio.Button>
-                <Radio.Button value="keyword">{t('关键词')}</Radio.Button>
-              </Radio.Group>
+              <GlassSegmented<'hybrid' | 'vector' | 'keyword'>
+                size="sm"
+                aria-label={t('检索模式')}
+                options={[
+                  { value: 'hybrid', label: t('混合召回 RRF') },
+                  { value: 'vector', label: t('向量语义') },
+                  { value: 'keyword', label: t('关键词') },
+                ]}
+              />
             </Form.Item>
             <Form.Item name="top_k" label={t('返回条数 (top_k)')} initialValue={5}>
               <InputNumber min={1} max={20} style={{ width: 120 }} />
             </Form.Item>
           </Space>
           <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={searching}>
-                {t('检索')}
-              </Button>
-            </Space>
+            <GlassActionButton
+              size="md"
+              material="tinted"
+              className="bg-blue-600 text-white dark:bg-indigo-600"
+              icon={<SearchOutlined />}
+              pendingLabel={t('处理中')}
+              successLabel={t('已完成')}
+              resetAfter={1200}
+              onAction={handleSearch}
+            >
+              {t('检索')}
+            </GlassActionButton>
           </Form.Item>
         </Form>
 
@@ -346,7 +355,7 @@ export default function AiKnowledgePage() {
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message={t('已自动降级为关键词检索')}
+            title={t('已自动降级为关键词检索')}
             description={t('嵌入模型当前不可用（{{reason}}），本次已通过分词与标题关键词完成召回。', {
               reason: searchMeta.degraded_reason || t('未配置'),
             })}
@@ -438,7 +447,7 @@ export default function AiKnowledgePage() {
         title={viewDoc?.title || t('文档详情')}
         open={viewOpen}
         onClose={() => setViewOpen(false)}
-        width={560}
+        size="min(560px, 100vw)"
         destroyOnHidden
         loading={viewLoading}
       >

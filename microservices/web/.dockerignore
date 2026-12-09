@@ -12,3 +12,9 @@ coverage
 !.env.example
 tsconfig.tsbuildinfo
 README.md
+android
+ios
+.agent-components
+e2e
+playwright-report
+test-results

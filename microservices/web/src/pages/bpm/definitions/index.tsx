@@ -321,8 +321,8 @@ export default function BpmDefinitionsPage() {
           title="流程定义"
           total={total}
           icon={<ApartmentOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.4)"
+          gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
+          glow="rgba(34, 211, 238, 0.3)"
           description="审批流程模板的版本化管理，发布后业务方即可按 key 发起审批"
           extra={
             <Space wrap>

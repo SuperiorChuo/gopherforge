@@ -9,6 +9,7 @@ const importMainLayout = () => import('@/layouts/MainLayout')
 const routeStyles = {
   auth: () => import('@/styles/routes/auth'),
   dashboard: () => import('@/styles/routes/dashboard'),
+  sharedCards: () => import('@/styles/routes/shared-cards'),
   profile: () => import('@/styles/routes/profile'),
   monitor: () => import('@/styles/routes/monitor'),
   monitorCore: () => import('@/styles/routes/monitor-core'),
@@ -17,6 +18,7 @@ const routeStyles = {
   systemAI: () => import('@/styles/routes/system-ai'),
   im: () => import('@/styles/routes/im'),
   ai: () => import('@/styles/routes/ai'),
+  aiContent: () => import('@/styles/routes/ai-content'),
   cc: () => import('@/styles/routes/cc'),
   ticket: () => import('@/styles/routes/ticket'),
 } satisfies Record<string, RouteStyleLoader>
@@ -126,15 +128,15 @@ const routes: RouteObject[] = [
       { path: 'system/department', element: lazyLoad(() => import('@/pages/system/department')) },
       { path: 'system/dict', element: lazyLoad(() => import('@/pages/system/dict')) },
       { path: 'system/file', element: lazyLoad(() => import('@/pages/system/file'), [routeStyles.file]) },
-      { path: 'system/login-log', element: lazyLoad(() => import('@/pages/system/login-log'), [routeStyles.logs, routeStyles.im]) },
+      { path: 'system/login-log', element: lazyLoad(() => import('@/pages/system/login-log'), [routeStyles.logs, routeStyles.aiContent]) },
       { path: 'system/operation-log', element: lazyLoad(() => import('@/pages/system/operation-log'), [routeStyles.logs]) },
       { path: 'system/audit-log', element: lazyLoad(() => import('@/pages/system/audit-log'), [routeStyles.logs]) },
       { path: 'system/security-events', element: lazyLoad(() => import('@/pages/system/security-events')) },
-      { path: 'system/login-security', element: lazyLoad(() => import('@/pages/system/login-security'), [routeStyles.dashboard]) },
+      { path: 'system/login-security', element: lazyLoad(() => import('@/pages/system/login-security'), [routeStyles.sharedCards]) },
       { path: 'system/notice', element: lazyLoad(() => import('@/pages/system/notice')) },
       { path: 'system/inbox', element: lazyLoad(() => import('@/pages/system/inbox')) },
       { path: 'system/notify-templates', element: lazyLoad(() => import('@/pages/system/notify-templates')) },
-      { path: 'system/online-user', element: lazyLoad(() => import('@/pages/system/online-user'), [routeStyles.dashboard, routeStyles.monitorCore]) },
+      { path: 'system/online-user', element: lazyLoad(() => import('@/pages/system/online-user'), [routeStyles.sharedCards, routeStyles.monitorCore]) },
       { path: 'system/setting', element: lazyLoad(() => import('@/pages/system/setting')) },
       { path: 'system/edge-certs', element: lazyLoad(() => import('@/pages/system/edge-certs')) },
       { path: 'system/tenant', element: lazyLoad(() => import('@/pages/system/tenant')) },
@@ -156,7 +158,7 @@ const routes: RouteObject[] = [
       { path: 'monitor/redis', element: lazyLoad(() => import('@/pages/monitor/redis'), [routeStyles.monitor]) },
       { path: 'monitor/jaeger', element: lazyLoad(() => import('@/pages/monitor/jaeger')) },
       { path: 'monitor/grafana', element: lazyLoad(() => import('@/pages/monitor/grafana')) },
-      { path: 'monitor/job', element: lazyLoad(() => import('@/pages/monitor/job'), [routeStyles.dashboard, routeStyles.logs]) },
+      { path: 'monitor/job', element: lazyLoad(() => import('@/pages/monitor/job'), [routeStyles.sharedCards, routeStyles.logs]) },
       { path: 'monitor/alerts', element: lazyLoad(() => import('@/pages/monitor/alerts')) },
 
       // AI (ai-service)
@@ -225,9 +227,9 @@ const routes: RouteObject[] = [
       // 旧路径保留为重定向，老书签与外链不断。
       { path: 'visibility', element: <Navigate to="/visibility/overview" replace /> },
       { path: 'visibility/overview', element: lazyLoad(() => import('@/pages/visibility/overview')) },
-      { path: 'visibility/brands', element: lazyLoad(() => import('@/pages/visibility/brands'), [routeStyles.im]) },
+      { path: 'visibility/brands', element: lazyLoad(() => import('@/pages/visibility/brands'), [routeStyles.aiContent]) },
       { path: 'visibility/seo', element: lazyLoad(() => import('@/pages/visibility/seo')) },
-      { path: 'visibility/geo', element: lazyLoad(() => import('@/pages/visibility/geo'), [routeStyles.im]) },
+      { path: 'visibility/geo', element: lazyLoad(() => import('@/pages/visibility/geo'), [routeStyles.aiContent]) },
       { path: 'visibility/geo-compare', element: lazyLoad(() => import('@/pages/visibility/geo-compare')) },
 
       // MP (mp-service) 公众号运营

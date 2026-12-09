@@ -135,7 +135,7 @@ func (s *PasswordResetService) ResetPasswordContext(ctx context.Context, token, 
 	if err != nil {
 		return ErrResetTokenInvalid
 	}
-	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcryptCost)
 	if err != nil {
 		return errors.New("password hashing failed")
 	}

@@ -2,6 +2,8 @@
 import { useData, withBase } from 'vitepress'
 import { computed } from 'vue'
 import { SITE_META } from '../../site-meta'
+import DinggaoWaveCanvas from './DinggaoWaveCanvas.vue'
+import SpecularWindowRim from './SpecularWindowRim.vue'
 
 const { lang } = useData()
 const isEnglish = computed(() => lang.value.startsWith('en'))
@@ -10,6 +12,8 @@ const isEnglish = computed(() => lang.value.startsWith('en'))
 <template>
   <div class="hero-forge" aria-hidden="true">
     <div class="hero-forge-window">
+      <SpecularWindowRim :radius="24" />
+      <DinggaoWaveCanvas />
       <div class="hero-window-rim" />
       <div class="hero-window-top">
         <div class="hero-window-lights"><i /><i /><i /></div>

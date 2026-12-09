@@ -190,7 +190,9 @@ func (s *Service) Run(ctx context.Context) {
 	if !s.Writable() {
 		return
 	}
-	ticker := time.NewTicker(5 * time.Second)
+	// Reconcile every 30s (down from 5s) to cut steady-state Traefik /api/rawdata polling by 6x
+	// while still detecting route drift promptly; explicit publish/rollback calls Reconcile directly.
+	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
 		runCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
@@ -231,10 +233,13 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		config, err := Compile(snap, policies, state.DesiredVersion, s.cfg.CheckURL)
 		if err == nil {
 			current, readErr := os.ReadFile(filepath.Join(s.cfg.DynamicDir, "gateway-policies.yaml"))
+			wrote := false
 			if readErr != nil || string(current) != string(config) {
 				err = atomicWrite(s.cfg.DynamicDir, config)
+				wrote = err == nil
 			}
-			if err == nil {
+			// Only poll Traefik waitApplied when we wrote new config OR current snap has not yet observed it.
+			if err == nil && (wrote || !configObserved(snap, config)) {
 				err = s.waitApplied(ctx, config, 8*time.Second)
 			}
 		}
@@ -269,7 +274,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			}
 			return tx.Model(&state).Updates(map[string]any{"desired_version": state.AppliedVersion, "status": "failed", "error": message, "applied_config": string(prior)}).Error
 		}
-		if state.DesiredVersion > 0 {
+		if state.DesiredVersion > 0 && (state.AppliedVersion != state.DesiredVersion || state.Status != "applied" || state.Error != "") {
 			if err := tx.Model(&Revision{}).Where("id = ?", state.DesiredVersion).Updates(map[string]any{"status": "applied", "error": ""}).Error; err != nil {
 				return err
 			}
@@ -333,6 +338,19 @@ func atomicWrite(dir string, data []byte) error {
 	}
 	return d.Sync()
 }
+func configObserved(snap Snapshot, data []byte) bool {
+	var expected struct {
+		HTTP struct {
+			Routers     map[string]json.RawMessage `json:"routers"`
+			Middlewares map[string]json.RawMessage `json:"middlewares"`
+		} `json:"http"`
+	}
+	if err := json.Unmarshal(data, &expected); err != nil {
+		return false
+	}
+	return observed(snap, expected.HTTP.Routers, expected.HTTP.Middlewares)
+}
+
 func (s *Service) waitApplied(ctx context.Context, data []byte, timeout time.Duration) error {
 	var expected struct {
 		HTTP struct {

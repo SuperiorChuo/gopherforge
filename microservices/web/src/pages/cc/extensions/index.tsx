@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Input, Form, Badge, Tooltip, Modal, Switch, Grid } from 'antd'
+  Table, Button, Space, Tag, Input, Form, Badge, Tooltip, Modal, Grid } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, UserOutlined, PlusOutlined, DeleteOutlined, MailOutlined, EditOutlined,
@@ -15,6 +15,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 type ExtFormValues = {
@@ -355,7 +356,7 @@ export default function CcExtensionsPage() {
             valuePropName="checked"
             initialValue={false}
           >
-            <Switch checkedChildren={t('开')} unCheckedChildren={t('关')} />
+            <FluidToggle size="md" ariaLabel={t('语音信箱')} />
           </Form.Item>
           {vmEnabled && (
             <Form.Item

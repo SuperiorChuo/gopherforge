@@ -1,0 +1,73 @@
+# Dual-Mode Modular Monolith (all-in-one core: auth + identity + system + audit + file + monitor).
+# Shares one Go runtime, one PG pool, one Redis pool, and in-process L1 auth verification
+# with zero Traefik ForwardAuth HTTP sub-requests.
+#
+# Build context: microservices/ (same as system/Dockerfile so codegen snapshot & monitor configs are included).
+# Example:
+#   docker build -f services/Dockerfile.allinone --build-arg MAIN_SRC=prebuilt -t go-admin-kit-allinone:latest microservices
+ARG MAIN_SRC=builder
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+WORKDIR /app
+ENV GOPROXY=https://goproxy.cn,direct
+ENV GOSUMDB=sum.golang.google.cn
+
+COPY services/go.mod services/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+
+COPY services/shared/pkg ./shared/pkg
+COPY services/api/gen ./api/gen
+COPY services/cmd/allinone ./cmd/allinone
+COPY services/auth ./auth
+COPY services/identity ./identity
+COPY services/system ./system
+COPY services/audit ./audit
+COPY services/file ./file
+COPY services/monitor ./monitor
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o allinone ./cmd/allinone
+
+FROM scratch AS prebuilt
+COPY services/cmd/allinone/.bin/allinone /app/allinone
+
+FROM scratch AS snapshot
+COPY services/system/internal/api/routes.go /repository-snapshot/microservices/services/system/internal/api/routes.go
+COPY web/src/router/index.tsx /repository-snapshot/microservices/web/src/router/index.tsx
+COPY web/src/layouts/menu-defs.tsx /repository-snapshot/microservices/web/src/layouts/menu-defs.tsx
+COPY services/system/internal/service/system/menu_seed.go /repository-snapshot/microservices/services/system/internal/service/system/menu_seed.go
+COPY services/monitor/migrations/ /repository-snapshot/microservices/services/monitor/migrations/
+
+FROM ${MAIN_SRC} AS main-src
+
+FROM alpine:3.20
+
+WORKDIR /app
+
+# uid=100(app), gid=101(app) matches uploads & gateway mounts; supplemental group 10001
+# matches edge-cert host dir so allinone & system-service rollback share permissions cleanly.
+RUN apk add --no-cache tzdata wget \
+    && addgroup -S app && adduser -S app -G app \
+    && addgroup -S -g 10001 edgecert && addgroup app edgecert \
+    && mkdir -p ./logs ./uploads \
+    && chown -R app:app /app
+
+COPY --from=main-src --chown=app:app /app/allinone .
+COPY --from=snapshot --chown=app:app /repository-snapshot /app/repository-snapshot
+COPY --chown=app:app services/monitor/configs ./configs
+COPY --chown=app:app services/monitor/resources ./resources
+RUN if [ ! -f ./configs/config.yaml ]; then cp ./configs/config.example.yaml ./configs/config.yaml; fi \
+    && chown app:app ./configs/config.yaml
+
+ENV CODEGEN_REPO_ROOT=/app/repository-snapshot \
+    CODEGEN_WRITE_ENABLED=false
+
+USER app
+
+EXPOSE 8080 8081 8082 8083 8084 8085 8086 9081 9082 9083
+
+CMD ["./allinone"]

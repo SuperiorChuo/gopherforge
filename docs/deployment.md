@@ -1,13 +1,13 @@
-# 生产部署（Linux + Docker Compose + HTTPS）
+# 生产部署（Linux + Docker Compose / Swarm 双模 + HTTPS）
 
-完整产品包含 16 个 API 服务、独立迁移器 `migrator`、内嵌 AI worker 和前端，媒体与客户端另行部署。建议至少 8C16G 起步，具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
+完整产品包含 16 个 API 服务、独立迁移器 `migrator`、内嵌 AI worker 和前端，同时在 **v1.1.0** 起支持可选的**双模高密度部署（`allinone-core`）**：可将 6 个高频核心平台服务（`auth`/`identity`/`system`/`audit`/`file`/`monitor`）合并为双副本高可用进程，其余 10 个独立业务微服务无缝互通。媒体与客户端另行部署。建议至少 8C16G 起步（双模高密度模式可显著降低核心容器与内存开销），具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
 
-> 本指南使用 `v1.0.0` 标签部署。源码提交和镜像清单见 [v1.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0)。
+> 本指南使用 `v1.1.0` 标签部署。源码提交和镜像清单见 [v1.1.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0)。
 
 ## 配置与安全
 
 ```bash
-git clone --branch v1.0.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v1.1.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge/microservices
 cp .env.example .env
 chmod 600 .env
@@ -43,12 +43,34 @@ docker compose --profile compose-fallback ps
 
 ```bash
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.0.0
+export IMAGE_TAG=v1.1.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
-发布矩阵从 Compose 动态生成：完整主应用有 **18 个唯一镜像**（16 个 API 服务 + 独立 `migrate`（`services/migrator`）+ `frontend`；AI worker 内嵌于 `ai-service`；`v0.9.0` 时曾为 17 个，拆分独立 `migrator` 后增至 18 个）。媒体与客户端不在此矩阵。历史版本自 v0.3.0 起支持双架构；每次发行仍须核对实际 `linux/amd64`、`linux/arm64` 镜像与发布 SHA，不能仅凭文档判断。
+发布矩阵共构建 **19 个唯一多架构镜像**（16 个独立 API 服务 + 独立 `migrate`（`services/migrator`）+ `frontend` + 双模高密度核心镜像 `allinone`；AI worker 内嵌于 `ai-service`）。媒体与客户端不在此矩阵。历史版本自 v0.3.0 起支持双架构；每次发行仍须核对实际 `linux/amd64`、`linux/arm64` 镜像与发布 SHA，不能仅凭文档判断。
+
+## 双模高密度生产模式（Swarm `allinone-core`）
+
+如希望在单机或小规模 Swarm 集群上大幅降低核心容器数、内存与网关鉴权开销，可将 6 个核心平台服务（`auth`/`identity`/`system`/`audit`/`file`/`monitor`，原 10 容器）切换为双副本高可用 `allinone-core`（2 容器）：
+
+- **零跳鉴权 + L1 缓存**：Traefik 将核心域请求直接路由至 `allinone-core:8080`，进程内 16 分片 L1 缓存（经 Redis Pub/Sub `gak:auth:invalidate` 跨副本失效）完成鉴权，免去外部 `ForwardAuth` HTTP 子请求。
+- **100% 兼容剩余 10 个业务微服务**：`allinone-core` 同时持有 `go-admin-kit-{auth,identity,system,audit,file,monitor}` 网络别名、兼容 HTTP 端口（`8081`–`8086`，含 `:8082/internal/verify`）与内部 gRPC 端口（`9081`–`9083`，原生 `dns:///` 无 Consul 发现），并通过 Redis 分布式锁保证定时/异步后台任务仅在单 Leader 副本执行。
+- **真·零停机滚动**：内置 `SHUTDOWN_DRAIN_SECONDS=5` 优雅排空与 `/internal/lb-health` + Traefik 1s 主动探活，配合 `start-first` 实现零 502 滚动发版。
+
+```bash
+cd /opt/gopherforge/microservices
+export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
+export IMAGE_TAG=v1.1.0
+# 1) 部署 2×HA 双模核心栈（独立栈名 gak-core）
+docker compose -f docker-stack.allinone.yml config \
+  | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
+  | docker stack deploy --resolve-image never -c - gak-core
+# 2) 日常热更新核心 6 域或回退拆分模式：
+#    ./scripts/fast-deploy.sh allinone-core
+#    如需无损切回 6 个独立核心服务：
+#    ALLOW_LEGACY_CORE_COEXIST=1 bash scripts/swarm-redeploy.sh auth-service identity-service system-service audit-service file-service monitor-service && docker stack rm gak-core
+```
 
 ## HTTPS 入口
 
@@ -100,7 +122,7 @@ docker compose --profile compose-fallback --profile tracing up -d
 
 1. 固定目标版本及完整公开 commit SHA，核对镜像和构建来源。
 2. 备份数据库、上传、配置和密钥；在隔离副本演练升级与恢复。
-3. 0.9.0 → 1.0.0 保留全部既有公开 SQL（最高编号 `000116`）原路径、原字节不变，仅按 `release-map.json` 顺延追加 Hermes 软下线及 Agent Kernel v1/v2/v3 迁移（`decommission_hermes_menus_permissions`、`agent_kernel_sessions`、`agent_kernel_hitl`、`agent_kernel_hybrid_rag`）。升级为 forward-only；新增迁移的 `Down` 会拒绝执行，禁止 `goose down/reset`。
+3. 1.0.0 → 1.1.0 保留全部既有公开 SQL 原路径、原字节不变，按 `release-map.json` 顺延追加性能优化热点索引与重复索引清理迁移（`perf_hot_path_indexes`、`perf_dedup_indexes`）；0.9.0 → 1.0.0 顺延追加 Hermes 软下线及 Agent Kernel v1/v2/v3 迁移。所有升级均为 forward-only，新增迁移的 `Down` 会明确拒绝执行，禁止 `goose down/reset`。
 4. 应用回退不等于数据库回退。不得仅切旧镜像继续使用不兼容新 schema；按演练方案恢复匹配的数据库和应用。
 5. 检查全部服务、API、worker、UI、监控抓取及所需外部集成；健康接口通过只是其中一项。
 

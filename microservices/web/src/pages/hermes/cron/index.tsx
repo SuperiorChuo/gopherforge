@@ -33,6 +33,7 @@ import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
+import { FluidToggle } from '@/components/dinggao'
 import { usePermission } from '@/hooks/usePermission'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { formatDateTime } from '@/utils/format'
@@ -252,8 +253,8 @@ export default function HermesCronPage() {
         title="定时任务"
         total={total}
         icon={<ScheduleOutlined />}
-        gradient="linear-gradient(135deg, #0ea5e9, #6366f1)"
-        glow="rgba(99, 102, 241, 0.25)"
+        gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
+        glow="rgba(34, 211, 238, 0.28)"
         description={t('控制面定义 cron 任务，manager 在设备端到点推提示词给本地 Hermes')}
         extra={
           <Space>
@@ -331,7 +332,7 @@ export default function HermesCronPage() {
             />
           </Form.Item>
           <Form.Item name="enabled" label={t('启用')} valuePropName="checked">
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('启用')} />
           </Form.Item>
         </Form>
       </Modal>

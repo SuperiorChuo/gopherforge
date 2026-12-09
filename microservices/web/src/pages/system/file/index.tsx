@@ -264,7 +264,7 @@ export default function FilePage() {
   ]
 
   const statsCard = stats && stats.total > 0 ? (
-    <Card className="list-filter-card file-stats-card" bordered={false} styles={{ body: { padding: '14px 24px' } }}>
+    <Card className="list-filter-card file-stats-card" variant="borderless" styles={{ body: { padding: '14px 24px' } }}>
       <div className="log-stats-row">
         <div className="log-stat">
           <span className="log-stat-label">{t('文件总数')}</span>

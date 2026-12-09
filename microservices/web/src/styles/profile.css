@@ -11,11 +11,13 @@
   margin-bottom: 16px;
   border-radius: 14px;
   background:
-    radial-gradient(circle at 0% 0%, rgba(79, 70, 229, 0.4), transparent 50%),
-    radial-gradient(circle at 100% 120%, rgba(219, 39, 119, 0.22), transparent 55%),
-    rgba(18, 20, 34, 0.6);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.14), transparent 52%),
+    radial-gradient(circle at 100% 110%, rgba(79, 70, 229, 0.24), transparent 56%),
+    rgba(10, 12, 22, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .profile-hero::before {
@@ -29,6 +31,8 @@
 }
 
 .profile-hero-info {
+  position: relative;
+  z-index: 1;
   min-width: 0;
 }
 
@@ -104,9 +108,7 @@
   color: #fff;
   font-size: 11px;
   font-weight: 600;
-  background: rgba(15, 23, 42, 0.7);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(15, 23, 42, 0.76);
   opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -157,9 +159,7 @@
 }
 
 .profile-hero-avatar.ant-avatar {
-  background: rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(8px) saturate(1.3);
-  -webkit-backdrop-filter: blur(8px) saturate(1.3);
+  background: rgba(255, 255, 255, 0.22);
   border: 1px solid rgba(255, 255, 255, 0.35);
   font-size: 32px;
   box-shadow:
@@ -196,10 +196,8 @@
   font-weight: 550;
   letter-spacing: 0.5px;
   color: #fff;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
@@ -256,28 +254,10 @@
   background: linear-gradient(135deg, #34d399, #059669);
   border-color: transparent;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
     inset 0 -1px 0 rgba(0, 0, 0, 0.15),
     0 8px 20px rgba(5, 150, 105, 0.35),
-    0 0 32px rgba(52, 211, 153, 0.25);
-  animation: totp-shield-glow 3s ease-in-out infinite;
-}
-
-@keyframes totp-shield-glow {
-  0%, 100% {
-    box-shadow:
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.15),
-      0 8px 20px rgba(5, 150, 105, 0.35),
-      0 0 24px rgba(52, 211, 153, 0.2);
-  }
-  50% {
-    box-shadow:
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.45),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.15),
-      0 10px 26px rgba(5, 150, 105, 0.45),
-      0 0 36px rgba(52, 211, 153, 0.4);
-  }
+    0 0 28px rgba(52, 211, 153, 0.28);
 }
 
 .totp-panel-info {
@@ -311,11 +291,11 @@
 }
 
 [data-theme='light'] .totp-panel-on .totp-panel-state {
-  color: #059669;
+  color: #047857;
 }
 
 [data-theme='light'] .totp-panel-desc {
-  color: #64748b;
+  color: #475569;
 }
 
 /* 弹窗里的提示行:主题感知(替换内联色) */
@@ -356,4 +336,10 @@
   box-shadow:
     0 0 0 1px rgba(15, 23, 42, 0.06),
     0 12px 32px rgba(37, 99, 235, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-hero-avatar-ring::before {
+    animation: none !important;
+  }
 }

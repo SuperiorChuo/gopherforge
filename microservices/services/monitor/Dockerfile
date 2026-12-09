@@ -2,8 +2,10 @@
 # fast-deploy 快路径：--build-arg MAIN_SRC=prebuilt 时产物直接取本机交叉编译的 .bin/main，
 # BuildKit 只构建被引用的阶段，容器内编译（builder）整段跳过；缺省仍在容器内编译。
 ARG MAIN_SRC=builder
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /app
 ENV GOPROXY=https://goproxy.cn,direct
 ENV GOSUMDB=sum.golang.google.cn
@@ -13,14 +15,17 @@ COPY go.mod go.sum ./
 
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-COPY . .
+COPY shared/pkg ./shared/pkg
+COPY api/gen ./api/gen
+COPY monitor/cmd ./monitor/cmd
+COPY monitor/internal ./monitor/internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -o main ./monitor/cmd/main.go
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o main ./monitor/cmd/main.go
 
 # Run the backend on a pinned Alpine image as an unprivileged user.
-FROM alpine:3.24 AS prebuilt
+FROM scratch AS prebuilt
 COPY monitor/.bin/main /app/main
 
 FROM ${MAIN_SRC} AS main-src

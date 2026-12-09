@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Table, Button, Space, Tag, Input, Form, Modal, Select, Checkbox, TimePicker, Grid } from 'antd'
+  Table, Button, Space, Tag, Input, Form, Modal, Select, Checkbox, TimePicker, Grid, Row, Col,
+} from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined,
@@ -291,7 +292,7 @@ export default function CcTimeRoutesPage() {
           title="营业时间路由"
           total={list.length}
           extra={
-            <Space size={16}>
+            <Space size={16} wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建时间路由')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
             </Space>
@@ -300,7 +301,7 @@ export default function CcTimeRoutesPage() {
     >
         <Table
           rowKey="name"
-          scroll={{ x: 800 }}
+          scroll={{ x: 'max-content' }}
           className="list-table"
           columns={columns}
           dataSource={list}
@@ -317,30 +318,32 @@ export default function CcTimeRoutesPage() {
         confirmLoading={saving}
         okText={editing ? t('保存并重载') : t('创建')}
         destroyOnHidden
-        width={600}
+        width="min(600px, calc(100vw - 32px))"
       >
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
-          <Space size={16} style={{ display: 'flex' }} align="start">
-            <Form.Item
-              name="name"
-              label={t('名称')}
-              style={{ flex: 1 }}
-              rules={[
-                { required: true, message: t('请输入名称') },
-                { pattern: /^[a-z0-9][a-z0-9_-]{1,31}$/, message: t('2-32 位小写字母/数字/_-') },
-              ]}
-            >
-              <Input placeholder={t('如 biz-hours')} disabled={!!editing} />
-            </Form.Item>
-            <Form.Item
-              name="access_number"
-              label={t('接入号')}
-              style={{ flex: 1 }}
-              rules={[{ required: true, message: t('请输入接入号') }, { pattern: /^[0-9]{3,6}$/, message: t('3-6 位数字') }]}
-            >
-              <Input placeholder={t('如 6600')} prefix={<PhoneOutlined />} />
-            </Form.Item>
-          </Space>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="name"
+                label={t('名称')}
+                rules={[
+                  { required: true, message: t('请输入名称') },
+                  { pattern: /^[a-z0-9][a-z0-9_-]{1,31}$/, message: t('2-32 位小写字母/数字/_-') },
+                ]}
+              >
+                <Input placeholder={t('如 biz-hours')} disabled={!!editing} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="access_number"
+                label={t('接入号')}
+                rules={[{ required: true, message: t('请输入接入号') }, { pattern: /^[0-9]{3,6}$/, message: t('3-6 位数字') }]}
+              >
+                <Input placeholder={t('如 6600')} prefix={<PhoneOutlined />} />
+              </Form.Item>
+            </Col>
+          </Row>
 
           <Form.Item name="days" label={t('工作日')} rules={[{ required: true, message: t('请选择工作日') }]}>
             <Checkbox.Group
@@ -351,7 +354,7 @@ export default function CcTimeRoutesPage() {
           <Form.Item label={t('营业时段')} required tooltip={t('可加多段，如 09:00-12:00 与 13:30-18:00')}>
             <Form.List name="ranges">
               {(fields, { add, remove }) => (
-                <Space direction="vertical" size={8} style={{ display: 'flex' }}>
+                <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
                   {fields.map((field) => (
                     <Space key={field.key} size={8}>
                       <Form.Item {...field} noStyle>
@@ -384,29 +387,31 @@ export default function CcTimeRoutesPage() {
             <Input placeholder={t('如 7000（转队列）')} />
           </Form.Item>
 
-          <Space size={16} style={{ display: 'flex' }} align="start">
-            <Form.Item
-              name="closed_target"
-              label={t('非营业转')}
-              style={{ flex: 1 }}
-              tooltip={t('非营业时间转到的目标号码；留空=播放下方提示音后挂断')}
-              rules={[{ pattern: /^[0-9*#+]{0,32}$/, message: t('号码格式不对') }]}
-            >
-              <Input placeholder={t('留空=提示后挂断')} />
-            </Form.Item>
-            <Form.Item
-              name="closed_prompt"
-              label={t('非营业提示音')}
-              style={{ flex: 1 }}
-              tooltip={t('仅在「非营业转」留空时生效；不选用默认抱歉提示')}
-            >
-              <Select allowClear placeholder={t('默认（misc/sorry）')}>
-                {prompts.map((p) => (
-                  <Select.Option key={p.path} value={p.path}>{p.name}</Select.Option>
-                ))}
-              </Select>
-            </Form.Item>
-          </Space>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="closed_target"
+                label={t('非营业转')}
+                tooltip={t('非营业时间转到的目标号码；留空=播放下方提示音后挂断')}
+                rules={[{ pattern: /^[0-9*#+]{0,32}$/, message: t('号码格式不对') }]}
+              >
+                <Input placeholder={t('留空=提示后挂断')} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="closed_prompt"
+                label={t('非营业提示音')}
+                tooltip={t('仅在「非营业转」留空时生效；不选用默认抱歉提示')}
+              >
+                <Select allowClear placeholder={t('默认（misc/sorry）')}>
+                  {prompts.map((p) => (
+                    <Select.Option key={p.path} value={p.path}>{p.name}</Select.Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Modal>
     </ListPageShell>

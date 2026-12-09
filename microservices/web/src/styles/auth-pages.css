@@ -14,41 +14,56 @@
   background: #07070f;
 }
 
-/* 极光：三团大色斑缓慢漂移 */
+/* 极光：三团大色斑缓慢漂移（纯多段径向渐变替代 filter: blur(90px)） */
 .login-aurora {
   position: absolute;
   border-radius: 50%;
-  filter: blur(90px);
-  opacity: 0.5;
+  opacity: 0.56;
   pointer-events: none;
-  will-change: transform;
 }
 
 .login-aurora-1 {
-  width: 640px;
-  height: 640px;
-  top: -220px;
-  left: -140px;
-  background: radial-gradient(circle at 30% 30%, #4f46e5, transparent 65%);
+  width: 820px;
+  height: 820px;
+  top: -280px;
+  left: -200px;
+  background: radial-gradient(
+    circle at 42% 42%,
+    rgba(79, 70, 229, 0.58) 0%,
+    rgba(79, 70, 229, 0.24) 34%,
+    rgba(79, 70, 229, 0.06) 56%,
+    transparent 74%
+  );
   animation: login-drift-1 18s ease-in-out infinite alternate;
 }
 
 .login-aurora-2 {
-  width: 560px;
-  height: 560px;
-  bottom: -240px;
-  right: -120px;
-  background: radial-gradient(circle at 40% 40%, #7c3aed, transparent 65%);
+  width: 740px;
+  height: 740px;
+  bottom: -300px;
+  right: -180px;
+  background: radial-gradient(
+    circle at 46% 46%,
+    rgba(124, 58, 237, 0.54) 0%,
+    rgba(124, 58, 237, 0.22) 34%,
+    rgba(124, 58, 237, 0.05) 56%,
+    transparent 74%
+  );
   animation: login-drift-2 22s ease-in-out infinite alternate;
 }
 
 .login-aurora-3 {
-  width: 420px;
-  height: 420px;
-  top: 30%;
-  left: 55%;
-  background: radial-gradient(circle at 50% 50%, #0ea5e9, transparent 65%);
-  opacity: 0.28;
+  width: 580px;
+  height: 580px;
+  top: 26%;
+  left: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(14, 165, 233, 0.44) 0%,
+    rgba(14, 165, 233, 0.16) 36%,
+    transparent 72%
+  );
+  opacity: 0.32;
   animation: login-drift-3 26s ease-in-out infinite alternate;
 }
 
@@ -86,13 +101,13 @@
   min-height: 560px;
   border-radius: 24px;
   overflow: hidden;
-  background: rgba(15, 16, 32, 0.62);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  backdrop-filter: blur(24px) saturate(1.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  background: rgba(11, 13, 25, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   box-shadow:
-    0 40px 100px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 32px 84px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   animation: login-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -140,8 +155,8 @@
   justify-content: center;
   font-size: 22px;
   color: #fff;
-  background: linear-gradient(135deg, #6366f1, #7c3aed);
-  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.45);
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .login-logo-name {
@@ -153,16 +168,16 @@
 
 .login-headline {
   font-size: 34px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   margin: 0 0 14px;
   color: #fff;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.015em;
 }
 
 .login-headline em {
   font-style: normal;
-  background: linear-gradient(100deg, #a5b4fc 0%, #818cf8 40%, #c4b5fd 90%);
+  background: linear-gradient(100deg, #e0f2fe 0%, #38bdf8 48%, #60a5fa 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -201,9 +216,9 @@
   align-items: center;
   justify-content: center;
   font-size: 14px;
-  color: #a5b4fc;
-  background: rgba(99, 102, 241, 0.12);
-  border: 1px solid rgba(99, 102, 241, 0.22);
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.22);
 }
 
 .login-form-panel {
@@ -221,10 +236,10 @@
 
 .login-form-title {
   font-size: 24px;
-  font-weight: 650;
+  font-weight: 600;
   color: #fff;
   margin: 0 0 8px;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.015em;
 }
 
 .login-form-sub {
@@ -250,10 +265,10 @@
   margin: auto;
   padding: 36px 32px 28px;
   border-radius: 20px;
-  background: rgba(17, 21, 40, 0.62);
+  background: rgba(17, 21, 40, 0.78);
   border: 1px solid rgba(148, 163, 184, 0.18);
-  backdrop-filter: blur(24px) saturate(1.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   box-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.7);
 }
 .oauth-consent-brand {
@@ -307,6 +322,8 @@
 }
 .oauth-consent-actions {
   display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 12px;
   margin-top: 8px;
 }
@@ -398,9 +415,9 @@
 
 .login-page .ant-input-affix-wrapper-focused,
 .login-page .ant-input-affix-wrapper:focus-within,
-.login-page .ant-input:focus {
-  border-color: #818cf8 !important;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22) !important;
+.login-page .ant-input:not(.ant-input-affix-wrapper .ant-input):focus {
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2) !important;
 }
 
 .login-page .ant-btn-primary {
@@ -445,7 +462,6 @@
    ============================================================ */
 
 .login-shell.login-liquid {
-  will-change: transform;
   isolation: isolate;
 }
 
@@ -471,14 +487,13 @@
   animation: none;
 }
 
-/* 上层径向柔光波 A —— 项目 indigo / violet */
+/* 上层径向柔光波 A —— 项目 indigo / violet（平滑多段渐变，无 filter: blur） */
 .login-shell.login-liquid::before {
   inset: -50% -30%;
   background:
-    radial-gradient(ellipse 55% 70% at 15% 40%, rgba(129, 140, 248, 0.18), transparent 58%),
-    radial-gradient(ellipse 50% 65% at 85% 60%, rgba(167, 139, 250, 0.14), transparent 55%),
-    radial-gradient(ellipse 45% 50% at 50% 20%, rgba(255, 255, 255, 0.12), transparent 60%);
-  filter: blur(12px);
+    radial-gradient(ellipse 55% 70% at 15% 40%, rgba(129, 140, 248, 0.18) 0%, rgba(129, 140, 248, 0.05) 36%, transparent 62%),
+    radial-gradient(ellipse 50% 65% at 85% 60%, rgba(167, 139, 250, 0.14) 0%, rgba(167, 139, 250, 0.04) 36%, transparent 60%),
+    radial-gradient(ellipse 45% 50% at 50% 20%, rgba(255, 255, 255, 0.11) 0%, transparent 62%);
 }
 
 /* 下层径向柔光波 B */
@@ -490,9 +505,8 @@
   width: auto;
   height: auto;
   background:
-    radial-gradient(ellipse 80% 50% at 30% 80%, rgba(99, 102, 241, 0.12), transparent 62%),
-    radial-gradient(ellipse 70% 45% at 70% 90%, rgba(168, 85, 247, 0.14), transparent 60%);
-  filter: blur(16px);
+    radial-gradient(ellipse 80% 50% at 30% 80%, rgba(37, 99, 235, 0.1) 0%, rgba(37, 99, 235, 0.025) 40%, transparent 66%),
+    radial-gradient(ellipse 70% 45% at 70% 90%, rgba(14, 165, 233, 0.1) 0%, rgba(14, 165, 233, 0.025) 40%, transparent 64%);
   transform: none;
 }
 
@@ -512,17 +526,16 @@
   position: absolute;
   left: -10%;
   right: -10%;
-  height: 42%;
+  height: 44%;
   border-radius: 50%;
-  filter: blur(10px);
   opacity: 0.7;
   display: block;
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.03) 35%,
-    rgba(165, 180, 252, 0.14) 50%,
-    rgba(255, 255, 255, 0.05) 65%,
+    rgba(255, 255, 255, 0.025) 30%,
+    rgba(165, 180, 252, 0.13) 50%,
+    rgba(255, 255, 255, 0.04) 70%,
     transparent 100%
   );
 }
@@ -552,17 +565,13 @@
   z-index: 1;
 }
 
-/* ===== 常驻「活着」：登录页氛围，等价 is-playing ===== */
+/* ===== 常驻「活着」：登录页氛围，等价 is-playing（仅保留入场与光波，不做持续位移以免影响 WebGL 采样与按钮点击稳定性） ===== */
 .login-shell.login-liquid.is-alive {
-  animation:
-    login-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both,
-    lg-login-card-float 8s ease-in-out infinite 0.7s;
+  animation: login-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.14) inset,
-    0 0 0 1px rgba(99, 102, 241, 0.08),
-    0 22px 50px rgba(15, 16, 32, 0.45),
-    0 8px 24px rgba(99, 102, 241, 0.1),
-    0 0 80px rgba(99, 102, 241, 0.16);
+    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 0 0 1px rgba(148, 163, 184, 0.12),
+    0 24px 60px rgba(2, 6, 23, 0.54);
 }
 
 .login-shell.login-liquid.is-alive::before {
@@ -590,23 +599,21 @@
 [data-theme='light'] .login-shell.login-liquid.is-alive {
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.95) inset,
-    0 0 0 1px rgba(99, 102, 241, 0.08),
-    0 22px 56px rgba(37, 99, 235, 0.14),
-    0 8px 24px rgba(99, 102, 241, 0.08),
-    0 0 60px rgba(99, 102, 241, 0.12);
+    0 0 0 1px rgba(37, 99, 235, 0.08),
+    0 22px 56px rgba(37, 99, 235, 0.14);
 }
 
 [data-theme='light'] .login-shell.login-liquid::before {
   background:
-    radial-gradient(ellipse 55% 70% at 15% 40%, rgba(99, 102, 241, 0.12), transparent 58%),
-    radial-gradient(ellipse 50% 65% at 85% 60%, rgba(139, 92, 246, 0.1), transparent 55%),
+    radial-gradient(ellipse 55% 70% at 15% 40%, rgba(37, 99, 235, 0.1), transparent 58%),
+    radial-gradient(ellipse 50% 65% at 85% 60%, rgba(14, 165, 233, 0.08), transparent 55%),
     radial-gradient(ellipse 45% 50% at 50% 20%, rgba(255, 255, 255, 0.35), transparent 60%);
 }
 
 [data-theme='light'] .login-shell.login-liquid::after {
   background:
-    radial-gradient(ellipse 80% 50% at 30% 80%, rgba(99, 102, 241, 0.08), transparent 62%),
-    radial-gradient(ellipse 70% 45% at 70% 90%, rgba(14, 165, 233, 0.1), transparent 60%);
+    radial-gradient(ellipse 80% 50% at 30% 80%, rgba(37, 99, 235, 0.07), transparent 62%),
+    radial-gradient(ellipse 70% 45% at 70% 90%, rgba(14, 165, 233, 0.09), transparent 60%);
 }
 
 [data-theme='light'] .login-shell.login-liquid .login-liquid-sheen i:nth-child(1) {
@@ -614,7 +621,7 @@
     180deg,
     transparent 0%,
     rgba(255, 255, 255, 0.12) 35%,
-    rgba(99, 102, 241, 0.1) 50%,
+    rgba(37, 99, 235, 0.08) 50%,
     rgba(255, 255, 255, 0.14) 65%,
     transparent 100%
   );
@@ -624,22 +631,14 @@
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(99, 102, 241, 0.06) 40%,
+    rgba(37, 99, 235, 0.05) 40%,
     rgba(255, 255, 255, 0.22) 52%,
-    rgba(139, 92, 246, 0.06) 65%,
+    rgba(14, 165, 233, 0.06) 65%,
     transparent 100%
   );
 }
 
-/* 登录按钮：去掉 4s 快扫，改为慢柔渐变呼吸（≥ 9s） */
-.login-page .login-shell.login-liquid .ant-btn-primary::before {
-  animation: none !important;
-  display: none;
-}
-
-.login-page .login-shell.login-liquid .ant-btn-primary {
-  animation: liquid-btn-flow 10s linear infinite !important;
-}
+/* 登录按钮保持静态极光渐变，避免常驻 background-position / left 扫光重绘 */
 
 @keyframes lg-login-card-float {
   0%,
@@ -776,11 +775,9 @@
   margin-top: 8px;
   margin-bottom: 4px;
   border-radius: 12px;
-  backdrop-filter: blur(10px) saturate(1.15);
-  -webkit-backdrop-filter: blur(10px) saturate(1.15);
 }
 
-/* 玻璃错误条（替代硬红 Alert） */
+/* 玻璃错误条（替代硬红 Alert，容器已在 .login-shell 玻璃内，不叠加嵌套 backdrop-filter） */
 .login-error {
   display: flex;
   align-items: flex-start;
@@ -789,9 +786,7 @@
   padding: 10px 12px 10px 14px;
   border-radius: 12px;
   border: 1px solid rgba(248, 113, 113, 0.35);
-  background: rgba(127, 29, 29, 0.28);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  background: rgba(127, 29, 29, 0.36);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 8px 24px rgba(127, 29, 29, 0.18);
@@ -898,7 +893,7 @@
 }
 
 .login-tenant-toggle .anticon:last-child {
-  font-size: 10px;
+  font-size: 11px;
   opacity: 0.75;
 }
 
@@ -935,9 +930,7 @@
   padding: 0;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(12px) saturate(1.3);
-  -webkit-backdrop-filter: blur(12px) saturate(1.3);
+  background: rgba(255, 255, 255, 0.08);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 2px 8px rgba(0, 0, 0, 0.18);
@@ -969,7 +962,8 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.95;
+  opacity: 0.94;
+  filter: invert(0.92) hue-rotate(180deg) contrast(1.12);
   mix-blend-mode: screen;
 }
 
@@ -982,6 +976,7 @@
 }
 
 [data-theme='light'] .login-page .login-captcha-img img {
+  filter: none;
   mix-blend-mode: normal;
   opacity: 1;
 }
@@ -1063,7 +1058,7 @@
 }
 
 [data-theme='light'] .login-mobile-tagline {
-  background: linear-gradient(100deg, #4338ca 0%, #6366f1 50%, #7c3aed 100%);
+  background: linear-gradient(100deg, #1d4ed8 0%, #2563eb 50%, #0ea5e9 100%);
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -1126,9 +1121,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow:
-    0 10px 28px rgba(99, 102, 241, 0.5),
-    0 0 52px rgba(129, 140, 248, 0.42);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.24);
   opacity: 0;
   animation: login-logo-breathe 10s ease-in-out infinite 1.2s;
   pointer-events: none;
@@ -1145,26 +1138,24 @@
 }
 
 [data-theme='light'] .login-logo-mark::after {
-  box-shadow:
-    0 10px 28px rgba(37, 99, 235, 0.42),
-    0 0 52px rgba(59, 130, 246, 0.35);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.24);
 }
 
 /* 亮色分支的增量辉光已随 ::after 的 [data-theme='light'] 覆盖生效,不再单独跑动画 */
 
-/* —— 3) 左右分割光缝：上下淡出更明显 —— */
+/* —— 3) 左右分割光缝：冷天蓝细线 —— */
 .login-shell.login-liquid > .login-brand {
   border-right: 1px solid transparent;
   background-image:
-    radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.28), transparent 55%),
-    radial-gradient(circle at 100% 100%, rgba(168, 85, 247, 0.2), transparent 55%),
+    radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.18), transparent 55%),
+    radial-gradient(circle at 100% 100%, rgba(14, 165, 233, 0.12), transparent 55%),
     linear-gradient(
       180deg,
       transparent 0%,
-      rgba(165, 180, 252, 0.08) 12%,
-      rgba(199, 210, 254, 0.42) 42%,
-      rgba(167, 139, 250, 0.38) 58%,
-      rgba(165, 180, 252, 0.08) 88%,
+      rgba(56, 189, 248, 0.08) 12%,
+      rgba(125, 211, 252, 0.34) 45%,
+      rgba(56, 189, 248, 0.28) 58%,
+      rgba(56, 189, 248, 0.08) 88%,
       transparent 100%
     );
   background-position: 0 0, 0 0, right center;
@@ -1184,10 +1175,9 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(129, 140, 248, 0.06) 45%,
-    rgba(199, 210, 254, 0.12) 100%
+    rgba(129, 140, 248, 0.05) 45%,
+    rgba(199, 210, 254, 0.1) 100%
   );
-  filter: blur(4px);
 }
 
 [data-theme='light'] .login-shell.login-liquid > .login-brand {
@@ -1231,15 +1221,15 @@ html:not([data-theme='light']) .login-shell.login-liquid > .login-form-panel {
 }
 
 html:not([data-theme='light']) .login-form-sub {
-  color: rgba(203, 213, 225, 0.72);
+  color: rgba(203, 213, 225, 0.82);
 }
 
 html:not([data-theme='light']) .login-tenant-toggle {
-  color: rgba(199, 210, 254, 0.82);
+  color: rgba(186, 230, 253, 0.86);
 }
 
 html:not([data-theme='light']) .login-footer {
-  color: rgba(148, 163, 184, 0.64);
+  color: rgba(148, 163, 184, 0.78);
 }
 
 html:not([data-theme='light']) .login-page .ant-input-affix-wrapper,
@@ -1287,30 +1277,25 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
 .login-shell.login-liquid.is-success {
   animation:
     login-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both,
-    lg-login-card-float 8s ease-in-out infinite 0.7s,
     login-success-settle 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes login-success-settle {
   0% {
     opacity: 1;
-    filter: brightness(1);
+    transform: scale(1);
   }
   100% {
     opacity: 0.88;
-    filter: brightness(1.06) saturate(1.08);
+    transform: scale(0.992);
   }
 }
 
 .login-page .ant-btn-primary.is-success,
 .login-page .ant-btn-primary.is-success:not(:disabled):hover {
   animation: none !important;
-  background: linear-gradient(100deg, #4f46e5 0%, #6366f1 50%, #7c3aed 100%) !important;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
-    0 0 0 1px rgba(165, 180, 252, 0.25),
-    0 12px 32px rgba(99, 102, 241, 0.45),
-    0 0 40px rgba(129, 140, 248, 0.3) !important;
+  background: linear-gradient(100deg, #059669 0%, #10b981 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32) !important;
   transform: none;
   filter: none;
   letter-spacing: 2px;
@@ -1387,67 +1372,10 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   gap: 10px;
 }
 
-/* —— 主题切换（玻璃胶囊；放进 chrome-toggles 后不再各自 fixed） —— */
-.login-theme-toggle {
-  position: relative;
-  top: auto;
-  right: auto;
-  z-index: auto;
-  width: 40px;
-  height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 16, 32, 0.45);
-  backdrop-filter: blur(16px) saturate(1.5);
-  -webkit-backdrop-filter: blur(16px) saturate(1.5);
-  color: rgba(226, 232, 240, 0.9);
-  font-size: 16px;
-  cursor: pointer;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 8px 24px rgba(0, 0, 0, 0.25);
-  transition: border-color 0.25s, box-shadow 0.25s, color 0.25s, transform 0.2s;
-}
-
-/* 语言胶囊：文字比图标宽，避免「中文」溢出 */
-.login-locale-toggle {
-  width: auto;
-  min-width: 40px;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.login-theme-toggle:hover {
-  border-color: rgba(165, 180, 252, 0.55);
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 0 0 3px rgba(99, 102, 241, 0.16),
-    0 10px 28px rgba(99, 102, 241, 0.2);
-  transform: translateY(-1px);
-}
-
-[data-theme='light'] .login-theme-toggle {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(15, 23, 42, 0.1);
-  color: #1e3a8a;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 8px 24px rgba(37, 99, 235, 0.12);
-}
-
-[data-theme='light'] .login-theme-toggle:hover {
-  border-color: rgba(37, 99, 235, 0.35);
-  color: #1d4ed8;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 0 0 3px rgba(37, 99, 235, 0.12),
-    0 10px 28px rgba(37, 99, 235, 0.16);
+/* —— 主题切换（交由 GlassButtonGroup 渲染，仅保留空钩子选择器给 E2E） —— */
+.login-chrome-toggles .login-theme-toggle,
+.login-chrome-toggles .login-locale-toggle {
+  margin: 0;
 }
 
 /* —— 指针随动高光（login-shell） —— */
@@ -1484,18 +1412,16 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
 .login-page .ant-input-outlined:has(input:not(:placeholder-shown)),
 .login-page textarea.ant-input:not(:placeholder-shown),
 .login-page input.ant-input:not(:placeholder-shown):not(.ant-input-affix-wrapper input) {
-  background: rgba(255, 255, 255, 0.1) !important;
-  border-color: rgba(165, 180, 252, 0.38) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 2px 10px rgba(99, 102, 241, 0.08) !important;
+  background: rgba(255, 255, 255, 0.085) !important;
+  border-color: rgba(56, 189, 248, 0.36) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
 }
 
 /* Password 包装器：内部 input 无 placeholder 语义时靠 value 检测 */
 .login-page .ant-input-affix-wrapper:has(input[type='password']:not(:placeholder-shown)),
 .login-page .ant-input-password:has(input:not(:placeholder-shown)) {
-  background: rgba(255, 255, 255, 0.1) !important;
-  border-color: rgba(165, 180, 252, 0.38) !important;
+  background: rgba(255, 255, 255, 0.085) !important;
+  border-color: rgba(56, 189, 248, 0.36) !important;
 }
 
 [data-theme='light'] .login-page .ant-input-affix-wrapper:has(input:not(:placeholder-shown)),
@@ -1506,19 +1432,27 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   border-color: rgba(37, 99, 235, 0.28) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 2px 10px rgba(37, 99, 235, 0.08) !important;
+    0 2px 8px rgba(37, 99, 235, 0.06) !important;
 }
 
-/* —— 验证码展示：去掉 screen 混合，更干净 —— */
+/* —— 验证码展示：暗色反色融合去白底块，亮色原图直出 —— */
 .login-page .login-captcha-img img {
+  border-radius: inherit;
+  filter: invert(0.92) hue-rotate(180deg) contrast(1.12);
+  mix-blend-mode: screen;
+  opacity: 0.94;
+}
+
+[data-theme='light'] .login-page .login-captcha-img img {
+  filter: none;
   mix-blend-mode: normal;
   opacity: 1;
-  border-radius: inherit;
 }
 
 /* —— 亮色主题整页校对 —— */
 [data-theme='light'] .login-page {
-  background:
+  background-color: #edf3fb;
+  background-image:
     radial-gradient(ellipse 90% 70% at 20% 10%, rgba(191, 219, 254, 0.55), transparent 55%),
     radial-gradient(ellipse 80% 60% at 85% 80%, rgba(224, 231, 255, 0.7), transparent 50%),
     linear-gradient(165deg, #eef4fc 0%, #e8f0fb 45%, #f3f6fd 100%);
@@ -1530,27 +1464,42 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
 }
 
 [data-theme='light'] .login-aurora-1 {
-  width: 820px;
-  height: 820px;
-  filter: blur(120px);
-  opacity: 0.55;
-  background: radial-gradient(circle at 35% 35%, #60a5fa 0%, #3b82f6 38%, transparent 68%);
+  width: 980px;
+  height: 980px;
+  opacity: 0.56;
+  background: radial-gradient(
+    circle at 42% 42%,
+    rgba(96, 165, 250, 0.5) 0%,
+    rgba(59, 130, 246, 0.24) 34%,
+    rgba(59, 130, 246, 0.06) 56%,
+    transparent 74%
+  );
 }
 
 [data-theme='light'] .login-aurora-2 {
-  width: 720px;
-  height: 720px;
-  filter: blur(120px);
-  opacity: 0.48;
-  background: radial-gradient(circle at 40% 40%, #a5b4fc 0%, #818cf8 40%, transparent 68%);
+  width: 880px;
+  height: 880px;
+  opacity: 0.5;
+  background: radial-gradient(
+    circle at 46% 46%,
+    rgba(165, 180, 252, 0.52) 0%,
+    rgba(129, 140, 248, 0.24) 36%,
+    rgba(129, 140, 248, 0.06) 58%,
+    transparent 74%
+  );
 }
 
 [data-theme='light'] .login-aurora-3 {
-  width: 560px;
-  height: 560px;
-  filter: blur(110px);
-  opacity: 0.38;
-  background: radial-gradient(circle at 50% 50%, #7dd3fc 0%, #38bdf8 40%, transparent 68%);
+  width: 700px;
+  height: 700px;
+  opacity: 0.42;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(125, 211, 252, 0.48) 0%,
+    rgba(56, 189, 248, 0.2) 36%,
+    rgba(56, 189, 248, 0.05) 58%,
+    transparent 74%
+  );
 }
 
 [data-theme='light'] .login-grid {
@@ -1561,10 +1510,10 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
 }
 
 [data-theme='light'] .login-shell.login-liquid {
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.76);
   border: 1px solid rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(44px) saturate(1.85) brightness(1.04);
-  -webkit-backdrop-filter: blur(44px) saturate(1.85) brightness(1.04);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 1),
     inset 1px 0 0 rgba(255, 255, 255, 0.85),
@@ -1579,9 +1528,7 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 1) inset,
     0 0 0 1px rgba(37, 99, 235, 0.07),
-    0 24px 60px rgba(37, 99, 235, 0.14),
-    0 8px 24px rgba(99, 102, 241, 0.08),
-    0 0 56px rgba(59, 130, 246, 0.1);
+    0 24px 60px rgba(37, 99, 235, 0.14);
 }
 
 [data-theme='light'] .login-headline {
@@ -1593,7 +1540,7 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 45%, #2563eb 90%);
   -webkit-background-clip: text;
   background-clip: text;
-  font-weight: 800;
+  font-weight: 600;
   text-shadow: none;
   filter: drop-shadow(0 2px 4px rgba(37, 99, 235, 0.24));
 }
@@ -1700,35 +1647,50 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
    放在文件末尾以最高特异性覆盖上文默认值
    ============================================================ */
 
-/* 极光:更饱和 + 更大范围 + 更慢的呼吸 */
+/* 极光:克制深蓝冷天蓝光学氛围（收敛旧紫罗兰大光斑） */
 .login-aurora-1 {
-  width: 780px;
-  height: 780px;
-  top: -260px;
-  left: -180px;
-  filter: blur(110px);
-  opacity: 0.78;
-  background: radial-gradient(circle at 35% 35%, #6366f1 0%, #4f46e5 35%, transparent 68%);
+  width: 960px;
+  height: 960px;
+  top: -340px;
+  left: -260px;
+  opacity: 0.56;
+  background: radial-gradient(
+    circle at 42% 42%,
+    rgba(37, 99, 235, 0.42) 0%,
+    rgba(37, 99, 235, 0.18) 36%,
+    rgba(37, 99, 235, 0.04) 58%,
+    transparent 74%
+  );
 }
 
 .login-aurora-2 {
-  width: 680px;
-  height: 680px;
-  bottom: -280px;
-  right: -160px;
-  filter: blur(110px);
-  opacity: 0.7;
-  background: radial-gradient(circle at 40% 40%, #a855f7 0%, #7c3aed 35%, transparent 68%);
+  width: 860px;
+  height: 860px;
+  bottom: -360px;
+  right: -240px;
+  opacity: 0.48;
+  background: radial-gradient(
+    circle at 46% 46%,
+    rgba(14, 165, 233, 0.34) 0%,
+    rgba(37, 99, 235, 0.14) 36%,
+    rgba(37, 99, 235, 0.04) 58%,
+    transparent 74%
+  );
 }
 
 .login-aurora-3 {
-  width: 520px;
-  height: 520px;
-  top: 28%;
-  left: 52%;
-  filter: blur(100px);
-  opacity: 0.45;
-  background: radial-gradient(circle at 50% 50%, #38bdf8 0%, #0ea5e9 35%, transparent 68%);
+  width: 680px;
+  height: 680px;
+  top: 22%;
+  left: 46%;
+  opacity: 0.44;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(56, 189, 248, 0.5) 0%,
+    rgba(14, 165, 233, 0.2) 36%,
+    rgba(14, 165, 233, 0.05) 56%,
+    transparent 74%
+  );
 }
 
 /* 极光呼吸更慢更明显 */
@@ -1757,27 +1719,25 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
     radial-gradient(circle at 80% 60%, rgba(255, 255, 255, 0.02) 0%, transparent 40%);
 }
 
-/* 主卡:更薄让极光透出;边缘四向受光 + 圆角外侧微微阴影 */
+/* 主卡:单层 20px 黑曜石玻璃容器;四向 1px 细光缘（零紫雾外晕） */
 .login-shell {
-  background: rgba(15, 16, 32, 0.42);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  backdrop-filter: blur(36px) saturate(1.7) brightness(1.05);
-  -webkit-backdrop-filter: blur(36px) saturate(1.7) brightness(1.05);
+  background: rgba(11, 13, 24, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.14),
-    inset 1px 0 0 rgba(255, 255, 255, 0.06),
-    inset -1px 0 0 rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 1px 0 0 rgba(255, 255, 255, 0.04),
+    inset -1px 0 0 rgba(255, 255, 255, 0.04),
     inset 0 -1px 0 rgba(255, 255, 255, 0.03),
-    0 40px 120px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(99, 102, 241, 0.08),
-    0 0 80px rgba(99, 102, 241, 0.18);
+    0 32px 96px rgba(0, 0, 0, 0.58);
 }
 
 [data-theme='light'] .login-shell {
-  background: rgba(255, 255, 255, 0.52);
+  background: rgba(255, 255, 255, 0.76);
   border: 1px solid rgba(255, 255, 255, 0.65);
-  backdrop-filter: blur(40px) saturate(2) brightness(1.03);
-  -webkit-backdrop-filter: blur(40px) saturate(2) brightness(1.03);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 1),
     inset 1px 0 0 rgba(255, 255, 255, 0.8),
@@ -1818,31 +1778,29 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   z-index: 1;
 }
 
-/* 品牌面板背光:让极光在此处偏亮,像"侧受光" */
+/* 品牌面板背光:冷天蓝克制侧受光 */
 .login-brand {
   background:
-    radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.28), transparent 55%),
-    radial-gradient(circle at 100% 100%, rgba(168, 85, 247, 0.2), transparent 55%);
+    radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.18), transparent 55%),
+    radial-gradient(circle at 100% 100%, rgba(14, 165, 233, 0.12), transparent 55%);
 }
 
-/* Logo mark:多层辉光晕环,像发光徽章 */
+/* Logo mark:克制金属切面 + 顶缘高光（去 40px 紫光晕） */
 .login-logo-mark {
   position: relative;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
     inset 0 -1px 0 rgba(0, 0, 0, 0.2),
-    0 8px 24px rgba(99, 102, 241, 0.55),
-    0 0 40px rgba(99, 102, 241, 0.35),
-    0 0 0 1px rgba(129, 140, 248, 0.35);
+    0 0 0 1px rgba(125, 211, 252, 0.28);
 }
 
 .login-logo-mark::before {
   content: '';
   position: absolute;
-  inset: -3px;
+  inset: -2px;
   border-radius: inherit;
-  padding: 3px;
-  background: linear-gradient(135deg, rgba(129, 140, 248, 0.5), transparent 40%, rgba(168, 85, 247, 0.5));
+  padding: 1.5px;
+  background: linear-gradient(135deg, rgba(186, 230, 253, 0.45), transparent 45%, rgba(56, 189, 248, 0.35));
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -1855,185 +1813,148 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
     inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 8px 24px rgba(37, 99, 235, 0.45),
-    0 0 40px rgba(37, 99, 235, 0.3);
+    0 6px 18px rgba(37, 99, 235, 0.28);
 }
 
-/* 大标题:轻微发光的动感衬托 */
+/* 大标题:冷天蓝微光 */
 .login-headline em {
-  filter: drop-shadow(0 0 20px rgba(129, 140, 248, 0.35));
+  filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.24));
 }
 
 [data-theme='light'] .login-headline em {
-  filter: drop-shadow(0 0 20px rgba(59, 130, 246, 0.35));
+  filter: drop-shadow(0 0 14px rgba(37, 99, 235, 0.2));
 }
 
-/* Feature icons:玻璃药丸感 */
+/* Feature icons:微透明药丸 */
 .login-feature-icon {
-  backdrop-filter: blur(10px) saturate(1.4);
-  -webkit-backdrop-filter: blur(10px) saturate(1.4);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 4px 12px rgba(99, 102, 241, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 [data-theme='light'] .login-feature-icon {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 4px 12px rgba(37, 99, 235, 0.15);
+    0 2px 8px rgba(37, 99, 235, 0.1);
 }
 
-/* 输入框:深玻璃 + 上缘白光 + 弧面反光 */
+/* 输入框:排除 affix-wrapper 内部裸 input，彻底消除聚焦时的双层矩形轮廓 */
 .login-page .ant-input-affix-wrapper,
-.login-page .ant-input-outlined,
-.login-page .ant-input {
-  background: rgba(255, 255, 255, 0.06) !important;
-  border-color: rgba(148, 163, 184, 0.28) !important;
-  backdrop-filter: blur(14px) saturate(1.3);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+.login-page .ant-input-outlined:not(.ant-input-affix-wrapper .ant-input),
+.login-page .ant-input:not(.ant-input-affix-wrapper .ant-input) {
+  background: rgba(255, 255, 255, 0.065) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 2px 8px rgba(0, 0, 0, 0.2) !important;
-  transition: box-shadow 0.25s ease, border-color 0.25s ease, background 0.25s ease !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12) !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease !important;
+}
+
+.login-page .ant-input-affix-wrapper > input.ant-input,
+.login-page .ant-input-affix-wrapper > input.ant-input:focus {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
 }
 
 .login-page .ant-input-affix-wrapper:hover,
-.login-page .ant-input-outlined:hover {
-  border-color: rgba(165, 180, 252, 0.5) !important;
+.login-page .ant-input-outlined:not(.ant-input-affix-wrapper .ant-input):hover {
+  border-color: rgba(56, 189, 248, 0.45) !important;
   background: rgba(255, 255, 255, 0.08) !important;
 }
 
 .login-page .ant-input-affix-wrapper-focused,
 .login-page .ant-input-affix-wrapper:focus-within {
-  border-color: #a5b4fc !important;
-  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(56, 189, 248, 0.7) !important;
+  background: rgba(255, 255, 255, 0.09) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 0 0 3px rgba(129, 140, 248, 0.24),
-    0 0 24px rgba(129, 140, 248, 0.28) !important;
+    0 0 0 2px rgba(56, 189, 248, 0.22) !important;
 }
 
 [data-theme='light'] .login-page .ant-input-affix-wrapper,
-[data-theme='light'] .login-page .ant-input-outlined,
-[data-theme='light'] .login-page .ant-input {
-  background: rgba(255, 255, 255, 0.82) !important;
-  border-color: rgba(15, 23, 42, 0.1) !important;
+[data-theme='light'] .login-page .ant-input-outlined:not(.ant-input-affix-wrapper .ant-input),
+[data-theme='light'] .login-page .ant-input:not(.ant-input-affix-wrapper .ant-input) {
+  background: rgba(255, 255, 255, 0.86) !important;
+  border-color: rgba(15, 23, 42, 0.11) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
-    0 2px 8px rgba(37, 99, 235, 0.08) !important;
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05) !important;
+}
+
+[data-theme='light'] .login-page .ant-input-affix-wrapper > input.ant-input,
+[data-theme='light'] .login-page .ant-input-affix-wrapper > input.ant-input:focus {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
 }
 
 [data-theme='light'] .login-page .ant-input-affix-wrapper:hover,
-[data-theme='light'] .login-page .ant-input-outlined:hover {
-  border-color: rgba(59, 130, 246, 0.35) !important;
+[data-theme='light'] .login-page .ant-input-outlined:not(.ant-input-affix-wrapper .ant-input):hover {
+  border-color: rgba(37, 99, 235, 0.36) !important;
 }
 
 [data-theme='light'] .login-page .ant-input-affix-wrapper-focused,
 [data-theme='light'] .login-page .ant-input-affix-wrapper:focus-within {
-  border-color: #3b82f6 !important;
+  border-color: #2563eb !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 0 0 3px rgba(59, 130, 246, 0.2),
-    0 0 24px rgba(59, 130, 246, 0.22) !important;
+    0 0 0 2px rgba(37, 99, 235, 0.2) !important;
 }
 
-/* 主按钮:玻璃药丸 + 流光扫过 + 悬停加深辉光 */
+/* 主按钮:光学深蓝—冷天蓝渐变（去紫色大外光晕） */
 .login-page .ant-btn-primary {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(100deg, #6366f1 0%, #a855f7 50%, #7c3aed 100%) !important;
-  background-size: 200% 100% !important;
-  animation: liquid-btn-flow 6s linear infinite;
+  background: linear-gradient(100deg, #2563eb 0%, #0284c7 100%) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
-    0 10px 28px rgba(99, 102, 241, 0.45),
-    0 0 40px rgba(168, 85, 247, 0.25) !important;
-}
-
-.login-page .ant-btn-primary::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 40%;
-  left: -50%;
-  background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.35), transparent);
-  transform: skewX(-20deg);
-  animation: liquid-btn-sheen 4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes liquid-btn-sheen {
-  0%, 60% { left: -50%; }
-  100% { left: 140%; }
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    0 2px 6px rgba(2, 6, 23, 0.4) !important;
 }
 
 .login-page .ant-btn-primary:not(:disabled):hover {
   filter: brightness(1.08);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
-    0 16px 40px rgba(99, 102, 241, 0.6),
-    0 0 60px rgba(168, 85, 247, 0.4) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    0 4px 12px rgba(2, 6, 23, 0.45) !important;
 }
 
 .login-page .ant-btn-primary:not(:disabled):active {
   transform: translateY(0);
-  box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.28),
-    0 4px 12px rgba(99, 102, 241, 0.35) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.28) !important;
 }
 
 [data-theme='light'] .login-page .ant-btn-primary {
-  background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 50%, #3b82f6 100%) !important;
+  background: linear-gradient(100deg, #2563eb 0%, #0ea5e9 100%) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
-    0 10px 28px rgba(37, 99, 235, 0.4),
-    0 0 40px rgba(14, 165, 233, 0.22) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 4px 14px rgba(37, 99, 235, 0.26) !important;
 }
 
 [data-theme='light'] .login-page .ant-btn-primary:not(:disabled):hover {
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
-    0 16px 40px rgba(37, 99, 235, 0.55),
-    0 0 60px rgba(14, 165, 233, 0.35) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 6px 18px rgba(37, 99, 235, 0.34) !important;
 }
 
-/* 验证码:玻璃缩略图 */
+/* 验证码:缩略图容器 */
 .login-captcha-img {
-  backdrop-filter: blur(10px) saturate(1.3);
-  -webkit-backdrop-filter: blur(10px) saturate(1.3);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08),
-    0 4px 12px rgba(0, 0, 0, 0.2);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.1);
 }
 
-/* 卡片流光扫过更宽更明显（自宽 45%，位移换算 195%÷45% ≈ 435%） */
-.login-shell::after {
-  width: 45%;
-  left: -60%;
-  --sheen-travel: 435%;
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.08) 50%, transparent 100%);
-  animation: liquid-sheen 10s ease-in-out infinite;
-}
-
-[data-theme='light'] .login-shell::after {
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.45) 50%, transparent 100%);
-}
-
-/* 品牌面板与表单面板之间的玻璃分界线:一道柔和的高光 */
+/* 品牌面板与表单面板之间的玻璃分界线:冷天蓝 1px 细高光 */
 .login-brand {
   border-right: 1px solid transparent;
   background-image:
-    radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.28), transparent 55%),
-    radial-gradient(circle at 100% 100%, rgba(168, 85, 247, 0.2), transparent 55%),
-    linear-gradient(180deg, transparent, rgba(129, 140, 248, 0.22) 30%, rgba(129, 140, 248, 0.22) 70%, transparent);
+    radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.18), transparent 55%),
+    radial-gradient(circle at 100% 100%, rgba(14, 165, 233, 0.12), transparent 55%),
+    linear-gradient(180deg, transparent, rgba(56, 189, 248, 0.22) 30%, rgba(56, 189, 248, 0.22) 70%, transparent);
   background-position: 0 0, 0 0, right center;
   background-size: auto, auto, 1px 100%;
   background-repeat: no-repeat;
@@ -2049,24 +1970,12 @@ html:not([data-theme='light']) .login-page .ant-input-password-icon {
   background-repeat: no-repeat;
 }
 
-/* 卡片超微呼吸:0.5% 缩放,几乎不察觉但让玻璃"活着" */
-@keyframes login-shell-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.005); }
-}
-
-.login-shell {
-  animation:
-    login-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both,
-    login-shell-breathe 8s ease-in-out infinite 0.7s;
-}
-
-/* 减少动效:关掉呼吸/流光 */
+/* 减少动效:关掉呼吸/极光漂移 */
 @media (prefers-reduced-motion: reduce) {
-  .login-shell,
-  .login-shell::after,
-  .login-page .ant-btn-primary,
-  .login-page .ant-btn-primary::before {
+  .login-aurora-1,
+  .login-aurora-2,
+  .login-aurora-3,
+  .login-shell {
     animation: none !important;
   }
 }

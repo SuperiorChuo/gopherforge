@@ -23,9 +23,9 @@ export default function RunResultList({ results, runMode, runEngine }: RunResult
   const { t } = useTranslation()
 
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size={12}>
+    <Space orientation="vertical" style={{ width: '100%' }} size={12}>
       {results.map((r) => (
-        <div key={r.id} style={{ border: '1px solid rgba(148,163,184,.2)', borderRadius: 10, padding: 12 }}>
+        <div key={r.id} style={{ border: '1px solid var(--border-hairline, rgba(148,163,184,.2))', borderRadius: 10, padding: 12 }}>
           <Text strong>{r.question}</Text>
           <div style={{ margin: '8px 0' }}>
             {r.mention_brand ? <Tag color="green" variant="filled">{t('提到品牌')}</Tag> : <Tag variant="filled">{t('没提到品牌')}</Tag>}
@@ -53,7 +53,7 @@ export default function RunResultList({ results, runMode, runEngine }: RunResult
                     <Text style={{ fontSize: 12 }} type={s.cited ? undefined : 'secondary'}>
                       {s.cited ? t('被引用') : t('未引用')} ·{' '}
                       <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title || host}</a>
-                      <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>{host}</Text>
+                      <Text type="secondary" style={{ fontSize: 12, marginLeft: 6 }}>{host}</Text>
                     </Text>
                     {s.own_domain ? <Tag color="green" style={{ marginInlineEnd: 0 }}>{t('自有')}</Tag> : null}
                   </div>

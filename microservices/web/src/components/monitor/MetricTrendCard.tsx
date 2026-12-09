@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Segmented, Space } from 'antd'
+import { Card, Space } from 'antd'
 import { LineChartOutlined } from '@ant-design/icons'
 import { getMetricTrends, TREND_RANGES, type MetricTrend, type TrendRange } from '@/api/monitor'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import TrendChart from '@/components/common/TrendChart'
 
 interface MetricTrendCardProps {
@@ -45,6 +46,7 @@ export default function MetricTrendCard({ title, metric, style }: MetricTrendCar
 
   return (
     <Card
+      variant="borderless"
       className="glass-rise"
       style={style}
       title={
@@ -53,8 +55,9 @@ export default function MetricTrendCard({ title, metric, style }: MetricTrendCar
         </Space>
       }
       extra={
-        <Segmented
-          size="small"
+        <GlassSegmented
+          size="sm"
+          aria-label={t('趋势时间范围')}
           value={range}
           options={TREND_RANGES.map((r) => ({ value: r.value, label: t(r.label) }))}
           onChange={(v) => setRange(v as TrendRange)}

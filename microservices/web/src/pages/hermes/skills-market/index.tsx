@@ -365,8 +365,8 @@ export default function HermesSkillsMarketPage() {
         title="技能市场"
         total={total}
         icon={<InboxOutlined />}
-        gradient="linear-gradient(135deg, #0ea5e9, #ec4899)"
-        glow="rgba(14, 165, 233, 0.24)"
+        gradient="linear-gradient(135deg, #0ea5e9, #10b981)"
+        glow="rgba(14, 165, 233, 0.28)"
         description={t('{{n}} 个待审批技能 · 集群绑定后随策略下发到员工 Hermes', { n: pendingCount })}
         extra={
           <Space wrap>

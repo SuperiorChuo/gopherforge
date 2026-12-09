@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Modal, Segmented, Spin, Table } from 'antd'
+import { Alert, Button, Modal, Spin, Table } from 'antd'
 import { useTranslation } from 'react-i18next'
 import type { MonitorAlertEvent } from '@/api/monitor'
 import { getGatewayAlertReplay, type GatewayAlertReplay, type GatewayTrendPoint } from '@/api/monitor/gateway'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { eventFraction, metricDefinitions, metricNumber, replayMetric } from './dashboard-data'
 import MetricChart from './MetricChart'
 
@@ -40,7 +41,7 @@ export default function AlertReplay({ event, onClose }: { event: MonitorAlertEve
   const unitValue = (value: number) => `${snapshotNumber.format(value)} ${unit}`
   const retryButton = <Button size="small" loading={loading} onClick={retry}>{t('重试')}</Button>
 
-  return <Modal open className="gw-replay-modal" title={t('告警现场回看')} onCancel={onClose} footer={null} width={850}>
+  return <Modal open className="gw-replay-modal" title={t('告警现场回看')} onCancel={onClose} footer={null} width="min(850px, calc(100vw - 32px))">
     <div className="gw-dashboard gw-replay">
       <header className="gw-replay-heading"><h3>{event.rule_name}</h3><p><code>{data?.target ?? event.target}</code> · {t(title)}</p></header>
       <dl className="gw-replay-readings">
@@ -55,11 +56,11 @@ export default function AlertReplay({ event, onClose }: { event: MonitorAlertEve
       {data && firing && !trends && <Alert showIcon type="warning" title={t('历史采样读取失败，事件记录已保留')} action={retryButton} />}
       {firing && trends && <section className="gw-replay-trend" aria-label={t('触发前后各 30 分钟')}>
         <header className="gw-section-heading"><div><h3>{t(title)} <small>{unit}</small></h3><p>{t('触发前后各 30 分钟')}</p></div>
-          <Segmented size="small" aria-label={t('历史采样视图')} value={view} onChange={setView} options={[{ value: 'chart', label: t('图表') }, { value: 'table', label: t('数据表') }]} />
+          <GlassSegmented size="sm" aria-label={t('历史采样视图')} value={view} onChange={setView} options={[{ value: 'chart', label: t('图表') }, { value: 'table', label: t('数据表') }]} />
         </header>
         {view === 'chart' ? <MetricChart title={t(title)} unit={unit} metric={metric} points={trends.points} loading={loading} replay={{ firing, resolved, asOf }} /> :
-          <Table<GatewayTrendPoint> size="small" rowKey="timestamp" dataSource={trends.points} pagination={{ pageSize: 10, showSizeChanger: false, simple: true }} columns={[
-            { title: t('采样时间'), dataIndex: 'timestamp', render: (at: number) => new Date(at).toLocaleString() },
+          <Table<GatewayTrendPoint> size="small" rowKey="timestamp" dataSource={trends.points} scroll={{ x: 'max-content' }} pagination={{ pageSize: 10, showSizeChanger: false, simple: true }} columns={[
+            { title: t('采样时间'), dataIndex: 'timestamp', className: 'cell-time', render: (at: number) => new Date(at).toLocaleString() },
             { title: `${t(title)} (${unit})`, key: metric, render: (_, point) => point.timestamp > asOf ? t('尚未采集') : point[metric] == null ? t('缺测') : metricNumber(point[metric]) },
           ]} />}
         <footer className="gw-chart-foot"><span>{trends.step_seconds} s · {t('采样间隔')}</span>

@@ -60,7 +60,7 @@ export function ExportKeyModal({ row, totpEnabled, onClose }: ExportKeyModalProp
       okText="认证并导出私钥"
       okButtonProps={{ danger: true }}
       confirmLoading={exporting}
-      maskClosable={false}
+      mask={{ closable: false }}
       keyboard={!exporting}
       destroyOnHidden
     >
@@ -68,7 +68,7 @@ export function ExportKeyModal({ row, totpEnabled, onClose }: ExportKeyModalProp
         type="error"
         showIcon
         style={{ marginBottom: 16 }}
-        message="私钥一旦泄露，任何人都可能冒充此域名"
+        title="私钥一旦泄露，任何人都可能冒充此域名"
         description="此操作会被审计。请仅在离线迁移或故障恢复时导出；不要通过聊天、工单或邮件传输。"
       />
       <Form form={form} layout="vertical" autoComplete="off">

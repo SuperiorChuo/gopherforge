@@ -4,17 +4,26 @@ SemVer applies; from **1.0.0** onward the core platform and stable public APIs r
 
 ## General procedure (image-based, v0.2.0+)
 
-Pin the source and images to the same release tag. This example uses [v1.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0).
+Pin the source and images to the same release tag. This example uses [v1.1.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0).
 
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.0.0
+export IMAGE_TAG=v1.1.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## Upgrading from 1.0.0 to 1.1.0
+
+Fully backward-compatible with existing APIs, gRPC contracts, and classic 16-service deployments:
+
+- **Two forward-only performance migrations**: appends `perf_hot_path_indexes` (hot-path composite indexes) and `perf_dedup_indexes` (drops 225 exact historical duplicate indexes and adds a pending partial index on `pay_svc.pay_callback_jobs`). Both are forward-only (`Down` explicitly rejected) and touch no business rows.
+- **Optional dual-mode `allinone-core`**: the release matrix expands to **19 multi-arch images** (adding `go-admin-kit-allinone`). Existing Compose / Swarm setups upgrade in place with zero config changes; to opt into high-density Swarm mode (2×HA core + 10 business services), see [Deployment](/en/reference/deployment#dual-mode-high-density-deployment-swarm-allinone-core).
+- **Consul-free DNS discovery & container log defaults**: Swarm defaults to `CONSUL_ADDR=disabled`, `GRPC_DISCOVERY_MODE=dns`, and `LOG_FILE_ENABLED=false` (relying on Docker `json-file` rotation). Override in `.env` if your cluster still relies on Consul.
+- **Liquid Glass UI & static precompression**: applies automatically on frontend rollout with Nginx `gzip_static` serving level-9 precompressed assets; the payment service remains `mock`-channel only.
 
 ## Upgrading from 0.9.0 to 1.0.0
 

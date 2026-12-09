@@ -290,23 +290,23 @@ export default function NoticePage() {
   ]
 
   const desktopColumns: ColumnsType<Notice> = [
-    { title: 'ID', dataIndex: 'id', width: 64, responsive: ['xl'] },
+    { title: 'ID', dataIndex: 'id', width: 56, responsive: ['xl'] },
     {
       title: t('通知公告'),
-      width: 320,
+      width: 292,
       render: (_, record) => renderSubject(record),
     },
     {
       title: t('类型'),
       dataIndex: 'type',
-      width: 80,
+      width: 76,
       render: (value: number) => (
         <Tag variant="filled" color={value === 1 ? 'blue' : 'orange'}>{typeLabels[value] ? t(typeLabels[value] ?? '') : value}</Tag>
       ),
     },
     {
       title: t('有效期'),
-      width: 248,
+      width: 240,
       render: (_, record) => {
         const lifecycle = getLifecycle(record)
         return (
@@ -320,14 +320,14 @@ export default function NoticePage() {
     },
     {
       title: t('启用'),
-      width: 90,
+      width: 80,
       align: 'center',
       render: (_, record) => renderStatusSwitch(record),
     },
     {
       title: t('创建时间'),
       dataIndex: 'created_at',
-      width: 170,
+      width: 164,
       className: 'cell-time',
       responsive: ['xl'],
       render: formatDateTime,
@@ -432,7 +432,7 @@ export default function NoticePage() {
             className="notice-load-alert"
             type={listLoaded ? 'warning' : 'error'}
             showIcon
-            message={listLoaded ? t('刷新失败，当前保留上次加载的数据') : t('通知公告暂时无法加载')}
+            title={listLoaded ? t('刷新失败，当前保留上次加载的数据') : t('通知公告暂时无法加载')}
             action={<Button size="small" loading={loading} onClick={() => { void reload() }}>{t('重试')}</Button>}
           />
         )}

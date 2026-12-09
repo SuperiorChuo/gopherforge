@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Col, Progress, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd'
+import { Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd'
 import {
   FundOutlined, TeamOutlined, RiseOutlined, DollarOutlined, PayCircleOutlined,
   UserAddOutlined, SwapOutlined, AlertOutlined, TrophyOutlined,
@@ -8,18 +8,20 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
 import { fenToYuan, getCrmStats, STAGE_META, type CrmOwnerStat, type CrmStats } from '@/api/crm'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { PrecisionDampedDial } from '@/components/dinggao'
 import i18n from '@/i18n/init'
 
 const { Text } = Typography
 
-// 漏斗层渐变（与商机管道列头同色系）
+// 漏斗层渐变（对齐光学冷天蓝 / 靛蓝 / 琥珀阶梯）
 const FUNNEL_GRADIENTS: Record<string, string> = {
-  initial: 'linear-gradient(90deg, #8c8c8c, #bfbfbf)',
-  demand: 'linear-gradient(90deg, #1677ff, #36cfc9)',
-  proposal: 'linear-gradient(90deg, #722ed1, #b37feb)',
-  negotiation: 'linear-gradient(90deg, #f5c518, #fa8c16)',
+  initial: 'linear-gradient(90deg, #475569, #64748b)',
+  demand: 'linear-gradient(90deg, #2563eb, #38bdf8)',
+  proposal: 'linear-gradient(90deg, #6366f1, #818cf8)',
+  negotiation: 'linear-gradient(90deg, #d97706, #f59e0b)',
 }
 
 const RANGE_OPTIONS = [
@@ -66,44 +68,51 @@ export default function CrmDashboardPage() {
 
   return (
     <div className="page-list crm-dashboard-page">
-      <Card className="list-main-card" bordered={false}>
-        <TableToolbar
-          title="销售看板"
-          icon={<FundOutlined />}
-          gradient="linear-gradient(135deg, #34d399, #059669)"
-          glow="rgba(5, 150, 105, 0.4)"
-          description="线索转化、商机漏斗与回款进度一览"
-          extra={<Segmented options={RANGE_OPTIONS.map((o) => ({ ...o, label: t(o.label) }))} value={days} onChange={(v) => setDays(Number(v))} />}
-        />
+      <TableToolbar
+        title="销售看板"
+        icon={<FundOutlined />}
+        gradient="linear-gradient(135deg, #34d399, #059669)"
+        glow="rgba(5, 150, 105, 0.4)"
+        description="线索转化、商机漏斗与回款进度一览"
+        extra={
+          <GlassSegmented
+            size="sm"
+            aria-label={t('趋势时间范围')}
+            options={RANGE_OPTIONS.map((o) => ({ ...o, label: t(o.label) }))}
+            value={days}
+            onChange={(v) => setDays(Number(v))}
+          />
+        }
+      />
 
-        <Row gutter={[16, 16]} style={{ marginTop: 8 }}>
+      <Row gutter={[16, 16]}>
           <Col xs={12} md={6}>
-            <Card bordered={false} loading={loading}>
+            <Card className="stat-card" variant="borderless" loading={loading}>
               <Statistic title={t('客户总数')} value={stats?.customer_count ?? 0} prefix={<TeamOutlined />} />
             </Card>
           </Col>
           <Col xs={12} md={6}>
-            <Card bordered={false} loading={loading}>
+            <Card className="stat-card" variant="borderless" loading={loading}>
               <Statistic title={t('新增线索（{{n}}天）', { n: days })} value={stats?.new_leads ?? 0} prefix={<UserAddOutlined />}
                 suffix={stats?.converted_leads ? <Text type="secondary" style={{ fontSize: 13 }}>{t('转化 {{n}}', { n: stats.converted_leads })}</Text> : undefined} />
             </Card>
           </Col>
           <Col xs={12} md={6}>
-            <Card bordered={false} loading={loading}>
+            <Card className="stat-card" variant="borderless" loading={loading}>
               <Statistic title={t('进行中商机')} value={stats?.open_opportunity ?? 0} prefix={<SwapOutlined />} />
             </Card>
           </Col>
           <Col xs={12} md={6}>
-            <Card bordered={false} loading={loading}>
+            <Card className="stat-card" variant="borderless" loading={loading}>
               <Statistic title={t('逾期跟进')} value={stats?.followups_overdue ?? 0} prefix={<AlertOutlined />}
-                valueStyle={stats?.followups_overdue ? { color: 'var(--c-error-strong)' } : undefined} />
+                styles={stats?.followups_overdue ? { content: { color: 'var(--c-error-strong)' } } : undefined} />
             </Card>
           </Col>
         </Row>
 
-        <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Row gutter={[16, 16]}>
           <Col xs={24} md={10}>
-            <Card bordered={false} title={t('商机漏斗（当前快照）')} loading={loading}>
+            <Card variant="borderless" title={t('商机漏斗（当前快照）')} loading={loading}>
               {funnel.every((f) => f.count === 0) ? (
                 <GlassEmpty text="暂无进行中商机" compact />
               ) : (
@@ -144,44 +153,76 @@ export default function CrmDashboardPage() {
           <Col xs={24} md={14}>
             <Row gutter={[16, 16]}>
               <Col xs={24} sm={8}>
-                <Card bordered={false} loading={loading}>
+                <Card className="stat-card" variant="borderless" loading={loading}>
                   <Statistic title={t('赢单（{{n}}天）', { n: days })} value={stats?.won_count ?? 0} prefix={<RiseOutlined />}
-                    valueStyle={{ color: 'var(--c-success)' }} />
-                  <Text type="secondary">¥{fenToYuan(stats?.won_amount_cents)}</Text>
+                    styles={{ content: { color: 'var(--c-success)' } }} />
+                  <Text type="secondary" style={{ fontVariantNumeric: 'tabular-nums' }}>¥{fenToYuan(stats?.won_amount_cents)}</Text>
                 </Card>
               </Col>
               <Col xs={24} sm={8}>
-                <Card bordered={false} loading={loading}>
+                <Card className="stat-card" variant="borderless" loading={loading}>
                   <Statistic title={t('签约额（{{n}}天）', { n: days })} value={fenToYuan(stats?.contract_cents)} prefix={<DollarOutlined />} />
                 </Card>
               </Col>
               <Col xs={24} sm={8}>
-                <Card bordered={false} loading={loading}>
+                <Card className="stat-card" variant="borderless" loading={loading}>
                   <Statistic title={t('回款额（{{n}}天）', { n: days })} value={fenToYuan(stats?.paid_cents)} prefix={<PayCircleOutlined />}
-                    valueStyle={{ color: 'var(--c-primary)' }} />
+                    styles={{ content: { color: 'var(--c-primary)' } }} />
                 </Card>
               </Col>
               <Col span={24}>
-                <Card bordered={false} title={t('回款进度（区间内签约额口径）')} loading={loading}>
-                  <Progress percent={paidPct} status={paidPct >= 100 ? 'success' : 'active'} />
-                  <Text type="secondary">
-                    {t('已回 ¥{{paid}} / 签约 ¥{{contract}}', { paid: fenToYuan(stats?.paid_cents), contract: fenToYuan(stats?.contract_cents) })}
-                  </Text>
+                <Card variant="borderless" title={t('回款进度（区间内签约额口径）')} loading={loading}>
+                  <div className="crm-paid-panel">
+                    <PrecisionDampedDial
+                      percent={Math.min(100, Math.max(0, paidPct))}
+                      size={142}
+                      tone={paidPct >= 80 ? 'success' : paidPct >= 40 ? 'blue' : 'warning'}
+                      sublabel="PAID"
+                      ariaLabel={t('回款进度（区间内签约额口径）')}
+                    />
+                    <div className="crm-paid-meta">
+                      <div className="crm-paid-rows">
+                        <div className="crm-paid-row">
+                          <Text type="secondary">{t('回款额')}</Text>
+                          <strong style={{ color: 'var(--c-primary)' }}>¥{fenToYuan(stats?.paid_cents)}</strong>
+                        </div>
+                        <div className="crm-paid-row">
+                          <Text type="secondary">{t('签约额')}</Text>
+                          <strong>¥{fenToYuan(stats?.contract_cents)}</strong>
+                        </div>
+                      </div>
+                      <div className="crm-paid-track" aria-hidden="true">
+                        <div
+                          className="crm-paid-fill"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, paidPct))}%`,
+                            background: paidPct >= 80
+                              ? 'linear-gradient(90deg, #059669, #34d399)'
+                              : 'linear-gradient(90deg, #2563eb, #38bdf8)',
+                          }}
+                        />
+                      </div>
+                      <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+                        {t('已回 ¥{{paid}} / 签约 ¥{{contract}}', { paid: fenToYuan(stats?.paid_cents), contract: fenToYuan(stats?.contract_cents) })}
+                      </Text>
+                    </div>
+                  </div>
                 </Card>
               </Col>
             </Row>
           </Col>
         </Row>
 
-        <Row style={{ marginTop: 16 }}>
+        <Row>
           <Col span={24}>
-            <Card bordered={false} loading={loading}
+            <Card variant="borderless" loading={loading}
               title={<Space size={8}><TrophyOutlined style={{ color: 'var(--c-warning)' }} />{t('销售业绩排行（近 {{n}} 天，按赢单金额）', { n: days })}</Space>}>
               <Table<CrmOwnerStat>
                 rowKey="owner_user_id"
                 size="small"
                 dataSource={stats?.owners ?? []}
                 pagination={false}
+                scroll={{ x: 'max-content' }}
                 locale={{ emptyText: <GlassEmpty text="区间内暂无业绩数据" compact /> }}
                 columns={[
                   {
@@ -218,19 +259,19 @@ export default function CrmDashboardPage() {
         </Row>
 
         {stats?.trend && stats.trend.length > 1 && (
-          <Card bordered={false} title={t('月度趋势')} style={{ marginTop: 16 }} loading={loading}>
+          <Card variant="borderless" title={t('月度趋势')} loading={loading}>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 120, padding: '8px 0' }}>
               {stats.trend.map((pt) => {
                 const maxH = 100
                 const maxVal = Math.max(1, ...stats.trend!.map((t) => Math.max(t.leads, t.won)))
                 return (
                   <div key={pt.month} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                    <Text type="secondary" style={{ fontSize: 10 }}>{pt.won}</Text>
+                    <Text type="secondary" style={{ fontSize: 11 }}>{pt.won}</Text>
                     <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: maxH }}>
                       <div title={`${t('线索')} ${pt.leads}`} style={{ width: 12, height: Math.round((pt.leads / maxVal) * maxH) || 2, background: 'linear-gradient(180deg, #1677ff, #69b1ff)', borderRadius: '3px 3px 0 0', opacity: 0.7 }} />
                       <div title={`${t('赢单')} ¥${fenToYuan(pt.revenue)}`} style={{ width: 12, height: Math.round((pt.won / maxVal) * maxH) || 2, background: 'linear-gradient(180deg, #34d399, #059669)', borderRadius: '3px 3px 0 0' }} />
                     </div>
-                    <Text type="secondary" style={{ fontSize: 10, transform: 'rotate(-45deg)', marginTop: 2, whiteSpace: 'nowrap' }}>{pt.month.slice(5)}</Text>
+                    <Text type="secondary" style={{ fontSize: 11, transform: 'rotate(-45deg)', marginTop: 2, whiteSpace: 'nowrap' }}>{pt.month.slice(5)}</Text>
                   </div>
                 )
               })}
@@ -243,7 +284,6 @@ export default function CrmDashboardPage() {
             </Space>
           </Card>
         )}
-      </Card>
     </div>
   )
 }

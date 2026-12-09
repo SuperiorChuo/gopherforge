@@ -96,7 +96,7 @@ export default function CcCallNotifier() {
       } else {
         const who = ev.caller_name ? `${caller} ${ev.caller_name}` : caller || t('未知号码')
         title = (
-          <Space direction="vertical" size={2}>
+          <Space orientation="vertical" size={2}>
             <Text strong>{who}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>{t('CRM 中未找到该号码')}</Text>
           </Space>
@@ -131,7 +131,7 @@ export default function CcCallNotifier() {
           </Space>
         ),
         description: (
-          <Space direction="vertical" size={6} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={6} style={{ width: '100%' }}>
             {title}
             {ev.queue ? <span style={{ opacity: 0.7 }}>{t('队列：{{queue}}', { queue: ev.queue })}</span> : null}
             {actions}

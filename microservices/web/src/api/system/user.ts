@@ -5,8 +5,17 @@ type UserListParams = PageRequest & { keyword?: string; status?: number }
 type UserCreateData = Omit<SystemUser, 'id' | 'created_at'> & { password?: string; post_ids?: number[] }
 type UserUpdateData = Partial<UserCreateData>
 
+export interface IdentitySummary {
+  users: number
+  roles: number
+  permissions: number
+}
+
 export const getUserList = (params: UserListParams) =>
   request.get<unknown, PageResponse<SystemUser>>('/api/v1/users', { params })
+
+export const getIdentitySummary = () =>
+  request.get<unknown, IdentitySummary>('/api/v1/users/summary', { silent: true })
 
 export const createUser = (data: UserCreateData) =>
   request.post<unknown, SystemUser>('/api/v1/users', data)

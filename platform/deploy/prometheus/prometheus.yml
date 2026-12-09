@@ -13,11 +13,18 @@ alerting:
         - targets: ["go-admin-kit-alertmanager:9093"]
 
 scrape_configs:
+  # PostgreSQL 指标（连接数/慢查询/缓存命中率/死锁等，postgres_exporter 采集）。
+  # 60s 抓取周期可显著降低 pg_stat_* 目录查询开销；for:1m 告警语义保持兼容。
   - job_name: postgres
     scrape_interval: 60s
     static_configs:
-      - targets: ["go-admin-kit-postgres-exporter:9187"]
+      - targets:
+          - go-admin-kit-postgres-exporter:9187
+
+  # Redis 指标（内存/命中率/连接数/慢查询等，redis_exporter 采集）。
+  # 与 postgres 对齐 60s 抓取周期，降低单线程 Redis INFO 压力；for:1m 告警语义不变。
   - job_name: redis
+    scrape_interval: 60s
     static_configs:
       - targets: ["go-admin-kit-redis-exporter:9121"]
   - job_name: node

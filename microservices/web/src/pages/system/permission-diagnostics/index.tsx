@@ -127,7 +127,7 @@ export default function PermissionDiagnosticsPage() {
 
   return (
     <div className="page-list permission-diagnostics-page">
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <div className="list-page-heading">
           <div>
             <Typography.Title level={4}>{t('权限诊断')}</Typography.Title>
@@ -176,16 +176,16 @@ export default function PermissionDiagnosticsPage() {
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <Spin spinning={diagnosing}>
           {!result ? (
             <GlassEmpty text="选择用户并输入权限码后开始诊断" />
           ) : (
-            <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Space orientation="vertical" size={16} style={{ width: '100%' }}>
               <Alert
                 showIcon
                 type={result.allowed ? 'success' : 'error'}
-                message={result.allowed ? t('允许访问') : t('拒绝访问')}
+                title={result.allowed ? t('允许访问') : t('拒绝访问')}
                 description={result.reason}
               />
 
@@ -211,8 +211,18 @@ export default function PermissionDiagnosticsPage() {
                 </Descriptions.Item>
               </Descriptions>
 
-              <Card size="small" title={<Space><ApiOutlined />{t('资源与菜单链')}</Space>}>
-                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <section
+                style={{
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: 12,
+                  padding: '14px 16px',
+                  background: 'var(--surface-subtle)',
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 12 }}>
+                  <Space><ApiOutlined />{t('资源与菜单链')}</Space>
+                </div>
+                <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                   {result.resource.registered ? (
                     <div className="diagnostic-resource-row">
                       <Space wrap>
@@ -224,10 +234,10 @@ export default function PermissionDiagnosticsPage() {
                       {result.resource.description && <Typography.Text type="secondary">{result.resource.description}</Typography.Text>}
                     </div>
                   ) : (
-                    <Alert type="warning" showIcon message={t('权限码未登记为资源')} description={t('该权限码不在权限资源表中，可能是历史数据或配置漂移')} />
+                    <Alert type="warning" showIcon title={t('权限码未登记为资源')} description={t('该权限码不在权限资源表中，可能是历史数据或配置漂移')} />
                   )}
                   {menusUnavailable ? (
-                    <Alert type="warning" showIcon message={t('菜单链暂不可用')} />
+                    <Alert type="warning" showIcon title={t('菜单链暂不可用')} />
                   ) : menus.length === 0 ? (
                     <GlassEmpty compact text={t('没有菜单绑定此权限')} />
                   ) : (
@@ -246,11 +256,19 @@ export default function PermissionDiagnosticsPage() {
                     </div>
                   )}
                 </Space>
-              </Card>
+              </section>
 
-              <Card size="small" title={t('角色授权链')}>
+              <section
+                style={{
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: 12,
+                  padding: '14px 16px',
+                  background: 'var(--surface-subtle)',
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 12 }}>{t('角色授权链')}</div>
                 {result.roles.length === 0 ? <GlassEmpty compact text="该用户没有角色" /> : (
-                  <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  <Space orientation="vertical" size={8} style={{ width: '100%' }}>
                     {result.roles.map((role) => (
                       <div key={role.id} className="diagnostic-role-row">
                         <div className="diagnostic-role-title">
@@ -271,7 +289,7 @@ export default function PermissionDiagnosticsPage() {
                     ))}
                   </Space>
                 )}
-              </Card>
+              </section>
             </Space>
           )}
         </Spin>

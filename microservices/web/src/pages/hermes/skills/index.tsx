@@ -88,8 +88,8 @@ export default function HermesSkillsPage() {
         title="工具白名单"
         total={APPROVED_TOOLS.length}
         icon={<AppstoreOutlined />}
-        gradient="linear-gradient(135deg, #ec4899, #7c3aed)"
-        glow="rgba(236, 72, 153, 0.24)"
+        gradient="linear-gradient(135deg, #34d399, #0284c7)"
+        glow="rgba(52, 211, 153, 0.28)"
         description={t('{{a}} 项策略工具 · 覆盖设备与 dispatcher 两类策略', { a: APPROVED_TOOLS.length })}
         extra={
           <Tooltip title={t('刷新策略引用')}>

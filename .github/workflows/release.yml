@@ -223,7 +223,7 @@ jobs:
           conf = json.loads(raw)
           root = os.getcwd()
 
-          # migrate 已从 monitor 拆出为独立 migrator 镜像（16 个 API 服务 + migrate + frontend = 18 个镜像）。
+          # migrate 已从 monitor 拆出为独立 migrator 镜像（16 个 API 服务 + migrate + frontend + allinone = 19 个镜像）。
           # services/shared（库）与 tools/dbdoc（工具）不是 compose 服务，天然不在这里。
           # 若多个 compose 服务共用同一镜像仓库，按 seen 去重。
           include, seen = [], set()
@@ -247,6 +247,19 @@ jobs:
                   "context": ctx,
                   "dockerfile": os.path.normpath(os.path.join(ctx, dockerfile)),
                   "build_args": build_args,
+              })
+
+          # 双模高密度核心镜像（allinone-core）：不放入 compose-fallback 防与 6 个独立核心服务撞车，
+          # 由 release 矩阵显式构建并推送，供 docker-stack.allinone.yml 直接拉取使用。
+          allinone_df = os.path.join(root, "microservices", "services", "Dockerfile.allinone")
+          if os.path.isfile(allinone_df) and "go-admin-kit-allinone" not in seen:
+              seen.add("go-admin-kit-allinone")
+              include.append({
+                  "service": "allinone",
+                  "image": "go-admin-kit-allinone",
+                  "context": "microservices",
+                  "dockerfile": "microservices/services/Dockerfile.allinone",
+                  "build_args": "",
               })
 
           if not include:
@@ -380,8 +393,8 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      # 18 个服务并行会顶满并发额度，留点余量给别的流水线
-      max-parallel: 6
+      # 18 个服务 9 路并发，2 批即可完成（builder 已原生 $BUILDPLATFORM 交叉编译，免 QEMU CPU 瓶颈）
+      max-parallel: 9
       matrix: ${{ fromJson(needs.meta.outputs.services) }}
     steps:
       - uses: actions/checkout@v6
@@ -439,7 +452,8 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           # v0.3.0 起双架构（amd64 服务器 + arm64 云机/Apple Silicon）。
-          # 只想快就删掉 arm64——QEMU 交叉构建约使发版时长翻倍。
+          # 所有 Go/前端 Dockerfile 的 builder 均采用 --platform=$BUILDPLATFORM 原生交叉编译，
+          # 仅轻量运行时阶段（alpine/nginx）走 QEMU，多架构耗时几乎与单架构持平。
           platforms: linux/amd64,linux/arm64
           push: ${{ needs.meta.outputs.dry_run == 'false' }}
           load: false

@@ -2,7 +2,7 @@
 # fast-deploy 快路径：--build-arg MAIN_SRC=prebuilt 时直接取本机 npm run build 的产物
 # .bin/html/（rsync 排除了 dist 这个名字，故产物同步用 .bin/html），跳过容器内 npm 构建。
 ARG MAIN_SRC=builder
-FROM node:24-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 
 ARG VITE_CC_SIP_WS_URL
 ENV VITE_CC_SIP_WS_URL=${VITE_CC_SIP_WS_URL}
@@ -20,7 +20,7 @@ COPY . .
 
 RUN npm run build
 
-FROM alpine:3.24 AS prebuilt
+FROM scratch AS prebuilt
 COPY .bin/html /app/dist
 
 FROM ${MAIN_SRC} AS assets

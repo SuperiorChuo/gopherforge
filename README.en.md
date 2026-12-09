@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Open-Source Enterprise Go Microservices &amp; Operations Platform</strong><br/>
-  16 API Services + Standalone Migrator · React 19 + Ant Design 6 · Traefik Gateway Governance · Pluggable Business Domains
+  Dual-Mode Core (16 Services or High-Density <code>allinone-core</code>) · React 19 Liquid Glass UI · Zero-Downtime Traefik Governance · Pluggable Domains
 </p>
 
 <p align="center">
@@ -48,9 +48,9 @@ Most Go admin scaffolds stop at monoliths and Vue templates. **GopherForge** (fo
 
 | Pillar | What you get |
 |---|---|
-| **Real Microservices & Zero-Downtime Rollouts** | Traefik `ForwardAuth` centralized verification, 16 domain-split API services + standalone `migrator`, NATS JetStream and gRPC contracts; ships with both single-host Compose and Swarm `start-first` HA configs. |
-| **Modern React Across Desktop & Mobile** | React 19 + TypeScript + Vite 8 + Ant Design 6 with dark/light dual themes, zh/en i18n, and a PWA / Capacitor mobile operations shell. |
-| **Production Core Out of the Box** | RBAC with data scopes, multi-tenant packages, OAuth2/OIDC provider, BPM workflow + form builder, Traefik gateway policy governance & alert replay, ACME edge TLS lifecycle, and a visual code generator. |
+| **Dual-Mode Architecture & True Zero-Downtime** | Run the exact same codebase either as 16 independent microservices or with the 6 core platform services consolidated into a 2-replica HA `allinone-core` modular monolith (**-80%** core containers, **-65%** core RSS, zero `ForwardAuth` hops on core routes). Graceful 5s pre-drain + 1s Traefik active healthcheck deliver true zero-502 `start-first` rollouts. |
+| **Modern React Liquid Glass UI Across Desktop & Mobile** | React 19 + TypeScript + Vite 8 + Ant Design 6 featuring the Dinggao Liquid Glass visual system, dark/light dual themes, zh/en i18n, level-9 precompressed static assets, and a PWA / Capacitor mobile shell. |
+| **High-Throughput Production Core Out of the Box** | 16-shard in-process L1 auth cache with Redis Pub/Sub invalidation (**-99%** auth Redis commands), native Consul-free `dns:///` gRPC discovery, RBAC with data scopes, multi-tenant packages, OAuth2/OIDC provider, BPM workflow + form builder, Traefik gateway policy governance & alert replay, ACME edge TLS lifecycle, and a visual code generator. |
 | **Layered & Trimmable Business Domains** | Clean separation between the platform base and business domains (AI, IM support, FreeSWITCH call center, CRM, social/OA, tickets, SEO/GEO visibility) — see [comparison](docs/comparison.md). |
 
 ---
@@ -60,20 +60,38 @@ Most Go admin scaffolds stop at monoliths and Vue templates. **GopherForge** (fo
 Requires **Docker Desktop / Docker Engine 24+**. One command brings up the shared network, stateful data stack, and application stack (data and app stacks are isolated so rebuilding services never touches database volumes):
 
 ```bash
-git clone --branch v1.0.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v1.1.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env
 cd .. && make compose-up
 ```
 
 <details>
-<summary>Pull official multi-arch images from GHCR (linux/amd64 · linux/arm64)</summary>
+<summary>Pull official multi-arch images from GHCR (linux/amd64 · linux/arm64, 19 images)</summary>
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.0.0
+export IMAGE_TAG=v1.1.0
 docker compose pull && docker compose up -d --no-build
 ```
+
+</details>
+
+<details>
+<summary>High-density production mode: Swarm Dual-Mode allinone-core (2×HA core + 10 business microservices)</summary>
+
+```bash
+cd microservices
+export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
+export IMAGE_TAG=v1.1.0
+# Consolidates the 6 core domains (auth/identity/system/audit/file/monitor) into 2 HA zero-hop replicas
+# with compat ports 8081–8086 & gRPC 9081–9083 so the remaining 10 business services connect unchanged.
+docker compose -f docker-stack.allinone.yml config \
+  | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
+  | docker stack deploy --resolve-image never -c - gak-core
+```
+
+See [docs/deployment.md](docs/deployment.md) and the [Deployment Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment).
 
 </details>
 
@@ -147,7 +165,8 @@ flowchart LR
     CC <--> FS
 ```
 
-- **Gateway-enforced identity**: Traefik verifies JWT/sessions centrally via `ForwardAuth`; downstream services share `shared/pkg/bootstrap` and `shared/pkg/middleware` and trust only gateway-injected `X-Auth-*` headers.
+- **Dual-mode gateway identity**: In classic 16-service mode, Traefik verifies JWT/sessions centrally via `ForwardAuth` and injects trusted `X-Auth-*` headers. In high-density `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache (eliminating the `ForwardAuth` hop) while continuing to serve `:8082/internal/verify` for the remaining 10 external business microservices.
+- **Consul-free native DNS gRPC**: Internal gRPC discovery (`:9081` monitor, `:9082` audit, `:9083` identity) defaults to native `dns:///` resolution (`CONSUL_ADDR=disabled`), removing the runtime Consul dependency.
 - **Standalone migration runner**: `monitor/migrations/` holds the goose SQL source of truth while `migrator` executes versioned upgrades and rehearsals independently (forward-only for public upgrades).
 - **Decoupled media plane**: `freeswitch-cc/` runs FreeSWITCH + Go `control-api` in its own Compose stack, controlled over HTTP with HMAC CDR webhooks.
 
@@ -176,7 +195,7 @@ flowchart LR
 | **SEO & AI Visibility** | Brand/competitor tracking, SERP monitoring, GEO LLM mention & recommendation analysis | `Experimental` |
 | **Payments** | Order/refund state machine, idempotent creation, hosted cashier & webhook retry (**mock channel only — WeChat/Alipay adapters are not implemented**) | `Mock only` |
 
-> **v1.0.0 compatibility**: Core platform modules and stable APIs follow SemVer backward compatibility from `1.0.0` onward; `Experimental` domains and the `Mock only` payment channel may still evolve. Rehearse upgrades on an isolated copy before upgrading production — see [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
+> **v1.x compatibility**: Core platform modules and stable APIs follow SemVer backward compatibility from `1.0.0` onward (`1.1.0` preserves 100% compatibility with existing APIs and classic 16-service deployments); `Experimental` domains and the `Mock only` payment channel may still evolve. Rehearse upgrades on an isolated copy before upgrading production — see [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
 
 ---
 

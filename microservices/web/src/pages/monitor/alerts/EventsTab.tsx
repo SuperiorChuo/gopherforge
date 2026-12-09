@@ -184,8 +184,8 @@ export default function EventsTab({
 
   return (
     <>
-      {params.rule_id && <Alert type="info" showIcon message={t('当前筛选规则 ID：{{id}}', { id: params.rule_id })} action={<Button size="small" onClick={() => onParamsChange(defaultEventParams)}>{t('重置')}</Button>} />}
-      <Card className="list-filter-card" bordered={false}>
+      {params.rule_id && <Alert type="info" showIcon title={t('当前筛选规则 ID：{{id}}', { id: params.rule_id })} action={<Button size="small" onClick={() => onParamsChange(defaultEventParams)}>{t('重置')}</Button>} />}
+      <Card className="list-filter-card" variant="borderless">
         <Form
           form={filterForm}
           layout="inline"
@@ -229,7 +229,7 @@ export default function EventsTab({
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar
           title="告警事件"
           total={total}
@@ -240,7 +240,7 @@ export default function EventsTab({
             className="alert-list-state"
             type={loaded ? 'warning' : 'error'}
             showIcon
-            message={loaded ? t('事件列表刷新失败，当前显示上次成功数据') : t('告警事件列表暂不可用')}
+            title={loaded ? t('事件列表刷新失败，当前显示上次成功数据') : t('告警事件列表暂不可用')}
             action={(
               <Button size="small" icon={<ReloadOutlined />} onClick={onRefresh}>
                 {t('重试')}
@@ -259,7 +259,7 @@ export default function EventsTab({
             <span>{t('投递次数')}: {event.notify_attempts ?? 0}</span>
             <span>{t('成功渠道')}: {event.delivered_channels?.join(', ') || '—'}</span>
             <span>{t('下次重试')}: {event.next_notify_at ? formatDateTime(event.next_notify_at) : '—'}</span>
-            {event.notify_error && <Alert type="warning" showIcon message={event.notify_error} />}
+            {event.notify_error && <Alert type="warning" showIcon title={event.notify_error} />}
             {onRetry && event.notify_status === 'failed' && hasPerm('system:alert:evaluate') && <Button loading={retryingID === event.id} onClick={() => { void onRetry(event) }}>{t('重试通知')}</Button>}
             <span>{t('站内信成功表示通知服务已受理，语音受理不代表电话接通')}</span>
           </Space> }}

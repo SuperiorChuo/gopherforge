@@ -1,0 +1,256 @@
+# Production High-Density Dual-Mode Modular Monolith Swarm Stack (allinone-core).
+#
+# Consolidates 10 core platform containers (auth×2, identity×2, system×2, file×2,
+# audit×1, monitor×1) into 2 HA zero-hop allinone replicas (~70 MiB total post-load RSS,
+# 0 Traefik ForwardAuth sub-requests on core domains, 0 Redis RTTs on L1 auth cache hits,
+# -80% core containers & PG connection pools).
+#
+# Compatibility guarantees for the remaining 10 business microservices (ai/im/cc/crm/
+# mp/visibility/ticket/notify/bpm/pay), Traefik auth-verify, Prometheus, and monitor probes:
+#   - Network aliases: go-admin-kit-{allinone,auth,identity,system,audit,file,monitor}
+#   - Compat HTTP listeners: 8081 (monitor), 8082 (auth + /internal/verify), 8083 (identity),
+#     8084 (system), 8085 (audit), 8086 (file), plus primary :8080
+#   - Internal gRPC servers: 9081 (monitor), 9082 (audit), 9083 (identity)
+#   - Distributed Redis leader lease (gak:allinone:workers:leader) ensures singleton
+#     schedulers (NATS audit consumer, outbox, webhook, edgecert, alerts, jobs) run once.
+#
+# Usage (from microservices/):
+#   docker build -f services/Dockerfile.allinone -t go-admin-kit-allinone:latest .
+#   docker compose -f docker-stack.allinone.yml config | docker stack deploy -c - --resolve-image never gak-core
+services:
+  allinone-core:
+    image: ${IMAGE_PREFIX:-go-admin-kit}-allinone:${IMAGE_TAG:-latest}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    environment:
+      GOMAXPROCS: "4"
+      GOMEMLIMIT: "512MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
+      ALLINONE_MODULES: ${ALLINONE_MODULES:-core}
+      ALLINONE_WORKERS_ENABLED: ${ALLINONE_WORKERS_ENABLED:-true}
+      ALLINONE_GRPC_ENABLED: ${ALLINONE_GRPC_ENABLED:-true}
+      ALLINONE_COMPAT_PORTS: "8081,8082,8083,8084,8085,8086"
+      APP_ENV: ${APP_ENV:-production}
+      APP_PORT: "8080"
+      SHUTDOWN_DRAIN_SECONDS: "5"
+      DB_HOST: go-admin-kit-postgres
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+      DB_MAX_OPEN_CONNS: "40"
+      DB_MAX_IDLE_CONNS: "16"
+      REDIS_HOST: go-admin-kit-redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB: ${REDIS_DB:-0}
+      REDIS_POOL_SIZE: "64"
+      NATS_URL: nats://go-admin-kit-nats:4222
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
+      JWT_REFRESH_TOKEN_ROTATION: ${JWT_REFRESH_TOKEN_ROTATION:-true}
+      # Auth module settings
+      PASSWORD_MAX_AGE_DAYS: ${PASSWORD_MAX_AGE_DAYS:-90}
+      PASSWORD_HISTORY_COUNT: ${PASSWORD_HISTORY_COUNT:-5}
+      GITHUB_OAUTH_ENABLED: ${GITHUB_OAUTH_ENABLED:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-http://localhost:8000/api/v1/oauth/github/callback}
+      WECHAT_OAUTH_ENABLED: ${WECHAT_OAUTH_ENABLED:-false}
+      WECHAT_CLIENT_ID: ${WECHAT_CLIENT_ID:-}
+      WECHAT_CLIENT_SECRET: ${WECHAT_CLIENT_SECRET:-}
+      WECHAT_REDIRECT_URI: ${WECHAT_REDIRECT_URI:-http://localhost:8000/api/v1/oauth/wechat/callback}
+      # Identity & internal API tokens
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
+      SYSTEM_INTERNAL_TOKEN: ${SYSTEM_INTERNAL_TOKEN:-}
+      NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
+      NOTIFY_INTERNAL_BASE_URL: ${NOTIFY_INTERNAL_BASE_URL:-http://go-admin-kit-notify:8095}
+      NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
+      # System module: EdgeCert, Codegen, IP2Region, Email
+      IP2REGION_XDB: /app/data/ip2region.xdb
+      CODEGEN_REPO_ROOT: ${CODEGEN_REPO_ROOT:-/app/repository-snapshot}
+      CODEGEN_WRITE_ENABLED: ${CODEGEN_WRITE_ENABLED:-false}
+      EDGE_CERT_CURRENT_KEY_ID: ${EDGE_CERT_CURRENT_KEY_ID:-v1}
+      EDGE_CERT_STORAGE_ROOT: /var/lib/go-admin-kit/edgecert/edge
+      EDGE_CERT_TRAEFIK_DYNAMIC_DIR: /var/lib/go-admin-kit/edgecert/traefik-dynamic
+      EDGE_CERT_GATEWAY_TLS_ADDRESS: go-admin-kit-gateway:443
+      EDGE_CERT_WORKER_ENABLED: ${EDGE_CERT_WORKER_ENABLED:-true}
+      EDGE_CERT_RENEW_BEFORE_DAYS: ${EDGE_CERT_RENEW_BEFORE_DAYS:-30}
+      EDGE_CERT_TASK_POLL_SECONDS: ${EDGE_CERT_TASK_POLL_SECONDS:-5}
+      EDGE_CERT_CHALLENGE_TTL_MINUTES: ${EDGE_CERT_CHALLENGE_TTL_MINUTES:-15}
+      EDGE_CERT_CLEAR_LEGACY_SECRETS: ${EDGE_CERT_CLEAR_LEGACY_SECRETS:-false}
+      # Audit module: Webhook delivery
+      WEBHOOK_KEY_ID: ${WEBHOOK_KEY_ID:-current}
+      WEBHOOK_ALLOW_HTTP: ${WEBHOOK_ALLOW_HTTP:-false}
+      WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-false}
+      WEBHOOK_SCAN_INTERVAL_SECONDS: ${WEBHOOK_SCAN_INTERVAL_SECONDS:-2}
+      WEBHOOK_BATCH_SIZE: ${WEBHOOK_BATCH_SIZE:-50}
+      WEBHOOK_MAX_ATTEMPTS: ${WEBHOOK_MAX_ATTEMPTS:-5}
+      WEBHOOK_REQUEST_TIMEOUT_SECONDS: ${WEBHOOK_REQUEST_TIMEOUT_SECONDS:-10}
+      # File module: Upload storage
+      UPLOAD_STORAGE_TYPE: ${UPLOAD_STORAGE_TYPE:-local}
+      UPLOAD_LOCAL_PATH: ${UPLOAD_LOCAL_PATH:-./uploads}
+      UPLOAD_PUBLIC_BASE_URL: ${UPLOAD_PUBLIC_BASE_URL:-/uploads}
+      UPLOAD_LOCAL_URL_PREFIX: ${UPLOAD_LOCAL_URL_PREFIX:-/uploads}
+      UPLOAD_S3_ENDPOINT: ${UPLOAD_S3_ENDPOINT:-}
+      UPLOAD_S3_BUCKET: ${UPLOAD_S3_BUCKET:-}
+      UPLOAD_S3_REGION: ${UPLOAD_S3_REGION:-}
+      UPLOAD_S3_ACCESS_KEY: ${UPLOAD_S3_ACCESS_KEY:-}
+      UPLOAD_S3_SECRET_KEY: ${UPLOAD_S3_SECRET_KEY:-}
+      UPLOAD_S3_USE_SSL: ${UPLOAD_S3_USE_SSL:-true}
+      UPLOAD_MINIO_ENDPOINT: ${UPLOAD_MINIO_ENDPOINT:-go-admin-kit-minio:9000}
+      UPLOAD_MINIO_BUCKET: ${UPLOAD_MINIO_BUCKET:-go-admin-kit}
+      UPLOAD_MINIO_REGION: ${UPLOAD_MINIO_REGION:-us-east-1}
+      UPLOAD_MINIO_ACCESS_KEY: ${UPLOAD_MINIO_ACCESS_KEY:-minioadmin}
+      UPLOAD_MINIO_SECRET_KEY: ${UPLOAD_MINIO_SECRET_KEY:-minioadmin}
+      UPLOAD_MINIO_USE_SSL: ${UPLOAD_MINIO_USE_SSL:-false}
+      # Monitor module: Gateway policy, Prometheus, Alerts, Email
+      METRICS_ENABLED: "true"
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
+      GATEWAY_TRAEFIK_URL: http://go-admin-kit-gateway:8080
+      GATEWAY_PROMETHEUS_URL: http://go-admin-kit-prometheus:9090
+      GATEWAY_POLICY_DYNAMIC_DIR: /var/lib/go-admin-kit/gateway
+      GATEWAY_POLICY_CHECK_URL: http://go-admin-kit-monitor:8081
+      GATEWAY_POLICY_TRUSTED_PROXIES: ${GATEWAY_POLICY_TRUSTED_PROXIES:-127.0.0.1/32,::1/128,172.22.0.1/32,172.28.0.0/16}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WECOM_WEBHOOK_URL: ${ALERT_WECOM_WEBHOOK_URL:-}
+      EMAIL_NOTIFICATION_ENABLED: ${EMAIL_NOTIFICATION_ENABLED:-false}
+      EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
+      EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
+      EMAIL_SMTP_USERNAME: ${EMAIL_SMTP_USERNAME:-}
+      EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
+      EMAIL_SENDER: ${EMAIL_SENDER:-}
+      EMAIL_ALERT_RECEIVERS: ${EMAIL_ALERT_RECEIVERS:-}
+      # CORS, proxies & tracing
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      TRACING_ENABLED: ${TRACING_ENABLED:-false}
+      TRACING_ENVIRONMENT: ${TRACING_ENVIRONMENT:-production}
+      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
+      TRACING_SAMPLE_RATIO: ${TRACING_SAMPLE_RATIO:-1.0}
+      TRACING_SERVICE_NAME: go-admin-kit-allinone
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - go_admin_kit_uploads:/app/uploads
+      - ${EDGE_CERT_HOST_DIR:-./certs}:/var/lib/go-admin-kit/edgecert
+      - ${EDGE_CERT_HOST_DIR:-./certs}/traefik-dynamic/gateway:/var/lib/go-admin-kit/gateway
+      - ./data:/app/data:ro
+    secrets:
+      - source: edge_cert_encryption_key
+        target: edge_cert_encryption_key
+      - source: webhook_encryption_key
+        target: webhook_encryption_key
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health/live > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 15s
+      start_interval: 1s
+    networks:
+      go-admin-kit-net:
+        aliases:
+          - go-admin-kit-allinone
+          - go-admin-kit-auth
+          - go-admin-kit-identity
+          - go-admin-kit-system
+          - go-admin-kit-audit
+          - go-admin-kit-file
+          - go-admin-kit-monitor
+    deploy:
+      replicas: 2
+      update_config:
+        order: start-first
+        parallelism: 2
+        delay: 3s
+        failure_action: rollback
+        monitor: 5s
+      rollback_config:
+        order: start-first
+        parallelism: 2
+      restart_policy:
+        condition: any
+        delay: 3s
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 576M
+        reservations:
+          cpus: "0.20"
+          memory: 64M
+      labels:
+        traefik.enable: "true"
+        traefik.swarm.network: go-admin-kit-net
+        traefik.http.services.allinone-core.loadbalancer.server.port: "8080"
+        traefik.http.services.allinone-core.loadbalancer.healthcheck.path: /internal/lb-health
+        traefik.http.services.allinone-core.loadbalancer.healthcheck.interval: 1s
+        traefik.http.services.allinone-core.loadbalancer.healthcheck.timeout: 1s
+        # Entrypoint already applies auth-sanitize, gateway-ratelimit, gateway-secure-headers, gateway-compress.
+        # Direct routing WITHOUT auth-verify ForwardAuth hop — auth runs in-process (~3.6µs L1 hit)!
+        traefik.http.routers.allinone-core.rule: >-
+          Path(`/api/v1/login`) || PathPrefix(`/api/v1/login/`) || Path(`/api/v1/register`) ||
+          Path(`/api/v1/refresh`) || Path(`/api/v1/logout`) || Path(`/api/v1/captcha`) ||
+          PathPrefix(`/api/v1/captcha/`) || PathPrefix(`/api/v1/oauth/`) || PathPrefix(`/api/v1/oauth2/`) ||
+          PathPrefix(`/api/v1/auth/`) || Path(`/api/v1/console-routes`) || PathPrefix(`/api/v1/console-routes/`) ||
+          PathPrefix(`/api/v1/password/`) || Path(`/api/v1/user/me`) || Path(`/api/v1/user/profile`) ||
+          Path(`/api/v1/user/password`) || PathPrefix(`/api/v1/user/2fa/`) || PathPrefix(`/api/v1/login-security/`) ||
+          Path(`/api/v1/users`) || PathPrefix(`/api/v1/users/`) || Path(`/api/v1/roles`) ||
+          PathPrefix(`/api/v1/roles/`) || Path(`/api/v1/permissions`) || PathPrefix(`/api/v1/permissions/`) ||
+          Path(`/api/v1/departments`) || PathPrefix(`/api/v1/departments/`) || Path(`/api/v1/tenants`) ||
+          PathPrefix(`/api/v1/tenants/`) || Path(`/api/v1/posts`) || PathPrefix(`/api/v1/posts/`) ||
+          Path(`/api/v1/tenant-packages`) || PathPrefix(`/api/v1/tenant-packages/`) ||
+          Path(`/api/v1/files`) || PathPrefix(`/api/v1/files/`) || PathPrefix(`/uploads/`) ||
+          Path(`/api/v1/menus`) || PathPrefix(`/api/v1/menus/`) || Path(`/api/v1/user/menus`) ||
+          Path(`/api/v1/dict-types`) || PathPrefix(`/api/v1/dict-types/`) || Path(`/api/v1/dict-items`) ||
+          PathPrefix(`/api/v1/dict-items/`) || Path(`/api/v1/dicts`) || PathPrefix(`/api/v1/dicts/`) ||
+          Path(`/api/v1/notices`) || PathPrefix(`/api/v1/notices/`) || Path(`/api/v1/system-settings`) ||
+          PathPrefix(`/api/v1/system-settings/`) || Path(`/api/v1/tenant-settings`) ||
+          PathPrefix(`/api/v1/tenant-settings/`) || Path(`/api/v1/online-users`) ||
+          PathPrefix(`/api/v1/online-users/`) || Path(`/api/v1/ws/notifications`) ||
+          PathPrefix(`/api/v1/ws/notifications/`) || Path(`/api/v1/system/weather`) ||
+          PathPrefix(`/api/v1/codegen/`) || PathPrefix(`/api/v1/sms/`) || Path(`/api/v1/error-codes`) ||
+          PathPrefix(`/api/v1/error-codes/`) || Path(`/api/v1/edge-certs`) ||
+          PathPrefix(`/api/v1/edge-certs/`) || PathPrefix(`/api/v1/grpc-demo/`) ||
+          Path(`/api/v1/login-logs`) || PathPrefix(`/api/v1/login-logs/`) || Path(`/api/v1/operation-logs`) ||
+          PathPrefix(`/api/v1/operation-logs/`) || Path(`/api/v1/logs/audit`) || Path(`/api/v1/security-events`) ||
+          PathPrefix(`/api/v1/security-events/`) || Path(`/api/v1/login-risk-events`) ||
+          PathPrefix(`/api/v1/login-risk-events/`) || Path(`/api/v1/webhooks`) ||
+          PathPrefix(`/api/v1/webhooks/`) || Path(`/api/v1/webhook-deliveries`)
+        traefik.http.routers.allinone-core.entrypoints: web,websecure
+        traefik.http.routers.allinone-core.priority: "120"
+        traefik.http.routers.allinone-core.service: allinone-core
+        # ACME HTTP-01 challenge (system module)
+        traefik.http.routers.allinone-acme.rule: PathPrefix(`/.well-known/acme-challenge`)
+        traefik.http.routers.allinone-acme.entrypoints: web
+        traefik.http.routers.allinone-acme.priority: "1000"
+        traefik.http.routers.allinone-acme.service: allinone-core
+        # Monitor & remaining /api fallback (priority 50: below 100-prio business services, above 1-prio frontend)
+        traefik.http.routers.allinone-fallback.rule: PathPrefix(`/api`) || PathPrefix(`/uploads`)
+        traefik.http.routers.allinone-fallback.entrypoints: web,websecure
+        traefik.http.routers.allinone-fallback.priority: "50"
+        traefik.http.routers.allinone-fallback.service: allinone-core
+
+volumes:
+  go_admin_kit_uploads:
+    external: true
+    name: go-admin-kit_go_admin_kit_uploads
+
+secrets:
+  webhook_encryption_key:
+    external: true
+    name: ${WEBHOOK_ENCRYPTION_SECRET_NAME:-go-admin-kit-webhook-encryption-key}
+  edge_cert_encryption_key:
+    external: true
+    name: ${EDGE_CERT_ENCRYPTION_SECRET_NAME:-go-admin-kit-edge-cert-encryption-key}
+
+networks:
+  go-admin-kit-net:
+    external: true
+    name: go-admin-kit-net

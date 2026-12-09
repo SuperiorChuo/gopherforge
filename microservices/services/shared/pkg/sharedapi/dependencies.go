@@ -8,6 +8,7 @@ import (
 // Dependencies carries the runtime infrastructure handles injected at the
 // route composition root. Zero value keeps legacy global fallbacks active.
 type Dependencies struct {
-	DB    *gorm.DB
-	Redis *goredis.Client
+	DB               *gorm.DB
+	Redis            *goredis.Client
+	SkipHealthRoutes bool
 }

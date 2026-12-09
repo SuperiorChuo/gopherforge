@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, Tooltip , Grid } from 'antd'
+import { Button, Form, Input, Modal, Select, Space, Table, Tag, Tooltip , Grid } from 'antd'
 import { DesktopOutlined, PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined} from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
@@ -24,6 +24,7 @@ import StatusPill from '@/components/common/StatusPill'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
+import { FluidToggle } from '@/components/dinggao'
 import { usePermission } from '@/hooks/usePermission'
 import { usePagination } from '@/hooks/usePagination'
 import { useTableQuery } from '@/hooks/useTableQuery'
@@ -270,8 +271,8 @@ export default function HermesInstancesPage() {
         title="实例管理"
         total={total}
         icon={<DesktopOutlined />}
-        gradient="linear-gradient(135deg, #8b5cf6, #2563eb)"
-        glow="rgba(139, 92, 246, 0.26)"
+        gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+        glow="rgba(56, 189, 248, 0.28)"
         description={t('{{a}} 个运行中 · {{b}} 个未放置到节点', { a: running, b: unassigned })}
         extra={
           <Space wrap>
@@ -311,7 +312,7 @@ export default function HermesInstancesPage() {
         onCancel={() => setModalOpen(false)}
         onOk={handleSubmit}
         confirmLoading={submitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item
@@ -393,7 +394,7 @@ export default function HermesInstancesPage() {
             />
           </Form.Item>
           <Form.Item name="enabled" label={t('启用')} valuePropName="checked" initialValue={true}>
-            <Switch />
+            <FluidToggle size="md" ariaLabel={t('启用')} />
           </Form.Item>
           <div className="form-hint">{t('停用实例会让其所在节点停止运行 Hermes，而不是退回权益策略。')}</div>
         </Form>

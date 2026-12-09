@@ -154,7 +154,7 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
   const assigneeSummary = (node: ApprovalNode): ReactNode => {
     const rule = node.assignee
     return (
-      <Space direction="vertical" size={2}>
+      <Space orientation="vertical" size={2}>
         <span>
           <Text type="secondary">{t(BPM_ASSIGNEE_TYPE_META[rule?.type] ?? '未配置')}：</Text>
           {ruleWhoText(rule) || '-'}
@@ -267,7 +267,7 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
 
   if (loading) {
     return (
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <Skeleton active paragraph={{ rows: 8 }} />
       </Card>
     )
@@ -282,17 +282,8 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
         : t('配置')
 
   return (
-    <Card className="list-main-card" bordered={false}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
-          marginBottom: 8,
-        }}
-      >
+    <Card className="list-main-card" variant="borderless">
+      <div className="bpm-designer-toolbar">
         <Space size={10} wrap>
           <Button icon={<ArrowLeftOutlined />} onClick={onBack}>
             {t('返回列表')}
@@ -338,7 +329,7 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
           type="error"
           showIcon
           style={{ marginBottom: 12 }}
-          message={t('发布前请修正以下问题')}
+          title={t('发布前请修正以下问题')}
           description={
             <ul style={{ margin: 0, paddingInlineStart: 18 }}>
               {publishErrors.map((err, i) => (
@@ -349,17 +340,7 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
         />
       )}
 
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          padding: '24px 0 48px',
-          background:
-            'radial-gradient(rgba(128, 128, 128, 0.12) 1px, transparent 1px) 0 0 / 16px 16px',
-          borderRadius: 12,
-        }}
-      >
+      <div className="bpm-designer-canvas">
         <ChainView
           chain={chain}
           onChange={setChain}
@@ -369,17 +350,7 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
           onSelect={setSelection}
           nodeSummary={nodeSummary}
         />
-        <div
-          style={{
-            width: 120,
-            textAlign: 'center',
-            padding: '8px 0',
-            borderRadius: 20,
-            background: 'rgba(128, 128, 128, 0.12)',
-            color: 'var(--text-secondary)',
-            fontSize: 13,
-          }}
-        >
+        <div className="bpm-designer-end-pill">
           {t('流程结束')}
         </div>
       </div>

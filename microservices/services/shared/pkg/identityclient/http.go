@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -16,6 +17,15 @@ import (
 var (
 	ErrHTTPFallbackDisabled = errors.New("identityclient: http fallback disabled")
 	ErrHTTPStatus           = errors.New("identityclient: http non-200 response")
+
+	fallbackHTTPClient = &http.Client{
+		Timeout: 3 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 32,
+			IdleConnTimeout:     90 * time.Second,
+		},
+	}
 )
 
 // httpGet/httpPost HTTP 回退（Phase 2C 内部端点）。
@@ -33,11 +43,14 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Internal-Token", c.internalToken)
-	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	resp, err := fallbackHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: status %d", ErrHTTPStatus, resp.StatusCode)
 	}

@@ -125,7 +125,7 @@ export default function GeneratePromptsModal({
       open={open}
       onCancel={onClose}
       afterClose={resetCandidates}
-      width={720}
+      width="min(720px, calc(100vw - 32px))"
       destroyOnHidden
       footer={[
         <Button key="cancel" onClick={onClose}>{t('取消')}</Button>,
@@ -165,7 +165,7 @@ export default function GeneratePromptsModal({
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message={
+          title={
             <Space wrap>
               <span>
                 {t('识别到站点品牌：')}<Text strong>{suggestedBrand.name}</Text>
@@ -190,7 +190,7 @@ export default function GeneratePromptsModal({
             rowKey={(_, i) => String(i)}
             size="small"
             pagination={false}
-            scroll={{ y: 320 }}
+            scroll={{ x: 'max-content', y: 320 }}
             rowSelection={{
               selectedRowKeys: selectedGen.map(String),
               onChange: (keys) => setSelectedGen(keys.map((k) => Number(k))),

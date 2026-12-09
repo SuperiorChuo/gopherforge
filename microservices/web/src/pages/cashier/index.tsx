@@ -6,8 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Card, Result, Space, Spin, Tag, Typography } from 'antd'
+import { Alert, Card, Result, Space, Spin, Tag, Typography } from 'antd'
 import { CheckCircleFilled, PayCircleOutlined } from '@ant-design/icons'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
+import { SpecularBeamFrame } from '@/components/dinggao'
+import { useThemeMode } from '@/theme/ThemeContext'
 import { message } from '@/utils/feedback'
 import { formatCents, payApi, type CashierInfo } from '@/api/pay'
 
@@ -139,18 +142,18 @@ export default function CashierPage() {
     <CashierShell>
       <div style={{ textAlign: 'center', marginBottom: 24 }}>
         <Text type="secondary">{info.subject}</Text>
-        <Title level={1} style={{ margin: '8px 0 0' }}>{formatCents(info.amount_cents)}</Title>
-        <Tag style={{ marginTop: 8 }}>{info.order_no}</Tag>
+        <Title level={1} style={{ margin: '8px 0 0', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>{formatCents(info.amount_cents)}</Title>
+        <Tag className="cell-mono" style={{ marginTop: 8 }}>{info.order_no}</Tag>
       </div>
       {expired ? (
-        <Alert type="warning" showIcon message={t('订单已过期，即将自动关闭')} />
+        <Alert type="warning" showIcon title={t('订单已过期，即将自动关闭')} />
       ) : (
         <>
           <div style={{ marginBottom: 16 }}>
             {info.channels.length === 0 ? (
-              <Alert type="error" showIcon message={t('暂无可用支付渠道，请联系管理员配置')} />
+              <Alert type="error" showIcon title={t('暂无可用支付渠道，请联系管理员配置')} />
             ) : (
-              <Space direction="vertical" style={{ width: '100%' }}>
+              <Space orientation="vertical" style={{ width: '100%' }}>
                 {info.channels.map((ch) => (
                   <Card
                     key={ch.code}
@@ -158,8 +161,8 @@ export default function CashierPage() {
                     hoverable
                     onClick={() => setChannel(ch.code)}
                     style={{
-                      borderColor: channel === ch.code ? 'var(--c-primary)' : undefined,
-                      borderWidth: channel === ch.code ? 2 : 1,
+                      borderColor: channel === ch.code ? '#38bdf8' : undefined,
+                      borderWidth: channel === ch.code ? 1.5 : 1,
                     }}
                   >
                     <Space>
@@ -172,26 +175,47 @@ export default function CashierPage() {
             )}
           </div>
           {info.status === 'paying' && channel === 'mock' && info.mock_enabled ? (
-            <Space direction="vertical" style={{ width: '100%' }}>
-              <Alert type="warning" showIcon message={t('演示渠道：这里的按钮直接改订单状态，不产生任何真实收款')} />
-              <Button type="primary" size="large" block loading={paying} onClick={() => void mockPay(true)}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+              <Alert
+                style={{ width: '100%' }}
+                type="warning"
+                showIcon
+                title={t('演示渠道：这里的按钮直接改订单状态，不产生任何真实收款')}
+              />
+              <GlassActionButton
+                size="lg"
+                material="tinted"
+                aria-label={t('模拟支付成功')}
+                className="bg-blue-600 text-white dark:bg-blue-600"
+                disabled={paying}
+                pendingLabel={t('支付中')}
+                successLabel={t('支付成功')}
+                resetAfter={1500}
+                resetKey={info.status}
+                onAction={() => mockPay(true)}
+              >
                 {t('模拟支付成功')}
-              </Button>
-              <Button size="large" block disabled={paying} onClick={() => void mockPay(false)}>
+              </GlassActionButton>
+              <GlassButton size="md" material="clear" disabled={paying} onClick={() => void mockPay(false)}>
                 {t('模拟支付失败')}
-              </Button>
-            </Space>
+              </GlassButton>
+            </div>
           ) : (
-            <Button
-              type="primary"
-              size="large"
-              block
-              disabled={!channel || info.channels.length === 0}
-              loading={paying}
-              onClick={() => void startPay()}
-            >
-              {info.status === 'paying' ? t('重新拉起支付') : t('立即支付')}
-            </Button>
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <GlassActionButton
+                size="lg"
+                material="tinted"
+                aria-label={info.status === 'paying' ? t('重新拉起支付') : t('立即支付')}
+                className="bg-blue-600 text-white dark:bg-blue-600"
+                disabled={!channel || info.channels.length === 0}
+                pendingLabel={t('支付中')}
+                resetAfter={1500}
+                resetKey={`${info.status}-${channel ?? ''}`}
+                onAction={startPay}
+              >
+                {info.status === 'paying' ? t('重新拉起支付') : t('立即支付')}
+              </GlassActionButton>
+            </div>
           )}
         </>
       )}
@@ -200,6 +224,8 @@ export default function CashierPage() {
 }
 
 function CashierShell({ children }: { children: React.ReactNode }) {
+  const { mode } = useThemeMode()
+  const isLight = mode === 'light'
   return (
     <div
       style={{
@@ -207,21 +233,29 @@ function CashierShell({ children }: { children: React.ReactNode }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'radial-gradient(120% 120% at 20% 0%, #1b2a5e 0%, #0d1330 45%, #070a1c 100%)',
+        backgroundColor: isLight ? 'var(--app-bg, #edf3fb)' : '#070a14',
+        background: isLight
+          ? 'radial-gradient(120% 120% at 15% 0%, rgba(37, 99, 235, 0.14) 0%, rgba(14, 165, 233, 0.08) 45%, var(--app-bg, #edf3fb) 100%)'
+          : 'radial-gradient(120% 120% at 20% 0%, rgba(37, 99, 235, 0.2) 0%, #0b0f1e 48%, #070a14 100%)',
         padding: 16,
       }}
     >
       <Card
+        variant="borderless"
         style={{
+          position: 'relative',
           width: 420,
           maxWidth: '100%',
-          background: 'rgba(255,255,255,0.06)',
+          background: isLight ? 'rgba(255, 255, 255, 0.9)' : 'rgba(12, 14, 24, 0.9)',
+          WebkitBackdropFilter: 'blur(18px)',
           backdropFilter: 'blur(18px)',
-          border: '1px solid rgba(255,255,255,0.12)',
-          borderRadius: 16,
+          border: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.18))',
+          borderRadius: 18,
+          overflow: 'hidden',
         }}
-        styles={{ body: { padding: 32 } }}
+        styles={{ body: { padding: 32, position: 'relative', zIndex: 1 } }}
       >
+        <SpecularBeamFrame radius={18} speed={0.55} />
         {children}
       </Card>
     </div>

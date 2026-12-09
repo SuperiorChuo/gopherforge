@@ -76,21 +76,38 @@ func ParsePermissions(header string) map[string]struct{} {
 	return permissions
 }
 
-// HasAnyPermission evaluates required permissions against the ForwardAuth header.
+// HasAnyPermission evaluates required permissions against the ForwardAuth header
+// without allocating a map or slice on the hot path.
 func HasAnyPermission(header string, required ...string) (allowed bool, superAdmin bool) {
-	granted := ParsePermissions(header)
-	if _, ok := granted["*"]; ok {
-		return true, true
+	if header == "" {
+		return false, false
 	}
-	if _, ok := granted["*:*:*"]; ok {
-		return true, true
-	}
-	for _, code := range required {
-		if _, ok := granted[code]; ok {
-			return true, false
+	matched := false
+	for rest := header; rest != ""; {
+		var code string
+		if idx := strings.IndexByte(rest, ','); idx >= 0 {
+			code = strings.TrimSpace(rest[:idx])
+			rest = rest[idx+1:]
+		} else {
+			code = strings.TrimSpace(rest)
+			rest = ""
+		}
+		if code == "" {
+			continue
+		}
+		if code == "*" || code == "*:*:*" {
+			return true, true
+		}
+		if !matched {
+			for _, req := range required {
+				if code == req {
+					matched = true
+					break
+				}
+			}
 		}
 	}
-	return false, false
+	return matched, false
 }
 
 // RequireAnyPermission allows a request with any required permission. The
@@ -114,15 +131,17 @@ func RequireAnyPermission(required ...string) gin.HandlerFunc {
 // RequireReadWritePermissions selects a permission by HTTP semantics. Read
 // methods require readPermission; state-changing methods require writePermission.
 func RequireReadWritePermissions(readPermission, writePermission string) gin.HandlerFunc {
+	readMW := RequireAnyPermission(readPermission)
+	writeMW := RequireAnyPermission(writePermission)
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodOptions {
 			c.Next()
 			return
 		}
-		required := writePermission
 		if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
-			required = readPermission
+			readMW(c)
+			return
 		}
-		RequireAnyPermission(required)(c)
+		writeMW(c)
 	}
 }

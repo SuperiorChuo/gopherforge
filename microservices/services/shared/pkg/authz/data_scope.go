@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/shared/pkg/cache"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
 	"gorm.io/gorm"
 )
 
@@ -321,6 +323,14 @@ func ResolveUserDataScopeFromContext(c *gin.Context) (UserDataScope, error) {
 	ctx := context.Background()
 	if c.Request != nil {
 		ctx = c.Request.Context()
+	}
+
+	// Fast path for ForwardAuth admin users whose role codes are already cached in Redis:
+	// avoids 3 PG queries (users + user_roles + roles) on every list endpoint.
+	if redisstore.Client != nil && ctx.Err() == nil {
+		if cachedCodes, err := cache.NewCacheService().GetUserRolesContext(ctx, uid); err == nil && len(cachedCodes) > 0 && roleCodesGrantAllScope(cachedCodes) {
+			return UserDataScope{Scope: DataScopeAll, UserID: uid, RoleCodes: cachedCodes}, nil
+		}
 	}
 
 	users := currentPersistence().Users

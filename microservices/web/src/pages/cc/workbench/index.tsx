@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Button, Card, Col, Empty, Input, List, Row, Space, Statistic, Tag, Tooltip, Typography,
+  Button, Card, Col, Input, List, Row, Space, Statistic, Tag, Tooltip, Typography,
 } from 'antd'
 import {
   PhoneOutlined, LoginOutlined, PauseCircleOutlined, LogoutOutlined, ReloadOutlined,
@@ -15,6 +15,8 @@ import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import WebPhone from '../console/WebPhone'
 import Customer360Panel from '@/components/customer360/Customer360Panel'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
+import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
 import {
   listCcAgents, bindCcAgent, setCcAgentStatus, listCcQueues, fsOriginate, listFsChannels,
   lookupCcNumber, listCcCalls, getCcReportOverview,
@@ -51,6 +53,7 @@ export default function CcWorkbenchPage() {
   const [binding, setBinding] = useState(false)
   const [queues, setQueues] = useState<CcQueue[]>([])
   const [statusBusy, setStatusBusy] = useState(false)
+  const [optimisticPresence, setOptimisticPresence] = useState<'available' | 'on-break' | 'logged-out' | null>(null)
 
   const [dialNumber, setDialNumber] = useState('')
   const [lookupNumber, setLookupNumber] = useState('')
@@ -84,6 +87,7 @@ export default function CcWorkbenchPage() {
     try {
       const res = await listCcQueues()
       setQueues(res.list ?? [])
+      setOptimisticPresence(null)
     } catch {
       setQueues([])
     }
@@ -177,6 +181,7 @@ export default function CcWorkbenchPage() {
     try {
       const a = await bindCcAgent(userId, ext, userInfo?.nickname || userInfo?.username)
       setAgent(a)
+      setOptimisticPresence(null)
       localStorage.setItem(AGENT_EXT_KEY, ext)
       message.success(t('已绑定分机 {{ext}}', { ext }))
       void loadQueues()
@@ -189,12 +194,15 @@ export default function CcWorkbenchPage() {
 
   async function onStatus(status: 'available' | 'on-break' | 'logged-out') {
     if (!myExt) { message.error(t('请先绑定分机')); return }
+    const prevPresence = optimisticPresence
+    setOptimisticPresence(status)
     setStatusBusy(true)
     try {
       await setCcAgentStatus(myExt, status)
       message.success(t('状态已更新'))
       setTimeout(() => void loadQueues(), 600)
     } catch (e) {
+      setOptimisticPresence(prevPresence)
       message.error((e as Error)?.message || t('设置状态失败'))
     } finally {
       setStatusBusy(false)
@@ -227,6 +235,16 @@ export default function CcWorkbenchPage() {
     return rows
   }, [queues, myExt])
 
+  const queuePresence = useMemo<'available' | 'on-break' | 'logged-out' | undefined>(() => {
+    const raw = myQueueRows[0]?.status
+    if (raw === 'Available') return 'available'
+    if (raw === 'On Break') return 'on-break'
+    if (raw === 'Logged Out') return 'logged-out'
+    return undefined
+  }, [myQueueRows])
+
+  const presenceValue = optimisticPresence ?? queuePresence
+
   const fmtSec = (s?: number | null) => {
     if (s == null) return '—'
     const m = Math.floor(s / 60), sec = s % 60
@@ -234,14 +252,34 @@ export default function CcWorkbenchPage() {
   }
 
   const focusPhone = lookupNumber || dialNumber.trim()
+  const workbenchTone: DynamicIslandTone = !myExt
+    ? 'loading'
+    : presenceValue === 'available'
+      ? 'live'
+      : presenceValue === 'on-break'
+        ? 'warning'
+        : 'loading'
 
   return (
     <div className="page-list cc-workbench-page">
       <Row gutter={[16, 16]}>
         {/* 左栏：操作台（状态 + 拨号识客） */}
         <Col xs={24} lg={14}>
-          <Card title={<Space><UserOutlined />{t('我的状态')}</Space>} bordered={false} styles={{ body: { paddingTop: 12 } }}>
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Card
+            title={<Space><UserOutlined />{t('我的状态')}</Space>}
+            extra={
+              <DynamicIslandPill
+                tone={workbenchTone}
+                active={statusBusy || calling}
+                onClick={() => { void loadQueues(); void loadMyStats(myExt) }}
+                ariaLabel={t('刷新')}
+                title={t('刷新')}
+              />
+            }
+            variant="borderless"
+            styles={{ body: { paddingTop: 12 } }}
+          >
+            <Space orientation="vertical" size={12} style={{ width: '100%' }}>
               <div>
                 <Text type="secondary" style={{ fontSize: 12 }}>{t('坐席分机')}</Text>
                 <Space.Compact style={{ width: '100%', marginTop: 4 }}>
@@ -278,37 +316,45 @@ export default function CcWorkbenchPage() {
                   )}
               </div>
 
-              <Space wrap>
-                <Button size="small" type="primary" ghost icon={<LoginOutlined />} loading={statusBusy}
-                  disabled={!myExt} onClick={() => void onStatus('available')}>{t('签入')}</Button>
-                <Button size="small" icon={<PauseCircleOutlined />} loading={statusBusy}
-                  disabled={!myExt} onClick={() => void onStatus('on-break')}>{t('示忙')}</Button>
-                <Button size="small" danger icon={<LogoutOutlined />} loading={statusBusy}
-                  disabled={!myExt} onClick={() => void onStatus('logged-out')}>{t('签出')}</Button>
-              </Space>
+              <GlassSegmented<'available' | 'on-break' | 'logged-out'>
+                size="sm"
+                aria-label={t('我的状态')}
+                disabled={!myExt || statusBusy}
+                value={presenceValue}
+                onChange={(next) => { void onStatus(next) }}
+                options={[
+                  { value: 'available', label: t('签入'), icon: <LoginOutlined /> },
+                  { value: 'on-break', label: t('示忙'), icon: <PauseCircleOutlined /> },
+                  { value: 'logged-out', label: t('签出'), icon: <LogoutOutlined /> },
+                ]}
+              />
 
               <div style={{ marginTop: 4 }}>
-                <WebPhone />
+                <WebPhone embedded />
               </div>
 
-              <Card size="small" title={<Space size={4}><DashboardOutlined />{t('今日')}</Space>} styles={{ body: { paddingTop: 8 } }}>
+              <div className="cc-workbench-inset">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontWeight: 600, fontSize: 13 }}>
+                  <DashboardOutlined />
+                  <span>{t('今日')}</span>
+                </div>
                 {!myExt
                   ? <Text type="secondary" style={{ fontSize: 12 }}>{t('绑定分机后展示')}</Text>
                   : (
                     <Row gutter={8}>
-                      <Col span={12}>
-                        <Statistic title={t('接通')} value={myAnswered ?? 0} valueStyle={{ fontSize: 18, color: 'var(--c-primary)' }} />
+                      <Col xs={12}>
+                        <Statistic title={t('接通')} value={myAnswered ?? 0} styles={{ content: { fontSize: 18, color: 'var(--c-primary)', fontVariantNumeric: 'tabular-nums' } }} />
                       </Col>
-                      <Col span={12}>
-                        <Statistic title={t('均通')} value={fmtSec(myAvgSec)} valueStyle={{ fontSize: 16 }} />
+                      <Col xs={12}>
+                        <Statistic title={t('均通')} value={fmtSec(myAvgSec)} styles={{ content: { fontSize: 16, fontVariantNumeric: 'tabular-nums' } }} />
                       </Col>
                     </Row>
                   )}
-              </Card>
+              </div>
             </Space>
           </Card>
 
-          <Card title={<Space><ContactsOutlined />{t('当前通话 · 识客')}</Space>} bordered={false} styles={{ body: { paddingTop: 12 } }} style={{ marginTop: 16 }}>
+          <Card title={<Space><ContactsOutlined />{t('当前通话 · 识客')}</Space>} variant="borderless" styles={{ body: { paddingTop: 12 } }} style={{ marginTop: 16 }}>
             <Space.Compact style={{ width: '100%' }}>
               <Input
                 value={dialNumber}
@@ -324,20 +370,20 @@ export default function CcWorkbenchPage() {
 
             <div style={{ marginTop: 16 }}>
               {!lookup && !lookupLoading && (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('输入号码或等待来电；右侧展示客户 360')} style={{ padding: 24 }} />
+                <GlassEmpty text="输入号码或等待来电；右侧展示客户 360" compact />
               )}
               {lookup && (
-                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                   <Space wrap>
-                    <Text strong style={{ fontSize: 16 }}>{lookupNumber}</Text>
+                    <Text strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{lookupNumber}</Text>
                     {lookup.contact && <Tag color="blue" variant="filled">{t('备注：{{name}}', { name: lookup.contact.name })}</Tag>}
                     {!lookup.has_crm && !lookup.contact && <Tag variant="filled">{t('陌生号码')}</Tag>}
                   </Space>
 
                   {lookup.crm_customer && (
-                    <Card size="small" styles={{ body: { padding: 12 } }} style={{ background: 'rgba(22,119,255,0.06)' }}>
+                    <div className="cc-workbench-inset">
                       <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                        <Space direction="vertical" size={2}>
+                        <Space orientation="vertical" size={2}>
                           <Space size={6}>
                             <Text strong>{lookup.crm_customer.name}</Text>
                             {lookup.crm_customer.level && <Tag color="gold" variant="filled">{t('{{level}} 级', { level: lookup.crm_customer.level })}</Tag>}
@@ -351,12 +397,12 @@ export default function CcWorkbenchPage() {
                           CRM
                         </Button>
                       </Space>
-                    </Card>
+                    </div>
                   )}
                   {lookup.crm_lead && !lookup.crm_customer && (
-                    <Card size="small" styles={{ body: { padding: 12 } }} style={{ background: 'rgba(250,140,22,0.06)' }}>
+                    <div className="cc-workbench-inset">
                       <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                        <Space direction="vertical" size={2}>
+                        <Space orientation="vertical" size={2}>
                           <Space size={6}><Text strong>{lookup.crm_lead.name}</Text><Tag color="orange" variant="filled">{t('线索')}</Tag></Space>
                           <Text type="secondary" style={{ fontSize: 12 }}>{lookup.crm_lead.phone || t('未留电话')}</Text>
                         </Space>
@@ -365,7 +411,7 @@ export default function CcWorkbenchPage() {
                           CRM
                         </Button>
                       </Space>
-                    </Card>
+                    </div>
                   )}
 
                   <div>
@@ -376,11 +422,13 @@ export default function CcWorkbenchPage() {
                     <List size="small" style={{ marginTop: 4, maxHeight: 280, overflow: 'auto' }} dataSource={myCalls}
                       locale={{ emptyText: <GlassEmpty text="暂无话单" compact /> }}
                       renderItem={(call) => (
-                        <List.Item style={{ padding: '6px 0', cursor: 'pointer' }}
+                        <List.Item
+                          className="cc-workbench-call-row"
                           onClick={() => {
                             const n = call.direction === 'outbound' ? call.callee : call.caller
                             void runLookup(n)
-                          }}>
+                          }}
+                        >
                           <Space size={6}>
                             {dirTag(call.direction, t)}
                             <span className="cell-mono" style={{ fontSize: 12 }}>
@@ -401,7 +449,7 @@ export default function CcWorkbenchPage() {
         <Col xs={24} lg={10}>
           <Card
             title={<Space><ContactsOutlined />{t('客户 360')}</Space>}
-            bordered={false}
+            variant="borderless"
             styles={{ body: { padding: 0 } }}
             className="cc-workbench-360-card"
           >

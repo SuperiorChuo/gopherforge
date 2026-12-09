@@ -4,6 +4,7 @@ import (
 	"context"
 
 	authdao "github.com/go-admin-kit/services/shared/pkg/authdao"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/system/internal/dao/system"
 	"gorm.io/gorm"
@@ -25,9 +26,7 @@ func NewMenuUserServiceWithDB(db *gorm.DB) MenuUserService {
 }
 
 func (s *MenuUserService) GetUserMenuTreeContext(ctx context.Context, userID uint) ([]model.Menu, error) {
-	// Load enabled menus only.
-	status := int8(1)
-	allMenus, err := s.menuDAO.GetMenuTreeContext(ctx, &status)
+	allMenus, err := s.menuDAO.GetEnabledMenuTreeLightContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -39,12 +38,31 @@ func (s *MenuUserService) GetUserMenuTreeContext(ctx context.Context, userID uin
 	}
 
 	// Convert permission codes to a map for fast lookup.
-	permissionMap := make(map[string]bool)
+	permissionMap := make(map[string]bool, len(permissionCodes))
 	for _, code := range permissionCodes {
 		permissionMap[code] = true
 	}
 
 	// Recursively keep directly visible menus and parent containers with visible children.
+	return s.filterMenusByPermission(allMenus, permissionMap), nil
+}
+
+// GetUserMenuTreeWithPermissionsHeaderContext filters the cached enabled menu
+// tree using the trusted X-Auth-Permissions header already verified by
+// ForwardAuth, eliminating the 5-table PostgreSQL permission JOIN on hot reads.
+func (s *MenuUserService) GetUserMenuTreeWithPermissionsHeaderContext(ctx context.Context, permissionHeader string) ([]model.Menu, error) {
+	allMenus, err := s.menuDAO.GetEnabledMenuTreeLightContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, superAdmin := gatewayauth.HasAnyPermission(permissionHeader); superAdmin {
+		return allMenus, nil
+	}
+	granted := gatewayauth.ParsePermissions(permissionHeader)
+	permissionMap := make(map[string]bool, len(granted))
+	for code := range granted {
+		permissionMap[code] = true
+	}
 	return s.filterMenusByPermission(allMenus, permissionMap), nil
 }
 

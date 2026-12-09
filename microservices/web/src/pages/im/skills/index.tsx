@@ -161,8 +161,8 @@ export default function ImSkillsPage() {
           title="技能组"
           total={list.length}
           icon={<TeamOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.4)"
+          gradient="linear-gradient(135deg, #34d399, #059669)"
+          glow="rgba(52, 211, 153, 0.3)"
           description="客服排队路由的技能分组与坐席绑定"
           extra={
             <Space wrap>
@@ -278,7 +278,7 @@ export default function ImSkillsPage() {
         footer={null}
         width={720}
       >
-        <Form form={agentForm} layout="inline" style={{ marginBottom: 16 }} onFinish={() => void onAddAgent()}>
+        <Form form={agentForm} layout="inline" className="list-filter-form" style={{ marginBottom: 16 }} onFinish={() => void onAddAgent()}>
           <Form.Item name="agent_user_id" label={t('用户 ID')} rules={[{ required: true }]}>
             <InputNumber min={1} placeholder={t('后台 user id')} style={{ width: 140 }} />
           </Form.Item>

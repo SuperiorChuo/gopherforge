@@ -209,9 +209,7 @@ func StopOperationLogProcessor(cancel context.CancelFunc, done <-chan struct{}, 
 func SetupLogger(filePath, level string, maxSize, maxBackups, maxAge int) func() {
 	logger.InitLogger(filePath, level, maxSize, maxBackups, maxAge)
 	return func() {
-		if logger.Logger != nil {
-			_ = logger.Logger.Sync()
-		}
+		_ = logger.Sync()
 	}
 }
 
@@ -344,7 +342,7 @@ func ServeHTTPServer(ctx context.Context, server *http.Server, listener net.List
 	}
 }
 
-// ServerOptions configures TCP binding and HTTP server timeouts for ListenAndServe.
+// ServerOptions configures TCP binding, graceful pre-drain, and HTTP server timeouts for ListenAndServe.
 type ServerOptions struct {
 	Port         int
 	Name         string
@@ -353,6 +351,8 @@ type ServerOptions struct {
 	Handler      http.Handler
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
+	DrainDelay   time.Duration
+	OnDrain      func()
 }
 
 // ListenAndServe binds an HTTP server on cfg.Port, logs the startup banner, and shuts down gracefully on SIGINT/SIGTERM or ctx cancel.
@@ -374,7 +374,26 @@ func ListenAndServe(ctx context.Context, cfg ServerOptions, sh *graceful.Shutdow
 	if logger.Logger != nil {
 		logger.Info("server listening", logger.String("addr", addr))
 	}
-	if err := ServeHTTPServer(signalCtx, server, listener, sh); err != nil {
+	serveCtx := signalCtx
+	if cfg.DrainDelay > 0 || cfg.OnDrain != nil {
+		var cancelServe context.CancelFunc
+		serveCtx, cancelServe = context.WithCancel(context.Background())
+		go func() {
+			<-signalCtx.Done()
+			if cfg.OnDrain != nil {
+				cfg.OnDrain()
+			}
+			if cfg.DrainDelay > 0 {
+				if logger.Logger != nil {
+					logger.Info("graceful pre-drain active", logger.String("delay", cfg.DrainDelay.String()))
+				}
+				timer := time.NewTimer(cfg.DrainDelay)
+				<-timer.C
+			}
+			cancelServe()
+		}()
+	}
+	if err := ServeHTTPServer(serveCtx, server, listener, sh); err != nil {
 		return fmt.Errorf("server start failed: %w", err)
 	}
 	return nil

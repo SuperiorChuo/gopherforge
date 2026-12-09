@@ -5,7 +5,7 @@ pageClass: gopherforge-home
 hero:
   name: GopherForge
   text: Open-Source Enterprise Go Microservices & Operations Platform
-  tagline: 16 API services + standalone migrator and React 19 console — delivering RBAC, tenancy, OAuth2/OIDC, workflows, Traefik governance and pluggable business domains.
+  tagline: Dual-mode architecture (16 microservices or high-density allinone-core) + React 19 Liquid Glass console — delivering RBAC, tenancy, OAuth2/OIDC, workflows, zero-downtime Traefik governance and pluggable domains.
   actions:
     - theme: brand
       text: Get Started in 15 Minutes
@@ -24,18 +24,18 @@ features:
     link: /en/guide/architecture
     linkText: Explore the boundaries
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 11h6l-1 9 9-12h-6V2Z"/></svg>'
-    title: One-command stack & zero-downtime HA
-    details: make compose-up starts Traefik ForwardAuth, 16 API services, standalone migrator, embedded AI worker, React and PG/Redis/NATS; Swarm adds start-first HA.
-    link: /en/guide/getting-started
-    linkText: Start the stack
+    title: Dual-mode core & zero-502 rollouts
+    details: Run as 16 services or consolidate the 6 core domains into 2×HA allinone-core (-80% core containers, -65% RSS, zero ForwardAuth hop via L1 cache) with 5s pre-drain + 1s Traefik active probes.
+    link: /en/reference/deployment
+    linkText: Explore dual-mode deploy
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5H6zM4 16h6v5H4zM14 16h6v5h-6zM12 8v4M7 16v-4h10v4"/></svg>'
     title: Lightweight workflow engine
     details: Native Go approval engine for joint, any-one and sequential flows, branches, timeouts and no-code forms — secured via the gateway auth-chain.
     link: /en/modules/bpm
     linkText: Explore workflows
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9l2 2-2 2M12 15h4"/></svg>'
-    title: Codegen & modern React shell
-    details: Generate CRUD across single, tree and master-detail tables; React 19 + Ant Design 6 with dual themes, i18n, PWA/Capacitor and static Demo mode.
+    title: Liquid Glass UI & code generator
+    details: Generate CRUD across single, tree and master-detail tables; React 19 + Ant Design 6 featuring Dinggao Liquid Glass craft, dual themes, level-9 static precompression and live Demo mode.
     link: /en/modules/codegen
     linkText: View codegen
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13M8 21v-7h8v7M8 10h.01M12 10h.01M16 10h.01"/></svg>'

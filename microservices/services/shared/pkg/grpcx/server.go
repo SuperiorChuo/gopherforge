@@ -76,6 +76,12 @@ func newServer(applyEnvTLS bool, opts ...grpc.ServerOption) *grpc.Server {
 	}
 
 	baseOpts := []grpc.ServerOption{
+		// Align server keepalive enforcement with Dial's 30s PermitWithoutStream client pings
+		// to prevent HTTP/2 GOAWAY ENHANCE_YOUR_CALM connection thrashing.
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             15 * time.Second,
+			PermitWithoutStream: true,
+		}),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(
 			recoveryUnaryInterceptor,

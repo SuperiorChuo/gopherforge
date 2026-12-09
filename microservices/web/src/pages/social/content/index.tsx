@@ -181,7 +181,7 @@ export default function SocialContentPage() {
       title: t('状态'), dataIndex: 'status', width: 100,
       render: (s: string) => { const m = POST_STATUS_META[s] || { label: s, color: 'default' }; return <Tag color={m.color}>{t(m.label)}</Tag> },
     },
-    { title: t('创建时间'), dataIndex: 'created_at', width: 180, responsive: ['lg'] },
+    { title: t('创建时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', responsive: ['lg'] },
     {
       title: t('操作'), width: 150, fixed: 'right',
       render: (_: unknown, r: SocialPost) => (
@@ -204,8 +204,8 @@ export default function SocialContentPage() {
         <TableToolbar
           title="内容中心"
           icon={<EditOutlined />}
-          gradient="linear-gradient(135deg, #22d3ee, #6366f1)"
-          glow="rgba(99, 102, 241, 0.4)"
+          gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
+          glow="rgba(34, 211, 238, 0.3)"
           description="一次创作，多平台风格适配 → 发布到微信 / 导出到小红书知乎等"
           extra={
             <Space wrap>
@@ -226,14 +226,14 @@ export default function SocialContentPage() {
       >
         <Table
           rowKey="id" loading={loading} columns={columns} dataSource={list}
-          scroll={{ x: 760 }} pagination={{ pageSize: 10 }}
+          scroll={{ x: 'max-content' }} pagination={{ pageSize: 10 }}
           locale={{ emptyText: <GlassEmpty text="还没有内容，点「AI 生成内容」开始" /> }}
         />
 
       <Modal
         title={<span><RobotOutlined /> {t('AI 生成社媒内容')}</span>}
         open={genOpen} onOk={onGenerate} confirmLoading={generating} onCancel={() => setGenOpen(false)}
-        okText={t('生成')} destroyOnClose
+        okText={t('生成')} destroyOnHidden
       >
         <Form form={genForm} layout="vertical" initialValues={{ platform: '' }}>
           <Form.Item name="platform" label={t('目标平台风格')}>
@@ -249,7 +249,7 @@ export default function SocialContentPage() {
       </Modal>
 
       <Drawer
-        title={editing?.id ? t('编辑内容') : t('新建内容')} width={720} open={!!editing}
+        title={editing?.id ? t('编辑内容') : t('新建内容')} size="min(720px, 100vw)" open={!!editing}
         onClose={() => setEditing(null)}
         extra={<Button type="primary" onClick={onSave}>{t('保存')}</Button>}
       >
@@ -273,7 +273,7 @@ export default function SocialContentPage() {
                 {channelKeys.length === 0 ? (
                   <GlassEmpty text="暂无可用渠道，更多平台即将接入" />
                 ) : (
-                  <Space direction="vertical" style={{ width: '100%' }}>
+                  <Space orientation="vertical" style={{ width: '100%' }}>
                     <Space wrap>
                       <Select
                         style={{ minWidth: 160 }} placeholder={t('选择渠道')} value={pubChannel} onChange={onPickChannel}
@@ -296,7 +296,7 @@ export default function SocialContentPage() {
                     {currentCap?.note && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{currentCap.note}</Typography.Text>}
 
                     {exportPkg && (
-                      <Card size="small" title={t('导出内容（复制后去 App 粘贴发布）')} extra={<Button size="small" icon={<CopyOutlined />} onClick={() => copyText(exportPkg.platform_text)}>{t('复制文案')}</Button>}>
+                      <Card size="small" variant="borderless" title={t('导出内容（复制后去 App 粘贴发布）')} extra={<Button size="small" icon={<CopyOutlined />} onClick={() => copyText(exportPkg.platform_text)}>{t('复制文案')}</Button>}>
                         <Input.TextArea value={exportPkg.platform_text} rows={8} readOnly />
                         {(exportPkg.images?.length || 0) > 0 && (
                           <>

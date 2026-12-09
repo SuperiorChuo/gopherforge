@@ -11,6 +11,7 @@ import * as AiAPI from '@/api/ai'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { PrecisionDampedDial } from '@/components/dinggao'
 import { formatDateTime } from '@/utils/format'
 import { useUrlParams } from '@/hooks/useUrlParams'
 
@@ -182,49 +183,80 @@ export default function ImKbMissesPage() {
   return (
     <div className="page-list">
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic title={t('近7日命中')} value={stats?.hits ?? 0} valueStyle={{ color: 'var(--c-success)' }} />
+        <Col xs={24} lg={7}>
+          <Card size="small" className="glass-card stat-card" variant="borderless" style={{ height: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+              <div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('命中率')}</div>
+                <div style={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
+                  {hitRatePct.toFixed(1)}%
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <Tag color={vectorEnabled ? 'green' : 'default'} variant="filled" style={{ marginInlineEnd: 0 }}>
+                    {t('向量通道')} · {vectorEnabled ? t('已启用') : t('降级关键词')}
+                  </Tag>
+                </div>
+              </div>
+              <PrecisionDampedDial
+                percent={hitRatePct}
+                size={118}
+                tone={hitRatePct >= 70 ? 'success' : hitRatePct >= 40 ? 'blue' : 'warning'}
+                sublabel="HIT RATE"
+                valueFormatter={(v) => `${v.toFixed(1)}%`}
+                ariaLabel={t('命中率')}
+              />
+            </div>
           </Card>
         </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic title={t('近7日未命中')} value={stats?.misses ?? 0} valueStyle={{ color: 'var(--c-orange)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic title={t('命中率')} value={hitRatePct} suffix="%" valueStyle={{ color: 'var(--c-primary)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic title={t('向量命中')} value={stats?.vector_hits ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic title={t('关键词命中')} value={stats?.keyword_hits ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8} md={4}>
-          <Card size="small" className="glass-card">
-            <Statistic
-              title={t('向量通道')}
-              value={vectorEnabled ? t('已启用') : t('降级关键词')}
-              valueStyle={{ fontSize: 16, color: vectorEnabled ? 'var(--c-success)' : 'var(--text-tertiary)' }}
-            />
-          </Card>
+        <Col xs={24} lg={17}>
+          <Row gutter={[12, 12]} style={{ height: '100%' }}>
+            <Col xs={12} sm={6}>
+              <Card size="small" className="glass-card stat-card" variant="borderless" style={{ height: '100%' }}>
+                <Statistic
+                  title={t('近7日命中')}
+                  value={stats?.hits ?? 0}
+                  styles={{ content: { color: 'var(--c-success)', fontVariantNumeric: 'tabular-nums' } }}
+                />
+              </Card>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Card size="small" className="glass-card stat-card" variant="borderless" style={{ height: '100%' }}>
+                <Statistic
+                  title={t('近7日未命中')}
+                  value={stats?.misses ?? 0}
+                  styles={{ content: { color: 'var(--c-orange)', fontVariantNumeric: 'tabular-nums' } }}
+                />
+              </Card>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Card size="small" className="glass-card stat-card" variant="borderless" style={{ height: '100%' }}>
+                <Statistic
+                  title={t('向量命中')}
+                  value={stats?.vector_hits ?? 0}
+                  styles={{ content: { fontVariantNumeric: 'tabular-nums' } }}
+                />
+              </Card>
+            </Col>
+            <Col xs={12} sm={6}>
+              <Card size="small" className="glass-card stat-card" variant="borderless" style={{ height: '100%' }}>
+                <Statistic
+                  title={t('关键词命中')}
+                  value={stats?.keyword_hits ?? 0}
+                  styles={{ content: { fontVariantNumeric: 'tabular-nums' } }}
+                />
+              </Card>
+            </Col>
+          </Row>
         </Col>
       </Row>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar
           title="待补充知识"
           total={total}
           icon={<BookOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #7c3aed)"
-          glow="rgba(124, 58, 237, 0.35)"
+          gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+          glow="rgba(56, 189, 248, 0.32)"
           description="机器人知识库未命中的访客问题；可一键写入 AI 知识库"
           extra={
             <Space wrap>
@@ -249,6 +281,7 @@ export default function ImKbMissesPage() {
         <Form
           form={searchForm}
           layout="inline"
+          className="list-filter-form"
           style={{ marginBottom: 16, rowGap: 8 }}
           onFinish={(v) =>
             setParams({
@@ -312,7 +345,7 @@ export default function ImKbMissesPage() {
               title: t('访客问题'),
               dataIndex: 'question',
               render: (q: string, row: KBMiss) => (
-                <Space direction="vertical" size={0}>
+                <Space orientation="vertical" size={0}>
                   <Typography.Text>{q}</Typography.Text>
                   {row.note ? (
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>

@@ -173,7 +173,7 @@ export default function ImLowRatingsPage() {
           glow="rgba(217, 119, 6, 0.35)"
           description="访客 CSAT 低分回流，便于质检复盘与一键转工单"
           extra={
-            <Space>
+            <Space wrap>
               <Button href="/im/stats">{t('客服统计')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
                 {t('刷新')}
@@ -185,6 +185,7 @@ export default function ImLowRatingsPage() {
         <Form
           form={searchForm}
           layout="inline"
+          className="list-filter-form"
           style={{ marginBottom: 16, rowGap: 8 }}
           initialValues={{ max_score: params.max_score || '3', days: params.days || '30' }}
           onFinish={(v) =>

@@ -1,8 +1,10 @@
 # Build standalone goose migrator binary with Go 1.27.
 # fast-deploy 快路径：--build-arg MAIN_SRC=prebuilt 时产物直接取本机交叉编译的 .bin/migrate。
 ARG MAIN_SRC=builder
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /app
 ENV GOPROXY=https://goproxy.cn,direct
 ENV GOSUMDB=sum.golang.google.cn
@@ -12,13 +14,15 @@ COPY go.mod go.sum ./
 
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-COPY . .
+COPY shared/pkg ./shared/pkg
+COPY migrator/cmd ./migrator/cmd
+COPY migrator/internal ./migrator/internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -o migrate ./migrator/cmd/migrate
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o migrate ./migrator/cmd/migrate
 
-FROM alpine:3.20 AS prebuilt
+FROM scratch AS prebuilt
 COPY migrator/.bin/migrate /app/migrate
 
 FROM ${MAIN_SRC} AS main-src

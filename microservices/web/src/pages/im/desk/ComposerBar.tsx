@@ -8,6 +8,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { SpecularBeamFrame } from '@/components/dinggao'
 import { message } from '@/utils/feedback'
 import {
   createQuickReply,
@@ -102,7 +103,7 @@ const ComposerBar = memo(function ComposerBar({
         trigger="click"
         placement="topLeft"
         content={
-          <div style={{ width: 340 }}>
+          <div style={{ width: 340, maxWidth: 'calc(100vw - 48px)' }}>
             <List
               size="small"
               dataSource={quickReplies}
@@ -178,13 +179,16 @@ const ComposerBar = memo(function ComposerBar({
           title={t('发送图片/文件（≤10MB）')}
         />
       </Upload>
-      <Input
-        value={text}
-        disabled={disabled}
-        placeholder={t('输入回复…')}
-        onChange={(e) => setText(e.target.value)}
-        onPressEnter={() => void handleSend()}
-      />
+      <div className={`dinggao-prompt-shell im-composer-shell${disabled ? ' is-disabled' : ''}`}>
+        <SpecularBeamFrame radius={10} speed={0.72} active={!disabled} />
+        <Input
+          value={text}
+          disabled={disabled}
+          placeholder={t('输入回复…')}
+          onChange={(e) => setText(e.target.value)}
+          onPressEnter={() => void handleSend()}
+        />
+      </div>
       <Button type="primary" disabled={disabled} onClick={() => void handleSend()}>
         {t('发送')}
       </Button>

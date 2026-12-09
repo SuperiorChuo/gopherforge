@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Divider, Form, Input, Select, Space, Tooltip, Typography } from 'antd'
+import { Button, Col, Divider, Form, Input, Row, Select, Space, Tooltip, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type {
   CodegenFieldConfig,
@@ -184,33 +184,43 @@ export default function RelationConfig({ mode, schema, dictTypes, value, loadSch
           {value.m2ms.map((relation, index) => {
             const target = relatedSchemas[relation.target_table]
             return (
-              <div
+              <Row
                 key={`${relation.join_table}-${relation.target_table}`}
-                style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(140px, 1fr) minmax(180px, 1fr) 40px', gap: 12, alignItems: 'end', marginBottom: 12 }}
+                gutter={[12, 12]}
+                align="bottom"
+                style={{ marginBottom: 12 }}
               >
-                <Form.Item label={t('关系名')} style={{ marginBottom: 0 }}>
-                  <Input value={relation.name} onChange={(event) => updateM2M(index, { name: event.target.value })} />
-                </Form.Item>
-                <Form.Item label={t('显示名')} style={{ marginBottom: 0 }}>
-                  <Input value={relation.label} onChange={(event) => updateM2M(index, { label: event.target.value })} />
-                </Form.Item>
-                <Form.Item label={t('显示字段')} style={{ marginBottom: 0 }}>
-                  <Select
-                    aria-label={t('{{name}} 显示字段', { name: relation.target_table })}
-                    value={relation.display_field}
-                    options={(target?.columns || []).filter((column) => !column.primary_key).map((column) => ({ label: column.name, value: column.name }))}
-                    onChange={(displayField) => updateM2M(index, { display_field: displayField })}
-                  />
-                </Form.Item>
-                <Tooltip title={t('删除关系')}>
-                  <Button
-                    aria-label={t('删除关系')}
-                    icon={<DeleteOutlined />}
-                    danger
-                    onClick={() => onChange({ ...value, m2ms: value.m2ms.filter((_, itemIndex) => itemIndex !== index) })}
-                  />
-                </Tooltip>
-              </div>
+                <Col xs={24} sm={7}>
+                  <Form.Item label={t('关系名')} style={{ marginBottom: 0 }}>
+                    <Input value={relation.name} onChange={(event) => updateM2M(index, { name: event.target.value })} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={7}>
+                  <Form.Item label={t('显示名')} style={{ marginBottom: 0 }}>
+                    <Input value={relation.label} onChange={(event) => updateM2M(index, { label: event.target.value })} />
+                  </Form.Item>
+                </Col>
+                <Col xs={20} sm={8}>
+                  <Form.Item label={t('显示字段')} style={{ marginBottom: 0 }}>
+                    <Select
+                      aria-label={t('{{name}} 显示字段', { name: relation.target_table })}
+                      value={relation.display_field}
+                      options={(target?.columns || []).filter((column) => !column.primary_key).map((column) => ({ label: column.name, value: column.name }))}
+                      onChange={(displayField) => updateM2M(index, { display_field: displayField })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={4} sm={2} style={{ textAlign: 'right' }}>
+                  <Tooltip title={t('删除关系')}>
+                    <Button
+                      aria-label={t('删除关系')}
+                      icon={<DeleteOutlined />}
+                      danger
+                      onClick={() => onChange({ ...value, m2ms: value.m2ms.filter((_, itemIndex) => itemIndex !== index) })}
+                    />
+                  </Tooltip>
+                </Col>
+              </Row>
             )
           })}
           {m2mCandidates.length === 0 && <Typography.Text type="secondary">{t('当前表没有可配置的多对多关系')}</Typography.Text>}

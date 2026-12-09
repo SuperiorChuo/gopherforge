@@ -412,3 +412,15 @@ func (s *UserService) enforceUserQuota(ctx context.Context, tenantID uint) error
 func isContextError(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
+
+// IdentitySummary mirrors the DAO summary payload returned by GET /api/v1/users/summary.
+type IdentitySummary = systemdao.IdentitySummary
+
+// GetIdentitySummaryContext returns aggregated counts for dashboard overview cards.
+func (s *UserService) GetIdentitySummaryContext(
+	ctx context.Context,
+	dataScope authz.UserDataScope,
+	wantUsers, wantRoles, wantPermissions bool,
+) (IdentitySummary, error) {
+	return s.userDAO.GetIdentitySummaryContext(ctx, dataScope, wantUsers, wantRoles, wantPermissions)
+}

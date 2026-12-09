@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReloadOutlined } from '@ant-design/icons'
+import { GlassButton } from '@/components/liquid-glass'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 type LogListPageProps<T> = {
   title: string
@@ -11,6 +13,7 @@ type LogListPageProps<T> = {
 }
 
 export default function LogListPage<T>({ title, emptyText, load, render, rowKey }: LogListPageProps<T>) {
+  void title
   const { t } = useTranslation()
   const [list, setList] = useState<T[]>([])
   const [total, setTotal] = useState(0)
@@ -45,19 +48,31 @@ export default function LogListPage<T>({ title, emptyText, load, render, rowKey 
     <main className="m-page">
       <div className="m-page-head">
         <div className="m-page-titles">
-          <h2>{t(title)}</h2>
-          <p>{t('共 {{n}} 条', { n: total })}</p>
+          <p className="m-page-summary">{t('共 {{n}} 条', { n: total })}</p>
         </div>
-        <button type="button" className="m-icon-btn" aria-label={t('刷新')} onClick={() => void refresh()}>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          aria-label={t('刷新')}
+          className={`!h-10 !w-10 !px-0 ${MOBILE_GLASS_SECONDARY}`}
+          onClick={() => void refresh()}
+        >
           <ReloadOutlined />
-        </button>
+        </GlassButton>
       </div>
       {loading ? (
-        <div className="m-row"><span className="m-skel" /></div>
+        <div className="m-row is-static"><span className="m-skel" /></div>
       ) : error ? (
         <div className="m-empty">
           <p>{t('暂时不可用')}</p>
-          <button type="button" className="m-link-btn" onClick={() => void refresh()}>{t('重试')}</button>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className={`mt-2 ${MOBILE_GLASS_SECONDARY}`}
+            onClick={() => void refresh()}
+          >
+            {t('重试')}
+          </GlassButton>
         </div>
       ) : list.length === 0 ? (
         <div className="m-empty">{t(emptyText)}</div>

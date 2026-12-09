@@ -1,3 +1,3 @@
-// 保持拆分前层叠顺序：仪表盘通用指标卡在前，监控覆盖在后。
-import '../dashboard.css'
+// 监控页复用轻量化卡片与图标样式，再叠加监控仪表盘样式（不再拉取整包 dashboard.css）。
+import '../shared-cards.css'
 import '../monitor.css'

@@ -32,7 +32,7 @@ func RequestLogger() gin.HandlerFunc {
 
 		errMsg := c.Errors.ByType(gin.ErrorTypePrivate).String()
 
-		logger.Info("http request",
+		logger.InfoNoCaller("http request",
 			logger.String("request_id", GetRequestID(c)),
 			logger.String("trace_id", c.GetString("trace_id")),
 			logger.String("method", method),
@@ -60,6 +60,14 @@ func requestLogPath(u *url.URL) string {
 func sanitizeRawQuery(raw string) string {
 	if raw == "" {
 		return ""
+	}
+	// Fast path: skip url.ParseQuery + re-encode when no sensitive key can exist.
+	lower := strings.ToLower(raw)
+	if !strings.Contains(lower, "ticket") &&
+		!strings.Contains(lower, "token") &&
+		!strings.Contains(lower, "secret") &&
+		!strings.Contains(lower, "password") {
+		return raw
 	}
 	values, err := url.ParseQuery(raw)
 	if err != nil {

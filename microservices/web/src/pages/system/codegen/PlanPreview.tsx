@@ -46,9 +46,10 @@ function ArtifactViewer({ artifacts }: { artifacts: CodegenArtifact[] }) {
         height: 420,
         maxHeight: '55vh',
         overflow: 'auto',
-        background: 'rgba(2, 6, 23, 0.72)',
-        color: '#e2e8f0',
-        border: '1px solid rgba(148, 163, 184, 0.18)',
+        background: 'var(--surface-panel, rgba(18, 20, 34, 0.72))',
+        color: 'var(--text-primary, var(--ant-color-text))',
+        border: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.18))',
+        fontFamily: "ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
         padding: 16,
         borderRadius: 8,
         fontSize: 13,
@@ -88,7 +89,7 @@ export default function PlanPreview({ plan, capabilities, loading, onDownload, o
           key={`${diagnostic.code}-${diagnostic.path || index}`}
           type={diagnostic.severity === 'error' ? 'error' : 'warning'}
           showIcon
-          message={diagnostic.message}
+          title={diagnostic.message}
           description={diagnostic.path}
           style={{ marginBottom: 12 }}
         />

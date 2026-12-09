@@ -66,9 +66,11 @@ type OutboxOptions struct {
 }
 
 const (
-	defaultOutboxWorkers      = 4
+	defaultOutboxWorkers      = 8
+	defaultOutboxBatchSize    = 16
 	defaultOutboxTimeout      = 20 * time.Second
 	defaultOutboxPollInterval = 10 * time.Second
+	maxOutboxPollInterval     = 30 * time.Second
 	defaultOutboxMaxAttempts  = 5
 )
 
@@ -255,39 +257,58 @@ func (o *Outbox) Dropped() uint64 {
 	return o.dropped.Load()
 }
 
-func (o *Outbox) claimOne() (model.OutboxJob, bool) {
-	rows, err := o.store.ClaimOutboxJobs(1, o.lease)
+func (o *Outbox) claimBatch() []model.OutboxJob {
+	rows, err := o.store.ClaimOutboxJobs(defaultOutboxBatchSize, o.lease)
 	if err != nil {
 		log.Printf("notify outbox: claim error: %v", err)
-		return model.OutboxJob{}, false
+		return nil
 	}
-	if len(rows) == 0 {
-		return model.OutboxJob{}, false
-	}
-	return rows[0], true
+	return rows
 }
 
 func (o *Outbox) drainDue() {
 	for {
-		row, ok := o.claimOne()
-		if !ok {
+		rows := o.claimBatch()
+		if len(rows) == 0 {
 			return
 		}
-		o.signalWake() // 通知其余空闲 worker 并行抢单
-		o.deliverPersisted(row)
+		if len(rows) >= defaultOutboxBatchSize {
+			// 队列仍有积压，立即唤醒其余空闲 worker 并行抢批处理。
+			o.signalWake()
+		}
+		for _, row := range rows {
+			o.deliverPersisted(row)
+		}
 	}
 }
 
-// poller 由单协程周期性唤醒 1 个空闲 worker 扫描到期/重试任务，避免 N 个 worker
-// 同步空轮询竞争 DB 连接与行锁；真正有任务时再由 drainDue 逐级唤醒其余 worker。
+// poller 由单协程周期性唤醒 1 个空闲 worker 扫描到期/重试任务，空载时自适应退避至 30s，
+// 有新入队或投递活跃时立即重置回基础间隔，避免空载频繁扫库。
 func (o *Outbox) poller() {
 	defer o.wg.Done()
-	ticker := time.NewTicker(o.pollInterval)
-	defer ticker.Stop()
+	interval := o.pollInterval
+	maxInterval := maxOutboxPollInterval
+	if maxInterval < interval {
+		maxInterval = interval
+	}
+	lastSeen := o.enqueued.Load() + o.sent.Load()
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		select {
-		case <-ticker.C:
+		case <-timer.C:
+			cur := o.enqueued.Load() + o.sent.Load()
+			if cur != lastSeen {
+				lastSeen = cur
+				interval = o.pollInterval
+			} else if interval < maxInterval {
+				interval *= 2
+				if interval > maxInterval {
+					interval = maxInterval
+				}
+			}
 			o.signalWake()
+			timer.Reset(interval)
 		case <-o.draining:
 			return
 		}

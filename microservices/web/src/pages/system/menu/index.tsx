@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Space, Form, Grid, Input, Select,
-  InputNumber, Switch, TreeSelect, Segmented, Row, Col, Tooltip,
+  InputNumber, TreeSelect, Row, Col, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -18,6 +18,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { usePermission } from '@/hooks/usePermission'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
@@ -25,6 +26,7 @@ import { useCrudModal } from '@/hooks/useCrudModal'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { useTreeQuery } from '@/hooks/useTreeQuery'
 import StatusPill, { EnableStatusPill } from '@/components/common/StatusPill'
+import { FluidToggle } from '@/components/dinggao'
 
 interface SearchParams {
   keyword?: string
@@ -84,7 +86,7 @@ export default function MenuPage() {
   const fetchTree = useCallback(async () => {
     const res = await MenuAPI.getMenuTree()
     const next = res ?? []
-    setExpandedKeys(collectExpandableKeys(next))
+    setExpandedKeys(countTree(next) > 30 ? [] : collectExpandableKeys(next))
     return next
   }, [])
   const onTreeError = useCallback(() => message.error(t('获取菜单树失败')), [t])
@@ -278,7 +280,9 @@ export default function MenuPage() {
             </Space>
           </Form.Item>
           <Form.Item className="menu-view-switch">
-            <Segmented
+            <GlassSegmented
+              size="sm"
+              aria-label={t('菜单结构')}
               value={view}
               onChange={(v) => setView(v as 'tree' | 'list')}
               options={[
@@ -408,7 +412,7 @@ export default function MenuPage() {
             </Col>
             <Col xs={24} sm={8}>
               <Form.Item name="hidden" label={t('隐藏')} valuePropName="checked" initialValue={false}>
-                <Switch />
+                <FluidToggle size="md" ariaLabel={t('隐藏')} />
               </Form.Item>
             </Col>
           </Row>

@@ -23,8 +23,8 @@ type JWTConfig struct {
 }
 
 var (
-	jwtCfgMu  sync.Mutex
-	jwtCfg    = JWTConfig{Secret: "replace-with-at-least-32-random-chars", Issuer: "go-admin-kit", AccessTokenExpire: 3600, RefreshTokenExpire: 86400}
+	jwtCfgMu sync.RWMutex
+	jwtCfg   = JWTConfig{Secret: "replace-with-at-least-32-random-chars", Issuer: "go-admin-kit", AccessTokenExpire: 3600, RefreshTokenExpire: 86400}
 )
 
 // SetConfig 注入 JWT 配置（各服务启动时调用）。
@@ -39,9 +39,10 @@ func SetConfig(cfg JWTConfig) func() {
 }
 
 func currentJWTConfig() JWTConfig {
-	jwtCfgMu.Lock()
-	defer jwtCfgMu.Unlock()
-	return jwtCfg
+	jwtCfgMu.RLock()
+	cfg := jwtCfg
+	jwtCfgMu.RUnlock()
+	return cfg
 }
 
 var (
@@ -77,7 +78,7 @@ var (
 type redisTokenBlacklistStore struct{ client goredis.Cmdable }
 
 var (
-	redisClientMu sync.Mutex
+	redisClientMu sync.RWMutex
 	redisClient   goredis.Cmdable
 )
 
@@ -86,12 +87,14 @@ func SetRedis(client goredis.Cmdable) {
 	redisClientMu.Lock()
 	redisClient = client
 	redisClientMu.Unlock()
+	ResetBlacklistL1()
 }
 
 func currentRedis() goredis.Cmdable {
-	redisClientMu.Lock()
-	defer redisClientMu.Unlock()
-	return redisClient
+	redisClientMu.RLock()
+	client := redisClient
+	redisClientMu.RUnlock()
+	return client
 }
 
 type Claims struct {
@@ -121,11 +124,13 @@ func SetTokenBlacklistStore(store TokenBlacklistStore) func() {
 		tokenBlacklistStore = store
 	}
 	tokenBlacklistStoreMu.Unlock()
+	ResetBlacklistL1()
 
 	return func() {
 		tokenBlacklistStoreMu.Lock()
 		tokenBlacklistStore = previous
 		tokenBlacklistStoreMu.Unlock()
+		ResetBlacklistL1()
 	}
 }
 
@@ -540,20 +545,46 @@ func (s redisTokenBlacklistStore) SetTokenID(ctx context.Context, tokenID string
 	if s.client == nil {
 		return errors.New("redis client is not configured")
 	}
-	return s.client.Set(ctx, blacklistKey(tokenID), "1", expireTime).Err()
+	if err := s.client.Set(ctx, blacklistKey(tokenID), "1", expireTime).Err(); err != nil {
+		return err
+	}
+	MarkTokenIDBlacklistedL1(tokenID, expireTime)
+	publishTokenRevoked(ctx, s.client, tokenID)
+	return nil
 }
 
 func (s redisTokenBlacklistStore) HasTokenID(ctx context.Context, tokenID string) (bool, error) {
 	if s.client == nil {
 		return false, nil
 	}
+	if blacklisted, ok := defaultBlacklistL1.get(tokenID); ok {
+		return blacklisted, nil
+	}
 	result, err := s.client.Get(ctx, blacklistKey(tokenID)).Result()
-	return err == nil && result == "1", nil
+	if err == nil {
+		isBlacklisted := result == "1"
+		if isBlacklisted {
+			defaultBlacklistL1.set(tokenID, true, blacklistL1MaxPositiveTTL)
+		} else {
+			defaultBlacklistL1.set(tokenID, false, blacklistL1NegativeTTL)
+		}
+		return isBlacklisted, nil
+	}
+	if errors.Is(err, goredis.Nil) {
+		defaultBlacklistL1.set(tokenID, false, blacklistL1NegativeTTL)
+		return false, nil
+	}
+	return false, nil
 }
 
 func (s redisTokenBlacklistStore) ConsumeTokenID(ctx context.Context, tokenID string, expireTime time.Duration) (bool, error) {
 	if s.client == nil {
 		return false, errors.New("redis client is not configured")
 	}
-	return s.client.SetNX(ctx, blacklistKey(tokenID), "1", expireTime).Result()
+	ok, err := s.client.SetNX(ctx, blacklistKey(tokenID), "1", expireTime).Result()
+	if err == nil && ok {
+		MarkTokenIDBlacklistedL1(tokenID, expireTime)
+		publishTokenRevoked(ctx, s.client, tokenID)
+	}
+	return ok, err
 }

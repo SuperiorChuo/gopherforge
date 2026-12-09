@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Button, Card, Checkbox, Col, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Modal, Pagination, Row, Segmented, Select, Skeleton, Space, Tag, Typography,
+  Button, Card, Checkbox, Col, Descriptions, Drawer, Form, Input, InputNumber, List, Modal, Pagination, Row, Select, Skeleton, Space, Tag, Typography,
 } from 'antd'
 import {
   PlusOutlined, ReloadOutlined, SearchOutlined, SwapOutlined, UserSwitchOutlined, FlagOutlined,
@@ -14,6 +14,7 @@ import {
   getMyScope,
 } from '@/api/crm'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 import CrmDialButton from '@/components/crm/CrmDialButton'
@@ -28,12 +29,12 @@ interface SearchParams {
   page_size: number
 }
 
-// 状态渐变色带（与客户卡片墙同一视觉语言）
+// 状态渐变色带（对齐光学冷天蓝 / 琥珀 / 翡翠 / 石板灰）
 const STATUS_GRADIENTS: Record<string, string> = {
-  new: 'linear-gradient(90deg, #1677ff, #36cfc9)',
-  following: 'linear-gradient(90deg, #f5c518, #fa8c16)',
-  converted: 'linear-gradient(90deg, #52c41a, #95de64)',
-  invalid: 'linear-gradient(90deg, #8c8c8c, #bfbfbf)',
+  new: 'linear-gradient(90deg, #2563eb, #38bdf8)',
+  following: 'linear-gradient(90deg, #d97706, #fbbf24)',
+  converted: 'linear-gradient(90deg, #059669, #34d399)',
+  invalid: 'linear-gradient(90deg, #475569, #94a3b8)',
 }
 const SOURCE_LABELS: Record<string, string> = { manual: '手工', call: '来电', im: '在线咨询', import: '导入' }
 
@@ -203,7 +204,7 @@ export default function CrmLeadsPage() {
 
   return (
     <div className="page-list crm-leads-page">
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <Form form={searchForm} layout="inline" className="list-filter-form" initialValues={params}
           onFinish={(v) => setParams({ ...params, page: 1, ...v })}>
           <Form.Item name="keyword">
@@ -222,7 +223,7 @@ export default function CrmLeadsPage() {
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
           <Space size={10}>
             <Typography.Title level={5} style={{ margin: 0 }}>{t('所有名片')}</Typography.Title>
@@ -232,10 +233,13 @@ export default function CrmLeadsPage() {
             </Typography.Text>
           </Space>
           <Space wrap>
-            <Segmented
+            <GlassSegmented
+              size="sm"
+              aria-label={t('所有名片')}
               options={(myScope === 'self' ? SCOPE_OPTIONS.filter((o) => o.value !== 'all') : SCOPE_OPTIONS).map((o) => ({ ...o, label: t(o.label) }))}
               value={params.scope || (myScope === 'self' ? 'mine' : 'all')}
-              onChange={(v) => setParams({ ...params, page: 1, scope: v === 'all' ? undefined : String(v) })} />
+              onChange={(v) => setParams({ ...params, page: 1, scope: v === 'all' ? undefined : String(v) })}
+            />
             <Button icon={<UserSwitchOutlined />} disabled={selectedIds.length === 0}
               onClick={() => setAssignOpen(true)}>
               {t('分配（{{n}}）', { n: selectedIds.length })}
@@ -247,12 +251,12 @@ export default function CrmLeadsPage() {
           <Row gutter={[16, 16]}>
             {Array.from({ length: 8 }, (_, i) => (
               <Col xs={24} sm={12} lg={8} xl={6} key={i}>
-                <Card bordered={false}><Skeleton active paragraph={{ rows: 2 }} /></Card>
+                <Card variant="borderless"><Skeleton active paragraph={{ rows: 2 }} /></Card>
               </Col>
             ))}
           </Row>
         ) : list.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无名片')} style={{ padding: 48 }} />
+          <GlassEmpty text="暂无名片" />
         ) : (
           <Row gutter={[16, 16]}>
             {list.map((row) => {
@@ -264,16 +268,16 @@ export default function CrmLeadsPage() {
                 <Col xs={24} sm={12} lg={8} xl={6} key={row.id}>
                   <Card
                     hoverable
-                    bordered={false}
+                    variant="borderless"
                     styles={{ body: { padding: 0 } }}
                     style={{
                       overflow: 'hidden', height: '100%',
-                      outline: checked ? '2px solid var(--c-primary)' : '2px solid transparent',
+                      outline: checked ? '2px solid #38bdf8' : '2px solid transparent',
                       transition: 'outline-color 0.15s',
                     }}
                     onClick={() => { setDetailLead(row); openFollow(row) }}
                   >
-                    <div style={{ height: 6, background: gradient }} />
+                    <div style={{ height: 2, background: gradient }} />
                     <div style={{ padding: '12px 14px 10px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                         <Space size={8} align="start" onClick={(e) => e.stopPropagation()}>

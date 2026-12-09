@@ -236,11 +236,12 @@ func (o *WebhookWorkerOptions) defaults() {
 }
 
 type WebhookWorker struct {
-	db      *gorm.DB
-	dao     *dao.WebhookDAO
-	keyring *secretbox.Keyring
-	client  *http.Client
-	opts    WebhookWorkerOptions
+	db            *gorm.DB
+	dao           *dao.WebhookDAO
+	keyring       *secretbox.Keyring
+	client        *http.Client
+	opts          WebhookWorkerOptions
+	lastHeartbeat time.Time
 }
 
 func StartWebhookWorker(ctx context.Context, db *gorm.DB, keyring *secretbox.Keyring, opts WebhookWorkerOptions) *WebhookWorker {
@@ -253,33 +254,49 @@ func StartWebhookWorker(ctx context.Context, db *gorm.DB, keyring *secretbox.Key
 	return worker
 }
 func (w *WebhookWorker) run(ctx context.Context) {
-	w.process(ctx)
-	ticker := time.NewTicker(w.opts.ScanInterval)
-	defer ticker.Stop()
+	maxIdle := max(w.opts.ScanInterval*5, 10*time.Second)
+	current := w.opts.ScanInterval
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			w.process(ctx)
+		case <-timer.C:
 		}
+		worked := w.process(ctx)
+		if worked {
+			current = w.opts.ScanInterval
+		} else if current < maxIdle {
+			current *= 2
+			if current > maxIdle {
+				current = maxIdle
+			}
+		}
+		timer.Reset(current)
 	}
 }
-func (w *WebhookWorker) process(ctx context.Context) {
-	_, err := w.dao.FanoutOnce(ctx, w.opts.BatchSize)
+func (w *WebhookWorker) process(ctx context.Context) bool {
+	fanned, err := w.dao.FanoutOnce(ctx, w.opts.BatchSize)
 	if err != nil {
 		logWebhookError("fanout", err)
-		return
+		return false
 	}
 	rows, err := w.dao.ClaimDeliveries(ctx, w.opts.BatchSize)
 	if err != nil {
 		logWebhookError("claim", err)
-		return
+		return false
 	}
 	for _, row := range rows {
 		w.deliver(ctx, row)
 	}
-	jobbeat.Report(w.db, jobbeat.Run{Key: "audit.webhook_delivery", Service: "audit-service", Description: "开放平台 Webhook 审计事件投递", IntervalSec: int64(w.opts.ScanInterval.Seconds()), StartedAt: time.Now()})
+	// Throttle ops_job_heartbeats DB upsert to once per 60s instead of every 2s (43,200 -> 1,440 writes/day).
+	now := time.Now()
+	if w.lastHeartbeat.IsZero() || now.Sub(w.lastHeartbeat) >= time.Minute {
+		w.lastHeartbeat = now
+		jobbeat.Report(w.db, jobbeat.Run{Key: "audit.webhook_delivery", Service: "audit-service", Description: "开放平台 Webhook 审计事件投递", IntervalSec: 60, StartedAt: now})
+	}
+	return fanned > 0 || len(rows) > 0
 }
 func (w *WebhookWorker) deliver(ctx context.Context, delivery localmodel.WebhookDelivery) {
 	sub, err := w.subscription(ctx, delivery)

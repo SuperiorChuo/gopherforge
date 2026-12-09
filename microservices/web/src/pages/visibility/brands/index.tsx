@@ -4,6 +4,7 @@ import { Alert, Button, Drawer, Form, Input, Modal, Select, Space, Spin, Table, 
 import { AuditOutlined, BulbOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, EditOutlined, DeleteOutlined} from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -234,13 +235,14 @@ export default function VisibilityBrandsPage() {
   ]
 
   return (
-    <div className="page-list">
-      <div className="list-main-card" style={{ padding: 16 }}>
+    <ListPageShell
+      className="visibility-brands-page"
+      toolbar={
         <TableToolbar
           title="品牌与竞品"
           icon={<TeamOutlined />}
-          gradient="linear-gradient(135deg, #a78bfa, #6366f1)"
-          glow="rgba(99, 102, 241, 0.35)"
+          gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+          glow="rgba(56, 189, 248, 0.32)"
           description="记录你的品牌和竞争对手，AI 提及检测时按这些名字识别"
           extra={
             <Space wrap>
@@ -262,33 +264,35 @@ export default function VisibilityBrandsPage() {
             </Space>
           }
         />
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={list}
-          locale={{ emptyText: <GlassEmpty text="暂无品牌，可点「初始化演示数据」或新增" /> }}
-          pagination={{ current: page, total, pageSize: 20, onChange: setPage }}
-         scroll={{ x: 960 }} />
-      </div>
+      }
+    >
+      <Table
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={list}
+        locale={{ emptyText: <GlassEmpty text="暂无品牌，可点「初始化演示数据」或新增" /> }}
+        pagination={{ current: page, total, pageSize: 20, onChange: setPage }}
+        scroll={{ x: 'max-content' }}
+      />
 
       <Drawer
         title={t('品牌命名分析')}
         open={namingOpen}
         onClose={() => setNamingOpen(false)}
-        width={620}
+        size="min(620px, 100vw)"
         extra={
           <Button size="small" loading={analyzing} onClick={() => void runNamingAnalysis()}>{t('重新分析')}</Button>
         }
       >
         {analyzing && !naming ? (
-          <Space direction="vertical" align="center" style={{ width: '100%', padding: '48px 0' }}>
+          <Space orientation="vertical" align="center" style={{ width: '100%', padding: '48px 0' }}>
             <Spin />
             <Text type="secondary">{t('AI 正在体检你的品牌名：撞名风险、检测数据、改名候选……约需 1 分钟')}</Text>
           </Space>
         ) : null}
         {naming ? (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
             <div>
               <Text strong>{t('总体判断')}</Text>
               <div style={{ marginTop: 8 }}><AiMarkdown content={naming.summary} /></div>
@@ -307,16 +311,25 @@ export default function VisibilityBrandsPage() {
                     { title: t('原因'), dataIndex: 'reason' },
                   ]}
                   dataSource={naming.collisions ?? []}
-                 scroll={{ x: 960 }} />
+                  scroll={{ x: 'max-content' }}
+                />
               ) : (
-                <Alert style={{ marginTop: 8 }} type="success" showIcon message={t('没有发现明显撞名，名字辨识度不错')} />
+                <Alert style={{ marginTop: 8 }} type="success" showIcon title={t('没有发现明显撞名，名字辨识度不错')} />
               )}
             </div>
             <div>
               <Text strong>{t('改名候选')}</Text>
-              <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
+              <Space orientation="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
                 {(naming.suggestions ?? []).map((s) => (
-                  <div key={s.name} style={{ border: '1px solid rgba(148,163,184,.2)', borderRadius: 8, padding: '8px 12px' }}>
+                  <div
+                    key={s.name}
+                    style={{
+                      border: '1px solid var(--border-hairline, rgba(148,163,184,.2))',
+                      background: 'var(--surface-subtle)',
+                      borderRadius: 8,
+                      padding: '8px 12px',
+                    }}
+                  >
                     <Text strong copyable>{s.name}</Text>
                     <div><Text type="secondary">{s.reason}</Text></div>
                   </div>
@@ -335,7 +348,7 @@ export default function VisibilityBrandsPage() {
         title={t('AI 识别品牌与竞品')}
         open={genOpen}
         onCancel={() => setGenOpen(false)}
-        width={720}
+        width="min(720px, calc(100vw - 32px))"
         destroyOnHidden
         footer={[
           <Button key="cancel" onClick={() => setGenOpen(false)}>{t('取消')}</Button>,
@@ -368,7 +381,7 @@ export default function VisibilityBrandsPage() {
               rowKey={(_, i) => String(i)}
               size="small"
               pagination={false}
-              scroll={{ y: 320 }}
+              scroll={{ x: 'max-content', y: 320 }}
               rowSelection={{
                 selectedRowKeys: selectedGen.map(String),
                 onChange: (keys) => setSelectedGen(keys.map((k) => Number(k))),
@@ -456,6 +469,6 @@ export default function VisibilityBrandsPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </ListPageShell>
   )
 }

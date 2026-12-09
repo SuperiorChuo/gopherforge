@@ -8,7 +8,7 @@
 
 ## 通用升级步骤
 
-升级时，源码和镜像使用同一版本标签。本例使用 [v1.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.0.0)。
+升级时，源码和镜像使用同一版本标签。本例使用 [v1.1.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0)。
 
 **使用镜像升级（v0.2.0 起）**
 
@@ -16,7 +16,7 @@
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v1.0.0
+export IMAGE_TAG=v1.1.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -25,6 +25,15 @@ docker compose --profile compose-fallback ps
 应用回退不等于数据库回退。先验证 schema 兼容性；不兼容时按演练方案恢复匹配的数据库备份与应用，不能仅切旧镜像。
 
 从源码构建时，先检出目标版本标签，再运行 `make compose-up`。
+
+## 从 1.0.0 升级到 1.1.0
+
+无破坏性变更，100% 向后兼容既有 API、gRPC 契约与独立 16 服务部署形态：
+
+- **两份无损前向性能迁移**：按 `release-map.json` 顺延追加 `perf_hot_path_indexes`（热点查询复合索引）与 `perf_dedup_indexes`（清理 225 个历史精确重复索引并补齐 `pay_svc.pay_callback_jobs` 待处理部分索引）。均为 forward-only，`Down` 明确拒绝执行，不触碰任何业务数据行。
+- **可选切换双模 `allinone-core`**：`1.1.0` 镜像矩阵增至 **19 个多架构镜像**（新增 `go-admin-kit-allinone`）。现有 Compose / Swarm 用户无需改动即可原地升级；如需在 Swarm 启用高密度双模（6 核合一 2×HA + 10 业务微服务），参见 [部署指南](/reference/deployment#双模高密度部署swarm-allinone-core)。
+- **默认无 Consul 发现与日志瘦身**：Swarm 栈默认 `CONSUL_ADDR=disabled`、`GRPC_DISCOVERY_MODE=dns` 与 `LOG_FILE_ENABLED=false`（容器日志统一由 Docker `json-file` 轮转）；如现有环境仍依赖 Consul，可在 `.env` 显式覆盖。
+- **全站液态玻璃 UI 与前端预压缩**：浏览器端自动生效，Nginx 启用 `gzip_static` 直出 9 级预压缩资源；支付中心在 `1.1.0` 仍保持 `mock` 渠道边界。
 
 ## 从 0.9.0 升级到 1.0.0
 

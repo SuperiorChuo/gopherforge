@@ -48,7 +48,7 @@ class WorkflowTests(unittest.TestCase):
         entries = dict(line.split("=", 1) for line in output.getvalue().splitlines())
         self.assertEqual(json.loads(entries["modules"]), ["services", "tools/dbdoc"])
         images = json.loads(entries["services"])["include"]
-        self.assertEqual({image["service"] for image in images}, {"monitor-service", "ai-service", "migrate"})
+        self.assertEqual({image["service"] for image in images}, {"monitor-service", "ai-service", "migrate", "allinone"})
 
     def test_security_matrix_runs_real_tracked_module_discovery(self):
         source = (ROOT / ".github/workflows/security-scan.yml").read_text()

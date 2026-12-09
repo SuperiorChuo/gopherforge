@@ -13,6 +13,9 @@ func RegisterPublicRoutes(r gin.IRoutes) {
 
 // RegisterPublicRoutesWithDeps mounts unauthenticated health routes with injected handles.
 func RegisterPublicRoutesWithDeps(r gin.IRoutes, deps sharedapi.Dependencies) {
+	if deps.SkipHealthRoutes {
+		return
+	}
 	healthAPI := newHealthAPIFromDeps(deps)
 	r.GET("/health", healthAPI.Health)
 	r.GET("/health/check", healthAPI.HealthCheck)

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Table, Button, Space, Input, Form, Modal, Radio, Tag } from 'antd'
+import { Table, Button, Card, Space, Input, Form, Modal, Radio, Tag } from 'antd'
 import { message } from '@/utils/feedback'
 import { ReloadOutlined, PlusOutlined, DeleteOutlined, StopOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
@@ -113,12 +113,12 @@ export default function OutboundListsTab() {
   ]
 
   return (
-    <div className="list-main-card">
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar
         title="外呼名单"
         total={list.length}
         extra={
-          <Space size={16}>
+          <Space wrap>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.setFieldsValue({ match: 'exact', list_type: 'black' }); setModalOpen(true) }}>{t('添加')}</Button>
             <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
           </Space>
@@ -184,6 +184,6 @@ export default function OutboundListsTab() {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </Card>
   )
 }

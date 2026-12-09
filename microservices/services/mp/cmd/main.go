@@ -150,7 +150,8 @@ func main() {
 }
 
 func runFanSyncLoop(ctx context.Context, srv *api.Server) {
-	ticker := time.NewTicker(500 * time.Millisecond)
+	// 3s steady poll cuts idle mp_fan_sync_jobs queries by 6x (172,800 -> 28,800/day).
+	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
 		if err := srv.ReconcileFanSyncJobs(ctx, 2); err != nil && !errors.Is(err, context.Canceled) {
@@ -165,7 +166,7 @@ func runFanSyncLoop(ctx context.Context, srv *api.Server) {
 }
 
 func runPublishResultLoop(ctx context.Context, srv *api.Server) {
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
 		if err := srv.ReconcilePublishResultJobs(50); err != nil {

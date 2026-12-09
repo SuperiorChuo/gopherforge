@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,11 +24,63 @@ const ConsulAddr = "go-admin-kit-consul:8500"
 
 const defaultCacheTTL = 10 * time.Second
 
+// defaultDNSTargets maps internal gRPC service names to their Docker Swarm /
+// Compose DNS aliases and default gRPC ports so services can use native gRPC
+// dns:/// round-robin resolution without running a Consul server.
+var defaultDNSTargets = map[string]string{
+	"monitor-service":  "go-admin-kit-monitor:9081",
+	"audit-service":    "go-admin-kit-audit:9082",
+	"identity-service": "go-admin-kit-identity:9083",
+	"notify-service":   "go-admin-kit-notify:9085",
+	"bpm-service":      "go-admin-kit-bpm:9086",
+	"ai-service":       "go-admin-kit-ai:9087",
+	"crm-service":      "go-admin-kit-crm:9081",
+}
+
 type Resolver struct {
-	client    *consulapi.Client
-	cacheMu   sync.RWMutex
-	cache     map[string]resolverCacheEntry
-	cacheTTL  time.Duration
+	client   *consulapi.Client
+	dnsMode  bool
+	cacheMu  sync.RWMutex
+	cache    map[string]resolverCacheEntry
+	cacheTTL time.Duration
+}
+
+func isConsulDisabled(consulAddr string) bool {
+	trimmed := strings.TrimSpace(consulAddr)
+	if strings.EqualFold(trimmed, "disabled") || strings.EqualFold(trimmed, "dns") {
+		return true
+	}
+	if trimmed != "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("GRPC_DISCOVERY_MODE")), "dns") {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("CONSUL_ADDR")), "disabled") {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("CONSUL_HTTP_ADDR")), "disabled") {
+		return true
+	}
+	return false
+}
+
+func dnsTargetForService(serviceName string) (string, error) {
+	envKey := "GRPC_DNS_TARGET_" + strings.ToUpper(strings.ReplaceAll(serviceName, "-", "_"))
+	if override := strings.TrimSpace(os.Getenv(envKey)); override != "" {
+		if strings.Contains(override, "://") {
+			return override, nil
+		}
+		return "dns:///" + override, nil
+	}
+	hostPort, ok := defaultDNSTargets[serviceName]
+	if !ok {
+		return "", fmt.Errorf("grpcx: 未知 DNS gRPC 服务名 %s", serviceName)
+	}
+	if prefix := strings.TrimSpace(os.Getenv("GRPC_DNS_PREFIX")); prefix != "" {
+		hostPort = prefix + hostPort
+	}
+	return "dns:///" + hostPort, nil
 }
 
 type resolverCacheEntry struct {
@@ -61,6 +114,13 @@ func newConsulClient(consulAddr string) (*consulapi.Client, error) {
 }
 
 func NewResolver(consulAddr string) (*Resolver, error) {
+	if isConsulDisabled(consulAddr) {
+		return &Resolver{
+			dnsMode:  true,
+			cache:    make(map[string]resolverCacheEntry),
+			cacheTTL: defaultCacheTTL,
+		}, nil
+	}
 	client, err := newConsulClient(consulAddr)
 	if err != nil {
 		return nil, fmt.Errorf("grpcx: 创建 Consul 客户端: %w", err)
@@ -73,6 +133,9 @@ func NewResolver(consulAddr string) (*Resolver, error) {
 }
 
 func (r *Resolver) Resolve(ctx context.Context, serviceName string) (string, error) {
+	if r.dnsMode {
+		return dnsTargetForService(serviceName)
+	}
 	if addr, ok := r.lookupCache(serviceName); ok {
 		return addr, nil
 	}
@@ -144,6 +207,9 @@ type Instance struct {
 // 返回注销函数，服务退出时调用（graceful shutdown）。
 // 与 NewResolver 共用地址解析与 ACL token（envsecret）。
 func Register(consulAddr string, inst Instance) (deregister func(), err error) {
+	if isConsulDisabled(consulAddr) {
+		return func() {}, nil
+	}
 	client, err := newConsulClient(consulAddr)
 	if err != nil {
 		return nil, fmt.Errorf("grpcx: 创建 Consul 客户端: %w", err)

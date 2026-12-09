@@ -170,7 +170,7 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// StartWorker 轮询 pending 事件并投递；返回 stop（可重复调用）。
+// StartWorker 轮询 pending 事件并投递；满批立即排空、空闲指数退避并定期清理已发送行。
 func StartWorker(ctx context.Context, db *gorm.DB, pub Publisher, opt Options) (stop func()) {
 	opt = opt.withDefaults()
 	if db == nil || pub == nil {
@@ -184,18 +184,51 @@ func StartWorker(ctx context.Context, db *gorm.DB, pub Publisher, opt Options) (
 		defer wg.Done()
 		opt.Logger("outbox worker: started (poll=%s batch=%d max_attempts=%d)",
 			opt.PollInterval, opt.BatchSize, opt.MaxAttempts)
-		ticker := time.NewTicker(opt.PollInterval)
-		defer ticker.Stop()
+		maxIdleInterval := opt.PollInterval * 5
+		if maxIdleInterval > 15*time.Second {
+			maxIdleInterval = 15 * time.Second
+		}
+		if maxIdleInterval < opt.PollInterval {
+			maxIdleInterval = opt.PollInterval
+		}
+		currentInterval := opt.PollInterval
+		lastPrune := time.Now()
+		timer := time.NewTimer(0)
+		defer timer.Stop()
 		for {
-			if err := ProcessOnce(runCtx, db, pub, opt); err != nil && !errors.Is(err, context.Canceled) {
-				opt.Logger("outbox worker: process: %v", err)
-			}
 			select {
 			case <-runCtx.Done():
 				opt.Logger("outbox worker: stopped")
 				return
-			case <-ticker.C:
+			case <-timer.C:
 			}
+			claimed, err := processOnceCount(runCtx, db, pub, opt)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				opt.Logger("outbox worker: process: %v", err)
+			}
+			if time.Since(lastPrune) >= 10*time.Minute {
+				lastPrune = time.Now()
+				if pruned, pErr := PruneSent(db, 24*time.Hour); pErr != nil {
+					opt.Logger("outbox worker: prune sent: %v", pErr)
+				} else if pruned > 0 {
+					opt.Logger("outbox worker: pruned %d sent events", pruned)
+				}
+			}
+			if claimed >= opt.BatchSize && runCtx.Err() == nil {
+				// Drain immediately without sleeping when backlog exists.
+				currentInterval = opt.PollInterval
+				timer.Reset(0)
+				continue
+			}
+			if claimed > 0 {
+				currentInterval = opt.PollInterval
+			} else if currentInterval < maxIdleInterval {
+				currentInterval *= 2
+				if currentInterval > maxIdleInterval {
+					currentInterval = maxIdleInterval
+				}
+			}
+			timer.Reset(currentInterval)
 		}
 	}()
 	var once sync.Once
@@ -209,27 +242,61 @@ func StartWorker(ctx context.Context, db *gorm.DB, pub Publisher, opt Options) (
 
 // ProcessOnce 抢占一批 pending 并投递（供测试与 worker 调用）。
 func ProcessOnce(ctx context.Context, db *gorm.DB, pub Publisher, opt Options) error {
+	_, err := processOnceCount(ctx, db, pub, opt)
+	return err
+}
+
+func processOnceCount(ctx context.Context, db *gorm.DB, pub Publisher, opt Options) (int, error) {
 	opt = opt.withDefaults()
 	events, err := Claim(db, opt.BatchSize)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	for i := range events {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		ev := &events[i]
-		if err := pub.Publish(ctx, ev.Subject, ev.Payload); err != nil {
-			if markErr := MarkFailure(db, ev, err, opt.MaxAttempts); markErr != nil {
-				opt.Logger("outbox: mark failure id=%d: %v (publish err: %v)", ev.ID, markErr, err)
+	if len(events) == 0 {
+		return 0, nil
+	}
+	errs := make([]error, len(events))
+	if len(events) == 1 {
+		errs[0] = pub.Publish(ctx, events[0].Subject, events[0].Payload)
+	} else {
+		// Bounded parallel publish (up to 16 workers) eliminates N-serial RTT stalls.
+		sem := make(chan struct{}, 16)
+		var wg sync.WaitGroup
+		for i := range events {
+			if ctx.Err() != nil {
+				errs[i] = ctx.Err()
+				continue
 			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(idx int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				errs[idx] = pub.Publish(ctx, events[idx].Subject, events[idx].Payload)
+			}(i)
+		}
+		wg.Wait()
+	}
+
+	sentIDs := make([]uint64, 0, len(events))
+	for i := range events {
+		if errs[i] == nil {
+			sentIDs = append(sentIDs, events[i].ID)
 			continue
 		}
-		if err := MarkSent(db, ev.ID); err != nil {
-			opt.Logger("outbox: mark sent id=%d: %v", ev.ID, err)
+		if errors.Is(errs[i], context.Canceled) {
+			continue
+		}
+		if markErr := MarkFailure(db, &events[i], errs[i], opt.MaxAttempts); markErr != nil {
+			opt.Logger("outbox: mark failure id=%d: %v (publish err: %v)", events[i].ID, markErr, errs[i])
 		}
 	}
-	return nil
+	if len(sentIDs) > 0 {
+		if err := MarkSentBatch(db, sentIDs); err != nil {
+			opt.Logger("outbox: mark sent batch (%d): %v", len(sentIDs), err)
+		}
+	}
+	return len(events), ctx.Err()
 }
 
 // Claim 抢占最多 limit 条到期 pending 行，标为 sending 并 attempts+1。
@@ -254,21 +321,23 @@ func isPostgres(db *gorm.DB) bool {
 
 func claimPostgres(db *gorm.DB, limit int) ([]Event, error) {
 	var events []Event
-	// 单语句 CTE：SKIP LOCKED 多副本安全
+	leaseCutoff := time.Now().Add(-DefaultClaimLease)
+	// 单语句 CTE：SKIP LOCKED 多副本安全；同步回收超时卡在 sending 的崩溃遗留行。
 	sql := `
 WITH cte AS (
-  SELECT id FROM outbox_events
-  WHERE status = ? AND next_at <= NOW()
+  SELECT id FROM public.outbox_events
+  WHERE (status = ? AND next_at <= NOW())
+     OR (status = ? AND updated_at <= ?)
   ORDER BY id
   FOR UPDATE SKIP LOCKED
   LIMIT ?
 )
-UPDATE outbox_events e
+UPDATE public.outbox_events e
 SET status = ?, attempts = e.attempts + 1, updated_at = NOW()
 FROM cte
 WHERE e.id = cte.id
 RETURNING e.id, e.tenant_id, e.subject, e.payload, e.status, e.attempts, e.last_error, e.next_at, e.created_at, e.updated_at`
-	if err := db.Raw(sql, StatusPending, limit, StatusSending).Scan(&events).Error; err != nil {
+	if err := db.Raw(sql, StatusPending, StatusSending, leaseCutoff, limit, StatusSending).Scan(&events).Error; err != nil {
 		return nil, err
 	}
 	return events, nil
@@ -279,8 +348,9 @@ func claimGeneric(db *gorm.DB, limit int) ([]Event, error) {
 	tbl := tableRef(db)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
+		leaseCutoff := now.Add(-DefaultClaimLease)
 		if err := tx.Table(tbl).
-			Where("status = ? AND next_at <= ?", StatusPending, now).
+			Where("(status = ? AND next_at <= ?) OR (status = ? AND updated_at <= ?)", StatusPending, now, StatusSending, leaseCutoff).
 			Order("id ASC").
 			Limit(limit).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -313,11 +383,29 @@ func claimGeneric(db *gorm.DB, limit int) ([]Event, error) {
 
 // MarkSent 标记投递成功。
 func MarkSent(db *gorm.DB, id uint64) error {
-	return db.Table(tableRef(db)).Where("id = ?", id).Updates(map[string]any{
+	return MarkSentBatch(db, []uint64{id})
+}
+
+// MarkSentBatch 批量标记投递成功（单次 SQL 替代 N 次逐行 UPDATE）。
+func MarkSentBatch(db *gorm.DB, ids []uint64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return db.Table(tableRef(db)).Where("id IN ?", ids).Updates(map[string]any{
 		"status":     StatusSent,
 		"last_error": "",
 		"updated_at": time.Now(),
 	}).Error
+}
+
+// PruneSent 清理超过保留期的已投递行，防止 outbox_events 无限膨胀。
+func PruneSent(db *gorm.DB, olderThan time.Duration) (int64, error) {
+	if db == nil || olderThan <= 0 {
+		return 0, nil
+	}
+	cutoff := time.Now().Add(-olderThan)
+	res := db.Table(tableRef(db)).Where("status = ? AND updated_at < ?", StatusSent, cutoff).Delete(&Event{})
+	return res.RowsAffected, res.Error
 }
 
 // MarkFailure 失败退避；超过 maxAttempts 进 failed。

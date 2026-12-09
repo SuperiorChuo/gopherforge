@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Form, Input, Modal, Select, Switch } from 'antd'
+import { Alert, Form, Input, Modal, Select } from 'antd'
+import { FluidToggle } from '@/components/dinggao'
 import { message } from '@/utils/feedback'
 import * as API from '@/api/system/edgeCert'
 import {
@@ -71,7 +72,7 @@ export function CertFormModal({ open, editingRow, onClose, onSaved }: CertFormMo
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="保存后不会自动签发或修改网关"
+        title="保存后不会自动签发或修改网关"
       />
       <Form form={form} layout="vertical" initialValues={initialValues}>
         <Form.Item
@@ -89,9 +90,9 @@ export function CertFormModal({ open, editingRow, onClose, onSaved }: CertFormMo
           <Input placeholder="用于 CA 账号与到期通知" autoComplete="email" />
         </Form.Item>
         <Form.Item name="is_staging" label="使用 Staging（建议先验证）" valuePropName="checked">
-          <Switch
-            checkedChildren="测试"
-            unCheckedChildren="正式"
+          <FluidToggle
+            size="md"
+            ariaLabel="使用 Staging（建议先验证）"
             disabled={deploymentMode === 'traefik_file' || (!!editingRow && hasCertificate(editingRow))}
           />
         </Form.Item>
@@ -127,11 +128,11 @@ export function CertFormModal({ open, editingRow, onClose, onSaved }: CertFormMo
               type="warning"
               showIcon
               style={{ marginBottom: 16 }}
-              message="本系统将写入 Traefik 动态证书配置"
+              title="本系统将写入 Traefik 动态证书配置"
               description="仅用于 DNS 与流量确实指向本机 Traefik 的生产域名；当前由 Caddy 托管的域名不要选择此项。"
             />
             <Form.Item name="auto_renew_enabled" label="自动续期" valuePropName="checked">
-              <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+              <FluidToggle size="md" ariaLabel="自动续期" />
             </Form.Item>
           </>
         ) : (

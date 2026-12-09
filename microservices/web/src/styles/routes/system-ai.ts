@@ -1,2 +1,2 @@
-// AI 模型、配额与用量页的既有样式位于 dashboard.css。
-import '../dashboard.css'
+// AI 模型、配额与用量页独立样式，不再拉取整包 dashboard.css。
+import '../system-ai.css'

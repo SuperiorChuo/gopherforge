@@ -11,6 +11,8 @@ import { getOnlineUserCount } from '@/api/system/online-user'
 import { useAppSelector } from '@/hooks/store'
 import { usePermission } from '@/hooks/usePermission'
 import type { LoginLog } from '@/types'
+import { GlassButton } from '@/components/liquid-glass'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 import { openDesktopConsole } from '../open-desktop'
 
 type Tone = 'ok' | 'warn' | 'err'
@@ -227,14 +229,14 @@ export default function MobileHomePage() {
           {t(greetingByHour(hour))}, <em>{name}</em>
         </h2>
         <p className="m-sub">{t('手机上看系统，处理急事。复杂配置请回电脑。')}</p>
-        <div className="m-chip-row">
-          {lastLogin?.created_at && (
+        {lastLogin?.created_at ? (
+          <div className="m-chip-row">
             <span className="m-chip">
               {t('上次登录 {{time}}', { time: dayjs(lastLogin.created_at).format('MM-DD HH:mm') })}
               {lastLogin.ip ? ` · ${lastLogin.ip}` : ''}
             </span>
-          )}
-        </div>
+          </div>
+        ) : null}
       </section>
 
       <section className="m-grid" aria-live="polite">
@@ -247,12 +249,24 @@ export default function MobileHomePage() {
       </section>
 
       <div className="m-footer-links">
-        <button type="button" className="m-link-btn" onClick={load}>
-          <ReloadOutlined /> {t('刷新态势')}
-        </button>
-        <button type="button" className="m-link-btn" onClick={() => openDesktopConsole()}>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          className={MOBILE_GLASS_SECONDARY}
+          icon={<ReloadOutlined />}
+          iconPosition="start"
+          onClick={load}
+        >
+          {t('刷新态势')}
+        </GlassButton>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          className={MOBILE_GLASS_SECONDARY}
+          onClick={() => openDesktopConsole()}
+        >
           {t('打开完整控制台')}
-        </button>
+        </GlassButton>
       </div>
     </main>
   )

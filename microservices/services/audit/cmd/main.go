@@ -347,11 +347,11 @@ func startOutboxWorker(ctx context.Context, natsURL string, db *gorm.DB) (func()
 		nc.Close()
 		return nil, fmt.Errorf("jetstream: %w", err)
 	}
-	// 与 auditevents 同 stream，保证 subject audit.log.> 可投
+	// 与 auditevents 同 stream，确保 audit.log.> 与 operation.log.> 均可投递
 	if _, err := js.StreamInfo("audit_events"); err != nil {
 		if _, err := js.AddStream(&nats.StreamConfig{
 			Name:      "audit_events",
-			Subjects:  []string{"audit.log.>"},
+			Subjects:  []string{"audit.log.>", "operation.log.>"},
 			Storage:   nats.FileStorage,
 			Retention: nats.LimitsPolicy,
 			MaxAge:    7 * 24 * time.Hour,
@@ -366,7 +366,7 @@ func startOutboxWorker(ctx context.Context, natsURL string, db *gorm.DB) (func()
 	})
 	stop := outbox.StartWorker(ctx, db, pub, outbox.Options{
 		PollInterval: 2 * time.Second,
-		BatchSize:    32,
+		BatchSize:    256,
 		MaxAttempts:  8,
 		Logger: func(format string, args ...any) {
 			logger.Info(fmt.Sprintf(format, args...))

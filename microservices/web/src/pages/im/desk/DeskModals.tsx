@@ -73,7 +73,7 @@ function TransferModalBody({
       confirmLoading={loading}
       okText={target ? t('转给坐席') : t('退回排队')}
     >
-      <Space direction="vertical" style={{ width: '100%' }} size={12}>
+      <Space orientation="vertical" style={{ width: '100%' }} size={12}>
         <div>
           <Text type="secondary">{t('目标坐席（不选则退回排队）')}</Text>
           <Select
@@ -237,7 +237,7 @@ function VisitorDrawerContent({
   const hasSource = !!(pageUrl || pageTitle || referrer || origin || ip)
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Descriptions column={1} size="small" bordered>
         <Descriptions.Item label={t('访客')}>
           {visitorCard.visitor.display_name || t('访客 #{{id}}', { id: visitorCard.visitor.id })}
@@ -281,7 +281,7 @@ function VisitorDrawerContent({
         </Descriptions.Item>
         {active?.rating_score ? (
           <Descriptions.Item label={t('本次评价')}>
-            <Space direction="vertical" size={4}>
+            <Space orientation="vertical" size={4}>
               <Rate disabled value={active.rating_score} />
               {active.rating_comment ? (
                 <Text type="secondary">{active.rating_comment}</Text>
@@ -653,7 +653,7 @@ function CreateTicketModalBody({
       destroyOnHidden
       width={520}
     >
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
         <div>
           <Text type="secondary">{t('标题')}</Text>
           <Input

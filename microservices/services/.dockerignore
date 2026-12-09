@@ -1,0 +1,9 @@
+# 排除测试、日志与非构建产物，加速 Docker BuildKit 上下文扫描（保留 .bin 供 MAIN_SRC=prebuilt 阶段使用）
+**/*_test.go
+**/testdata
+**/.DS_Store
+**/logs
+**/tmp
+**/*.md
+coverage.out
+.git

@@ -234,6 +234,18 @@
       "target": "000120_agent_kernel_hybrid_rag.sql",
       "source_sha256": "ec2a18c2487a357683b3a7f5261b7d0800d4cfa5ce473da9240664553e0d2b39",
       "sha256": "ec2a18c2487a357683b3a7f5261b7d0800d4cfa5ce473da9240664553e0d2b39"
+    },
+    {
+      "source": "000091_perf_hot_path_indexes.sql",
+      "target": "000121_perf_hot_path_indexes.sql",
+      "source_sha256": "e8a87b6564c58873f3f2d90b5d979514ebaf16517ca0b291c616d899927b936f",
+      "sha256": "e8a87b6564c58873f3f2d90b5d979514ebaf16517ca0b291c616d899927b936f"
+    },
+    {
+      "source": "000092_perf_dedup_indexes.sql",
+      "target": "000122_perf_dedup_indexes.sql",
+      "source_sha256": "32c2f3aa5f6002838d3643fed99b31fa22c709b29d144951cdd9edaad5e9381b",
+      "sha256": "32c2f3aa5f6002838d3643fed99b31fa22c709b29d144951cdd9edaad5e9381b"
     }
   ],
   "history_baseline": "c25fcf7c39ccbbc06a941b79ee6fb9c8810ce500"

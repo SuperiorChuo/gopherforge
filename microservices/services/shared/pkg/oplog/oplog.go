@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -52,16 +53,24 @@ var defaultActionMap = map[string]string{
 type Options struct {
 	RecordRequestBody   bool
 	RecordResponseBody  bool
+	RecordReadMethods   bool
 	MaxRequestBodySize  int
 	MaxResponseBodySize int
 	SkipPaths           []string
 }
 
 // DefaultOptions returns standard operation-log middleware options.
+// Read-only GET/HEAD requests are skipped by default to prevent polling traffic
+// from flooding operation_logs (set OPLOG_RECORD_READ_METHODS=true to opt in).
 func DefaultOptions() Options {
+	recordReads := false
+	if v := strings.TrimSpace(strings.ToLower(os.Getenv("OPLOG_RECORD_READ_METHODS"))); v == "true" || v == "1" {
+		recordReads = true
+	}
 	return Options{
 		RecordRequestBody:   true,
 		RecordResponseBody:  false,
+		RecordReadMethods:   recordReads,
 		MaxRequestBodySize:  4096,
 		MaxResponseBodySize: 4096,
 		SkipPaths: []string{
@@ -195,6 +204,10 @@ func (e *Engine[M]) DefaultMiddleware() gin.HandlerFunc {
 func (e *Engine[M]) Middleware(opts Options) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodOptions {
+			c.Next()
+			return
+		}
+		if !opts.RecordReadMethods && (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) {
 			c.Next()
 			return
 		}

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import { Button } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import SpaceResult from '@/components/common/SpaceResult'
+import { GlassButton } from '@/components/liquid-glass'
 
 export default function Page403() {
   const { t } = useTranslation()
@@ -13,8 +13,17 @@ export default function Page403() {
       description={t('您没有权限访问此页面。如需开通权限，请联系系统管理员。')}
       actions={
         <>
-          <Button onClick={() => navigate(-1)}>{t('返回上页')}</Button>
-          <Button type="primary" onClick={() => navigate('/dashboard')}>{t('回到首页')}</Button>
+          <GlassButton size="md" material="clear" onClick={() => navigate(-1)}>
+            {t('返回上页')}
+          </GlassButton>
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="bg-blue-600 text-white dark:bg-indigo-600"
+            onClick={() => navigate('/dashboard')}
+          >
+            {t('回到首页')}
+          </GlassButton>
         </>
       }
     />

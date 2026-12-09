@@ -31,6 +31,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8082
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -71,6 +74,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -86,8 +90,8 @@ services:
       replicas: 2
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -110,6 +114,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8083
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -140,6 +147,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -155,8 +163,8 @@ services:
       replicas: 2
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -180,6 +188,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8086
       DB_HOST: go-admin-kit-postgres
@@ -226,6 +237,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -241,8 +253,8 @@ services:
       replicas: 2
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -272,6 +284,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8087
       DB_HOST: go-admin-kit-postgres
@@ -318,6 +333,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -333,8 +349,8 @@ services:
       replicas: 2
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -358,6 +374,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8092
       DB_HOST: go-admin-kit-postgres
@@ -384,6 +403,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -399,8 +419,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -427,6 +447,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8095
       DB_HOST: go-admin-kit-postgres
@@ -462,6 +485,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -477,8 +501,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -505,6 +529,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       IP2REGION_XDB: /app/data/ip2region.xdb
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8088
@@ -546,6 +573,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -561,8 +589,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -600,6 +628,8 @@ services:
       interval: 30s
       timeout: 5s
       retries: 6
+      start_period: 10s
+      start_interval: 1s
     logging:
       driver: json-file
       options:
@@ -625,8 +655,8 @@ services:
       replicas: 2
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -651,6 +681,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8081
       GATEWAY_TRAEFIK_URL: http://go-admin-kit-gateway:8080
@@ -724,6 +757,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -739,8 +773,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -763,6 +797,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       IP2REGION_XDB: /app/data/ip2region.xdb
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8084
@@ -818,6 +855,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -873,6 +911,9 @@ services:
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       IP2REGION_XDB: /app/data/ip2region.xdb
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8085
@@ -916,6 +957,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -931,8 +973,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -956,6 +998,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8089
       DB_HOST: go-admin-kit-postgres
@@ -999,6 +1044,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -1014,8 +1060,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -1042,6 +1088,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8091
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -1075,6 +1124,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -1090,8 +1140,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -1118,6 +1168,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8093
       DB_HOST: go-admin-kit-postgres
@@ -1149,6 +1202,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -1164,8 +1218,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -1192,6 +1246,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8094
       DB_HOST: go-admin-kit-postgres
@@ -1216,6 +1273,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -1231,8 +1289,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -1259,6 +1317,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8097
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -1285,6 +1346,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -1301,8 +1363,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first
@@ -1329,6 +1391,9 @@ services:
     environment:
       GOMAXPROCS: "2"
       GOMEMLIMIT: "230MiB"
+      LOG_FILE_ENABLED: "false"
+      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8096
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -1361,6 +1426,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
@@ -1376,8 +1442,8 @@ services:
       replicas: 1
       update_config:
         order: start-first
-        parallelism: 1
-        monitor: 20s
+        parallelism: 2
+        monitor: 5s
         failure_action: rollback
       rollback_config:
         order: start-first

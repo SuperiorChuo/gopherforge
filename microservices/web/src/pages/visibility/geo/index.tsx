@@ -13,6 +13,7 @@ import {
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
+import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -183,6 +184,8 @@ export default function VisibilityGeoPage() {
     {
       title: t('时间'),
       dataIndex: 'created_at',
+      width: 170,
+      className: 'cell-time',
       render: (v) => formatDateTime(v),
     },
     {
@@ -199,13 +202,14 @@ export default function VisibilityGeoPage() {
   ]
 
   return (
-    <div className="page-list">
-      <div className="list-main-card" style={{ padding: 16 }}>
+    <ListPageShell
+      className="visibility-geo-page"
+      toolbar={
         <TableToolbar
           title="AI 提及检测"
           icon={<ThunderboltOutlined />}
-          gradient="linear-gradient(135deg, #f472b6, #8b5cf6)"
-          glow="rgba(139, 92, 246, 0.4)"
+          gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
+          glow="rgba(56, 189, 248, 0.32)"
           description="模拟用户向 AI 提问，看看 AI 的回答里有没有提到你的品牌"
           extra={
             <Space wrap>
@@ -238,36 +242,37 @@ export default function VisibilityGeoPage() {
             </Space>
           }
         />
-        <Paragraph type="secondary">
-          {t('先在下方添加「用户可能问 AI 的问题」，然后选引擎点「真实 AI 检测」。「ChatGPT 联网搜索」问的是真实生成式引擎并带回真实引用；「自建检索」用 bing 检索注入。检测在后台进行，做完会自动提醒你；系统每周一凌晨自动用 ChatGPT 跑一次。想对比两个引擎，就分别跑一次，在检测详情里用历史对比看差异。')}
-        </Paragraph>
+      }
+    >
+      <Paragraph type="secondary">
+        {t('先在下方添加「用户可能问 AI 的问题」，然后选引擎点「真实 AI 检测」。「ChatGPT 联网搜索」问的是真实生成式引擎并带回真实引用；「自建检索」用 bing 检索注入。检测在后台进行，做完会自动提醒你；系统每周一凌晨自动用 ChatGPT 跑一次。想对比两个引擎，就分别跑一次，在检测详情里用历史对比看差异。')}
+      </Paragraph>
 
-        <Text strong>{t('检测问题（{{n}}）', { n: prompts.length })}</Text>
-        <Table
-          style={{ marginTop: 8, marginBottom: 24 }}
-          rowKey="id"
-          size="small"
-          loading={loading}
-          columns={promptCols}
-          dataSource={prompts}
-          pagination={false}
-          locale={{ emptyText: <GlassEmpty text="还没有问题，点右上角「加问题」" compact /> }}
-          scroll={{ x: 960 }}
-        />
+      <Text strong>{t('检测问题（{{n}}）', { n: prompts.length })}</Text>
+      <Table
+        style={{ marginTop: 8, marginBottom: 24 }}
+        rowKey="id"
+        size="small"
+        loading={loading}
+        columns={promptCols}
+        dataSource={prompts}
+        pagination={false}
+        locale={{ emptyText: <GlassEmpty text="还没有问题，点右上角「加问题」" compact /> }}
+        scroll={{ x: 'max-content' }}
+      />
 
-        <Text strong>{t('检测记录')}</Text>
-        <Table
-          style={{ marginTop: 8 }}
-          rowKey="id"
-          size="small"
-          loading={loading}
-          columns={runCols}
-          dataSource={runs}
-          pagination={false}
-          locale={{ emptyText: <GlassEmpty text="还没做过检测" compact /> }}
-          scroll={{ x: 960 }}
-        />
-      </div>
+      <Text strong>{t('检测记录')}</Text>
+      <Table
+        style={{ marginTop: 8 }}
+        rowKey="id"
+        size="small"
+        loading={loading}
+        columns={runCols}
+        dataSource={runs}
+        pagination={false}
+        locale={{ emptyText: <GlassEmpty text="还没做过检测" compact /> }}
+        scroll={{ x: 'max-content' }}
+      />
 
       <PromptFormModal
         open={promptOpen}
@@ -296,6 +301,6 @@ export default function VisibilityGeoPage() {
         onRefreshCompare={loadCompare}
         onToggleAdviceItem={toggleAdviceItem}
       />
-    </div>
+    </ListPageShell>
   )
 }

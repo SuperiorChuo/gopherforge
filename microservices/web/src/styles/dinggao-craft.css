@@ -1,0 +1,605 @@
+/* Dinggao (定稿) 光学动效组件与克制质感样式（独立模块化，不占用 index.css 500 行棘轮） */
+
+/* ===== 1. 精密阻尼表盘 PrecisionDampedDial ===== */
+.dinggao-dial-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.dinggao-dial-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ===== 2. 液态玻璃流体开关 FluidToggle ===== */
+.dinggao-fluid-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 9999px;
+  touch-action: none;
+  vertical-align: middle;
+  transition: opacity var(--dur-fast, 0.18s) ease;
+}
+
+.dinggao-fluid-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dinggao-fluid-toggle:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+
+.dinggao-fluid-toggle-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ===== 3. 1px 光学高光束轮廓层 SpecularBeamFrame ===== */
+.dinggao-specular-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  border-radius: inherit;
+}
+
+.dinggao-cmdk-shell {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.dinggao-prompt-shell {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  background: rgba(10, 12, 22, 0.72);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  padding: 2px 4px;
+  transition: border-color var(--dur-fast, 0.18s) ease, background var(--dur-fast, 0.18s) ease;
+}
+
+.dinggao-prompt-shell:focus-within {
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+.dinggao-prompt-shell .ant-input {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-theme='light'] .dinggao-prompt-shell {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: var(--border-hairline, rgba(15, 23, 42, 0.1));
+}
+
+[data-theme='light'] .dinggao-prompt-shell:focus-within {
+  border-color: rgba(37, 99, 235, 0.34);
+}
+
+/* ===== 4. AI 灵动光学思考胶囊 AiThinkingPill ===== */
+.dinggao-thinking-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(15, 19, 34, 0.92), rgba(9, 11, 20, 0.95));
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: rgba(224, 242, 254, 0.92);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  overflow: hidden;
+}
+
+.dinggao-thinking-pill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(186, 230, 253, 0.12) 48%,
+    transparent 76%
+  );
+  transform: translateX(-100%);
+  animation: dinggao-pill-shimmer 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes dinggao-pill-shimmer {
+  0% {
+    transform: translateX(-110%);
+  }
+  65%,
+  100% {
+    transform: translateX(115%);
+  }
+}
+
+.dinggao-thinking-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+  animation: live-pulse 2.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.dinggao-thinking-eq {
+  display: block;
+  flex-shrink: 0;
+}
+
+.dinggao-thinking-label {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme='light'] .dinggao-thinking-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(240, 249, 255, 0.92));
+  border-color: rgba(37, 99, 235, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 2px 8px rgba(37, 99, 235, 0.08);
+  color: #1e3a8a;
+}
+
+[data-theme='light'] .dinggao-thinking-dot {
+  background: #2563eb;
+  box-shadow: 0 0 6px rgba(37, 99, 235, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dinggao-thinking-pill::after,
+  .dinggao-thinking-dot {
+    animation: none !important;
+  }
+}
+
+/* ===== 5. 3D 谐振微点波场 HarmonicWaveField（Dashboard Hero 背景） ===== */
+.dinggao-wave-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.dinggao-dash-wave {
+  mask-image: radial-gradient(ellipse 92% 95% at 62% 52%, #000 32%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 92% 95% at 62% 52%, #000 32%, transparent 96%);
+}
+
+/* Dashboard Hero 细光缘克制精修（配合 HarmonicWaveField 去除多余光雾感） */
+.dash-hero.liquid-dash {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+[data-theme='light'] .dash-hero.liquid-dash {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ===== 6. WebGL2 液态形变操作胶囊 LiquidActionPill ===== */
+.dinggao-liquid-pill-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: -6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 9999px;
+  vertical-align: middle;
+  transition: opacity var(--dur-fast, 0.18s) ease;
+}
+
+.dinggao-liquid-pill-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dinggao-liquid-pill-btn:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: -3px;
+  border-radius: 9999px;
+}
+
+.dinggao-liquid-pill-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ===== 7. 3D 陀螺仪光学谐振器 GyroOrb ===== */
+.dinggao-gyro-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.dinggao-gyro-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ===== 8. 徕卡磁力游标精密刻度尺 VernierScrubber ===== */
+.dinggao-vernier {
+  position: relative;
+  width: 100%;
+  height: 66px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(10, 12, 22, 0.92), rgba(14, 17, 30, 0.88));
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.16));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+  transition: border-color var(--dur-fast, 0.18s) ease;
+}
+
+.dinggao-vernier:hover {
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+.dinggao-vernier:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.dinggao-vernier.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dinggao-vernier-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+[data-theme='light'] .dinggao-vernier {
+  background: linear-gradient(180deg, rgba(248, 250, 255, 0.96), rgba(241, 245, 252, 0.94));
+  border-color: var(--border-hairline, rgba(15, 23, 42, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+[data-theme='light'] .dinggao-vernier:hover {
+  border-color: rgba(37, 99, 235, 0.34);
+}
+
+.dinggao-vernier-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 575px) {
+  .dinggao-vernier-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== 9. WebGL2 Smooth-Min 灵动岛状态胶囊 DynamicIslandPill ===== */
+.dinggao-island-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 9999px;
+}
+
+.dinggao-island-btn:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+
+.dinggao-island-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* ===== 10. 通用行内液态开关配对 & CRM 回款精密表盘布局 ===== */
+.dinggao-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crm-paid-panel {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.crm-paid-meta {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.crm-paid-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background: var(--border-hairline, rgba(148, 163, 184, 0.14));
+  overflow: hidden;
+}
+
+.crm-paid-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.04));
+}
+
+.crm-paid-row strong {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.crm-paid-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.14));
+  overflow: hidden;
+}
+
+.crm-paid-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 575px) {
+  .crm-paid-panel {
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .crm-paid-rows {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== 11. BPM 精密点阵画布、呼叫中心队列卡与表格轻量开关光学精修 ===== */
+.bpm-designer-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+}
+
+.bpm-designer-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 16px 48px;
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background:
+    radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px) 0 0 / 18px 18px,
+    rgba(10, 12, 22, 0.42);
+  overflow-x: auto;
+}
+
+.bpm-designer-end-pill {
+  min-width: 120px;
+  text-align: center;
+  padding: 7px 16px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.18));
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.08));
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.bpm-node-card {
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--surface-panel, var(--card-bg, rgba(16, 18, 34, 0.92)));
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.16));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: border-color var(--dur-fast, 0.18s) ease, transform var(--dur-fast, 0.18s) ease;
+}
+
+.bpm-node-card:hover {
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.bpm-node-card.is-selected {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55), inset 0 1px 0 rgba(186, 230, 253, 0.2);
+}
+
+.bpm-node-card.is-invalid {
+  border-color: rgba(248, 113, 113, 0.65);
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.4);
+}
+
+.cc-monitor-queue-card,
+.hermes-bucket-card {
+  transition: border-color var(--dur-fast, 0.18s) ease;
+}
+
+.cc-monitor-queue-card:hover,
+.hermes-bucket-card:hover {
+  border-color: rgba(56, 189, 248, 0.36) !important;
+}
+
+/* 表格单元格等密集场景保留轻量 CSS Switch，统一校准为冷天蓝光学质感（零 WebGL 上下文占用） */
+.ant-switch {
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: background-color 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease;
+}
+
+.ant-switch.ant-switch-checked {
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  border-color: rgba(125, 211, 252, 0.42);
+}
+
+.ant-switch.ant-switch-checked:hover:not(.ant-switch-disabled) {
+  background: linear-gradient(135deg, #3b82f6, #0ea5e9);
+}
+
+.ant-switch .ant-switch-handle::before {
+  transition: all 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 3px rgba(2, 6, 23, 0.32);
+}
+
+[data-theme='light'] .bpm-designer-canvas {
+  background:
+    radial-gradient(rgba(15, 23, 42, 0.12) 1px, transparent 1px) 0 0 / 18px 18px,
+    rgba(248, 250, 252, 0.85);
+}
+
+[data-theme='light'] .bpm-node-card:hover {
+  border-color: rgba(37, 99, 235, 0.36);
+}
+
+[data-theme='light'] .bpm-node-card.is-selected {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35), 0 4px 12px rgba(37, 99, 235, 0.08);
+}
+
+[data-theme='light'] .cc-monitor-queue-card:hover,
+[data-theme='light'] .hermes-bucket-card:hover {
+  border-color: rgba(37, 99, 235, 0.3) !important;
+}
+
+/* ===== 12. 呼叫中心综合工作台细线嵌卡与话单微交互 ===== */
+.cc-workbench-inset {
+  padding: 12px 14px;
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color var(--dur-fast, 0.18s) ease;
+}
+
+.cc-workbench-inset:hover {
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+.cc-workbench-call-row.ant-list-item {
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background var(--dur-fast, 0.18s) ease;
+}
+
+.cc-workbench-call-row.ant-list-item:hover {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+[data-theme='light'] .cc-workbench-inset:hover {
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+[data-theme='light'] .cc-workbench-call-row.ant-list-item:hover {
+  background: rgba(37, 99, 235, 0.06);
+}
+
+/* ===== 13. 光学细条形分布轨 & 客服 CSAT 分布 ===== */
+.dinggao-mini-bar-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.14));
+  overflow: hidden;
+}
+
+.dinggao-mini-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.im-csat-dist {
+  flex: 1 1 170px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.im-csat-row {
+  display: grid;
+  grid-template-columns: 36px minmax(80px, 1fr) 28px;
+  align-items: center;
+  gap: 10px;
+}
+
+.im-csat-label,
+.im-csat-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.im-csat-count {
+  text-align: right;
+  color: var(--text-secondary);
+}

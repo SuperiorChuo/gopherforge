@@ -18,6 +18,7 @@ import {
 } from '@/api/ai/agent'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDateTime } from '@/utils/format'
 import { message } from '@/utils/feedback'
@@ -92,7 +93,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
   const [live, setLive] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [approvalReason, setApprovalReason] = useState('')
-  const [deciding, setDeciding] = useState(false)
+  const [decisionAction, setDecisionAction] = useState<'approve' | 'reject' | null>(null)
   const [streamText, setStreamText] = useState('')
   const streamStepRef = useRef<number | null>(null)
   const [followUpInput, setFollowUpInput] = useState('')
@@ -265,9 +266,9 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
     }
   }
 
-  const handleApprovalDecision = async (approve: boolean, approvalID: number) => {
-    if (effectiveRunId === null || deciding) return
-    setDeciding(true)
+  const handleApprovalDecision = async (approve: boolean, approvalID: number): Promise<boolean> => {
+    if (effectiveRunId === null || decisionAction !== null) return false
+    setDecisionAction(approve ? 'approve' : 'reject')
     try {
       const payload = { approval_id: approvalID, reason: approvalReason.trim() || undefined }
       if (approve) {
@@ -284,10 +285,12 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
       } else {
         message?.success?.(t('已拒绝本次工具调用'))
       }
+      return true
     } catch {
       // Request layer already reports the server message.
+      return false
     } finally {
-      setDeciding(false)
+      setDecisionAction(null)
     }
   }
 
@@ -354,7 +357,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
       title: t('错误'),
       dataIndex: 'error_message',
       ellipsis: true,
-      render: (v: string) => (v ? <span style={{ color: '#cf1322' }}>{v}</span> : '—'),
+      render: (v: string) => (v ? <span style={{ color: 'var(--c-error-strong)' }}>{v}</span> : '—'),
     },
   ]
 
@@ -377,7 +380,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
       title={run ? t('Run #{{id}}', { id: run.id }) : t('Run 详情')}
       open={open}
       onClose={onClose}
-      width={840}
+      size="min(840px, 100vw)"
       extra={
         <Space>
           {run && ACTIVE_STATUSES.has(run.status) && (
@@ -399,12 +402,12 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
         <Alert
           type="error"
           showIcon
-          message={t('运行详情加载失败')}
+          title={t('运行详情加载失败')}
           action={<Button size="small" onClick={() => effectiveRunId !== null && void refresh(effectiveRunId)}>{t('重试')}</Button>}
         />
       )}
       {loadError && details && (
-        <Alert type="warning" showIcon message={t('已保留旧数据，最新状态刷新失败')} style={{ marginBottom: 16 }} />
+        <Alert type="warning" showIcon title={t('已保留旧数据，最新状态刷新失败')} style={{ marginBottom: 16 }} />
       )}
       {run && details && (
         <>
@@ -468,7 +471,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
               type="warning"
               showIcon
               style={{ marginBottom: 16 }}
-              message={t('等待人工审批 · {{tool}}', { tool: pendingApproval.tool_name })}
+              title={t('等待人工审批 · {{tool}}', { tool: pendingApproval.tool_name })}
               description={
                 <div>
                   <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
@@ -482,37 +485,48 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
                       maxHeight: 220,
                       overflow: 'auto',
                       fontSize: 12,
-                      background: 'rgba(15, 23, 42, 0.06)',
+                      background: 'var(--surface-subtle, rgba(148, 163, 184, 0.08))',
+                      border: '1px solid var(--border-subtle, rgba(148, 163, 184, 0.14))',
                     }}
                   >
                     {formatJSONBlock(pendingApproval.arguments)}
                   </pre>
                   {canRun && (
-                    <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                    <Space orientation="vertical" style={{ width: '100%' }} size={8}>
                       <Input
                         value={approvalReason}
                         onChange={(e) => setApprovalReason(e.target.value)}
                         maxLength={500}
-                        disabled={deciding}
+                        disabled={decisionAction !== null}
                         placeholder={t('审批备注或拒绝原因（可选）…')}
                       />
-                      <Space wrap>
-                        <Button
-                          type="primary"
+                      <Space wrap className="items-center">
+                        <GlassActionButton
+                          size="sm"
+                          material="tinted"
+                          className="bg-blue-600 text-white dark:bg-indigo-600"
                           icon={<CheckOutlined />}
-                          loading={deciding}
-                          onClick={() => void handleApprovalDecision(true, pendingApproval.id)}
+                          pendingLabel={t('处理中')}
+                          successLabel={t('已批准')}
+                          disabled={decisionAction === 'reject'}
+                          onAction={async () => {
+                            const ok = await handleApprovalDecision(true, pendingApproval.id)
+                            if (!ok) throw new Error('approval failed')
+                          }}
                         >
                           {t('批准并继续')}
-                        </Button>
-                        <Button
-                          danger
+                        </GlassActionButton>
+                        <GlassButton
+                          size="sm"
+                          material="tinted"
+                          className="bg-red-600 text-white dark:bg-rose-600"
                           icon={<CloseOutlined />}
-                          loading={deciding}
-                          onClick={() => void handleApprovalDecision(false, pendingApproval.id)}
+                          iconPosition="start"
+                          disabled={decisionAction === 'approve'}
+                          onClick={() => handleApprovalDecision(false, pendingApproval.id)}
                         >
                           {t('拒绝调用')}
-                        </Button>
+                        </GlassButton>
                       </Space>
                     </Space>
                   )}
@@ -544,7 +558,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
             <Alert
               type="info"
               showIcon
-              message={t('实时生成中…')}
+              title={t('实时生成中…')}
               description={<div style={{ whiteSpace: 'pre-wrap' }}>{streamText}</div>}
               style={{ marginBottom: 16 }}
             />
@@ -553,7 +567,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
             <Alert
               type={run.status === 'failed' ? 'error' : 'success'}
               showIcon
-              message={run.status === 'failed' ? t('失败') : t('输出')}
+              title={run.status === 'failed' ? t('失败') : t('输出')}
               description={<div style={{ whiteSpace: 'pre-wrap' }}>{run.output || run.error_message}</div>}
               style={{ marginBottom: 16 }}
             />
@@ -582,16 +596,18 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
                   placeholder={t('输入下一轮追问（Ctrl/Cmd + Enter 发送）…')}
                 />
               </Space.Compact>
-              <div style={{ marginTop: 8, textAlign: 'right' }}>
-                <Button
-                  type="primary"
+              <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
+                <GlassButton
+                  size="md"
+                  material="tinted"
+                  className="shrink-0 bg-[#2563eb] text-white dark:bg-[#4f46e5]"
                   icon={<SendOutlined />}
-                  loading={followUpSubmitting}
-                  disabled={!followUpInput.trim()}
-                  onClick={() => void handleFollowUp()}
+                  iconPosition="start"
+                  disabled={followUpSubmitting || !followUpInput.trim()}
+                  onClick={() => handleFollowUp()}
                 >
                   {t('发送追问')}
-                </Button>
+                </GlassButton>
               </div>
             </div>
           )}
@@ -618,16 +634,16 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
                       </Space>
                     ),
                     children: (
-                      <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                      <Space orientation="vertical" style={{ width: '100%' }} size={8}>
                         <div>
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('调用入参')}</Typography.Text>
-                          <pre style={{ margin: '4px 0 0 0', padding: 8, borderRadius: 6, maxHeight: 180, overflow: 'auto', fontSize: 12, background: 'rgba(15, 23, 42, 0.05)' }}>
+                          <pre style={{ margin: '4px 0 0 0', padding: 8, borderRadius: 6, maxHeight: 180, overflow: 'auto', fontSize: 12, background: 'var(--surface-subtle, rgba(148, 163, 184, 0.08))', border: '1px solid var(--border-subtle, rgba(148, 163, 184, 0.14))' }}>
                             {formatJSONBlock(call.arguments)}
                           </pre>
                         </div>
                         <div>
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('返回观测')}</Typography.Text>
-                          <pre style={{ margin: '4px 0 0 0', padding: 8, borderRadius: 6, maxHeight: 220, overflow: 'auto', fontSize: 12, background: 'rgba(15, 23, 42, 0.05)' }}>
+                          <pre style={{ margin: '4px 0 0 0', padding: 8, borderRadius: 6, maxHeight: 220, overflow: 'auto', fontSize: 12, background: 'var(--surface-subtle, rgba(148, 163, 184, 0.08))', border: '1px solid var(--border-subtle, rgba(148, 163, 184, 0.14))' }}>
                             {formatJSONBlock(call.result)}
                           </pre>
                         </div>
@@ -646,7 +662,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
             columns={stepColumns}
             dataSource={details.steps}
             pagination={false}
-            scroll={{ x: 720 }}
+            scroll={{ x: 'max-content' }}
             locale={{ emptyText: <GlassEmpty text={t('尚无步骤')} compact /> }}
             style={{ marginBottom: 16 }}
           />

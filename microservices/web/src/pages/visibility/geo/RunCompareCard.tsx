@@ -43,16 +43,16 @@ export default function RunCompareCard({
           {compareLoading ? t('加载中…') : t('暂无更早的完成记录，再跑一次检测后可对比提及率变化。')}
         </Paragraph>
       ) : (
-        <Space direction="vertical" size={8} style={{ width: '100%' }}>
-          <Row gutter={12}>
-            <Col span={8}>
+        <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+          <Row gutter={[12, 12]}>
+            <Col xs={24} sm={8}>
               <Statistic
                 title={t('本次提及率 (#{{n}})', { n: compare.current_id })}
                 value={Math.round(compare.current_rate * 10) / 10}
                 suffix="%"
               />
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Statistic
                 title={t('上次 (#{{a}}{{b}})', {
                   a: compare.previous_id,
@@ -62,12 +62,12 @@ export default function RunCompareCard({
                 suffix="%"
               />
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Statistic
                 title={t('变化')}
                 value={Math.round(compare.rate_delta * 10) / 10}
                 suffix="pt"
-                valueStyle={{ color: compare.rate_delta >= 0 ? 'var(--c-success)' : 'var(--c-error)' }}
+                styles={{ content: { color: compare.rate_delta >= 0 ? 'var(--c-success)' : 'var(--c-error)' } }}
                 prefix={compare.rate_delta >= 0 ? '+' : ''}
               />
             </Col>

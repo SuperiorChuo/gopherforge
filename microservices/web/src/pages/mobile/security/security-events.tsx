@@ -24,9 +24,9 @@ export default function MobileSecurityEventsPage() {
       load={load}
       rowKey={(row: SecurityEvent) => row.id}
       render={(row) => (
-        <article className="m-row">
+        <article className="m-row is-static">
           <div className="m-row-top">
-            <span className={`m-pill${row.severity === 'info' ? '' : ' is-bad'}`}>
+            <span className={`m-pill${row.severity === 'warning' ? ' is-warn' : row.severity === 'info' ? '' : ' is-bad'}`}>
               {t(SEVERITY_LABEL[row.severity] ?? row.severity)}
             </span>
             <time>{row.occurred_at ? dayjs(row.occurred_at).format('MM-DD HH:mm') : '--'}</time>

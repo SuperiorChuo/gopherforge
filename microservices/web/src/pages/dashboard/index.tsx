@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Row, Col, Skeleton, Tag, Tooltip, Button, Space } from 'antd'
+import { Card, Row, Col, Skeleton, Tag, Tooltip, Space } from 'antd'
 import {
   UserOutlined,
   TeamOutlined,
@@ -21,20 +21,24 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { useAppSelector } from '@/hooks/store'
 import { useLocale } from '@/i18n/LocaleContext'
-import { getUserList } from '@/api/system/user'
+import { getIdentitySummary, getUserList } from '@/api/system/user'
 import { getRoleList } from '@/api/system/role'
 import { getPermissionList } from '@/api/system/permission'
 import { getMenuList } from '@/api/system/menu'
 import { getLoginTrend, getLastLogin, type LoginTrendItem } from '@/api/system/log'
 import type { LoginLog } from '@/types'
 import { getOnlineUserCount } from '@/api/system/online-user'
-import { getActiveNotices } from '@/api/system/notice'
+import { getActiveNotices, getSystemDashboardSummary } from '@/api/system/notice'
 import { getLiveWeather, type LiveWeather } from '@/api/system/weather'
 import type { Notice } from '@/types'
 import { usePermission } from '@/hooks/usePermission'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import CountUpValue from '@/components/common/CountUpValue'
 import CsLoopPanel from '@/components/dashboard/CsLoopPanel'
+import { GlassButton, GlassCard, type GlassOptics } from '@/components/liquid-glass'
+import { HarmonicWaveField } from '@/components/dinggao'
+import { useThemeMode } from '@/theme/ThemeContext'
 import dayjs from 'dayjs'
 
 interface StatCard {
@@ -232,6 +236,7 @@ async function loadWeather(): Promise<LiveWeather | null> {
 export default function DashboardPage() {
   const { t } = useTranslation()
   const { locale } = useLocale()
+  const { mode } = useThemeMode()
   const navigate = useNavigate()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const { hasPerm, isSuperAdmin } = usePermission()
@@ -253,21 +258,55 @@ export default function DashboardPage() {
   const canOnline = hasPerm('system:online-user:list')
 
   useEffect(() => {
-    // 只请求有权限的模块，无权限的卡片直接不展示
+    // 只请求有权限的模块，无权限的卡片直接不展示；
+    // 用户/角色/权限 3 张计数卡合并为单次 /api/v1/users/summary（1 条聚合 SQL，免 3 次分页+Preload），
+    // 若后端版本较旧暂未提供该聚合端点则自动回落至原 3 路列表查询。
     const tasks: Promise<unknown>[] = []
-    if (canUsers) tasks.push(getUserList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, users: r.total }))))
-    if (canRoles) tasks.push(getRoleList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, roles: r.total }))))
-    if (canPerms) tasks.push(getPermissionList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, permissions: r.total }))))
-    if (canMenus) tasks.push(getMenuList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, menus: r.total }))))
+    if (canUsers || canRoles || canPerms) {
+      tasks.push(
+        getIdentitySummary()
+          .then((summary) => {
+            setStats((s) => ({
+              ...s,
+              users: canUsers ? summary.users : s.users,
+              roles: canRoles ? summary.roles : s.roles,
+              permissions: canPerms ? summary.permissions : s.permissions,
+            }))
+          })
+          .catch(() => {
+            const fallbacks: Promise<unknown>[] = []
+            if (canUsers) fallbacks.push(getUserList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, users: r.total }))))
+            if (canRoles) fallbacks.push(getRoleList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, roles: r.total }))))
+            if (canPerms) fallbacks.push(getPermissionList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, permissions: r.total }))))
+            return Promise.allSettled(fallbacks)
+          }),
+      )
+    }
+    // system-service 聚合（菜单总数 + 在线人数 + 有效公告 3→1，旧后端自动回落至原 3 路请求）
+    tasks.push(
+      getSystemDashboardSummary()
+        .then((summary) => {
+          if (canMenus && typeof summary.menu_count === 'number') {
+            setStats((s) => ({ ...s, menus: summary.menu_count! }))
+          }
+          if (canOnline && typeof summary.online_count === 'number') {
+            setOnlineCount(summary.online_count)
+          }
+          setNotices(Array.isArray(summary.notices) ? summary.notices : [])
+        })
+        .catch(() => {
+          const fallbacks: Promise<unknown>[] = []
+          if (canMenus) fallbacks.push(getMenuList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, menus: r.total }))))
+          if (canOnline) fallbacks.push(getOnlineUserCount().then(setOnlineCount).catch(() => setOnlineCount(null)))
+          fallbacks.push(getActiveNotices().then(setNotices).catch(() => setNotices([])))
+          return Promise.allSettled(fallbacks)
+        }),
+    )
     Promise.allSettled(tasks).finally(() => setLoading(false))
 
     if (!canTrend) {
       setTrend([])
     }
-    if (canOnline) {
-      getOnlineUserCount().then(setOnlineCount).catch(() => setOnlineCount(null))
-    }
-    getActiveNotices().then(setNotices).catch(() => setNotices([]))
     getLastLogin().then(setLastLogin).catch(() => setLastLogin(null))
     loadWeather().then(setWeather)
     // 权限在进入布局前已加载完成，挂载时值即最终值
@@ -352,9 +391,9 @@ export default function DashboardPage() {
       title: '菜单数量',
       value: stats.menus,
       icon: <MenuOutlined />,
-      gradient: 'linear-gradient(135deg, #f472b6, #db2777)',
-      shadow: 'rgba(219, 39, 119, 0.35)',
-      tint: 'rgba(219, 39, 119, 0.11)',
+      gradient: 'linear-gradient(135deg, #0ea5e9, #7c3aed)',
+      shadow: 'rgba(124, 58, 237, 0.35)',
+      tint: 'rgba(14, 165, 233, 0.12)',
       path: '/system/menu',
     },
   ]
@@ -362,6 +401,27 @@ export default function DashboardPage() {
   const trendData = trend ?? []
   const maxCount = Math.max(...trendData.map((d) => d.count), 1)
   const hasTrendData = trendData.some((d) => d.count > 0)
+
+  const weatherOptics = useMemo<GlassOptics>(() => {
+    const tintColor = mode === 'dark' ? '#0c1228' : '#1e3a8a'
+    const borderAlpha = mode === 'dark' ? 0.3 : 0.45
+    return {
+      tintColor,
+      borderColor: '#ffffff',
+      borderAlpha,
+      outlineColor: '#000000',
+      outlineAlpha: 0.14,
+      refraction: 1.35,
+      dark: {
+        tintColor,
+        tint: 0.34,
+        borderColor: '#ffffff',
+        borderAlpha,
+        outlineColor: '#000000',
+        outlineAlpha: 0.14,
+      },
+    }
+  }, [mode])
 
   // 快捷操作：避开下方统计卡已覆盖的入口，按权限过滤
   const heroActions = [
@@ -377,7 +437,8 @@ export default function DashboardPage() {
   return (
     <div className="dash-page">
       <div className={`dash-hero liquid-dash is-alive${wKind ? ` has-weather weather-${wKind}` : ''}`}>
-        <div className="liquid-sheen" aria-hidden="true">
+        <HarmonicWaveField className="dinggao-dash-wave" variant="hero" opacity={0.62} />
+        <div className="liquid-sheen" aria-hidden="true" data-glass-skip="">
           <i />
           <i />
         </div>
@@ -402,26 +463,39 @@ export default function DashboardPage() {
             </div>
             <div className="dash-hero-actions">
               {heroActions.map((a) => (
-                <button key={a.path} type="button" className="hero-action" onClick={() => navigate(a.path)}>
-                  {a.icon}
-                  <span>{t(a.label)}</span>
-                </button>
+                <GlassButton
+                  key={a.path}
+                  size="sm"
+                  material="tinted"
+                  icon={a.icon}
+                  iconPosition="start"
+                  onClick={() => navigate(a.path)}
+                  className="bg-[#1d4ed8]/72 text-white border border-white/30 dark:bg-[#242a48]/88 dark:text-slate-100 dark:border-indigo-300/25"
+                >
+                  {t(a.label)}
+                </GlassButton>
               ))}
             </div>
           </div>
 
           {weather?.weather && wKind && (
-            <div
-              className={`dash-weather is-${wKind}`}
+            <GlassCard
+              material="clear"
+              tint={0.34}
+              blur={12}
+              optics={weatherOptics}
+              className={`dash-weather dash-weather-glass is-${wKind} rounded-[20px] !text-white`}
               title={
                 weather.report_time
                   ? t('观测时间 {{time}}', { time: dayjs(weather.report_time).format('MM-DD HH:mm') })
                   : undefined
               }
             >
-              <WeatherAtmosphere kind={wKind} />
-              <div className="dash-weather-glow" aria-hidden />
-              <div className="dash-weather-sheen" aria-hidden />
+              <div className="dash-weather-backdrop" aria-hidden>
+                <WeatherAtmosphere kind={wKind} />
+                <div className="dash-weather-glow" />
+                <div className="dash-weather-sheen" />
+              </div>
 
               <div className="dash-weather-head">
                 <div className="dash-weather-icon">
@@ -485,34 +559,23 @@ export default function DashboardPage() {
               </div>
 
               <div className="dash-weather-tip">{t(WX_TIPS[wKind])}</div>
-            </div>
+            </GlassCard>
           )}
         </div>
 
-        {/* 轨道装饰:两圈细环 + 沿环轨道公转的光点 */}
-        <div className="dash-hero-orbit" aria-hidden>
-          <span className="orbit-ring orbit-ring-1"><span className="orbit-dot" /></span>
-          <span className="orbit-ring orbit-ring-2"><span className="orbit-dot orbit-dot-2" /></span>
-        </div>
-        <div className="dash-hero-glow" />
+        {/* 干净曜石架构底，保留 3D HarmonicWaveField 为唯一动态视觉焦点（去多余 CSS 旋转轨道与光晕） */}
       </div>
 
-      <CsLoopPanel />
-
-      <Row gutter={[20, 20]} style={{ marginTop: 20 }}>
+      <Row gutter={[16, 16]}>
         {allCards.filter((c) => c.visible).map((c, i) => (
           <Col xs={24} sm={12} lg={6} key={c.key}>
             <Card
-              className="stat-card glass-rise liquid-dash-stat is-alive"
+              className="stat-card glass-rise"
               hoverable
               styles={{ body: { padding: 20 } }}
               style={{ '--tint': c.tint, '--i': i } as React.CSSProperties}
               onClick={() => navigate(c.path)}
             >
-              <div className="liquid-sheen" aria-hidden="true">
-                <i />
-                <i />
-              </div>
               <div className="stat-card-row">
                 <div>
                   <div className="stat-card-title">{t(c.title)}</div>
@@ -537,11 +600,11 @@ export default function DashboardPage() {
         ))}
       </Row>
 
-      <Row gutter={[20, 20]} style={{ marginTop: 20 }}>
+      <Row gutter={[16, 16]}>
         {canTrend && (
         <Col xs={24} lg={16}>
           <Card
-            className="liquid-dash-panel is-alive"
+            className="dash-panel"
             title={
               <span>
                 <LineChartOutlined className="card-title-icon" />
@@ -550,19 +613,17 @@ export default function DashboardPage() {
             }
             extra={
               <Space size={12} wrap className="trend-card-extra">
-                <div className="trend-days" role="group" aria-label={t('登录趋势天数')}>
-                  {([7, 15, 30] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      className={`trend-days-btn${trendDays === d ? ' is-active' : ''}`}
-                      aria-pressed={trendDays === d}
-                      onClick={() => setTrendDays(d)}
-                    >
-                      {t('{{n}} 天', { n: d })}
-                    </button>
-                  ))}
-                </div>
+                <GlassSegmented
+                  aria-label={t('登录趋势天数')}
+                  size="sm"
+                  value={trendDays}
+                  onChange={setTrendDays}
+                  options={[
+                    { value: 7, label: t('{{n}} 天', { n: 7 }) },
+                    { value: 15, label: t('{{n}} 天', { n: 15 }) },
+                    { value: 30, label: t('{{n}} 天', { n: 30 }) },
+                  ]}
+                />
                 <div className="trend-legend">
                   <span>
                     <span className="trend-legend-dot trend-legend-dot-success" />
@@ -577,10 +638,6 @@ export default function DashboardPage() {
             }
             style={{ height: '100%' }}
           >
-            <div className="liquid-sheen" aria-hidden="true">
-              <i />
-              <i />
-            </div>
             {trend === null ? (
               <Skeleton active paragraph={{ rows: 5 }} />
             ) : !hasTrendData ? (
@@ -635,19 +692,15 @@ export default function DashboardPage() {
         )}
 
         <Col xs={24} lg={canTrend ? 8 : 24}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20, height: '100%' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%' }}>
             {canOnline && (
             <Card
-              className="stat-card liquid-dash-stat is-alive"
+              className="stat-card"
               hoverable
               onClick={() => navigate('/system/online-user')}
               styles={{ body: { padding: 20 } }}
               style={{ '--tint': 'rgba(14, 165, 233, 0.13)' } as React.CSSProperties}
             >
-              <div className="liquid-sheen" aria-hidden="true">
-                <i />
-                <i />
-              </div>
               <div className="stat-card-row">
                 <div>
                   <div className="stat-card-title">
@@ -669,7 +722,7 @@ export default function DashboardPage() {
             )}
 
             <Card
-              className="liquid-dash-panel is-alive"
+              className="dash-panel"
               title={
                 <span>
                   <SoundOutlined className="card-title-icon-warn" />
@@ -677,17 +730,18 @@ export default function DashboardPage() {
                 </span>
               }
               extra={
-                <Button type="link" size="small" onClick={() => navigate('/system/notice')}>
+                <GlassButton
+                  size="sm"
+                  material="tinted"
+                  className="bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22"
+                  onClick={() => navigate('/system/notice')}
+                >
                   {t('更多')}
-                </Button>
+                </GlassButton>
               }
               style={{ flex: 1 }}
               styles={{ body: { padding: '8px 16px' } }}
             >
-              <div className="liquid-sheen" aria-hidden="true">
-                <i />
-                <i />
-              </div>
               {notices === null ? (
                 <Skeleton active paragraph={{ rows: 3 }} />
               ) : notices.length === 0 ? (
@@ -715,6 +769,8 @@ export default function DashboardPage() {
           </div>
         </Col>
       </Row>
+
+      <CsLoopPanel />
     </div>
   )
 }

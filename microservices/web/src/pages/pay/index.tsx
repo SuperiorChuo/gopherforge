@@ -15,7 +15,6 @@ import {
   Select,
   Statistic,
   Table,
-  Tabs,
   Tag,
   Typography, Grid } from 'antd'
 import { PlusOutlined, ReloadOutlined, StopOutlined, TransactionOutlined, EditOutlined, DeleteOutlined} from '@ant-design/icons'
@@ -31,6 +30,7 @@ import {
   type PayStats,
 } from '@/api/pay'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import { formatDateTime } from '@/utils/format'
@@ -82,37 +82,36 @@ export default function PayCenterPage() {
   }, [loadStats])
 
   return (
-    <div>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
-        <Col span={4}>
-          <Card><Statistic title={t('待支付')} value={stats?.waiting ?? 0} /></Card>
-        </Col>
-        <Col span={4}>
-          <Card><Statistic title={t('支付中')} value={stats?.paying ?? 0} /></Card>
-        </Col>
-        <Col span={4}>
-          <Card><Statistic title={t('已支付')} value={stats?.paid ?? 0} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card><Statistic title={t('累计实收')} value={formatCents(stats?.paid_amount_cents ?? 0)} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card><Statistic title={t('累计退款')} value={formatCents(stats?.refunded_amount_cents ?? 0)} /></Card>
-        </Col>
-      </Row>
-      <Card>
-        <Tabs
-          defaultActiveKey="orders"
-          onChange={() => void loadStats()}
-          items={[
-            { key: 'orders', label: t('支付订单'), children: <OrdersTab onChanged={loadStats} /> },
-            { key: 'refunds', label: t('退款管理'), children: <RefundsTab onChanged={loadStats} /> },
-            { key: 'channels', label: t('渠道配置'), children: <ChannelsTab /> },
-            { key: 'callbacks', label: t('回调任务'), children: <CallbacksTab /> },
-          ]}
-        />
-      </Card>
-    </div>
+    <TabbedPageShell
+      className="pay-page"
+      header={(
+        <Row gutter={[12, 12]}>
+          <Col xs={8} lg={4}>
+            <Card variant="borderless"><Statistic title={t('待支付')} value={stats?.waiting ?? 0} /></Card>
+          </Col>
+          <Col xs={8} lg={4}>
+            <Card variant="borderless"><Statistic title={t('支付中')} value={stats?.paying ?? 0} /></Card>
+          </Col>
+          <Col xs={8} lg={4}>
+            <Card variant="borderless"><Statistic title={t('已支付')} value={stats?.paid ?? 0} /></Card>
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <Card variant="borderless"><Statistic title={t('累计实收')} value={formatCents(stats?.paid_amount_cents ?? 0)} /></Card>
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <Card variant="borderless"><Statistic title={t('累计退款')} value={formatCents(stats?.refunded_amount_cents ?? 0)} /></Card>
+          </Col>
+        </Row>
+      )}
+      defaultActiveKey="orders"
+      onChange={() => void loadStats()}
+      items={[
+        { key: 'orders', label: t('支付订单'), children: <OrdersTab onChanged={loadStats} /> },
+        { key: 'refunds', label: t('退款管理'), children: <RefundsTab onChanged={loadStats} /> },
+        { key: 'channels', label: t('渠道配置'), children: <ChannelsTab /> },
+        { key: 'callbacks', label: t('回调任务'), children: <CallbacksTab /> },
+      ]}
+    />
   )
 }
 
@@ -156,9 +155,9 @@ function OrdersTab({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <>
+    <Card className="list-main-card" variant="borderless">
       <TableToolbar title="支付订单" total={total} />
-      <div style={{ marginBottom: 12, display: 'flex', gap: 8 }}>
+      <div style={{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <Select
           allowClear
           placeholder={t('状态筛选')}
@@ -172,27 +171,38 @@ function OrdersTab({ onChanged }: { onChanged: () => void }) {
       <Table<PayOrder>
         rowKey="id"
         size="middle"
+        className="list-table"
         loading={loading}
         dataSource={list}
+        scroll={{ x: 'max-content' }}
         locale={{ emptyText: <GlassEmpty text="暂无支付订单" /> }}
         pagination={{ current: page, pageSize: 20, total, onChange: setPage, showTotal: (n) => t('共 {{n}} 单', { n }) }}
         columns={[
-          { title: t('订单号'), dataIndex: 'order_no', width: 210, render: (v: string) => <Text copyable={{ text: v }}>{v}</Text> },
-          { title: t('业务'), width: 150, render: (_, r) => <Text type="secondary">{r.biz_type}/{r.biz_id}</Text> },
-          { title: t('标题'), dataIndex: 'subject', ellipsis: true },
-          { title: t('金额'), dataIndex: 'amount_cents', width: 110, render: (v: number) => formatCents(v) },
           {
-            title: t('已退'), dataIndex: 'refunded_cents', width: 110,
+            title: t('订单号'), dataIndex: 'order_no', width: 190, ellipsis: true, className: 'cell-mono',
+            render: (v: string) => <Text copyable={{ text: v }} ellipsis={{ tooltip: v }} style={{ maxWidth: '100%' }}>{v}</Text>,
+          },
+          {
+            title: t('业务'), width: 112, ellipsis: true, className: 'cell-mono',
+            render: (_, r) => {
+              const biz = `${r.biz_type}/${r.biz_id}`
+              return <Text type="secondary" title={biz}>{biz}</Text>
+            },
+          },
+          { title: t('标题'), dataIndex: 'subject', width: 116, ellipsis: true },
+          { title: t('金额'), dataIndex: 'amount_cents', width: 92, className: 'cell-mono', render: (v: number) => formatCents(v) },
+          {
+            title: t('已退'), dataIndex: 'refunded_cents', width: 84, className: 'cell-mono',
             render: (v: number) => (v > 0 ? <Text type="warning">{formatCents(v)}</Text> : <Text type="secondary">—</Text>),
           },
           {
-            title: t('状态'), dataIndex: 'status', width: 100,
+            title: t('状态'), dataIndex: 'status', width: 80,
             render: (v: string) => { const m = ORDER_STATUS_META[v]; return m ? <Tag color={m.color}>{t(m.label)}</Tag> : <Tag>{v}</Tag> },
           },
-          { title: t('渠道'), dataIndex: 'channel_code', width: 130, render: (v?: string) => (v ? (CHANNEL_NAME[v] ? t(CHANNEL_NAME[v]) : v) : <Text type="secondary">—</Text>) },
-          { title: t('创建时间'), dataIndex: 'created_at', width: 170, render: (v: string) => formatDateTime(v) },
+          { title: t('渠道'), dataIndex: 'channel_code', width: 110, ellipsis: true, render: (v?: string) => (v ? (CHANNEL_NAME[v] ? t(CHANNEL_NAME[v]) : v) : <Text type="secondary">—</Text>) },
+          { title: t('创建时间'), dataIndex: 'created_at', width: 164, className: 'cell-time', render: (v: string) => formatDateTime(v) },
           {
-            title: t('操作'), width: compactActions ? 48 : 88, fixed: 'right' as const, align: 'center' as const,
+            title: t('操作'), width: compactActions ? 48 : 80, fixed: 'right' as const, align: 'center' as const,
             render: (_, r) => (
               <TableRowActions
                 menuOnly={compactActions}
@@ -225,7 +235,7 @@ function OrdersTab({ onChanged }: { onChanged: () => void }) {
         onClose={() => setRefundOrder(null)}
         onDone={() => { setRefundOrder(null); void load(); onChanged() }}
       />
-    </>
+    </Card>
   )
 }
 
@@ -294,25 +304,29 @@ function RefundsTab({ onChanged }: { onChanged: () => void }) {
   }, [load])
 
   return (
-    <Table<PayRefund>
-      rowKey="id"
-      size="middle"
-      loading={loading}
-      dataSource={list}
-      locale={{ emptyText: <GlassEmpty text="暂无退款单" /> }}
-      pagination={{ current: page, pageSize: 20, total, onChange: setPage }}
-      columns={[
-        { title: t('退款单号'), dataIndex: 'refund_no', width: 210 },
-        { title: t('订单号'), dataIndex: 'order_no', width: 210 },
-        { title: t('金额'), dataIndex: 'amount_cents', width: 110, render: (v: number) => formatCents(v) },
-        {
-          title: t('状态'), dataIndex: 'status', width: 100,
-          render: (v: string) => { const m = REFUND_STATUS_META[v]; return m ? <Tag color={m.color}>{t(m.label)}</Tag> : <Tag>{v}</Tag> },
-        },
-        { title: t('原因'), dataIndex: 'reason', ellipsis: true, render: (v?: string) => v || <Text type="secondary">—</Text> },
-        { title: t('完成时间'), dataIndex: 'finished_at', width: 170, render: (v?: string) => (v ? formatDateTime(v) : '—') },
-      ]}
-    />
+    <Card className="list-main-card" variant="borderless">
+      <Table<PayRefund>
+        rowKey="id"
+        size="middle"
+        className="list-table"
+        loading={loading}
+        dataSource={list}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: <GlassEmpty text="暂无退款单" /> }}
+        pagination={{ current: page, pageSize: 20, total, onChange: setPage }}
+        columns={[
+          { title: t('退款单号'), dataIndex: 'refund_no', width: 192, ellipsis: true, className: 'cell-mono' },
+          { title: t('订单号'), dataIndex: 'order_no', width: 192, ellipsis: true, className: 'cell-mono' },
+          { title: t('金额'), dataIndex: 'amount_cents', width: 92, className: 'cell-mono', render: (v: number) => formatCents(v) },
+          {
+            title: t('状态'), dataIndex: 'status', width: 84,
+            render: (v: string) => { const m = REFUND_STATUS_META[v]; return m ? <Tag color={m.color}>{t(m.label)}</Tag> : <Tag>{v}</Tag> },
+          },
+          { title: t('原因'), dataIndex: 'reason', width: 220, ellipsis: true, render: (v?: string) => v || <Text type="secondary">—</Text> },
+          { title: t('完成时间'), dataIndex: 'finished_at', width: 164, className: 'cell-time', render: (v?: string) => (v ? formatDateTime(v) : '—') },
+        ]}
+      />
+    </Card>
   )
 }
 
@@ -372,13 +386,13 @@ function ChannelsTab() {
   const noAdapters = codes.length === 0
 
   return (
-    <>
+    <Card className="list-main-card" variant="borderless">
       {noAdapters ? (
         <Alert
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={t('本部署没有可用的支付渠道适配器')}
+          title={t('本部署没有可用的支付渠道适配器')}
           description={t('收银台将无渠道可选、无法收款。演示/联调环境可给 pay-service 设 PAY_DEMO_MODE=true 启用 mock 演示渠道；生产环境需要先接入真实渠道适配器。')}
         />
       ) : null}
@@ -394,20 +408,22 @@ function ChannelsTab() {
       <Table<PayChannel>
         rowKey="id"
         size="middle"
+        className="list-table"
         dataSource={list}
+        scroll={{ x: 'max-content' }}
         locale={{ emptyText: <GlassEmpty text={noAdapters ? '本部署未启用任何支付渠道适配器' : '暂无渠道，点「新增渠道」添加'} /> }}
         pagination={false}
         columns={[
-          { title: t('类型'), dataIndex: 'code', width: 160, render: (v: string) => (CHANNEL_NAME[v] ? t(CHANNEL_NAME[v]) : v) },
-          { title: t('名称'), dataIndex: 'name' },
+          { title: t('类型'), dataIndex: 'code', width: 156, ellipsis: true, render: (v: string) => (CHANNEL_NAME[v] ? t(CHANNEL_NAME[v]) : v) },
+          { title: t('名称'), dataIndex: 'name', width: 180, ellipsis: true },
           {
-            title: t('状态'), dataIndex: 'status', width: 90,
+            title: t('状态'), dataIndex: 'status', width: 84,
             render: (v: number) => (v === 1 ? <Tag color="green">{t('启用')}</Tag> : <Tag>{t('停用')}</Tag>),
           },
-          { title: t('费率'), dataIndex: 'fee_rate_bps', width: 100, render: (v: number) => `${(v / 100).toFixed(2)}%` },
-          { title: t('备注'), dataIndex: 'remark', ellipsis: true, render: (v?: string) => v || '—' },
+          { title: t('费率'), dataIndex: 'fee_rate_bps', width: 92, className: 'cell-mono', render: (v: number) => `${(v / 100).toFixed(2)}%` },
+          { title: t('备注'), dataIndex: 'remark', width: 260, ellipsis: true, render: (v?: string) => v || '—' },
           {
-            title: t('操作'), width: compactActions ? 48 : 88, align: 'center' as const, fixed: 'right' as const,
+            title: t('操作'), width: compactActions ? 48 : 80, align: 'center' as const, fixed: 'right' as const,
             render: (_, r) => (
               <TableRowActions
                 menuOnly={compactActions}
@@ -451,7 +467,7 @@ function ChannelsTab() {
           </Form.Item>
         </Form>
       </Drawer>
-    </>
+    </Card>
   )
 }
 
@@ -476,24 +492,26 @@ function CallbacksTab() {
   }, [load])
 
   return (
-    <>
+    <Card className="list-main-card" variant="borderless">
       <Typography.Title level={5}>{t('业务回调任务')}</Typography.Title>
       <Table<PayCallbackJob>
         rowKey="id"
         size="small"
+        className="list-table"
         dataSource={jobs}
+        scroll={{ x: 'max-content' }}
         locale={{ emptyText: <GlassEmpty text="无待处理回调（成功即删，仅失败重试/死信可见）" /> }}
         pagination={false}
         columns={[
-          { title: 'ID', dataIndex: 'id', width: 70 },
+          { title: 'ID', dataIndex: 'id', width: 70, className: 'cell-mono' },
           { title: t('类型'), dataIndex: 'kind', width: 90 },
-          { title: t('订单ID'), dataIndex: 'order_id', width: 100 },
+          { title: t('订单ID'), dataIndex: 'order_id', width: 100, className: 'cell-mono' },
           { title: t('已试'), dataIndex: 'attempts', width: 70 },
           {
             title: t('状态'), dataIndex: 'status', width: 90,
             render: (v: string) => (v === 'dead' ? <Tag color="red">{t('死信')}</Tag> : <Tag color="blue">{t('待投递')}</Tag>),
           },
-          { title: t('最近错误'), dataIndex: 'last_error', ellipsis: true, render: (v?: string) => v || '—' },
+          { title: t('最近错误'), dataIndex: 'last_error', width: 320, ellipsis: true, render: (v?: string) => v || '—' },
           {
             title: t('操作'), width: 48, align: 'center' as const,
             render: (_, r) =>
@@ -522,13 +540,15 @@ function CallbacksTab() {
       <Table<PayNotifyLog>
         rowKey="id"
         size="small"
+        className="list-table"
         dataSource={logs}
+        scroll={{ x: 'max-content' }}
         locale={{ emptyText: <GlassEmpty text="暂无渠道回调" /> }}
         pagination={false}
         columns={[
-          { title: t('时间'), dataIndex: 'created_at', width: 170, render: (v: string) => formatDateTime(v) },
+          { title: t('时间'), dataIndex: 'created_at', width: 164, className: 'cell-time', render: (v: string) => formatDateTime(v) },
           { title: t('渠道'), dataIndex: 'channel_code', width: 110 },
-          { title: t('订单号'), dataIndex: 'order_no', width: 210 },
+          { title: t('订单号'), dataIndex: 'order_no', width: 196, ellipsis: true, className: 'cell-mono' },
           {
             title: t('验签'), dataIndex: 'sign_ok', width: 80,
             render: (v: boolean) => (v ? <Tag color="green">{t('通过')}</Tag> : <Tag color="red">{t('失败')}</Tag>),
@@ -539,6 +559,6 @@ function CallbacksTab() {
           },
         ]}
       />
-    </>
+    </Card>
   )
 }

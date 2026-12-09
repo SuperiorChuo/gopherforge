@@ -217,7 +217,7 @@ export default function TicketDetailDrawer({
       }
     >
       {detail ? (
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={16} style={{ width: '100%' }}>
           <Space wrap>
             <Tag color={STATUS_META[detail.status]?.color}>{STATUS_META[detail.status]?.label ? t(STATUS_META[detail.status].label) : detail.status}</Tag>
             <Tag color={PRIORITY_META[detail.priority]?.color}>

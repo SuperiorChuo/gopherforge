@@ -2,6 +2,8 @@ package system
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
+	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 	system "github.com/go-admin-kit/services/system/internal/service/system"
 )
@@ -31,7 +33,18 @@ func (a *MenuAPI) GetUserMenus(c *gin.Context) {
 		return
 	}
 
-	menus, err := a.menuUserService.GetUserMenuTreeContext(c.Request.Context(), userID.(uint))
+	var (
+		menus []model.Menu
+		err   error
+	)
+	if c.GetBool(gatewayauth.ContextKeyTrusted) {
+		menus, err = a.menuUserService.GetUserMenuTreeWithPermissionsHeaderContext(
+			c.Request.Context(),
+			c.GetHeader(gatewayauth.HeaderPermissions),
+		)
+	} else {
+		menus, err = a.menuUserService.GetUserMenuTreeContext(c.Request.Context(), userID.(uint))
+	}
 	if err != nil {
 		internalServerError(c, "failed to get user menus", err)
 		return

@@ -52,7 +52,7 @@ export default function BpmStatsPanel() {
               <Statistic
                 title={t(c.label)}
                 value={stats.status_counts[c.key] ?? 0}
-                valueStyle={c.color ? { color: c.color } : undefined}
+                styles={c.color ? { content: { color: c.color } } : undefined}
               />
             </Card>
           </Col>

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Button, Spin } from 'antd'
+import { Spin } from 'antd'
 import {
   AppstoreOutlined,
   HomeOutlined,
+  LeftOutlined,
   LogoutOutlined,
   MailOutlined,
   MoonOutlined,
@@ -12,12 +13,19 @@ import {
   UserOutlined,
 } from '@ant-design/icons'
 import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
+import {
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassLens,
+} from '@/components/liquid-glass'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
 import { useThemeMode } from '@/theme/ThemeContext'
 import { fetchCurrentUser, logout } from '@/store/slices/authSlice'
 import { getToken } from '@/utils/request'
 import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
-import { mobileTitleKey } from './nav'
+import { MOBILE_GLASS_SECONDARY, mobileBackPath, mobileTitleKey } from './nav'
 import { isNativeApp } from './native'
 import { listenForInstallPrompt, registerMobileServiceWorker } from './pwa'
 import './mobile.css'
@@ -68,23 +76,27 @@ export default function MobileLayout() {
     }
   }, [token, authReady, navigate, location.pathname, location.search, loadCurrentUser])
 
+  const path = location.pathname
+
   if (!token) return null
 
   if (!userInfo) {
     return (
       <div className="m-app-loading">
+        <div className="m-app-glow" aria-hidden="true" data-glass-skip="" />
         {bootError ? (
           <div className="m-force-card">
             <h2>{t('加载账号失败')}</h2>
             <p>{t('请检查网络后重试')}</p>
-            <Button
-              type="primary"
-              block
-              loading={booting}
+            <GlassButton
+              size="md"
+              material="tinted"
+              className="w-full bg-blue-600 text-white dark:bg-indigo-600"
+              disabled={booting}
               onClick={loadCurrentUser}
             >
-              {t('重试')}
-            </Button>
+              {booting ? t('加载中…') : t('重试')}
+            </GlassButton>
           </div>
         ) : (
           <Spin size="large" />
@@ -100,50 +112,95 @@ export default function MobileLayout() {
 
   if (userInfo.must_change_password) return <RequiredPasswordChange mobile />
 
-  const path = location.pathname
   const title = t(mobileTitleKey(path))
+  const backTo = mobileBackPath(path)
   const tabs = [
     { key: 'home', to: '/m', label: t('态势'), icon: <HomeOutlined />, active: path === '/m' },
     { key: 'workbench', to: '/m/workbench', label: t('工作台'), icon: <AppstoreOutlined />, active: path.startsWith('/m/workbench') || path.startsWith('/m/soon') || path.startsWith('/m/tasks') || path.startsWith('/m/ops') || path.startsWith('/m/security') || path.startsWith('/m/directory') || path.startsWith('/m/catalog') || path.startsWith('/m/notices') },
     { key: 'inbox', to: '/m/inbox', label: t('消息'), icon: <MailOutlined />, active: path.startsWith('/m/inbox') },
     { key: 'me', to: '/m/me', label: t('我的'), icon: <UserOutlined />, active: path.startsWith('/m/me') },
   ] as const
+  const activeTab = tabs.find((tab) => tab.active)?.key ?? 'home'
 
   return (
     <div className="m-app">
+      <div className="m-app-glow" aria-hidden="true" data-glass-skip="" />
       <header className="m-topbar">
-        <div className="m-brand">
-          <p className="m-brand-kicker">GopherForge</p>
-          <h1 className="m-brand-title">{title}</h1>
+        <div className="m-topbar-left">
+          {backTo ? (
+            <GlassButton
+              size="sm"
+              material="tinted"
+              aria-label={t('返回')}
+              className={`!h-10 !w-10 !px-0 shrink-0 ${MOBILE_GLASS_SECONDARY}`}
+              onClick={() => navigate(backTo)}
+            >
+              <LeftOutlined />
+            </GlassButton>
+          ) : null}
+          <div className="m-brand">
+            <p className="m-brand-kicker">GopherForge</p>
+            <h1 className="m-brand-title">{title}</h1>
+          </div>
         </div>
         <div className="m-topbar-actions">
-          <button
-            type="button"
-            className="m-icon-btn"
-            aria-label={mode === 'dark' ? t('切换亮色') : t('切换深色')}
-            onClick={(e) => toggle({ x: e.clientX, y: e.clientY })}
+          <GlassButtonGroup
+            size="sm"
+            material="tinted"
+            aria-label={t('显示与操作')}
+            className={MOBILE_GLASS_SECONDARY}
           >
-            {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-          </button>
-          <button type="button" className="m-text-btn" onClick={() => void handleLogout()}>
-            <LogoutOutlined /> {t('退出')}
-          </button>
+            <GlassButtonGroupItem
+              aria-label={mode === 'dark' ? t('切换亮色') : t('切换深色')}
+              onClick={(e) => toggle({ x: e.clientX, y: e.clientY })}
+            >
+              {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+            </GlassButtonGroupItem>
+            <GlassButtonGroupSeparator />
+            <GlassButtonGroupItem
+              className="gap-1.5"
+              onClick={() => void handleLogout()}
+            >
+              <LogoutOutlined />
+              <span>{t('退出')}</span>
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
         </div>
       </header>
       <div className="m-main">
         <Outlet />
       </div>
-      <nav className="m-tabbar" aria-label={t('功能切换')}>
+      <nav
+        role="tablist"
+        aria-label={t('功能切换')}
+        data-glass-host=""
+        data-glass-skip=""
+        className="m-tabbar isolate"
+      >
+        <GlassLens key={mode} value={activeTab} />
         {tabs.map((tab) => (
           <button
             key={tab.key}
             type="button"
-            className={`m-tab${tab.active ? ' is-on' : ''}`}
+            role="tab"
+            aria-selected={tab.active}
             aria-current={tab.active ? 'page' : undefined}
+            className={`m-tab relative inline-flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[20px] select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] ${
+              tab.active
+                ? 'is-on text-blue-600 dark:text-white [[data-glass-traveling]_&]:text-slate-500 dark:[[data-glass-traveling]_&]:text-slate-400'
+                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
             onClick={() => navigate(tab.to)}
           >
-            {tab.icon}
-            <span>{tab.label}</span>
+            {tab.active && (
+              <span
+                aria-hidden
+                data-glass-highlight=""
+                className="pointer-events-none absolute inset-0 rounded-[20px] bg-white shadow-sm dark:bg-indigo-600 [[data-glass-moving]_&]:opacity-0"
+              />
+            )}
+            <span className="relative z-20 flex text-[17px]">{tab.icon}</span>
+            <span className="relative z-20 text-[11px] font-medium leading-tight">{tab.label}</span>
           </button>
         ))}
       </nav>

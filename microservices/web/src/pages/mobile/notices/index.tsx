@@ -2,8 +2,10 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 import { getNoticeList } from '@/api/system/notice'
+import { GlassButton } from '@/components/liquid-glass'
 import type { Notice } from '@/types'
 import SimpleListPage from '../SimpleListPage'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 const TYPE_LABEL: Record<number, string> = { 1: '通知', 2: '公告' }
 
@@ -39,7 +41,7 @@ export default function MobileNoticesPage() {
           return (
             <button type="button" className="m-row" onClick={() => setOpen(row)}>
               <div className="m-row-top">
-                <span className={`m-pill${life === '已停用' || life === '已结束' ? ' is-bad' : ''}`}>
+                <span className={`m-pill ${life === '已停用' || life === '已结束' ? 'is-bad' : life === '待生效' ? 'is-warn' : 'is-ok'}`}>
                   {t(life)}
                 </span>
                 <time>{row.created_at ? dayjs(row.created_at).format('MM-DD HH:mm') : '--'}</time>
@@ -66,9 +68,14 @@ export default function MobileNoticesPage() {
               ].filter(Boolean).join(' · ') || t('长期有效')}
             </p>
             <div className="m-actions">
-              <button type="button" className="m-text-btn" onClick={() => setOpen(null)}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className={MOBILE_GLASS_SECONDARY}
+                onClick={() => setOpen(null)}
+              >
                 {t('关闭')}
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>

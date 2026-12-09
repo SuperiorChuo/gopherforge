@@ -180,7 +180,7 @@ func (s OAuth2ClientService) Create(ctx context.Context, tenantID, createdBy uin
 		if err != nil {
 			return nil, err
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
+		hash, err := bcrypt.GenerateFromPassword([]byte(secret), bcryptCost)
 		if err != nil {
 			return nil, err
 		}
@@ -253,7 +253,7 @@ func (s OAuth2ClientService) ResetSecret(ctx context.Context, id uint) (string, 
 	if err != nil {
 		return "", nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(secret), bcryptCost)
 	if err != nil {
 		return "", nil, err
 	}

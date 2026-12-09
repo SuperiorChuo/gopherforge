@@ -100,7 +100,13 @@ def main(args):
                     ".pnpm-store", "dist", "tmp", ".cache", "logs", "uploads",
                     ".env", ".env.local", "**/.env", "**/configs/config.yaml",
                     "coverage.out", "tsconfig.tsbuildinfo", "bin", "*.exe",
-                    "go.work.sum", "microservices/data"]
+                    "go.work.sum", "microservices/data",
+                    "/.worktrees", "/.ui-evidence", "/.pi", "/.agents", "/.harness",
+                    "/docs", "/monolith", "/website", "/test-results",
+                    "/microservices/web/android", "/microservices/web/ios",
+                    "/microservices/web/.agent-components", "/microservices/web/e2e",
+                    "/microservices/web/playwright-report", "/microservices/web/test-results",
+                    "/microservices/tools/dbdoc/dbdoc"]
         command = ["rsync", "-azi", "--delete", "--timeout=" + ("0" if after else "30"),
                    "-e", rsh, "--rsync-path=__gak_deploy_receiver__"]
         command.extend("--exclude=" + value for value in excludes)

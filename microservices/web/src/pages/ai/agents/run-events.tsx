@@ -49,7 +49,7 @@ export default function RunEvents({ details }: { details: AgentRunDetails }) {
       </>}
       <Button size="small" disabled={!current.events_has_more || loading} loading={loading} onClick={() => void load(current.events_next_cursor)}>{t('下一批事件')}</Button>
     </Space>
-    {failedCursor !== null && <Alert type="error" showIcon message={t('事件加载失败，已保留当前批次')} style={{ marginBottom: 16 }}
+    {failedCursor !== null && <Alert type="error" showIcon title={t('事件加载失败，已保留当前批次')} style={{ marginBottom: 16 }}
       action={<Button size="small" disabled={loading} onClick={() => void load(failedCursor)}>{t('重试')}</Button>} />}
     {current.events.length ? <Timeline items={current.events.map(event => ({
       color: event.type.startsWith('run') ? 'blue' : 'green',

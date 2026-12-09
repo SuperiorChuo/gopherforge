@@ -7,7 +7,6 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Segmented,
   Select,
   Space,
   Table,
@@ -40,6 +39,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { useAppSelector } from '@/hooks/store'
 import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
@@ -279,7 +279,9 @@ export default function BpmInstancesPage() {
           extra={
             <Space wrap>
               {isPlatform && (
-                <Segmented
+                <GlassSegmented
+                  size="sm"
+                  aria-label={t('我发起的')}
                   value={scope}
                   options={[
                     { label: t('我发起的'), value: 'my' },
@@ -395,7 +397,7 @@ export default function BpmInstancesPage() {
         }}
         destroyOnHidden
       >
-        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={8} style={{ width: '100%' }}>
           <Typography.Text type="secondary">
             {t('管理员强制结束该流程：全部待办作废，业务侧按“已撤销”回滚；操作不可恢复。')}
           </Typography.Text>

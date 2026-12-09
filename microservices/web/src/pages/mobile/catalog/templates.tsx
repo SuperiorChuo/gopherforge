@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listNotifyTemplates, type NotifyTemplate } from '@/api/notify'
+import { GlassButton } from '@/components/liquid-glass'
 import SimpleListPage from '../SimpleListPage'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 const CHANNEL_LABEL: Record<string, string> = {
   inbox: '站内信',
@@ -39,7 +41,7 @@ export default function MobileTemplatesPage() {
         render={(row) => (
           <button type="button" className="m-row" onClick={() => setOpen(row)}>
             <div className="m-row-top">
-              <span className={`m-pill${row.enabled ? '' : ' is-bad'}`}>
+              <span className={`m-pill ${row.enabled ? 'is-ok' : 'is-bad'}`}>
                 {row.enabled ? t('启用') : t('停用')}
               </span>
               <span>{channelText(row) || t('通知模板')}</span>
@@ -53,7 +55,7 @@ export default function MobileTemplatesPage() {
         <div className="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-tpl-title">
           <div className="m-sheet-card">
             <div className="m-row-top">
-              <span className={`m-pill${open.enabled ? '' : ' is-bad'}`}>
+              <span className={`m-pill ${open.enabled ? 'is-ok' : 'is-bad'}`}>
                 {open.enabled ? t('启用') : t('停用')}
               </span>
               <span>{channelText(open) || '--'}</span>
@@ -77,9 +79,14 @@ export default function MobileTemplatesPage() {
             </dl>
             <p className="m-meta">{t('编辑模板请回电脑')}</p>
             <div className="m-actions">
-              <button type="button" className="m-text-btn" onClick={() => setOpen(null)}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className={MOBILE_GLASS_SECONDARY}
+                onClick={() => setOpen(null)}
+              >
                 {t('关闭')}
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>

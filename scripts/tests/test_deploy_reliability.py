@@ -81,6 +81,8 @@ if name == 'docker':
         sys.exit(0)
     if args[0] == 'inspect': print('healthy'); sys.exit(0)
     if args[:2] == ['secret', 'inspect']: sys.exit(0)
+    if args[0] == 'build':
+        block('image-build'); finish('IMAGE_BUILD_STATUS')
     if args[0] == 'compose':
         if 'config' in args: print('services: {}')
         if 'build' in args: block('image-build'); finish('IMAGE_BUILD_STATUS')
@@ -97,6 +99,7 @@ if name == 'docker':
             finish('STACK_QUERY_STATUS')
         services = 'monitor auth identity system audit file ai im cc crm mp visibility ticket notify bpm pay'.split()
         for service in services: print('gak_' + service + '-service 1/1')
+        print('gak-core_allinone-core 1/1')
         print('gak_frontend ' + os.environ.get('FRONTEND_REPLICAS', '1/1')); sys.exit(0)
 print('unexpected command: ' + name + ' ' + repr(args), file=sys.stderr)
 sys.exit(99)
@@ -139,7 +142,7 @@ class DeployTests(unittest.TestCase):
         for script in SCRIPTS:
             shutil.copy2(ROOT / "scripts" / script, repo / "scripts" / script)
         (repo / "microservices/web/public").mkdir(parents=True)
-        for service in [*SERVICES, "migrator"]:
+        for service in [*SERVICES, "migrator", "cmd/allinone"]:
             (repo / "microservices/services" / service).mkdir(parents=True)
         return repo
 
@@ -419,6 +422,42 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(result.returncode == 0, code == 0, result.stdout + result.stderr)
             self.assertIn(repr(argument), result.stderr)
             self.assertEqual((destination / "input.txt").read_text(), "transport fixture\n")
+
+    def test_fast_deploy_allinone_core_builds_and_updates_core_stack(self):
+        env = {"EXISTING": "gak_frontend\ngak-core_allinone-core", "EDGE_CERT_CURRENT_KEY_ID": "v1"}
+        result = self.run_script("fast-deploy.sh", "allinone-core", env=env)
+        self.assert_success(result)
+        self.assertTrue((self.repo / "microservices/services/cmd/allinone/.bin/allinone").is_file())
+        self.assertTrue((self.repo / "microservices/services/migrator/.bin/migrate").is_file())
+        docker_builds = [row["args"] for row in self.calls("docker") if row["args"][:1] == ["build"]]
+        self.assertEqual(len(docker_builds), 1)
+        self.assertIn("services/Dockerfile.allinone", docker_builds[0])
+        self.assertIn("MAIN_SRC=prebuilt", docker_builds[0])
+        updates = [row["args"] for row in self.calls("docker") if row["args"][:2] == ["service", "update"]]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][-1], "gak-core_allinone-core")
+        self.assertIn("--no-resolve-image", updates[0])
+
+    def test_allinone_mode_blocks_legacy_core_service_resurrection(self):
+        env = {"EXISTING": "gak_frontend\ngak-core_allinone-core"}
+        result = self.run_script("swarm-redeploy.sh", "auth-service", env=env)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("allinone-core", result.stderr)
+        self.assertFalse([row for row in self.calls("docker") if row["args"][:2] == ["stack", "deploy"]])
+
+    def test_allinone_mode_frontend_and_full_redeploy_skip_legacy_core(self):
+        env = {"EXISTING": "gak_frontend\ngak-core_allinone-core", "EDGE_CERT_CURRENT_KEY_ID": "v1"}
+        self.assert_success(self.run_script("swarm-redeploy.sh", "frontend", env=env))
+        if self.log.exists():
+            self.log.unlink()
+        self.assert_success(self.run_script("swarm-redeploy.sh", env=env))
+        compose_configs = [row["args"] for row in self.calls("docker") if row["args"][:1] == ["compose"] and "config" in row["args"]]
+        gak_configs = [c for c in compose_configs if "docker-stack.yml" in c]
+        self.assertEqual(len(gak_configs), 1)
+        for legacy in ["auth-service", "identity-service", "system-service", "audit-service", "file-service", "monitor-service"]:
+            self.assertNotIn(legacy, gak_configs[0])
+        self.assertIn("ai-service", gak_configs[0])
+        self.assertIn("frontend", gak_configs[0])
 
 
 if __name__ == "__main__":

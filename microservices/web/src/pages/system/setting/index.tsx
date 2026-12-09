@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Tabs, Card, Input, Button, Form, InputNumber, Switch, Select, Collapse, Skeleton, Tag, Space, Alert,
+  Tabs, Card, Input, Button, Form, InputNumber, Select, Collapse, Skeleton, Tag, Space, Alert,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import './styles.css'
@@ -10,6 +10,7 @@ import {
   RobotOutlined, EnvironmentOutlined, PhoneOutlined, MailOutlined,
 } from '@ant-design/icons'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { FluidToggle, LiquidActionPill, type LiquidPillStatus } from '@/components/dinggao'
 import type { SystemSetting } from '@/types'
 import { getSettingList, upsertSetting, getTenantSettingList, upsertTenantSetting, deleteTenantSetting } from '@/api/system/setting'
 import { formatDateTime } from '@/utils/format'
@@ -139,7 +140,7 @@ function renderField(f: FieldDef, t: (key: string) => string) {
     case 'number':
       return <InputNumber min={f.min} style={{ width: '100%', maxWidth: 220 }} />
     case 'boolean':
-      return <Switch />
+      return <FluidToggle size="md" ariaLabel={t(f.label)} />
     case 'emails':
       return (
         <Select
@@ -174,16 +175,40 @@ function SchemaSettingCard({ setting, canUpdate, onSaved, save, onDelete }: {
   const schema = FIELD_SCHEMAS[setting.setting_key]
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
+  const [saveDone, setSaveDone] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const saveResetTimerRef = useRef<number | null>(null)
   const doSave = save ?? upsertSetting
 
-  // 只在该卡的 setting_key 变化（挂载/切换卡）时初始化表单。依赖 [setting, form] 会让
-  // 组内任意卡保存/刷新（fetchSettings 重建全部 setting 对象引用）触发所有卡表单 reset，
-  // 静默丢弃其他卡未保存的编辑。用 ref 记 key，同 key 不重置。
-  const lastKeyRef = useRef<string | undefined>(undefined)
+  useEffect(() => () => {
+    if (saveResetTimerRef.current !== null) {
+      window.clearTimeout(saveResetTimerRef.current)
+    }
+  }, [])
+
+  // 只在首次挂载、切换卡、占位记录首次收到真实数据，或未修改表单收到更新时同步表单，
+  // 避免组内另一张卡保存刷新后静默丢弃当前卡未保存的编辑。
+  const lastSyncedRef = useRef<{ key: string; hasSavedData: boolean; updatedAt: string } | null>(null)
   useEffect(() => {
-    if (lastKeyRef.current === setting.setting_key) return
-    lastKeyRef.current = setting.setting_key
+    const updatedAt = setting.updated_at ?? ''
+    const hasSavedData = Boolean(updatedAt) || Object.keys(setting.value_json ?? {}).length > 0
+    const prev = lastSyncedRef.current
+    const keyChanged = !prev || prev.key !== setting.setting_key
+    const placeholderHydrated = Boolean(prev && !prev.hasSavedData && hasSavedData)
+    const serverUpdatedClean = Boolean(
+      prev &&
+      prev.updatedAt !== updatedAt &&
+      !form.isFieldsTouched(),
+    )
+    if (!keyChanged && !placeholderHydrated && !serverUpdatedClean) return
+    lastSyncedRef.current = {
+      key: setting.setting_key,
+      hasSavedData,
+      updatedAt,
+    }
+    if (keyChanged || !hasSavedData) {
+      form.resetFields()
+    }
     form.setFieldsValue(setting.value_json ?? {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setting])
@@ -196,9 +221,13 @@ function SchemaSettingCard({ setting, canUpdate, onSaved, save, onDelete }: {
       Object.entries(values).map(([k, v]) => [k, v === undefined || v === null ? '' : v]),
     )
     setSaving(true)
+    setSaveDone(false)
     try {
       await doSave(setting.setting_key, { ...(setting.value_json ?? {}), ...normalized })
       message.success(t('保存成功'))
+      setSaveDone(true)
+      if (saveResetTimerRef.current !== null) window.clearTimeout(saveResetTimerRef.current)
+      saveResetTimerRef.current = window.setTimeout(() => setSaveDone(false), 1800)
       onSaved()
     } catch {
       message.error(t('保存失败'))
@@ -212,6 +241,7 @@ function SchemaSettingCard({ setting, canUpdate, onSaved, save, onDelete }: {
     setDeleting(true)
     try {
       await onDelete(setting.setting_key)
+      form.resetFields()
       message.success(t('已删除覆盖，回落到平台默认'))
       onSaved()
     } catch {
@@ -245,9 +275,9 @@ function SchemaSettingCard({ setting, canUpdate, onSaved, save, onDelete }: {
     >
       <Form
         form={form}
-        labelCol={{ xs: { span: 24 }, sm: { span: 7 } }}
-        wrapperCol={{ xs: { span: 24 }, sm: { span: 17 } }}
-        style={{ maxWidth: 760 }}
+        labelCol={{ xs: { span: 24 }, sm: { span: 6 } }}
+        wrapperCol={{ xs: { span: 24 }, sm: { span: 18 } }}
+        style={{ maxWidth: 820 }}
       >
         {schema.fields.map((f) => (
           <Form.Item
@@ -270,13 +300,16 @@ function SchemaSettingCard({ setting, canUpdate, onSaved, save, onDelete }: {
         {canUpdate && (
           <Form.Item
             className="setting-save-item"
-            wrapperCol={{ xs: { span: 24 }, sm: { offset: 7, span: 17 } }}
+            wrapperCol={{ xs: { span: 24 }, sm: { offset: 6, span: 18 } }}
             style={{ marginBottom: 0 }}
           >
-            <Space>
-              <Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={saving}>
-                {t('保存')}
-              </Button>
+            <Space size={12} wrap>
+              <LiquidActionPill
+                label={t('保存')}
+                successLabel={t('保存成功')}
+                status={(saving ? 'loading' : saveDone ? 'success' : 'idle') as LiquidPillStatus}
+                onClick={() => void handleSave()}
+              />
               {onDelete ? (
                 <Button danger icon={<ReloadOutlined />} onClick={handleDelete} loading={deleting}>
                   {t('删除覆盖（回落平台默认）')}
@@ -362,54 +395,77 @@ function JsonSettingCard({ setting, canUpdate, onSaved }: {
 function SettingGroupPanel({ group, refreshKey }: { group: string; refreshKey: number }) {
   const { t } = useTranslation()
   const [list, setList] = useState<SystemSetting[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadedGroup, setLoadedGroup] = useState<string | null>(null)
   const { hasPerm } = usePermission()
   const canUpdate = hasPerm('system:setting:update')
 
-  const fetchSettings = async () => {
+  const fetchSettings = async (targetGroup = group) => {
     setLoading(true)
     try {
-      const res = await getSettingList(group)
+      const res = await getSettingList(targetGroup)
       setList(res ?? [])
     } catch {
       message.error(t('加载设置失败'))
     } finally {
       setLoading(false)
+      setLoadedGroup(targetGroup)
     }
   }
 
   // refreshKey 由 Tabs 栏上的刷新按钮驱动(按钮放 tabBarExtraContent,
   // 不再在面板内占一整行高度)
   useEffect(() => {
-    fetchSettings()
+    let cancelled = false
+    setLoading(true)
+    getSettingList(group)
+      .then((res) => {
+        if (!cancelled) setList(res ?? [])
+      })
+      .catch(() => {
+        if (!cancelled) message.error(t('加载设置失败'))
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false)
+          setLoadedGroup(group)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group, refreshKey])
 
-  // DB 里还没有行的已知键补一张空表单卡片，保存即创建
-  const missingDefaults = (GROUP_DEFAULT_KEYS[group] ?? [])
-    .filter((key) => !list.some((s) => s.setting_key === key))
-    .map((key): SystemSetting => ({ setting_key: key, value_json: {}, updated_at: '' }))
-  const merged = [...list, ...missingDefaults]
+  const initialLoading = loadedGroup !== group
+
+  // DB 里还没有行的已知键补一张空表单卡片，保存即创建；首次加载完成前不挂载空占位卡
+  const missingDefaults = initialLoading
+    ? []
+    : (GROUP_DEFAULT_KEYS[group] ?? [])
+      .filter((key) => !list.some((s) => s.setting_key === key))
+      .map((key): SystemSetting => ({ setting_key: key, value_json: {}, updated_at: '' }))
+  const merged = initialLoading ? [] : [...list, ...missingDefaults]
 
   const known = merged.filter((s) => FIELD_SCHEMAS[s.setting_key])
   const unknown = merged.filter((s) => !FIELD_SCHEMAS[s.setting_key])
 
   return (
     <div className="page-list setting-group-panel">
-      {loading && merged.length === 0 && (
-        <Card>
+      {(initialLoading || (loading && merged.length === 0)) && (
+        <Card variant="borderless">
           <Skeleton active paragraph={{ rows: 4 }} />
         </Card>
       )}
 
-      {merged.length === 0 && !loading && (
-        <Card>
+      {!initialLoading && merged.length === 0 && !loading && (
+        <Card variant="borderless">
           <GlassEmpty text="该分组暂无设置项" compact />
         </Card>
       )}
 
       {known.map((s) => (
-        <SchemaSettingCard key={s.setting_key} setting={s} canUpdate={canUpdate} onSaved={fetchSettings} />
+        <SchemaSettingCard key={s.setting_key} setting={s} canUpdate={canUpdate} onSaved={() => void fetchSettings()} />
       ))}
 
       {unknown.length > 0 && (
@@ -422,7 +478,7 @@ function SettingGroupPanel({ group, refreshKey }: { group: string; refreshKey: n
               children: (
                 <div className="page-list">
                   {unknown.map((s) => (
-                    <JsonSettingCard key={s.setting_key} setting={s} canUpdate={canUpdate} onSaved={fetchSettings} />
+                    <JsonSettingCard key={s.setting_key} setting={s} canUpdate={canUpdate} onSaved={() => void fetchSettings()} />
                   ))}
                 </div>
               ),
@@ -440,7 +496,8 @@ const TENANT_KEYS = ['ai.provider', 'notification.email', 'weather.provider']
 function TenantSettingPanel() {
   const { t } = useTranslation()
   const [list, setList] = useState<SystemSetting[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const { hasPerm } = usePermission()
   const canUpdate = hasPerm('system:setting:update')
 
@@ -452,6 +509,7 @@ function TenantSettingPanel() {
       message.error(t('加载租户设置失败'))
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }
 
@@ -461,21 +519,20 @@ function TenantSettingPanel() {
   }, [])
 
   const byKey = new Map(list.map((s) => [s.setting_key, s]))
-  const cards: SystemSetting[] = TENANT_KEYS.map(
-    (key) => byKey.get(key) ?? { setting_key: key, value_json: {}, updated_at: '' },
-  )
+  const cards: SystemSetting[] = loaded
+    ? TENANT_KEYS.map((key) => byKey.get(key) ?? { setting_key: key, value_json: {}, updated_at: '' })
+    : []
 
   return (
     <div className="page-list">
       <Alert
         type="info"
         showIcon
-        style={{ marginBottom: 16 }}
-        message={t('租户级配置')}
+        title={t('租户级配置')}
         description={t('配置本租户的 AI / 邮件 / 天气覆盖；未覆盖的键自动使用平台默认值。保存后热生效。')}
       />
-      {loading && cards.length === 0 ? (
-        <Card>
+      {!loaded || (loading && cards.length === 0) ? (
+        <Card variant="borderless">
           <Skeleton active paragraph={{ rows: 4 }} />
         </Card>
       ) : (
@@ -502,24 +559,30 @@ export default function SettingPage() {
   const isPlatformAdmin = useAppSelector((s) => s.auth.userInfo?.is_platform_admin) ?? false
 
   if (!isPlatformAdmin) {
-    return <TenantSettingPanel />
+    return (
+      <div style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}>
+        <TenantSettingPanel />
+      </div>
+    )
   }
 
   return (
-    <Tabs
-      className="page-tabs"
-      defaultActiveKey={GROUPS[0].key}
-      tabBarExtraContent={
-        <Button size="small" icon={<ReloadOutlined />} onClick={() => setRefreshKey((k) => k + 1)}>
-          {t('刷新')}
-        </Button>
-      }
-      items={GROUPS.map((g) => ({
-        key: g.key,
-        label: t(g.label),
-        icon: g.icon,
-        children: <SettingGroupPanel group={g.key} refreshKey={refreshKey} />,
-      }))}
-    />
+    <div style={{ width: '100%', maxWidth: 'var(--shell-form-max-w, 960px)', marginInline: 'auto' }}>
+      <Tabs
+        className="page-tabs"
+        defaultActiveKey={GROUPS[0].key}
+        tabBarExtraContent={
+          <Button size="small" icon={<ReloadOutlined />} onClick={() => setRefreshKey((k) => k + 1)}>
+            {t('刷新')}
+          </Button>
+        }
+        items={GROUPS.map((g) => ({
+          key: g.key,
+          label: t(g.label),
+          icon: g.icon,
+          children: <SettingGroupPanel group={g.key} refreshKey={refreshKey} />,
+        }))}
+      />
+    </div>
   )
 }

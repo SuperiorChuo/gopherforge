@@ -416,11 +416,11 @@ export default function Customer360Panel({
             <Spin size="small" />
           </div>
         ) : (
-          <Space direction="vertical" size={14} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={14} style={{ width: '100%' }}>
             <section className="im-desk-360-sec">
               <div className="im-desk-360-sec-title">{t('身份')}</div>
               <div className="im-desk-360-name">{displayTitle}</div>
-              <Space direction="vertical" size={2} style={{ width: '100%' }}>
+              <Space orientation="vertical" size={2} style={{ width: '100%' }}>
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   {t('电话')} {phoneShow || t('未留下')}
                   {v?.email ? ` · ${v.email}` : ''}
@@ -540,7 +540,7 @@ export default function Customer360Panel({
                   {t('暂无未结工单')}
                 </Text>
               ) : (
-                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                <Space orientation="vertical" size={6} style={{ width: '100%' }}>
                   {openTickets.slice(0, 5).map((tk) => {
                     const sm = STATUS_META[tk.status] || { label: tk.status, color: 'default' }
                     const pm = PRIORITY_META[tk.priority] || { label: tk.priority, color: 'default' }
@@ -588,7 +588,7 @@ export default function Customer360Panel({
                   {mode === 'phone' ? t('无关联 IM 访客或暂无会话') : t('暂无历史')}
                 </Text>
               ) : (
-                <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                <Space orientation="vertical" size={4} style={{ width: '100%' }}>
                   {state.history.map((h) => (
                     <div
                       key={h.public_id}
@@ -629,7 +629,7 @@ export default function Customer360Panel({
                   {state.calls ? t('近 5 通无记录') : t('通话数据暂不可用')}
                 </Text>
               ) : (
-                <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                <Space orientation="vertical" size={4} style={{ width: '100%' }}>
                   {recentCalls.map((c) => (
                     <div key={c.call_id} className="im-desk-360-row is-static">
                       <Space size={4} wrap>

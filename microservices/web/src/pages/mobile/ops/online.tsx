@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { getOnlineUserList, kickUser } from '@/api/system/online-user'
+import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
 import { message } from '@/utils/feedback'
 import type { OnlineUser } from '@/types'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 export default function MobileOnlinePage() {
   const { t } = useTranslation()
@@ -12,6 +14,7 @@ export default function MobileOnlinePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [kicking, setKicking] = useState<string | null>(null)
+  const [pendingKick, setPendingKick] = useState<OnlineUser | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -36,14 +39,15 @@ export default function MobileOnlinePage() {
   }, [load])
 
   const handleKick = async (row: OnlineUser) => {
-    if (!window.confirm(t('确认踢出 {{name}} 的这个会话？', { name: row.nickname || row.username }))) return
     setKicking(row.token_id)
     try {
       await kickUser(row.token_id)
       message.success(t('已踢出'))
       setList((prev) => prev.filter((item) => item.token_id !== row.token_id))
-    } catch {
+      setPendingKick(null)
+    } catch (err) {
       message.error(t('操作失败'))
+      throw err
     } finally {
       setKicking(null)
     }
@@ -53,26 +57,38 @@ export default function MobileOnlinePage() {
     <main className="m-page">
       <div className="m-page-head">
         <div className="m-page-titles">
-          <h2>{t('在线用户')}</h2>
-          <p>{t('共 {{n}} 条', { n: list.length })}</p>
+          <p className="m-page-summary">{t('共 {{n}} 条', { n: list.length })}</p>
         </div>
-        <button type="button" className="m-icon-btn" aria-label={t('刷新')} onClick={() => void load()}>
+        <GlassButton
+          size="sm"
+          material="tinted"
+          aria-label={t('刷新')}
+          className={`!h-10 !w-10 !px-0 ${MOBILE_GLASS_SECONDARY}`}
+          onClick={() => void load()}
+        >
           <ReloadOutlined />
-        </button>
+        </GlassButton>
       </div>
       {loading ? (
-        <div className="m-row"><span className="m-skel" /></div>
+        <div className="m-row is-static"><span className="m-skel" /></div>
       ) : error ? (
         <div className="m-empty">
           <p>{t('暂时不可用')}</p>
-          <button type="button" className="m-link-btn" onClick={() => void load()}>{t('重试')}</button>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className={`mt-2 ${MOBILE_GLASS_SECONDARY}`}
+            onClick={() => void load()}
+          >
+            {t('重试')}
+          </GlassButton>
         </div>
       ) : list.length === 0 ? (
         <div className="m-empty">{t('暂无在线会话')}</div>
       ) : (
         <div className="m-list">
           {list.map((row) => (
-            <article key={row.token_id} className="m-row">
+            <article key={row.token_id} className="m-row is-static">
               <div className="m-row-top">
                 <span className="m-pill">{row.os || t('会话')}</span>
                 <time>{row.login_time ? dayjs(row.login_time).format('MM-DD HH:mm') : '--'}</time>
@@ -86,13 +102,56 @@ export default function MobileOnlinePage() {
                   type="button"
                   className="m-danger-btn"
                   disabled={kicking === row.token_id}
-                  onClick={() => void handleKick(row)}
+                  onClick={() => setPendingKick(row)}
                 >
                   {kicking === row.token_id ? t('加载中…') : t('踢出')}
                 </button>
               </div>
             </article>
           ))}
+        </div>
+      )}
+
+      {pendingKick && (
+        <div className="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-kick-title">
+          <div className="m-sheet-card">
+            <div className="m-row-top">
+              <span className="m-pill is-bad">{pendingKick.os || t('会话')}</span>
+              <time>{pendingKick.login_time ? dayjs(pendingKick.login_time).format('MM-DD HH:mm') : '--'}</time>
+            </div>
+            <h3 id="m-kick-title">{t('踢出在线用户')}</h3>
+            <p className="m-sheet-body">
+              {t('确认踢出 {{name}} 的这个会话？', { name: pendingKick.nickname || pendingKick.username })}
+            </p>
+            <p className="m-meta">
+              {[pendingKick.ip, pendingKick.location, pendingKick.browser].filter(Boolean).join(' · ') || t('当前在线会话')}
+            </p>
+            <div className="m-slide-wrap">
+              <GlassSlideToConfirm
+                key={pendingKick.token_id}
+                size="md"
+                className="w-full"
+                fillClassName="bg-red-600 text-white dark:bg-rose-600"
+                pendingLabel={t('处理中')}
+                successLabel={t('已踢出')}
+                disabled={kicking === pendingKick.token_id}
+                onConfirm={() => handleKick(pendingKick)}
+              >
+                {t('踢出')}
+              </GlassSlideToConfirm>
+            </div>
+            <div className="m-actions items-center">
+              <GlassButton
+                size="md"
+                material="tinted"
+                className={MOBILE_GLASS_SECONDARY}
+                disabled={kicking === pendingKick.token_id}
+                onClick={() => setPendingKick(null)}
+              >
+                {t('取消')}
+              </GlassButton>
+            </div>
+          </div>
         </div>
       )}
     </main>

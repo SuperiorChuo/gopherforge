@@ -35,17 +35,20 @@ export const login = createAsyncThunk('auth/login', async (data: LoginRequest) =
   return res
 })
 
+export const fetchUserMenus = createAsyncThunk('auth/fetchUserMenus', async (_, { getState }) => {
+  const { userRevision } = (getState() as { auth: AuthState }).auth
+  const menus = await getUserMenus().catch((): MenuItem[] => [])
+  return { menus, userRevision }
+})
+
 export const fetchCurrentUser = createAsyncThunk('auth/fetchCurrentUser', async (_, { getState }) => {
   const { userRevision } = (getState() as { auth: AuthState }).auth
-  const user = await getCurrentUser()
-  // 菜单失败不阻断身份：移动壳不依赖菜单树，桌面会回落到静态 MENU_DEFS。
-  // 网关/system 瞬时 404 时 Promise.all 会把已成功的 /user/me 一起打挂。
-  let menus: MenuItem[] = []
-  try {
-    menus = await getUserMenus()
-  } catch {
-    menus = []
-  }
+  // 并行拉取 /user/me 与 /user/menus（消除 1 跳冷启动串行瀑布），
+  // 菜单请求自带 .catch 降级空数组，保证网关/system 瞬时异常仍不阻断身份恢复。
+  const [user, menus] = await Promise.all([
+    getCurrentUser(),
+    getUserMenus().catch((): MenuItem[] => []),
+  ])
   return { user, menus, userRevision }
 })
 
@@ -107,6 +110,10 @@ const authSlice = createSlice({
         }
       })
       .addCase(login.rejected, (state) => { state.loading = false })
+      .addCase(fetchUserMenus.fulfilled, (state, action) => {
+        if (action.payload.userRevision !== state.userRevision) return
+        state.menus = action.payload.menus || []
+      })
       .addCase(fetchCurrentUser.fulfilled, (state, action) => {
         if (action.payload.userRevision !== state.userRevision) return
         const previous = state.userInfo

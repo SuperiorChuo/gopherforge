@@ -13,6 +13,7 @@ import { useAppSelector } from '@/hooks/store'
 import { usePermission } from '@/hooks/usePermission'
 import { getGatewayOverview, getGatewayHistory, publishGateway, diagnoseGateway, type GatewayDiagnostic, type GatewayOverview, type GatewayRevision, type GatewayRoute } from '@/api/monitor/gateway'
 import { getServicesHealth, type MonitorAlertEvent, type ServiceHealthRow } from '@/api/monitor'
+import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
 import { message } from '@/utils/feedback'
 import PolicyModal, { type PolicyEdit } from './PolicyModal'
 import './styles.css'
@@ -88,6 +89,17 @@ function GatewayConsole() {
     return base.filter((r) => `${r.router} ${r.rule} ${r.service}`.toLowerCase().includes(query.toLowerCase()))
   }, [data, query])
   const canPublish = !!data?.writable && hasPerm('system:gateway:publish') && data.state.status !== 'pending' && !failed
+  const gatewayIslandTone: DynamicIslandTone = failed || data?.state.error
+    ? 'error'
+    : !data
+      ? 'loading'
+      : data.state.status === 'pending' || data.warnings.length > 0 || healthFailed
+        ? 'warning'
+        : 'live'
+  const triggerRefresh = () => {
+    setRefreshKey((k) => k + 1)
+    void refresh()
+  }
   const statusText = (status: string) => status === 'applied' ? t('已生效') : status === 'pending' ? t('等待网关确认') : status === 'failed' ? t('发布失败') : status === 'missing' ? t('基础路由已撤销') : status
   const statusBadge = (status: string) => <Badge status={status === 'applied' || status === 'enabled' ? 'success' : status === 'pending' ? 'processing' : 'error'} text={status === 'enabled' ? t('已启用') : statusText(status)} />
 
@@ -126,7 +138,29 @@ function GatewayConsole() {
   ]
 
   return <div className="gateway-page">
-    <div className="gateway-heading"><div><Title level={3}><ApiOutlined /> {t('网关管理')}</Title>{activeTab !== 'overview' && <Text type="secondary">{t('统一查看流量与服务状态，按路由发布访问策略。')}</Text>}</div><Button icon={<ReloadOutlined />} loading={loading} onClick={() => { setRefreshKey(k => k + 1); void refresh() }}>{t('刷新')}</Button></div>
+    <div className="gateway-heading">
+      <div className="gateway-heading-main">
+        <DynamicIslandPill
+          tone={gatewayIslandTone}
+          active={loading}
+          onClick={triggerRefresh}
+          ariaLabel={t('刷新')}
+          title={t('刷新')}
+        />
+        <div className="gateway-heading-copy">
+          <div className="gateway-heading-title-row">
+            <Title level={3}><ApiOutlined /> {t('网关管理')}</Title>
+            {data && (
+              <span className="gateway-version-chip">
+                v{data.state.applied_version} · {new Date(data.checked_at).toLocaleTimeString()}
+              </span>
+            )}
+          </div>
+          {activeTab !== 'overview' && <Text type="secondary">{t('统一查看流量与服务状态，按路由发布访问策略。')}</Text>}
+        </div>
+      </div>
+      <Button icon={<ReloadOutlined />} loading={loading} onClick={triggerRefresh}>{t('刷新')}</Button>
+    </div>
     {failed && <Alert type="error" showIcon title={t('读取网关状态失败，当前显示上次成功的数据。')} action={<Button onClick={() => void refresh()}>{t('重试')}</Button>} />}
     {data?.warnings.map((warning) => <Alert key={warning} type="warning" showIcon title={t('部分监控数据暂不可用')} description={warning} />)}
     {healthFailed && <Alert type="warning" showIcon title={t('服务探活暂不可用')} />}
@@ -138,34 +172,32 @@ function GatewayConsole() {
       <div><Text type="secondary">{t('生效版本')}</Text><strong>{data ? `v${data.state.applied_version}` : '—'}</strong></div>
       <div><Text type="secondary">{t('最后采集')}</Text><strong className="gateway-timestamp">{data ? new Date(data.checked_at).toLocaleTimeString() : '—'}</strong></div>
     </div>}
-    <Card className={activeTab === 'overview' ? 'gw-overview-shell' : undefined}>
-      <Tabs activeKey={activeTab} destroyOnHidden onChange={(tab) => setSearchParams({ tab })} items={[
-        { key: 'overview', label: t('监控总览'), children: <GatewayDashboard refreshKey={refreshKey} overview={data} overviewFailed={failed} health={health} healthFailed={healthFailed} renderEventAction={renderEventAction} /> },
-        { key: 'alerts', label: t('网关告警'), children: <div className="gateway-page"><AlertsPanel /><AlertRulesPage key={`${initialView}-${ruleID ?? 'all'}`} client={gatewayAlertClient} ruleID={ruleID} initialView={initialView} renderEventAction={renderEventAction} /></div> },
-        { key: 'routes', label: t('路由与微服务'), children: <>
-          <div className="gateway-toolbar"><Input.Search allowClear value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('搜索路由、服务或路径')} style={{ maxWidth: 380 }} /><Text type="secondary">{t('流量指标为近 5 分钟；无采样显示 —。')}</Text></div>
-          <Table rowKey="router" dataSource={routes} columns={routeColumns} loading={loading && !data} scroll={{ x: 1040 }} pagination={{ pageSize: 10, showSizeChanger: true }} expandable={{ expandedRowRender: (r) => <Descriptions column={1} size="small" items={[{ key: 'rule', label: t('匹配规则'), children: <Text code className="gateway-rule">{r.rule}</Text> }, { key: 'middlewares', label: t('中间件链'), children: r.middlewares?.join(' → ') || '—' }, { key: 'priority', label: t('优先级'), children: r.priority }]} /> }} />
-          <Text type="secondary">{t('登录、鉴权、系统管理与监管入口受保护。网关后端数不等同于业务健康副本数。')}</Text>
-        </> },
-        { key: 'diagnose', label: t('路由诊断'), children: <>
-          <Form layout="vertical" initialValues={{ method: 'GET' }} onFinish={(v) => void diagnose(v)}><div className="gateway-diagnostic-form"><Form.Item name="method" label={t('请求方法')}><Select options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((v) => ({ value: v }))} /></Form.Item><Form.Item name="url" label={t('请求地址')} rules={[{ required: true, type: 'url' }]}><Input placeholder="https://example.com/api/v1/files" /></Form.Item><Button type="primary" htmlType="submit" loading={diagnosing}>{t('分析路由')}</Button></div></Form>
-          <Text type="secondary">{t('根据当前路由规则分析，不发送业务请求；未支持的匹配条件会明确标记。')}</Text>
-          {diagnostic && <><Alert style={{ marginBlock: 16 }} showIcon type={diagnostic.ambiguous ? 'warning' : 'info'} title={diagnostic.ambiguous ? t('存在未支持条件或优先级冲突，请核对候选路由。') : diagnostic.matches.length ? t('已按优先级排列匹配路由') : t('未匹配到路由')} description={diagnostic.unsupported.join(', ')} /><Table rowKey="router" dataSource={diagnostic.matches} pagination={false} scroll={{ x: 600 }} columns={[{ title: t('路由'), dataIndex: 'router' }, { title: t('服务'), dataIndex: 'service' }, { title: t('优先级'), dataIndex: 'priority' }]} /></>}
-        </> },
-        { key: 'history', label: t('发布与回滚'), children: <>
-          {historyFailed && <Alert type="error" showIcon title={t('读取发布历史失败')} />}
-          <Table rowKey="id" dataSource={history} scroll={{ x: 740 }} pagination={{ pageSize: 10 }} columns={[
-            { title: t('版本'), dataIndex: 'id', render: (id: number) => `v${id}` },
-            { title: t('状态'), dataIndex: 'status', render: statusBadge },
-            { title: t('变更原因'), dataIndex: 'reason' },
-            { title: t('操作人 ID'), dataIndex: 'actor_id' },
-            { title: t('发布时间'), dataIndex: 'created_at', render: (v: string) => new Date(v).toLocaleString() },
-            { title: t('操作'), key: 'rollback', render: (_: unknown, rev: GatewayRevision) => <Button type="link" disabled={!canPublish || rev.status !== 'applied' || rev.id === data?.state.applied_version} onClick={() => { if (data) { setRollback({ revision: rev.id, expected: data.state.desired_version }); setReason('') } }}>{t('回滚到此版本')}</Button> },
-          ]} />
-          <Button disabled={history.length < 50 || loading} onClick={() => { void getGatewayHistory(history.at(-1)?.id).then((result) => setHistory((items) => [...items, ...result.list])).catch(() => setHistoryFailed(true)) }}>{t('加载更早记录')}</Button>
-        </> },
-      ]} />
-    </Card>
+    <Tabs className="page-tabs" activeKey={activeTab} destroyOnHidden onChange={(tab) => setSearchParams({ tab })} items={[
+      { key: 'overview', label: t('监控总览'), children: <GatewayDashboard refreshKey={refreshKey} overview={data} overviewFailed={failed} health={health} healthFailed={healthFailed} renderEventAction={renderEventAction} /> },
+      { key: 'alerts', label: t('网关告警'), children: <div className="gateway-page"><AlertsPanel /><AlertRulesPage key={`${initialView}-${ruleID ?? 'all'}`} client={gatewayAlertClient} ruleID={ruleID} initialView={initialView} renderEventAction={renderEventAction} /></div> },
+      { key: 'routes', label: t('路由与微服务'), children: <Card className="list-main-card" variant="borderless">
+        <div className="gateway-toolbar"><Input.Search allowClear value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('搜索路由、服务或路径')} style={{ maxWidth: 380 }} /><Text type="secondary">{t('流量指标为近 5 分钟；无采样显示 —。')}</Text></div>
+        <Table rowKey="router" dataSource={routes} columns={routeColumns} loading={loading && !data} scroll={{ x: 1040 }} pagination={{ pageSize: 10, showSizeChanger: true }} expandable={{ expandedRowRender: (r) => <Descriptions column={1} size="small" items={[{ key: 'rule', label: t('匹配规则'), children: <Text code className="gateway-rule">{r.rule}</Text> }, { key: 'middlewares', label: t('中间件链'), children: r.middlewares?.join(' → ') || '—' }, { key: 'priority', label: t('优先级'), children: r.priority }]} /> }} />
+        <Text type="secondary">{t('登录、鉴权、系统管理与监管入口受保护。网关后端数不等同于业务健康副本数。')}</Text>
+      </Card> },
+      { key: 'diagnose', label: t('路由诊断'), children: <Card className="list-main-card" variant="borderless">
+        <Form layout="vertical" initialValues={{ method: 'GET' }} onFinish={(v) => void diagnose(v)}><div className="gateway-diagnostic-form"><Form.Item name="method" label={t('请求方法')}><Select options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((v) => ({ value: v }))} /></Form.Item><Form.Item name="url" label={t('请求地址')} rules={[{ required: true, type: 'url' }]}><Input placeholder="https://example.com/api/v1/files" /></Form.Item><Button type="primary" htmlType="submit" loading={diagnosing}>{t('分析路由')}</Button></div></Form>
+        <Text type="secondary">{t('根据当前路由规则分析，不发送业务请求；未支持的匹配条件会明确标记。')}</Text>
+        {diagnostic && <><Alert style={{ marginBlock: 16 }} showIcon type={diagnostic.ambiguous ? 'warning' : 'info'} title={diagnostic.ambiguous ? t('存在未支持条件或优先级冲突，请核对候选路由。') : diagnostic.matches.length ? t('已按优先级排列匹配路由') : t('未匹配到路由')} description={diagnostic.unsupported.join(', ')} /><Table rowKey="router" dataSource={diagnostic.matches} pagination={false} scroll={{ x: 600 }} columns={[{ title: t('路由'), dataIndex: 'router' }, { title: t('服务'), dataIndex: 'service' }, { title: t('优先级'), dataIndex: 'priority' }]} /></>}
+      </Card> },
+      { key: 'history', label: t('发布与回滚'), children: <Card className="list-main-card" variant="borderless">
+        {historyFailed && <Alert type="error" showIcon title={t('读取发布历史失败')} />}
+        <Table rowKey="id" dataSource={history} scroll={{ x: 740 }} pagination={{ pageSize: 10 }} columns={[
+          { title: t('版本'), dataIndex: 'id', render: (id: number) => `v${id}` },
+          { title: t('状态'), dataIndex: 'status', render: statusBadge },
+          { title: t('变更原因'), dataIndex: 'reason' },
+          { title: t('操作人 ID'), dataIndex: 'actor_id' },
+          { title: t('发布时间'), dataIndex: 'created_at', render: (v: string) => new Date(v).toLocaleString() },
+          { title: t('操作'), key: 'rollback', render: (_: unknown, rev: GatewayRevision) => <Button type="link" disabled={!canPublish || rev.status !== 'applied' || rev.id === data?.state.applied_version} onClick={() => { if (data) { setRollback({ revision: rev.id, expected: data.state.desired_version }); setReason('') } }}>{t('回滚到此版本')}</Button> },
+        ]} />
+        <Button disabled={history.length < 50 || loading} onClick={() => { void getGatewayHistory(history.at(-1)?.id).then((result) => setHistory((items) => [...items, ...result.list])).catch(() => setHistoryFailed(true)) }}>{t('加载更早记录')}</Button>
+      </Card> },
+    ]} />
     {replayEvent && <AlertReplay key={replayEvent.id} event={replayEvent} onClose={() => setReplayEvent(null)} />}
     <PolicyModal edit={edit} onClose={() => setEdit(null)} onPublished={() => void refresh()} />
     <Modal open={!!rollback} title={t('回滚网关策略')} onCancel={() => setRollback(null)} onOk={() => void publishRollback()} confirmLoading={publishing} okButtonProps={{ disabled: reason.trim().length < 3 }} okText={t('提交回滚')}>

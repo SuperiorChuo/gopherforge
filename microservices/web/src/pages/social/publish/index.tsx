@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Table, Tag, Space, Typography, Button, Empty } from 'antd'
+import { Table, Tag, Space, Typography, Button, Empty } from 'antd'
 import { ShareAltOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { useNavigate } from 'react-router-dom'
@@ -87,13 +87,21 @@ export default function SocialPublishPage() {
         <TableToolbar
           title="发布中心"
           icon={<ShareAltOutlined />}
-          gradient="linear-gradient(135deg, #f472b6, #a855f7)"
-          glow="rgba(168, 85, 247, 0.4)"
+          gradient="linear-gradient(135deg, #34d399, #059669)"
+          glow="rgba(52, 211, 153, 0.3)"
           description="总览各内容在各渠道的发布状态；发布/导出在「内容中心」编辑页操作"
           extra={<Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>}
         />}
       >
-        <Card size="small" style={{ marginBottom: 12 }}>
+        <div
+          style={{
+            marginBottom: 12,
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-control, 8px)',
+            background: 'var(--surface-subtle, rgba(148, 163, 184, 0.06))',
+            border: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.14))',
+          }}
+        >
           <Space wrap>
             <Typography.Text strong>{t('已接入渠道：')}</Typography.Text>
             {channelKeys.length === 0
@@ -107,7 +115,7 @@ export default function SocialPublishPage() {
                 )
               })}
           </Space>
-        </Card>
+        </div>
         <Table
           rowKey="id" loading={loading} columns={columns} dataSource={rows}
           scroll={{ x: 720 }} pagination={{ pageSize: 10 }}

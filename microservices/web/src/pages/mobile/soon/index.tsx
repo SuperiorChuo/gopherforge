@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { WORKBENCH_GROUPS } from '../nav'
+import { GlassButton } from '@/components/liquid-glass'
+import { MOBILE_GLASS_SECONDARY, WORKBENCH_GROUPS } from '../nav'
 import { openDesktopConsole } from '../open-desktop'
 
 export default function MobileSoonPage() {
@@ -18,13 +19,23 @@ export default function MobileSoonPage() {
       <article className="m-sheet-card is-static">
         <h3>{t(title)}</h3>
         <p className="m-sheet-body">{t(body)}</p>
-        <div className="m-actions">
-          <button type="button" className="m-primary-btn" onClick={() => openDesktopConsole()}>
+        <div className="m-actions items-center">
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="bg-blue-600 text-white dark:bg-indigo-600"
+            onClick={() => openDesktopConsole()}
+          >
             {t('打开完整控制台')}
-          </button>
-          <button type="button" className="m-text-btn" onClick={() => navigate('/m/workbench')}>
+          </GlassButton>
+          <GlassButton
+            size="md"
+            material="tinted"
+            className={MOBILE_GLASS_SECONDARY}
+            onClick={() => navigate('/m/workbench')}
+          >
             {t('返回工作台')}
-          </button>
+          </GlassButton>
         </div>
       </article>
     </main>

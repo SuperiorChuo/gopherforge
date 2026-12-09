@@ -66,6 +66,25 @@ export const WORKBENCH_GROUPS: MobileWorkbenchGroup[] = [
   },
 ]
 
+// 移动端次级液态玻璃胶囊统一配色（tinted 材质：零 drawDom 滚动开销，兼顾页面底色与浮层卡片对比度）
+export const MOBILE_GLASS_SECONDARY =
+  'bg-white/88 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22'
+
+export function mobileBackPath(path: string): string | null {
+  const normalized = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path
+  if (
+    normalized === '/m'
+    || normalized === '/m/workbench'
+    || normalized === '/m/inbox'
+    || normalized === '/m/me'
+  ) {
+    return null
+  }
+  if (normalized.startsWith('/m/tasks/')) return '/m/tasks'
+  if (normalized.startsWith('/m/me/')) return '/m/me'
+  return '/m/workbench'
+}
+
 export function mobileTitleKey(path: string): string {
   if (path.startsWith('/m/inbox')) return '消息'
   if (path.startsWith('/m/tasks/')) return '审批详情'

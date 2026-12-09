@@ -54,7 +54,7 @@ export default function RunDetailDrawer({
       title={run ? t('检测 #{{n}}', { n: run.id }) : t('检测结果')}
       open={open}
       onClose={onClose}
-      width={560}
+      size="min(560px, 100vw)"
     >
       {isRunning ? (
         <div style={{ marginBottom: 16 }}>
@@ -65,22 +65,22 @@ export default function RunDetailDrawer({
         </div>
       ) : null}
       {run?.status === 'failed' ? (
-        <Alert type="error" showIcon style={{ marginBottom: 16 }} message={t('检测失败')} description={run.error || t('未知原因')} />
+        <Alert type="error" showIcon style={{ marginBottom: 16 }} title={t('检测失败')} description={run.error || t('未知原因')} />
       ) : null}
       {run && run.status === 'done' ? (
         <>
-          <Row gutter={16} style={{ marginBottom: 16 }}>
-            <Col span={8}>
+          <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+            <Col xs={24} sm={8}>
               <Statistic
                 title={t('提及率')}
                 value={run.prompt_count > 0 ? Math.round((run.mention_count / run.prompt_count) * 100) : 0}
                 suffix="%"
               />
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Statistic title={t('正面推荐')} value={recommendedCount} suffix={t('条')} />
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Statistic title={t('提到竞品')} value={competitorCount} suffix={t('条')} />
             </Col>
           </Row>

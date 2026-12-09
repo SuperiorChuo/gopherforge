@@ -27,6 +27,7 @@ type CachedSettingReader[T any] struct {
 	apply    func(T, map[string]any) T
 
 	mu        sync.RWMutex
+	refreshMu sync.Mutex
 	value     T
 	expiresAt time.Time
 	loaded    bool
@@ -54,6 +55,19 @@ func (r *CachedSettingReader[T]) Value(ctx context.Context) T {
 	}
 
 	now := time.Now()
+	r.mu.RLock()
+	if r.loaded && now.Before(r.expiresAt) {
+		value := r.value
+		r.mu.RUnlock()
+		return value
+	}
+	r.mu.RUnlock()
+
+	// Coalesce concurrent refreshes on TTL expiry (prevent DB thundering herd).
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
+
+	now = time.Now()
 	r.mu.RLock()
 	if r.loaded && now.Before(r.expiresAt) {
 		value := r.value

@@ -1,17 +1,17 @@
-import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { generateTotpSetup, regenerateTotpRecoveryCodes } from '@/api/auth'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
 import { changeTotpStatus } from '@/store/slices/authSlice'
 import { copyToClipboard } from '@/utils/clipboard'
 import { message } from '@/utils/feedback'
+import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 type Mode = 'idle' | 'enable' | 'disable' | 'regen'
 
 export default function MobileTotpPage() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const enabled = !!useAppSelector((s) => s.auth.userInfo)?.totp_enabled
   const [mode, setMode] = useState<Mode>('idle')
@@ -21,6 +21,8 @@ export default function MobileTotpPage() {
   const [qrCode, setQrCode] = useState('')
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const submitWrapRef = useRef<HTMLDivElement>(null)
+  const clickedSubmitRef = useRef(false)
 
   const resetForm = () => {
     setPassword('')
@@ -30,68 +32,84 @@ export default function MobileTotpPage() {
     setMode('idle')
   }
 
-  const handleEnableNext = async (event: FormEvent) => {
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (clickedSubmitRef.current) {
+      clickedSubmitRef.current = false
+      return
+    }
+    submitWrapRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click()
+  }
+
+  const runAction = async (fn: () => Promise<void>) => {
+    clickedSubmitRef.current = true
+    window.setTimeout(() => {
+      clickedSubmitRef.current = false
+    }, 0)
+    await fn()
+  }
+
+  const handleEnableNext = async () => {
     if (!password) {
       message.error(t('请输入当前密码'))
-      return
+      throw new Error('validation')
     }
     setSubmitting(true)
     try {
       const res = await generateTotpSetup({ current_password: password }) as { qr_code?: string }
       setQrCode(String(res.qr_code ?? ''))
       setStep(1)
-    } catch {
+    } catch (err) {
       message.error(t('获取二维码失败'))
+      throw err
     } finally {
       setSubmitting(false)
     }
   }
 
-  const handleEnableConfirm = async (event: FormEvent) => {
-    event.preventDefault()
+  const handleEnableConfirm = async () => {
     if (!code) {
       message.error(t('请输入 6 位验证码'))
-      return
+      throw new Error('validation')
     }
     setSubmitting(true)
     try {
       const result = await dispatch(changeTotpStatus(true, { code, current_password: password }))
-      if (!result) return
+      if (!result) throw new Error('verify-failed')
       message.success(t('TOTP 已启用'))
       resetForm()
       if (result.recoveryCodes.length) setRecoveryCodes(result.recoveryCodes)
-    } catch {
+    } catch (err) {
       message.error(t('验证失败'))
+      throw err
     } finally {
       setSubmitting(false)
     }
   }
 
-  const handleDisable = async (event: FormEvent) => {
-    event.preventDefault()
+  const handleDisable = async () => {
     if (!password || !code) {
       message.error(t('请输入验证码'))
-      return
+      throw new Error('validation')
     }
     setSubmitting(true)
     try {
       const result = await dispatch(changeTotpStatus(false, { code, current_password: password }))
-      if (!result) return
+      if (!result) throw new Error('disable-failed')
       message.success(t('TOTP 已禁用'))
       resetForm()
-    } catch {
+    } catch (err) {
       message.error(t('操作失败'))
+      throw err
     } finally {
       setSubmitting(false)
     }
   }
 
-  const handleRegen = async (event: FormEvent) => {
-    event.preventDefault()
+  const handleRegen = async () => {
     if (!password || !code) {
       message.error(t('请输入验证码'))
-      return
+      throw new Error('validation')
     }
     setSubmitting(true)
     try {
@@ -102,8 +120,9 @@ export default function MobileTotpPage() {
       } else {
         message.success(t('恢复码已重新生成'))
       }
-    } catch {
+    } catch (err) {
       message.error(t('操作失败，请检查验证码和密码'))
+      throw err
     } finally {
       setSubmitting(false)
     }
@@ -119,34 +138,47 @@ export default function MobileTotpPage() {
   return (
     <main className="m-page">
       <article className="m-sheet-card is-static">
-        <h3>{t('二次验证')}</h3>
+        <div className="m-row-top" style={{ marginBottom: 8 }}>
+          <span className={`m-pill ${enabled ? 'is-ok' : ''}`}>
+            {t('当前状态')} · {enabled ? t('已开启') : t('未开启')}
+          </span>
+        </div>
         <p className="m-meta">
           {enabled
             ? t('登录时需要输入 Authenticator 动态验证码，账号受两步验证保护。')
             : t('启用后，登录除密码外还需验证器动态验证码，可有效防止密码泄露带来的风险。')}
         </p>
-        <p className="m-meta">
-          {t('当前状态')} · {enabled ? t('已开启') : t('未开启')}
-        </p>
         {mode === 'idle' && !recoveryCodes ? (
-          <div className="m-actions">
+          <div className="m-actions items-center">
             {enabled ? (
               <>
-                <button type="button" className="m-danger-btn" onClick={() => setMode('disable')}>
+                <GlassButton
+                  size="md"
+                  material="tinted"
+                  className="bg-red-600 text-white dark:bg-rose-600"
+                  onClick={() => setMode('disable')}
+                >
                   {t('禁用 TOTP')}
-                </button>
-                <button type="button" className="m-text-btn" onClick={() => setMode('regen')}>
+                </GlassButton>
+                <GlassButton
+                  size="md"
+                  material="tinted"
+                  className={MOBILE_GLASS_SECONDARY}
+                  onClick={() => setMode('regen')}
+                >
                   {t('重新生成恢复码')}
-                </button>
+                </GlassButton>
               </>
             ) : (
-              <button type="button" className="m-primary-btn" onClick={() => setMode('enable')}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className="bg-blue-600 text-white dark:bg-indigo-600"
+                onClick={() => setMode('enable')}
+              >
                 {t('启用 TOTP')}
-              </button>
+              </GlassButton>
             )}
-            <button type="button" className="m-text-btn" onClick={() => navigate('/m/me')}>
-              {t('返回')}
-            </button>
           </div>
         ) : null}
       </article>
@@ -154,7 +186,7 @@ export default function MobileTotpPage() {
       {mode === 'enable' && (
         <form
           className="m-sheet-card is-static"
-          onSubmit={(event) => void (step === 0 ? handleEnableNext(event) : handleEnableConfirm(event))}
+          onSubmit={handleFormSubmit}
         >
           <h3>{step === 0 ? t('验证身份') : t('扫描二维码')}</h3>
           {step === 0 ? (
@@ -188,25 +220,44 @@ export default function MobileTotpPage() {
               </label>
             </>
           )}
-          <div className="m-actions">
+          <div ref={submitWrapRef} className="m-actions items-center">
             {step === 1 ? (
-              <button type="button" className="m-text-btn" onClick={() => setStep(0)}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className={MOBILE_GLASS_SECONDARY}
+                onClick={() => setStep(0)}
+              >
                 {t('上一步')}
-              </button>
+              </GlassButton>
             ) : (
-              <button type="button" className="m-text-btn" onClick={resetForm}>
+              <GlassButton
+                size="md"
+                material="tinted"
+                className={MOBILE_GLASS_SECONDARY}
+                onClick={resetForm}
+              >
                 {t('取消')}
-              </button>
+              </GlassButton>
             )}
-            <button type="submit" className="m-primary-btn" disabled={submitting}>
+            <GlassActionButton
+              key={`enable-${step}`}
+              type="submit"
+              size="md"
+              material="tinted"
+              className="bg-blue-600 text-white dark:bg-indigo-600"
+              disabled={submitting}
+              pendingLabel={step === 0 ? t('验证中') : t('处理中')}
+              onAction={() => runAction(step === 0 ? handleEnableNext : handleEnableConfirm)}
+            >
               {step === 0 ? t('下一步') : t('确认启用')}
-            </button>
+            </GlassActionButton>
           </div>
         </form>
       )}
 
       {mode === 'disable' && (
-        <form className="m-sheet-card is-static" onSubmit={(event) => void handleDisable(event)}>
+        <form className="m-sheet-card is-static" onSubmit={handleFormSubmit}>
           <h3>{t('禁用 TOTP')}</h3>
           <label className="m-field">
             <span>{t('TOTP 验证码')}</span>
@@ -229,19 +280,32 @@ export default function MobileTotpPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          <div className="m-actions">
-            <button type="submit" className="m-danger-btn" disabled={submitting}>
+          <div ref={submitWrapRef} className="m-actions items-center">
+            <GlassActionButton
+              type="submit"
+              size="md"
+              material="tinted"
+              className="bg-red-600 text-white dark:bg-rose-600"
+              disabled={submitting}
+              pendingLabel={t('处理中')}
+              onAction={() => runAction(handleDisable)}
+            >
               {t('确认关闭')}
-            </button>
-            <button type="button" className="m-text-btn" onClick={resetForm}>
+            </GlassActionButton>
+            <GlassButton
+              size="md"
+              material="tinted"
+              className={MOBILE_GLASS_SECONDARY}
+              onClick={resetForm}
+            >
               {t('取消')}
-            </button>
+            </GlassButton>
           </div>
         </form>
       )}
 
       {mode === 'regen' && (
-        <form className="m-sheet-card is-static" onSubmit={(event) => void handleRegen(event)}>
+        <form className="m-sheet-card is-static" onSubmit={handleFormSubmit}>
           <h3>{t('重新生成恢复码')}</h3>
           <p className="m-meta">{t('重新生成后，旧的恢复码将全部失效。')}</p>
           <label className="m-field">
@@ -265,13 +329,26 @@ export default function MobileTotpPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          <div className="m-actions">
-            <button type="submit" className="m-primary-btn" disabled={submitting}>
+          <div ref={submitWrapRef} className="m-actions items-center">
+            <GlassActionButton
+              type="submit"
+              size="md"
+              material="tinted"
+              className="bg-blue-600 text-white dark:bg-indigo-600"
+              disabled={submitting}
+              pendingLabel={t('处理中')}
+              onAction={() => runAction(handleRegen)}
+            >
               {t('确认生成')}
-            </button>
-            <button type="button" className="m-text-btn" onClick={resetForm}>
+            </GlassActionButton>
+            <GlassButton
+              size="md"
+              material="tinted"
+              className={MOBILE_GLASS_SECONDARY}
+              onClick={resetForm}
+            >
               {t('取消')}
-            </button>
+            </GlassButton>
           </div>
         </form>
       )}
@@ -285,13 +362,23 @@ export default function MobileTotpPage() {
               <code key={item}>{item}</code>
             ))}
           </div>
-          <div className="m-actions">
-            <button type="button" className="m-primary-btn" onClick={() => void copyCodes()}>
+          <div className="m-actions items-center">
+            <GlassButton
+              size="md"
+              material="tinted"
+              className="bg-blue-600 text-white dark:bg-indigo-600"
+              onClick={() => void copyCodes()}
+            >
               {t('复制全部')}
-            </button>
-            <button type="button" className="m-text-btn" onClick={() => setRecoveryCodes(null)}>
+            </GlassButton>
+            <GlassButton
+              size="md"
+              material="tinted"
+              className={MOBILE_GLASS_SECONDARY}
+              onClick={() => setRecoveryCodes(null)}
+            >
               {t('我已保存')}
-            </button>
+            </GlassButton>
           </div>
         </article>
       )}

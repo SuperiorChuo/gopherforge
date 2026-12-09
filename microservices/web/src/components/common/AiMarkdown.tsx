@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, type ReactNode } from 'react'
 
 /**
  * 极简 Markdown 渲染（零依赖）：支持代码块/行内代码/粗体/斜体/链接/
@@ -169,8 +169,8 @@ function parseBlocks(md: string): Block[] {
   return blocks
 }
 
-export default function AiMarkdown({ content }: { content: string }) {
-  const blocks = parseBlocks(content)
+const AiMarkdown = memo(function AiMarkdown({ content }: { content: string }) {
+  const blocks = useMemo(() => parseBlocks(content), [content])
   return (
     <div className="ai-md">
       {blocks.map((block, bi) => {
@@ -259,4 +259,6 @@ export default function AiMarkdown({ content }: { content: string }) {
       })}
     </div>
   )
-}
+})
+
+export default AiMarkdown

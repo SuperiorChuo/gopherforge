@@ -73,6 +73,82 @@ func (d *UserDAO) GetUserListContext(ctx context.Context, req pagination.PageReq
 	return users, total, result.Error
 }
 
+// IdentitySummary holds aggregated counts for dashboard cards without loading rows or preloads.
+type IdentitySummary struct {
+	Users       int64 `json:"users"`
+	Roles       int64 `json:"roles"`
+	Permissions int64 `json:"permissions"`
+}
+
+// GetIdentitySummaryContext returns aggregated counts for users, roles, and permissions.
+// When the caller has DataScopeAll and requests all three counts, a single SQL statement
+// answers all three in one PostgreSQL round-trip.
+func (d *UserDAO) GetIdentitySummaryContext(
+	ctx context.Context,
+	dataScope authz.UserDataScope,
+	wantUsers, wantRoles, wantPermissions bool,
+) (IdentitySummary, error) {
+	var summary IdentitySummary
+	tid := tenant.FromContext(ctx)
+
+	if wantUsers && wantRoles && wantPermissions && dataScope.Scope == authz.DataScopeAll {
+		var row struct {
+			Users       int64 `gorm:"column:users"`
+			Roles       int64 `gorm:"column:roles"`
+			Permissions int64 `gorm:"column:permissions"`
+		}
+		var err error
+		if tid > 0 {
+			err = d.dbWithContext(ctx).Raw(
+				`SELECT
+					(SELECT COUNT(*) FROM users WHERE tenant_id = ?) AS users,
+					(SELECT COUNT(*) FROM roles WHERE tenant_id = ?) AS roles,
+					(SELECT COUNT(*) FROM permissions) AS permissions`,
+				tid, tid,
+			).Scan(&row).Error
+		} else {
+			err = d.dbWithContext(ctx).Raw(
+				`SELECT
+					(SELECT COUNT(*) FROM users) AS users,
+					(SELECT COUNT(*) FROM roles) AS roles,
+					(SELECT COUNT(*) FROM permissions) AS permissions`,
+			).Scan(&row).Error
+		}
+		if err != nil {
+			return summary, err
+		}
+		summary.Users = row.Users
+		summary.Roles = row.Roles
+		summary.Permissions = row.Permissions
+		return summary, nil
+	}
+
+	if wantUsers {
+		q := d.dbWithContext(authz.EnableDataScope(ctx, dataScope)).Model(&localmodel.User{})
+		if tid > 0 {
+			q = q.Where("users.tenant_id = ?", tid)
+		}
+		if err := q.Count(&summary.Users).Error; err != nil {
+			return summary, err
+		}
+	}
+	if wantRoles {
+		q := d.dbWithContext(ctx).Model(&model.Role{})
+		if tid > 0 {
+			q = q.Where("roles.tenant_id = ?", tid)
+		}
+		if err := q.Count(&summary.Roles).Error; err != nil {
+			return summary, err
+		}
+	}
+	if wantPermissions {
+		if err := d.dbWithContext(ctx).Model(&model.Permission{}).Count(&summary.Permissions).Error; err != nil {
+			return summary, err
+		}
+	}
+	return summary, nil
+}
+
 // ExportUserCursor is the keyset position of the last exported row.
 // Zero value means "start from the newest row".
 type ExportUserCursor struct {
