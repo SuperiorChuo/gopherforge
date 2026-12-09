@@ -153,7 +153,6 @@ services:
       timeout: 3s
       retries: 4
       start_period: 15s
-      start_interval: 1s
     networks:
       go-admin-kit-net:
         aliases:
