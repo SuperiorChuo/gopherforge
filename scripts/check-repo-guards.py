@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 
-NON_HTTP_SERVICE_DIRS = {"shared", "api", "migrator", "cmd"}
+NON_HTTP_SERVICE_DIRS = {"shared", "api", "migrator", "cmd", "internal"}
 INDEX_CSS_MAX_LINES = 500
 FORBIDDEN_TRACKED_BASENAMES = {
     "GAPS.md",
