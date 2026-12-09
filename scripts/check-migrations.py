@@ -64,6 +64,13 @@ def check_migrations_dir(mig_dir: Path) -> list[str]:
     if not sql_files:
         return [f"迁移目录为空：{mig_dir}"]
 
+    # 公开仓历史基线经重排（000107_business_schema_split.sql / 000120 基线），
+    # 与主仓（000073 / 000090 + 历史空洞 000023/000051/000052）采用各自精确基线分界。
+    is_public_track = (mig_dir / "000107_business_schema_split.sql").is_file()
+    reserved_gaps = set() if is_public_track else RESERVED_GAPS
+    schema_cutoff = 107 if is_public_track else SCHEMA_CUTOFF
+    strict_table_cutoff = 120 if is_public_track else STRICT_TABLE_CUTOFF
+
     seen_versions: dict[str, list[str]] = {}
     for path in sql_files:
         if path.is_symlink():
@@ -78,14 +85,14 @@ def check_migrations_dir(mig_dir: Path) -> list[str]:
         version_num = int(version)
         seen_versions.setdefault(version, []).append(path.name)
 
-        if version in RESERVED_GAPS:
+        if version in reserved_gaps:
             errors.append(f"禁止回填历史缺号 {version}：{path.name}")
 
         raw_sql = path.read_text(encoding="utf-8")
         if "-- +goose Up" not in raw_sql:
             errors.append(f"迁移缺少 `-- +goose Up` 指令：{path.name}")
 
-        if version_num > SCHEMA_CUTOFF:
+        if version_num > schema_cutoff:
             # 仅检查 Up 段中的 CREATE TABLE（不误伤 Down 段或注释）
             up_section = raw_sql.split("-- +goose Down", 1)[0]
             clean_sql = strip_sql_comments(up_section)
@@ -108,7 +115,7 @@ def check_migrations_dir(mig_dir: Path) -> list[str]:
         # 编号 > 000090 的新增表强化约束（来自消融实验反复失败模式固化）：
         # 1) 审计/审批表 (*_audit / *_approvals) 的 reason 列禁止 DEFAULT ''（防止库层写入空白原因）；
         # 2) 含 tenant_id 列的新建表必须在同迁移内建立含 tenant_id 的索引（防租户全表扫描）。
-        if version_num > STRICT_TABLE_CUTOFF:
+        if version_num > strict_table_cutoff:
             up_section = raw_sql.split("-- +goose Down", 1)[0]
             clean_sql = strip_sql_comments(up_section)
             for tbl_match in CREATE_TABLE_RE.finditer(clean_sql):

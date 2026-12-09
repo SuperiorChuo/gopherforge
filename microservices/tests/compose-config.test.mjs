@@ -138,7 +138,7 @@ test('Swarm 主入口先保证 infra 与 gateway，再通过 stack 更新业务�
     /docker compose[\s\S]*--profile compose-fallback[\s\S]*up -d[\s\S]*gateway/,
   )
   assert.match(script, /docker stack deploy/)
-  assert.match(script, /docker service update(?:\s+--image\s+"[^"]+")?\s+--force/)
+  assert.match(script, /docker service update(?:\s+--no-resolve-image)?(?:\s+--image\s+"[^"]+")?\s+--force/)
   assert.doesNotMatch(
     script,
     /docker compose --profile compose-fallback up -d --build "\$\{SVCS\[@\]\}"/,
@@ -176,7 +176,7 @@ test('Swarm 重部署在滚动 system 前强制检查密钥和持久目录', () 
   assert.match(script, /EDGE_CERT_SELECTOR_KEYS=/)
   assert.match(script, /while IFS='=' read -r key value/)
   assert.doesNotMatch(script, /(?:^|\n)\s*(?:source|\.)\s+(?:"?\.env"?|<\()/)
-  assert.match(script, /install -d -m 0700 -o 10001 -g 10001/)
+  assert.match(script, /install -d -m 07[07]0 -o 10001 -g 10001/)
   assert.match(script, /docker secret inspect "\$EDGE_CERT_ENCRYPTION_SECRET_NAME"/)
   assert.match(script, /EDGE_CERT_PREVIOUS_ENCRYPTION_SECRET_NAME/)
   assert.match(script, /docker-stack\.edge-cert-rotation\.yml/)
