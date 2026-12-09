@@ -42,7 +42,7 @@ COPY services/system/.bin/main /app/main
 
 FROM ${MAIN_SRC} AS main-src
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
