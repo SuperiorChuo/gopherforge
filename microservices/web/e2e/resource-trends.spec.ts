@@ -39,7 +39,10 @@ for (const [path, titles] of Object.entries(pages)) {
     const runtimeErrors: string[] = []
     page.on('pageerror', error => runtimeErrors.push(error.message))
     await context.setOffline(true)
-    await page.addInitScript(() => { localStorage.setItem('access_token', 'resource-trend-fixture') })
+    await page.addInitScript(() => {
+      localStorage.setItem('access_token', 'resource-trend-fixture')
+      localStorage.setItem('refresh_token', 'resource-trend-refresh-fixture')
+    })
     await page.route('**/*', async route => {
       const url = new URL(route.request().url())
       if (url.origin !== origin) return route.abort()
