@@ -60,5 +60,6 @@ func newVerifyHandlerFromDeps(deps sharedapi.Dependencies) *verify.Handler {
 		return verify.NewHandler(nil, nil, nil)
 	}
 	sessions := authsvc.NewConsoleSessionServiceWithDB(deps.DB)
-	return verify.NewHandler(&sessions, authDAO.NewUserDAO(deps.DB), authdao.NewPermissionDAO(deps.DB))
+	return verify.NewHandler(&sessions, authDAO.NewUserDAO(deps.DB), authdao.NewPermissionDAO(deps.DB)).
+		WithPATService(authsvc.NewPATServiceWithDB(deps.DB))
 }

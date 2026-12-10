@@ -79,15 +79,25 @@ type M2MConfig struct {
 	Label        string `json:"label"`
 }
 
+type M2OConfig struct {
+	Field        string `json:"field"`
+	TargetTable  string `json:"target_table"`
+	DisplayField string `json:"display_field"`
+	Label        string `json:"label"`
+}
+
 type GenerateRequest struct {
-	Table   string        `json:"table"`
-	Module  string        `json:"module"`
-	Title   string        `json:"title"`
-	TplType string        `json:"tpl_type"`
-	Tree    *TreeConfig   `json:"tree,omitempty"`
-	Sub     *SubConfig    `json:"sub,omitempty"`
-	Fields  []FieldConfig `json:"fields"`
-	M2Ms    []M2MConfig   `json:"m2ms,omitempty"`
+	Table           string        `json:"table"`
+	Module          string        `json:"module"`
+	Title           string        `json:"title"`
+	TargetService   string        `json:"target_service,omitempty"`
+	EnableDataScope bool          `json:"enable_data_scope,omitempty"`
+	TplType         string        `json:"tpl_type"`
+	Tree            *TreeConfig   `json:"tree,omitempty"`
+	Sub             *SubConfig    `json:"sub,omitempty"`
+	Fields          []FieldConfig `json:"fields"`
+	M2Ms            []M2MConfig   `json:"m2ms,omitempty"`
+	M2Os            []M2OConfig   `json:"m2os,omitempty"`
 }
 
 type GeneratedFile struct {

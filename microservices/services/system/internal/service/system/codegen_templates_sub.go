@@ -82,6 +82,7 @@ import { getDictItems, type DictItem } from '@/api/dict'
 [[- end]]
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { usePermission } from '@/hooks/usePermission'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 
@@ -92,6 +93,7 @@ interface SearchParams {
 }
 
 export default function [[.ModuleType]]Page() {
+  const { hasPerm } = usePermission()
   const [list, setList] = useState<[[.Entity]][]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -234,10 +236,14 @@ export default function [[.ModuleType]]Page() {
       title: '操作', width: 140,
       render: (_, row) => (
         <Space size={0}>
-          <Button type="link" size="small" onClick={() => void openEditor(row)}>编辑</Button>
-          <Popconfirm title="确认删除？（子表行一并删除）" onConfirm={() => void onDelete(row.id)}>
-            <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
-          </Popconfirm>
+          {hasPerm('system:[[.Module]]:update') && (
+            <Button type="link" size="small" onClick={() => void openEditor(row)}>编辑</Button>
+          )}
+          {hasPerm('system:[[.Module]]:delete') && (
+            <Popconfirm title="确认删除？（子表行一并删除）" onConfirm={() => void onDelete(row.id)}>
+              <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -298,7 +304,7 @@ export default function [[.ModuleType]]Page() {
 
       <Card className="list-main-card" bordered={false}>
         <TableToolbar title="[[.Title]]" total={total}
-          extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => void openEditor(null)}>新建</Button>} />
+          extra={hasPerm('system:[[.Module]]:create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void openEditor(null)}>新建</Button> : null} />
         <Table rowKey="id" className="list-table" columns={columns} dataSource={list} loading={loading}
           locale={{ emptyText: <GlassEmpty text="暂无数据" compact /> }}
           pagination={{

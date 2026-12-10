@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Tag, Modal, Form, Input, Select,
+  Table, Button, Space, Tag, Modal, Form, Input, Select, Segmented,
   Card, InputNumber, Drawer, Grid, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
@@ -39,6 +39,35 @@ interface SearchParams {
   status?: number
 }
 
+const isWebhookTarget = (value?: string): boolean => {
+  const v = (value ?? '').trim().toLowerCase()
+  return v.startsWith('https://') || v.startsWith('http://') || v.startsWith('webhook:')
+}
+
+const parseWebhookTarget = (value?: string): { method: string; url: string } => {
+  const trimmed = (value ?? '').trim()
+  if (!trimmed) return { method: 'POST', url: '' }
+  const lower = trimmed.toLowerCase()
+  if (lower.startsWith('https://') || lower.startsWith('http://')) {
+    return { method: 'POST', url: trimmed }
+  }
+  if (lower.startsWith('webhook:')) {
+    const rest = trimmed.slice('webhook:'.length).trim()
+    const restLower = rest.toLowerCase()
+    if (restLower.startsWith('https://') || restLower.startsWith('http://')) {
+      return { method: 'POST', url: rest }
+    }
+    const colonIdx = rest.indexOf(':')
+    if (colonIdx > 0) {
+      return {
+        method: rest.slice(0, colonIdx).trim().toUpperCase() || 'POST',
+        url: rest.slice(colonIdx + 1).trim(),
+      }
+    }
+  }
+  return { method: 'POST', url: trimmed }
+}
+
 export default function JobPage() {
   const { t } = useTranslation()
   const [list, setList] = useState<ScheduledJob[]>([])
@@ -52,6 +81,7 @@ export default function JobPage() {
   const [cleanupSubmitting, setCleanupSubmitting] = useState(false)
   const [health, setHealth] = useState<JobHealth | null>(null)
   const [targets, setTargets] = useState<JobTarget[]>([])
+  const [targetMode, setTargetMode] = useState<'builtin' | 'webhook'>('builtin')
   // 执行日志抽屉：logJob=null 表示关闭；job_id 为 0 时看全部任务的日志
   const [logJob, setLogJob] = useState<ScheduledJob | null>(null)
   const [logs, setLogs] = useState<ScheduledJobLog[]>([])
@@ -140,17 +170,24 @@ export default function JobPage() {
 
   const openCreate = () => {
     setEditRecord(null)
+    setTargetMode('builtin')
     form.resetFields()
+    form.setFieldsValue({ status: 0, webhook_method: 'POST' })
     setModalOpen(true)
   }
 
   const openEdit = (record: ScheduledJob) => {
     setEditRecord(record)
+    const webhook = isWebhookTarget(record.invoke_target)
+    setTargetMode(webhook ? 'webhook' : 'builtin')
+    const parsedWebhook = webhook ? parseWebhookTarget(record.invoke_target) : { method: 'POST', url: '' }
     form.setFieldsValue({
       name: record.name,
       group_name: record.group_name,
       cron_expression: record.cron_expression,
-      invoke_target: record.invoke_target,
+      invoke_target: webhook ? undefined : record.invoke_target,
+      webhook_method: parsedWebhook.method,
+      webhook_url: parsedWebhook.url,
       description: record.description,
       status: record.status,
     })
@@ -160,13 +197,20 @@ export default function JobPage() {
   const handleSubmit = async () => {
     const values = await form.validateFields().catch(() => null)
     if (!values) return
+    const { webhook_method, webhook_url, ...rest } = values
+    const payload = {
+      ...rest,
+      invoke_target: targetMode === 'webhook'
+        ? `webhook:${String(webhook_method || 'POST').toUpperCase()}:${String(webhook_url || '').trim()}`
+        : String(rest.invoke_target || '').trim(),
+    }
     setSubmitting(true)
     try {
       if (editRecord) {
-        await updateJob(editRecord.id, values)
+        await updateJob(editRecord.id, payload)
         message.success(t('更新成功'))
       } else {
-        await createJob(values)
+        await createJob(payload)
         message.success(t('创建成功'))
       }
       setModalOpen(false)
@@ -278,6 +322,17 @@ export default function JobPage() {
       width: 148,
       ellipsis: { showTitle: false },
       render: (v: string) => {
+        if (isWebhookTarget(v)) {
+          const parsed = parseWebhookTarget(v)
+          return (
+            <Tooltip title={`${parsed.method} ${parsed.url}`}>
+              <span className="job-cell-ellipsis">
+                <Tag color="blue" variant="filled" className="job-table-tag">Webhook</Tag>
+                <span className="cell-mono cell-dim">{parsed.url}</span>
+              </span>
+            </Tooltip>
+          )
+        }
         const known = JOB_TARGET_LABELS[v]
         // 历史数据可能存着白名单外的目标（写入校验是后加的），标出来而不是
         // 让它看起来正常——它一触发就会失败。
@@ -487,36 +542,72 @@ export default function JobPage() {
           <Form.Item name="cron_expression" label={t('Cron表达式')} rules={[{ required: true, message: t('请输入Cron表达式') }]}>
             <Input placeholder={t('如: 0 * * * * *（秒 分 时 日 月 周）')} />
           </Form.Item>
-          {/* 目标必须是调度器内置的，自由文本会存进库、等触发时才失败。
-              清单接口取不到时退回输入框，至少不挡住建任务（后端仍会校验）。 */}
-          <Form.Item
-            name="invoke_target"
-            label={t('调用目标')}
-            rules={[{ required: true, message: t('请选择调用目标') }]}
-            tooltip={t('仅可选择调度器内置的目标；后端会在保存时校验')}
-          >
-            {targets.length > 0 ? (
-              <Select
-                placeholder={t('请选择调用目标')}
-                optionLabelProp="label"
-                options={targets.map((tg) => ({
-                  value: tg.target,
-                  label: JOB_TARGET_LABELS[tg.target]?.label ?? tg.target,
-                  title: tg.description,
-                }))}
-                optionRender={(option) => (
-                  <div>
-                    <div>{t(option.data.label)}</div>
-                    <div className="cell-dim" style={{ fontSize: 12 }}>
-                      {t(JOB_TARGET_LABELS[option.data.value as string]?.hint ?? option.data.title)}
-                    </div>
-                  </div>
-                )}
-              />
-            ) : (
-              <Input placeholder={t('目标清单加载失败，可手动输入（保存时后端仍会校验）')} />
-            )}
+          <Form.Item label={t('目标类型')}>
+            <Segmented
+              block
+              value={targetMode}
+              onChange={(val) => setTargetMode(val as 'builtin' | 'webhook')}
+              options={[
+                { value: 'builtin', label: t('内置目标') },
+                { value: 'webhook', label: t('HTTP Webhook') },
+              ]}
+            />
           </Form.Item>
+          {targetMode === 'builtin' ? (
+            <Form.Item
+              name="invoke_target"
+              label={t('调用目标')}
+              rules={[{ required: true, message: t('请选择调用目标') }]}
+              tooltip={t('选择调度器内置目标，或切换到 HTTP Webhook 调用外部回调')}
+            >
+              {targets.length > 0 ? (
+                <Select
+                  placeholder={t('请选择调用目标')}
+                  optionLabelProp="label"
+                  options={targets.map((tg) => ({
+                    value: tg.target,
+                    label: JOB_TARGET_LABELS[tg.target]?.label ?? tg.target,
+                    title: tg.description,
+                  }))}
+                  optionRender={(option) => (
+                    <div>
+                      <div>{t(option.data.label)}</div>
+                      <div className="cell-dim" style={{ fontSize: 12 }}>
+                        {t(JOB_TARGET_LABELS[option.data.value as string]?.hint ?? option.data.title)}
+                      </div>
+                    </div>
+                  )}
+                />
+              ) : (
+                <Input placeholder={t('目标清单加载失败，可手动输入（保存时后端仍会校验）')} />
+              )}
+            </Form.Item>
+          ) : (
+            <Space.Compact style={{ width: '100%' }}>
+              <Form.Item name="webhook_method" initialValue="POST" style={{ width: 112 }}>
+                <Select
+                  options={[
+                    { value: 'POST', label: 'POST' },
+                    { value: 'GET', label: 'GET' },
+                    { value: 'PUT', label: 'PUT' },
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item
+                name="webhook_url"
+                style={{ flex: 1 }}
+                rules={[
+                  { required: true, message: t('请输入 Webhook 地址') },
+                  {
+                    pattern: /^https?:\/\/.+/i,
+                    message: t('请输入以 https:// 或 http:// 开头的有效地址'),
+                  },
+                ]}
+              >
+                <Input placeholder="https://example.com/hooks/cron" />
+              </Form.Item>
+            </Space.Compact>
+          )}
           <Form.Item name="description" label={t('说明')}>
             <Input />
           </Form.Item>

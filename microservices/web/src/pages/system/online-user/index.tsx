@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Table, Button, Popconfirm, Space, Tag, Tooltip } from 'antd'
 import { message } from '@/utils/feedback'
@@ -22,6 +22,8 @@ function tokenFingerprint(tokenId: string): string {
 export default function OnlineUserPage() {
   const { t } = useTranslation()
   const { hasPerm } = usePermission()
+  const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>([])
+  const [batchKicking, setBatchKicking] = useState(false)
   const fetchList = useCallback(async () => {
     const list = await getOnlineUserList()
     return { list, total: list.length }
@@ -46,6 +48,20 @@ export default function OnlineUserPage() {
       void reload()
     } catch {
       message.error(t('踢出失败'))
+    }
+  }
+
+  const handleBatchKick = async () => {
+    if (selectedTokenIds.length === 0) return
+    setBatchKicking(true)
+    try {
+      const results = await Promise.allSettled(selectedTokenIds.map((id) => kickUser(id)))
+      const okCount = results.filter((r) => r.status === 'fulfilled').length
+      message.success(t('已批量踢出 {{n}} 个会话', { n: okCount }))
+      setSelectedTokenIds([])
+      void reload()
+    } finally {
+      setBatchKicking(false)
     }
   }
 
@@ -149,15 +165,25 @@ export default function OnlineUserPage() {
           title="在线用户"
           total={list.length}
           extra={
-            <>
+            <Space wrap>
               <span className="auto-refresh-hint">
                 <span className="live-dot" />
                 {t('每 30 秒自动刷新')}
               </span>
+              {hasPerm('system:online-user:kick') && selectedTokenIds.length > 0 && (
+                <Popconfirm
+                  title={t('确认批量踢出选中的 {{n}} 个在线会话？', { n: selectedTokenIds.length })}
+                  onConfirm={() => void handleBatchKick()}
+                >
+                  <Button danger icon={<DisconnectOutlined />} loading={batchKicking}>
+                    {t('批量踢出')} ({selectedTokenIds.length})
+                  </Button>
+                </Popconfirm>
+              )}
               <Button icon={<ReloadOutlined />} onClick={() => void reload()} loading={loading}>
                 {t('刷新')}
               </Button>
-            </>
+            </Space>
           }
         />
       )}
@@ -168,6 +194,10 @@ export default function OnlineUserPage() {
           columns={columns}
           dataSource={list}
           loading={loading}
+          rowSelection={hasPerm('system:online-user:kick') ? {
+            selectedRowKeys: selectedTokenIds,
+            onChange: (keys) => setSelectedTokenIds(keys.map(String)),
+          } : undefined}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="当前没有在线会话" compact /> }}
         pagination={{ showTotal: (n) => t('共 {{n}} 条', { n }), showSizeChanger: true }}

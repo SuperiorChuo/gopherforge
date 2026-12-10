@@ -58,6 +58,7 @@ func RegisterPublicRoutesWithDeps(r gin.IRoutes, deps sharedapi.Dependencies) {
 	r.POST("/captcha/verify", captchaAPI.VerifyCaptcha)
 
 	oauthAPI := newOAuthAPIFromDeps(deps)
+	r.GET("/oauth/providers", oauthAPI.GetProviders)
 	r.GET("/oauth/github/login", oauthAPI.GithubLogin)
 	r.GET("/oauth/github/callback", oauthAPI.GithubCallback)
 	r.GET("/oauth/wechat/login", oauthAPI.WechatLogin)
@@ -109,8 +110,23 @@ func RegisterProtectedRoutesWithDeps(r gin.IRoutes, deps sharedapi.Dependencies)
 	r.POST("/logout", userAPI.Logout)
 
 	oauthAPI := newOAuthAPIFromDeps(deps)
+	r.GET("/oauth/bindings", oauthAPI.ListBindings)
 	r.POST("/oauth/bind", oauthAPI.BindOAuth)
 	r.POST("/oauth/unbind", oauthAPI.UnbindOAuth)
+
+	patAPI := NewPATAPI(authsvc.NewPATServiceWithDB(deps.DB))
+	r.GET("/user/tokens", patAPI.List)
+	r.POST("/user/tokens", patAPI.Create)
+	r.DELETE("/user/tokens/:id", patAPI.Revoke)
+
+	onlineSvc := systemsvc.NewOnlineUserService()
+	if deps.Redis != nil {
+		onlineSvc = systemsvc.NewOnlineUserServiceWithClient(deps.Redis)
+	}
+	sessionsAPI := NewUserSessionsAPI(onlineSvc, authsvc.NewConsoleSessionServiceWithDB(deps.DB))
+	r.GET("/user/sessions", sessionsAPI.List)
+	r.DELETE("/user/sessions/:token_id", sessionsAPI.RevokeOne)
+	r.POST("/user/sessions/revoke-others", sessionsAPI.RevokeOthers)
 
 	// OAuth2 consent (resource owner logs in as a normal user) + tenant-scoped
 	// application/token management (behind per-action permission checks).

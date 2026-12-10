@@ -28,7 +28,9 @@ interface NotificationItem {
 
 const MAX_ITEMS = 20
 const MAX_RETRIES = 5
-const POLL_MS = 45_000
+// WS 建连成功后站内信/工单/审批全部由服务端实时推送，降频至 5 分钟兜底同步；断线时回退 45s 轮询。
+const POLL_DISCONNECTED_MS = 45_000
+const POLL_CONNECTED_MS = 300_000
 // 重连退避：5s / 10s / 20s / 40s / 60s
 const backoff = (attempt: number) => Math.min(5000 * 2 ** attempt, 60000)
 
@@ -83,6 +85,7 @@ function NotificationBell() {
   const wsItemsRef = useRef<NotificationItem[]>([])
   const inboxItemsRef = useRef<NotificationItem[]>([])
   const wsRef = useRef<WebSocket | null>(null)
+  const wsConnectedRef = useRef(false)
   const retriesRef = useRef(0)
   const replayUntilRef = useRef(0)
   const unmountedRef = useRef(false)
@@ -150,6 +153,7 @@ function NotificationBell() {
       wsRef.current = ws
 
       ws.onopen = () => {
+        wsConnectedRef.current = true
         retriesRef.current = 0
         // 建连后服务端会回放当前生效的公告，这段时间的消息不计未读
         replayUntilRef.current = Date.now() + 1500
@@ -164,6 +168,22 @@ function NotificationBell() {
         }
         if (!msg?.id || seenRef.current.has(msg.id)) return
         seenRef.current.add(msg.id)
+        const isInboxPush = String(msg.id).startsWith('inbox-')
+        if (isInboxPush) {
+          const next = { ...msg, inbox: true, read: false }
+          inboxItemsRef.current = [next, ...inboxItemsRef.current].slice(0, MAX_ITEMS)
+          applyMerge()
+          setInboxUnread((n) => {
+            const updated = n + 1
+            prevInboxUnread.current = updated
+            return updated
+          })
+          setRinging(true)
+          if (msg.type === 'ticket') {
+            window.dispatchEvent(new Event('ticket-stats-refresh'))
+          }
+          return
+        }
         const next = { ...msg, inbox: false }
         wsItemsRef.current = [next, ...wsItemsRef.current].slice(0, MAX_ITEMS)
         applyMerge()
@@ -175,6 +195,7 @@ function NotificationBell() {
       }
 
       ws.onclose = () => {
+        wsConnectedRef.current = false
         wsRef.current = null
         scheduleReconnect()
       }
@@ -196,15 +217,22 @@ function NotificationBell() {
     connect()
     void refreshUnreadCount()
 
-    // 铃铛挂在 MainLayout 上、全站常驻：面板关闭时只轮询轻量未读数，打开时再拉列表；
+    // 铃铛挂在 MainLayout 上、全站常驻：WS 在线时站内信实时推送，仅保留低频兜底同步；
     // 后台标签页直接停表，回前台补拉一次再续。
+    let lastFallbackAt = Date.now()
     const pollOnce = (ring: boolean) => {
+      lastFallbackAt = Date.now()
       if (openRef.current) void loadInbox({ ring })
       else void refreshUnreadCount({ ring })
     }
     const startPoll = () => {
       if (pollRef.current) clearInterval(pollRef.current)
-      pollRef.current = setInterval(() => pollOnce(true), POLL_MS)
+      pollRef.current = setInterval(() => {
+        const minGap = wsConnectedRef.current ? POLL_CONNECTED_MS : POLL_DISCONNECTED_MS
+        if (Date.now() - lastFallbackAt >= minGap) {
+          pollOnce(true)
+        }
+      }, POLL_DISCONNECTED_MS)
     }
     const stopPoll = () => {
       if (pollRef.current) clearInterval(pollRef.current)

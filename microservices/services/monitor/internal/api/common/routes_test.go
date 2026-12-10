@@ -26,6 +26,8 @@ func TestRegisterPublicRoutes(t *testing.T) {
 		"GET /api/v1/ip/info",
 		"GET /api/v1/ip/location",
 		"GET /api/v1/ip/me",
+		"GET /api/v1/openapi.json",
+		"GET /api/v1/docs",
 	} {
 		if _, ok := routes[route]; !ok {
 			t.Fatalf("route registration is missing: %s", route)

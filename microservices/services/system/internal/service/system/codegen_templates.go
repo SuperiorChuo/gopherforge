@@ -89,7 +89,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { message } from '@/utils/feedback'
 import {
   create[[.Entity]], list[[.Entity]]s, remove[[.Entity]], update[[.Entity]], type [[.Entity]],
-[[- if .M2Ms]]  get[[.ModuleType]]RelationOptions,
+[[- if or .M2Ms .M2Os]]  get[[.ModuleType]]RelationOptions,
 [[- end]]
 } from '@/api/[[.Module]]'
 [[- if .DictTypes]]
@@ -97,6 +97,7 @@ import { getDictItems, type DictItem } from '@/api/dict'
 [[- end]]
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { usePermission } from '@/hooks/usePermission'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 [[- if .HasDateForm]]
@@ -110,6 +111,7 @@ interface SearchParams {
 }
 
 export default function [[.ModuleType]]Page() {
+  const { hasPerm } = usePermission()
   const [list, setList] = useState<[[.Entity]][]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -156,6 +158,22 @@ export default function [[.ModuleType]]Page() {
 [[- end]]
     }
     void loadM2MTargets()
+  }, [])
+[[- end]]
+[[- if .M2Os]]
+  // 多对一外键下拉选项
+[[- range .M2Os]]
+  const [ [[.Field]]Options, set[[exportedName .Field]]Options] = useState<{ label: string; value: number }[]>([])
+[[- end]]
+
+  useEffect(() => {
+    const loadM2OTargets = async () => {
+[[- range .M2Os]]
+      const [[.Field]]OptionsResult = await get[[$.ModuleType]]RelationOptions('[[.Field]]')
+      set[[exportedName .Field]]Options([[.Field]]OptionsResult)
+[[- end]]
+    }
+    void loadM2OTargets()
   }, [])
 [[- end]]
 
@@ -227,6 +245,8 @@ export default function [[.ModuleType]]Page() {
 [[- range .ListFields]]
 [[- if .DictType]]
     { title: '[[.Label]]', dataIndex: '[[.Name]]', render: (v: any) => getDictLabel('[[.DictType]]', v) },
+[[- else if index $.M2OByField .Name]]
+    { title: '[[.Label]]', dataIndex: '[[.Name]]', render: (v: number) => [[.Name]]Options.find(o => o.value === v)?.label ?? v },
 [[- else if eq .Column.TSType "boolean"]]
     { title: '[[.Label]]', dataIndex: '[[.Name]]', render: (v: boolean) => (v ? '是' : '否') },
 [[- else]]
@@ -251,10 +271,14 @@ export default function [[.ModuleType]]Page() {
       title: '操作', width: 140,
       render: (_, row) => (
         <Space size={0}>
-          <Button type="link" size="small" onClick={() => openEditor(row)}>编辑</Button>
-          <Popconfirm title="确认删除？" onConfirm={() => void onDelete(row.id)}>
-            <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
-          </Popconfirm>
+          {hasPerm('system:[[.Module]]:update') && (
+            <Button type="link" size="small" onClick={() => openEditor(row)}>编辑</Button>
+          )}
+          {hasPerm('system:[[.Module]]:delete') && (
+            <Popconfirm title="确认删除？" onConfirm={() => void onDelete(row.id)}>
+              <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -279,7 +303,7 @@ export default function [[.ModuleType]]Page() {
 
       <Card className="list-main-card" bordered={false}>
         <TableToolbar title="[[.Title]]" total={total}
-          extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor(null)}>新建</Button>} />
+          extra={hasPerm('system:[[.Module]]:create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor(null)}>新建</Button> : null} />
         <Table rowKey="id" className="list-table" columns={columns} dataSource={list} loading={loading}
           locale={{ emptyText: <GlassEmpty text="暂无数据" compact /> }}
           pagination={{
@@ -296,6 +320,10 @@ export default function [[.ModuleType]]Page() {
 [[- if .DictType]]
           <Form.Item name="[[.Name]]" label="[[.Label]]"[[if .Required]] rules={[{ required: true }]}[[end]]>
             <Select options={dictData['[[.DictType]]']?.map(d => ({ label: d.label, value: d.value }))} placeholder="请选择" allowClear />
+          </Form.Item>
+[[- else if index $.M2OByField .Name]]
+          <Form.Item name="[[.Name]]" label="[[.Label]]"[[if .Required]] rules={[{ required: true }]}[[end]]>
+            <Select options={[[.Name]]Options} placeholder="请选择" allowClear showSearch optionFilterProp="label" />
           </Form.Item>
 [[- else if componentIs .Component "textarea"]]
           <Form.Item name="[[.Name]]" label="[[.Label]]"[[if .Required]] rules={[{ required: true }]}[[end]]>

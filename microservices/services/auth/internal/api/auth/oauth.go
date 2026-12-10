@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/auth/internal/events"
 	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
+	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
 
@@ -18,6 +19,11 @@ type oauthService interface {
 	WechatCallbackContext(ctx context.Context, code, state string) (*authsvc.OAuthResponse, error)
 	BindOAuthContext(ctx context.Context, userID uint, req authsvc.BindOAuthRequest) error
 	UnbindOAuthContext(ctx context.Context, userID uint, req authsvc.UnbindOAuthRequest) error
+}
+
+type oauthCapabilityService interface {
+	AvailableProviders() map[string]bool
+	ListBindingsContext(ctx context.Context, userID uint) ([]model.OAuthBinding, error)
 }
 
 // OAuthAPI OAuth API
@@ -56,6 +62,46 @@ func stashOAuthDeviceID(c *gin.Context) {
 	if id := strings.TrimSpace(c.GetHeader("X-Device-ID")); id != "" {
 		c.SetCookie(oauthDeviceCookie, id, 10*60, "/", "", false, true) // 10 min, same-origin, HttpOnly
 	}
+}
+
+// GetProviders returns which third-party OAuth providers are configured and ready.
+func (a *OAuthAPI) GetProviders(c *gin.Context) {
+	providers := map[string]bool{"github": false, "wechat": false}
+	if capSvc, ok := a.oauthService.(oauthCapabilityService); ok {
+		providers = capSvc.AvailableProviders()
+	}
+	response.Success(c, gin.H{"providers": providers})
+}
+
+// ListBindings returns the authenticated user's linked third-party OAuth accounts.
+func (a *OAuthAPI) ListBindings(c *gin.Context) {
+	userID, _, ok := currentUserAndTenant(c)
+	if !ok {
+		return
+	}
+	var bindings []model.OAuthBinding
+	if capSvc, ok := a.oauthService.(oauthCapabilityService); ok {
+		list, err := capSvc.ListBindingsContext(c.Request.Context(), userID)
+		if err != nil {
+			response.InternalServerError(c, "failed to load oauth bindings")
+			return
+		}
+		bindings = list
+	}
+	type bindingDTO struct {
+		Provider       string `json:"provider"`
+		ProviderUserID string `json:"provider_user_id"`
+		CreatedAt      string `json:"created_at"`
+	}
+	out := make([]bindingDTO, 0, len(bindings))
+	for _, b := range bindings {
+		out = append(out, bindingDTO{
+			Provider:       b.Provider,
+			ProviderUserID: b.ProviderUserID,
+			CreatedAt:      b.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		})
+	}
+	response.Success(c, gin.H{"list": out})
 }
 
 // GithubLogin redirects to GitHub OAuth.

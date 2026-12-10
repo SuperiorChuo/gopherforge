@@ -45,7 +45,8 @@ func (g *NotifyGRPC) InternalSend(ctx context.Context, req *notifyv1.InternalSen
 	if err != nil {
 		return nil, err
 	}
-	// 与 HTTP InternalSend 统一：外部渠道（email/sms/voice）同步落盘到持久化 Outbox。
+	// 与 HTTP InternalSend 统一：外部渠道异步落盘 Outbox，站内信实时推 WebSocket。
+	g.srv.publishRealtimeBatch(ctx, res)
 	g.srv.enqueueExternalDeliveries(tenantID, req.RefType, req.RefId, req.Vars, res)
 	return &notifyv1.InternalSendResponse{
 		Created:  int64(res.Created),

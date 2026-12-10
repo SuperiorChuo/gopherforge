@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Space, Tag, Modal, Form, Input, Select, Alert,
-  Row, Col, Avatar, Tooltip, Grid,
+  Row, Col, Avatar, Tooltip, Grid, Popconfirm,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -120,6 +120,8 @@ export default function UserPage() {
   const [exporting, setExporting] = useState(false)
   const [resetRecord, setResetRecord] = useState<UserRow | null>(null)
   const [resetting, setResetting] = useState(false)
+  const [selectedUserIds, setSelectedUserIds] = useState<number[]>([])
+  const [batchLoading, setBatchLoading] = useState(false)
   const [form] = Form.useForm()
   const [resetForm] = Form.useForm()
   const [searchForm] = Form.useForm()
@@ -137,6 +139,42 @@ export default function UserPage() {
   const fetchList = useCallback((p: SearchParams) => UserAPI.getUserList(p), [])
   const onLoadError = useCallback(() => message.error(t('获取用户列表失败')), [t])
   const { list, total, loading, reload } = useTableQuery({ params, fetcher: fetchList, onError: onLoadError })
+
+  const handleBatchStatus = async (status: 0 | 1) => {
+    const targets = list.filter((u) => selectedUserIds.includes(u.id) && u.username !== 'admin')
+    if (targets.length === 0) {
+      message.warning(t('所选用户不包含可修改的账号'))
+      return
+    }
+    setBatchLoading(true)
+    try {
+      const results = await Promise.allSettled(targets.map((u) => UserAPI.updateUserStatus(u.id, status)))
+      const ok = results.filter((r) => r.status === 'fulfilled').length
+      message.success(status === 1 ? t('已批量启用 {{n}} 个用户', { n: ok }) : t('已批量禁用 {{n}} 个用户', { n: ok }))
+      setSelectedUserIds([])
+      void reload()
+    } finally {
+      setBatchLoading(false)
+    }
+  }
+
+  const handleBatchDelete = async () => {
+    const targets = list.filter((u) => selectedUserIds.includes(u.id) && u.username !== 'admin')
+    if (targets.length === 0) {
+      message.warning(t('所选用户不包含可删除的账号'))
+      return
+    }
+    setBatchLoading(true)
+    try {
+      const results = await Promise.allSettled(targets.map((u) => UserAPI.deleteUser(u.id)))
+      const ok = results.filter((r) => r.status === 'fulfilled').length
+      message.success(t('已批量删除 {{n}} 个用户', { n: ok }))
+      setSelectedUserIds([])
+      void reload()
+    } finally {
+      setBatchLoading(false)
+    }
+  }
 
   // 仅表格列需要部门名：命中 60s 缓存时直接复用，否则拉一次
   useEffect(() => {
@@ -482,6 +520,26 @@ export default function UserPage() {
           total={total}
           extra={(
             <Space wrap>
+              {selectedUserIds.length > 0 && hasPerm('system:user:update') && (
+                <>
+                  <Button loading={batchLoading} onClick={() => void handleBatchStatus(1)}>
+                    {t('批量启用')} ({selectedUserIds.length})
+                  </Button>
+                  <Button loading={batchLoading} onClick={() => void handleBatchStatus(0)}>
+                    {t('批量禁用')} ({selectedUserIds.length})
+                  </Button>
+                </>
+              )}
+              {selectedUserIds.length > 0 && hasPerm('system:user:delete') && (
+                <Popconfirm
+                  title={t('确认批量删除选中的 {{n}} 个用户？', { n: selectedUserIds.length })}
+                  onConfirm={() => void handleBatchDelete()}
+                >
+                  <Button danger icon={<DeleteOutlined />} loading={batchLoading}>
+                    {t('批量删除')} ({selectedUserIds.length})
+                  </Button>
+                </Popconfirm>
+              )}
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>
                 {t('刷新')}
               </Button>
@@ -523,6 +581,11 @@ export default function UserPage() {
           columns={columns}
           dataSource={list}
           loading={loading}
+          rowSelection={(hasPerm('system:user:update') || hasPerm('system:user:delete')) ? {
+            selectedRowKeys: selectedUserIds,
+            onChange: (keys) => setSelectedUserIds(keys.map(Number)),
+            getCheckboxProps: (record) => ({ disabled: record.username === 'admin' }),
+          } : undefined}
           rowClassName={(record) => (record.status === 0 ? 'user-row-disabled' : '')}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: <GlassEmpty text="暂无用户" compact /> }}

@@ -10,7 +10,6 @@ import (
 	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/model"
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
 	"github.com/go-admin-kit/services/shared/pkg/resilience"
 	"gorm.io/driver/postgres"
@@ -118,81 +117,90 @@ func (s *Store) ensureIndexes() error {
 	return nil
 }
 
-func (s *Store) seedTemplates() error {
-	// Default: inbox only. Ops can set channels="inbox,email" (or +sms) in DB
-	// once SMTP / SMS is configured — no surprise external spam.
-	defaults := []model.Template{
+func defaultTemplatesForTenant(tenantID uint64) []model.Template {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	return []model.Template{
 		{
-			TenantID: 1, Code: "ticket.overdue", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "ticket.overdue", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "工单超时：{{ticket_no}}",
 			BodyTpl:  "工单「{{title}}」已超过截止时间，请尽快处理。",
 			LinkTpl:  "/ticket?id={{ticket_id}}",
 		},
 		{
-			TenantID: 1, Code: "ticket.assigned", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "ticket.assigned", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "工单指派：{{ticket_no}}",
 			BodyTpl:  "您被指派处理工单「{{title}}」。",
 			LinkTpl:  "/ticket?id={{ticket_id}}",
 		},
 		{
-			TenantID: 1, Code: "im.transfer_human", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "im.transfer_human", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "IM 转人工待接入",
 			BodyTpl:  "会话 {{public_id}} 已转人工（{{reason}}），请及时接入。",
 			LinkTpl:  "/im/desk",
 		},
 		{
-			TenantID: 1, Code: "ticket.comment", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "ticket.comment", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "工单新评论：{{ticket_no}}",
 			BodyTpl:  "工单「{{title}}」有新评论：{{snippet}}",
 			LinkTpl:  "/ticket?id={{ticket_id}}",
 		},
 		{
-			TenantID: 1, Code: "im.low_rating", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "im.low_rating", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "访客低分评价 ★{{score}}",
 			BodyTpl:  "会话 {{public_id}} 获评 {{score}} 星：{{snippet}}",
 			LinkTpl:  "/im/low-ratings",
 		},
 		{
-			TenantID: 1, Code: "ticket.sla_warning", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "ticket.sla_warning", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "工单即将超时：{{ticket_no}}",
 			BodyTpl:  "工单「{{title}}」将在 {{hours_left}} 小时内到期，请尽快处理。",
 			LinkTpl:  "/ticket?id={{ticket_id}}",
 		},
-		// bpm 审批流（M2 补种；发送侧带直发标题兜底，模板缺失也不阻断）
 		{
-			TenantID: 1, Code: "bpm.task_assigned", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "bpm.task_assigned", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "新的审批待办：{{instance_title}}",
 			BodyTpl:  "节点「{{node_name}}」等待你审批。",
-			LinkTpl:  "/bpm/todo?taskId={{task_id}}",
+			LinkTpl:  "/bpm/tasks?taskId={{task_id}}",
 		},
 		{
-			TenantID: 1, Code: "bpm.task_timeout", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "bpm.task_timeout", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "审批超时提醒：{{instance_title}}",
 			BodyTpl:  "节点「{{node_name}}」的待办已超过 {{hours}} 小时未处理，请尽快审批。",
-			LinkTpl:  "/bpm/todo?taskId={{task_id}}",
+			LinkTpl:  "/bpm/tasks?taskId={{task_id}}",
 		},
 		{
-			TenantID: 1, Code: "bpm.cc", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "bpm.cc", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "审批抄送：{{instance_title}}",
 			BodyTpl:  "流程「{{instance_title}}」在节点「{{node_name}}」抄送给你。",
-			LinkTpl:  "/bpm/instance/{{instance_id}}",
+			LinkTpl:  "/bpm/instances?id={{instance_id}}",
 		},
 		{
-			TenantID: 1, Code: "bpm.result", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "bpm.result", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "审批结果：{{instance_title}}",
 			BodyTpl:  "你发起的流程「{{instance_title}}」{{result_text}}。",
-			LinkTpl:  "/bpm/instance/{{instance_id}}",
+			LinkTpl:  "/bpm/instances?id={{instance_id}}",
 		},
-		// Prometheus 告警（Alertmanager webhook → ops_alert 模板，vars: alertname/
-		// status/severity/summary/description）。此前缺模板致告警站内信不落库。
 		{
-			TenantID: 1, Code: "ops_alert", Channel: "inbox", Channels: "inbox", Enabled: true,
+			TenantID: tenantID, Code: "ops_alert", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "{{alertname}} 告警（{{severity}}）",
 			BodyTpl:  "告警 {{status}}：{{summary}}",
-			LinkTpl:  "/monitor/grafana",
+			LinkTpl:  "/monitor/alerts",
 		},
 	}
-	for _, t := range defaults {
+}
+
+func (s *Store) seedTemplates() error {
+	return s.EnsureTenantTemplates(1)
+}
+
+// EnsureTenantTemplates seeds default notification templates idempotently for a tenant.
+func (s *Store) EnsureTenantTemplates(tenantID uint64) error {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	for _, t := range defaultTemplatesForTenant(tenantID) {
 		var n int64
 		if err := s.db.Model(&model.Template{}).Where("tenant_id = ? AND code = ?", t.TenantID, t.Code).Count(&n).Error; err != nil {
 			return err
@@ -473,14 +481,124 @@ func (s *Store) MarkAllRead(tenantID, userID uint64) (int64, error) {
 	return res.RowsAffected, res.Error
 }
 
-// ListTemplates returns the complete visible set for the template editor.
+// ListTemplates ensures default templates exist for tenantID and returns the tenant's templates.
 //
 //nolint:unbounded-find // Complete-set contract, not a paginated inbox query.
 func (s *Store) ListTemplates(tenantID uint64) ([]model.Template, error) {
 	if tenantID == 0 {
 		tenantID = 1
 	}
-	return fullread.All[model.Template](s.db.Where("tenant_id = ? OR tenant_id = 1", tenantID).Order("id ASC"))
+	var owned int64
+	if err := s.db.Model(&model.Template{}).Where("tenant_id = ?", tenantID).Count(&owned).Error; err == nil && owned == 0 {
+		_ = s.EnsureTenantTemplates(tenantID)
+	}
+	var list []model.Template
+	err := s.db.Where("tenant_id = ?", tenantID).Order("id ASC").Find(&list).Error
+	return list, err
+}
+
+func sanitizeNotifyChannels(raw string) ([]string, string) {
+	chs := channel.ParseChannels(raw)
+	allowed := map[string]bool{
+		"inbox": true, "email": true, "sms": true, "voice": true,
+		"feishu": true, "wecom": true, "dingtalk": true, "slack": true, "webhook": true,
+	}
+	clean := make([]string, 0, len(chs))
+	for _, c := range chs {
+		if allowed[c] {
+			clean = append(clean, c)
+		}
+	}
+	if len(clean) == 0 {
+		clean = []string{"inbox"}
+	}
+	return clean, strings.Join(clean, ",")
+}
+
+// TemplateCreate defines fields for creating a custom notification template.
+type TemplateCreate struct {
+	Code     string
+	TitleTpl string
+	BodyTpl  string
+	LinkTpl  string
+	Channels string
+	Enabled  bool
+}
+
+func (s *Store) CreateTemplate(ctx context.Context, tenantID uint64, in TemplateCreate) (*model.Template, error) {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	code := strings.TrimSpace(in.Code)
+	if code == "" || len(code) > 64 {
+		return nil, errors.New("code is required (1-64 chars)")
+	}
+	title := strings.TrimSpace(in.TitleTpl)
+	if title == "" {
+		return nil, errors.New("title_tpl required")
+	}
+	body := strings.TrimSpace(in.BodyTpl)
+	if body == "" {
+		return nil, errors.New("body_tpl required")
+	}
+	var dup int64
+	if err := s.db.WithContext(ctx).Model(&model.Template{}).Where("tenant_id = ? AND code = ?", tenantID, code).Count(&dup).Error; err != nil {
+		return nil, err
+	}
+	if dup > 0 {
+		return nil, errors.New("template code already exists")
+	}
+	clean, csv := sanitizeNotifyChannels(in.Channels)
+	t := &model.Template{
+		TenantID: tenantID,
+		Code:     code,
+		TitleTpl: truncate(title, 256),
+		BodyTpl:  body,
+		LinkTpl:  truncate(strings.TrimSpace(in.LinkTpl), 512),
+		Channel:  clean[0],
+		Channels: csv,
+		Enabled:  in.Enabled,
+	}
+	if err := s.db.WithContext(ctx).Create(t).Error; err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (s *Store) DeleteTemplate(ctx context.Context, id, tenantID uint64) error {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	res := s.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&model.Template{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// BatchMarkRead marks the specified inbox messages as read for a user.
+func (s *Store) BatchMarkRead(tenantID, userID uint64, ids []uint64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	now := time.Now()
+	res := s.db.Model(&model.Message{}).
+		Where("tenant_id = ? AND user_id = ? AND id IN ? AND read_at IS NULL", tenantID, userID, ids).
+		Update("read_at", now)
+	return res.RowsAffected, res.Error
+}
+
+// BatchDeleteMessages deletes the specified inbox messages owned by a user.
+func (s *Store) BatchDeleteMessages(tenantID, userID uint64, ids []uint64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	res := s.db.Where("tenant_id = ? AND user_id = ? AND id IN ?", tenantID, userID, ids).
+		Delete(&model.Message{})
+	return res.RowsAffected, res.Error
 }
 
 func (s *Store) GetTemplate(id, tenantID uint64) (*model.Template, error) {
@@ -535,18 +653,8 @@ func (s *Store) UpdateTemplate(ctx context.Context, id, tenantID uint64, in Temp
 			t.LinkTpl = truncate(strings.TrimSpace(*in.LinkTpl), 512)
 		}
 		if in.Channels != nil {
-			chs := channel.ParseChannels(*in.Channels)
-			allowed := map[string]bool{"inbox": true, "email": true, "sms": true, "voice": true}
-			clean := make([]string, 0, len(chs))
-			for _, c := range chs {
-				if allowed[c] {
-					clean = append(clean, c)
-				}
-			}
-			if len(clean) == 0 {
-				clean = []string{"inbox"}
-			}
-			t.Channels = strings.Join(clean, ",")
+			clean, csv := sanitizeNotifyChannels(*in.Channels)
+			t.Channels = csv
 			t.Channel = clean[0]
 		}
 		if in.Enabled != nil {

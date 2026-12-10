@@ -82,7 +82,8 @@ func InProcessAuthMiddleware(deps sharedapi.Dependencies) gin.HandlerFunc {
 	var h *verify.Handler
 	if deps.DB != nil {
 		sessions := authsvc.NewConsoleSessionServiceWithDB(deps.DB)
-		h = verify.NewHandler(&sessions, authDAO.NewUserDAO(deps.DB), authdao.NewPermissionDAO(deps.DB))
+		h = verify.NewHandler(&sessions, authDAO.NewUserDAO(deps.DB), authdao.NewPermissionDAO(deps.DB)).
+			WithPATService(authsvc.NewPATServiceWithDB(deps.DB))
 	} else {
 		h = verify.NewHandler(nil, nil, nil)
 	}

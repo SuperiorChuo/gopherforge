@@ -36,6 +36,9 @@ func RegisterPublicRoutesWithDeps(r gin.IRoutes, deps sharedapi.Dependencies) {
 	r.GET("/ip/info", ipInfoAPI.GetIPInfo)
 	r.GET("/ip/location", ipInfoAPI.GetIPLocation)
 	r.GET("/ip/me", ipInfoAPI.GetMyIPInfo)
+
+	r.GET("/openapi.json", serveOpenAPISpec)
+	r.GET("/docs", serveAPIDocs)
 }
 
 func newHealthAPIFromDeps(deps sharedapi.Dependencies) *health.API {

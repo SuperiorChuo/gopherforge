@@ -19,13 +19,20 @@ type Spec struct {
 	OpenAPI    string                          `json:"openapi"`
 	Info       Info                            `json:"info"`
 	Servers    []Server                        `json:"servers,omitempty"`
+	Tags       []Tag                           `json:"tags,omitempty"`
 	Paths      map[string]map[string]Operation `json:"paths"`
 	Components Components                      `json:"components"`
 }
 
+type Tag struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
 type Info struct {
-	Title   string `json:"title"`
-	Version string `json:"version"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version"`
 }
 
 type Server struct {
@@ -82,8 +89,7 @@ type Schema struct {
 	Format               string            `json:"format,omitempty"`
 	Description          string            `json:"description,omitempty"`
 	Required             []string          `json:"required,omitempty"`
-	Enum                 any               `json:"enum,omitempty"`
-	Minimum              *int              `json:"minimum,omitempty"`
+	Enum                 []string          `json:"enum,omitempty"`
 	Properties           map[string]Schema `json:"properties,omitempty"`
 	Items                *Schema           `json:"items,omitempty"`
 	AdditionalProperties any               `json:"additionalProperties,omitempty"`
@@ -92,7 +98,7 @@ type Schema struct {
 func BuildSpec(routes []gin.RouteInfo, opts Options) Spec {
 	title := strings.TrimSpace(opts.Title)
 	if title == "" {
-		title = "Go Admin Kit API"
+		title = "GopherForge Platform API"
 	}
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {
@@ -102,18 +108,15 @@ func BuildSpec(routes []gin.RouteInfo, opts Options) Spec {
 	spec := Spec{
 		OpenAPI: "3.1.0",
 		Info: Info{
-			Title:   title,
-			Version: version,
+			Title:       title,
+			Description: "Unified OpenAPI 3.1 specification aggregating GopherForge core platform modules and horizontal engines.",
+			Version:     version,
 		},
 		Paths: make(map[string]map[string]Operation),
 		Components: Components{
 			Schemas: map[string]Schema{
 				"ApiResponse": {
 					Type: "object",
-					Required: []string{
-						"code",
-						"message",
-					},
 					Properties: map[string]Schema{
 						"code":    {Type: "integer"},
 						"message": {Type: "string"},
@@ -151,8 +154,9 @@ func BuildSpec(routes []gin.RouteInfo, opts Options) Spec {
 		return routes[i].Path < routes[j].Path
 	})
 
+	seenTags := make(map[string]struct{})
 	for _, route := range routes {
-		if !strings.HasPrefix(route.Path, "/api/v1/") && route.Path != "/api/v1" {
+		if !shouldDocumentPath(route.Path) {
 			continue
 		}
 
@@ -161,10 +165,57 @@ func BuildSpec(routes []gin.RouteInfo, opts Options) Spec {
 		if spec.Paths[path] == nil {
 			spec.Paths[path] = make(map[string]Operation)
 		}
-		spec.Paths[path][method] = buildOperation(route.Method, path)
+		if _, exists := spec.Paths[path][method]; exists {
+			continue
+		}
+		op := buildOperation(route.Method, path)
+		spec.Paths[path][method] = op
+		for _, tag := range op.Tags {
+			seenTags[tag] = struct{}{}
+		}
 	}
 
+	spec.Tags = buildTagList(seenTags)
+
 	return spec
+}
+
+func shouldDocumentPath(path string) bool {
+	if strings.HasPrefix(path, "/api/v1/") || path == "/api/v1" {
+		return true
+	}
+	if strings.HasPrefix(path, "/.well-known/") || path == "/im/ws" {
+		return true
+	}
+	return false
+}
+
+func buildTagList(seen map[string]struct{}) []Tag {
+	descriptions := map[string]string{
+		"common":   "Health probes, Prometheus metrics, OpenAPI docs, and IP lookup",
+		"auth":     "Authentication, sessions, MFA/TOTP, password reset, and OAuth2/OIDC",
+		"identity": "Users, roles, permissions, departments, posts, tenants, and packages",
+		"system":   "Menus, dicts, settings, notices, SMS, webhooks, edge TLS certs, and codegen",
+		"audit":    "Login logs, operation logs, audit trail, security events, and online sessions",
+		"file":     "File upload, chunked upload, presigned direct transfer, and storage",
+		"monitor":  "Server/DB/Redis telemetry, gateway policies, alert rules, and scheduled jobs",
+		"ai":       "AI models, usage, quotas, RAG knowledge base, chat, and Agent Kernel",
+		"notify":   "User inbox, notification templates, multi-channel delivery, and outbox",
+		"bpm":      "Workflow definitions, approvals, tasks, instances, and CC records",
+		"im":       "Customer support desk, visitor widget, skill groups, and WebSocket",
+		"ticket":   "Service desk tickets, comments, SLA tracking, and lifecycle events",
+		"cc":       "Call center, FreeSWITCH control, billing, risk control, and QA",
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	tags := make([]Tag, 0, len(names))
+	for _, name := range names {
+		tags = append(tags, Tag{Name: name, Description: descriptions[name]})
+	}
+	return tags
 }
 
 func NormalizeGinPath(path string) string {
@@ -195,14 +246,11 @@ func buildOperation(method, path string) Operation {
 	if !isPublicRoute(method, path) {
 		op.Security = []map[string][]string{{"BearerAuth": {}}}
 	}
-	if strings.HasPrefix(path, "/api/v1/monitor/") {
-		op.Responses["403"] = jsonResponse("Insufficient permissions", refSchema("ApiResponse"))
-	}
 	if hasContract && len(contract.QueryParams) > 0 {
 		op.Parameters = append(op.Parameters, contract.QueryParams...)
 	}
 	if hasContract && contract.RequestSchema != "" {
-		op.RequestBody = jsonRequestBody(refSchema(contract.RequestSchema), !contract.OptionalRequestBody)
+		op.RequestBody = jsonRequestBody(refSchema(contract.RequestSchema))
 	} else if hasJSONRequestBody(method, path) && (!hasContract || !contract.NoRequestBody) {
 		op.RequestBody = &RequestBody{
 			Required: true,
@@ -214,11 +262,8 @@ func buildOperation(method, path string) Operation {
 	if hasContract && contract.ResponseSchema != "" {
 		op.Responses["200"] = jsonResponse("Request succeeded", refSchema(contract.ResponseSchema))
 	}
-	if hasContract && contract.UnavailableResponse {
-		op.Responses["503"] = jsonResponse("Monitor dependency unavailable", refSchema("ApiResponse"))
-	}
-	if hasContract && contract.NotFoundResponse {
-		op.Responses["404"] = jsonResponse("Resource not found", refSchema("ApiResponse"))
+	if isWebSocketRoute(path) {
+		op.XWebSocket = true
 	}
 	if path == "/api/v1/metrics" {
 		op.Responses["200"] = Response{
@@ -228,12 +273,27 @@ func buildOperation(method, path string) Operation {
 			},
 		}
 	}
+	if path == "/api/v1/docs" {
+		op.Responses["200"] = Response{
+			Description: "Interactive OpenAPI documentation HTML",
+			Content: map[string]MediaType{
+				"text/html": {Schema: Schema{Type: "string"}},
+			},
+		}
+	}
 	return op
 }
 
-func jsonRequestBody(schema Schema, required bool) *RequestBody {
+func isWebSocketRoute(path string) bool {
+	return path == "/im/ws" ||
+		path == "/api/v1/cc/ws" ||
+		path == "/api/v1/notify/ws" ||
+		strings.HasSuffix(path, "/ws")
+}
+
+func jsonRequestBody(schema Schema) *RequestBody {
 	return &RequestBody{
-		Required: required,
+		Required: true,
 		Content: map[string]MediaType{
 			"application/json": {Schema: schema},
 		},
@@ -263,6 +323,32 @@ func isPublicRoute(method, path string) bool {
 		"/api/v1/health",
 		"/api/v1/metrics",
 		"/api/v1/ip/",
+		"/api/v1/openapi.json",
+		"/api/v1/docs",
+		"/api/v1/auth/login",
+		"/api/v1/login",
+		"/api/v1/auth/register",
+		"/api/v1/auth/captcha",
+		"/api/v1/captcha",
+		"/api/v1/auth/refresh",
+		"/api/v1/auth/forgot-password",
+		"/api/v1/auth/reset-password",
+		"/api/v1/auth/oauth/",
+		"/api/v1/oauth/github/",
+		"/api/v1/oauth/wechat/",
+		"/api/v1/oauth/token",
+		"/api/v1/oauth/jwks",
+		"/api/v1/im/widget/",
+		"/api/v1/im/visitor/",
+		"/api/v1/im/health/",
+		"/api/v1/bpm/health/",
+		"/api/v1/notify/health/",
+		"/api/v1/ticket/health/",
+		"/api/v1/cc/health/",
+		"/api/v1/cc/webhook",
+		"/api/v1/cc/cdr",
+		"/api/v1/cc/cid",
+		"/.well-known/",
 	}
 	for _, prefix := range publicPrefixes {
 		if strings.HasPrefix(path, prefix) {
@@ -273,16 +359,42 @@ func isPublicRoute(method, path string) bool {
 }
 
 func tagForPath(path string) string {
+	if strings.HasPrefix(path, "/.well-known/") {
+		return "auth"
+	}
+	if strings.HasPrefix(path, "/im/") {
+		return "im"
+	}
 	trimmed := strings.TrimPrefix(path, "/api/v1/")
 	segment := strings.Split(trimmed, "/")[0]
 	if segment == "" {
 		return "api"
 	}
 	switch segment {
-	case "health", "ip", "metrics":
+	case "health", "ip", "metrics", "openapi.json", "docs":
 		return "common"
+	case "auth", "login", "logout", "captcha", "oauth", "oauth2":
+		return "auth"
+	case "users", "roles", "permissions", "departments", "posts", "tenants", "tenant-packages":
+		return "identity"
+	case "logs", "audit-logs", "login-logs", "operation-logs", "security-events", "login-risk-events", "login-security", "online-users":
+		return "audit"
+	case "files":
+		return "file"
 	case "monitor":
 		return "monitor"
+	case "ai":
+		return "ai"
+	case "notify":
+		return "notify"
+	case "bpm":
+		return "bpm"
+	case "im":
+		return "im"
+	case "ticket":
+		return "ticket"
+	case "cc":
+		return "cc"
 	default:
 		return "system"
 	}

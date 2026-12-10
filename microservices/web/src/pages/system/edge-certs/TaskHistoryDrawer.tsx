@@ -1,4 +1,5 @@
 import { Drawer, List, Space, Tag, Typography } from 'antd'
+import { useTranslation } from 'react-i18next'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { formatDateTime } from '@/utils/format'
 import { CertStatusTag } from './CertStatusTags'
@@ -11,9 +12,10 @@ export interface TaskHistoryDrawerProps {
 }
 
 export function TaskHistoryDrawer({ taskModal, compact, onClose }: TaskHistoryDrawerProps) {
+  const { t } = useTranslation()
   return (
     <Drawer
-      title={taskModal ? `${taskModal.row.domain} · 任务记录` : '任务记录'}
+      title={taskModal ? t('{{domain}} · 任务记录', { domain: taskModal.row.domain }) : t('任务记录')}
       open={!!taskModal}
       onClose={onClose}
       width={compact ? '100%' : 560}
@@ -27,7 +29,7 @@ export function TaskHistoryDrawer({ taskModal, compact, onClose }: TaskHistoryDr
             <List.Item.Meta
               title={(
                 <Space wrap>
-                  <Typography.Text strong>{taskKindMeta[task.kind]?.label || task.kind}</Typography.Text>
+                  <Typography.Text strong>{t(taskKindMeta[task.kind]?.label || task.kind)}</Typography.Text>
                   <CertStatusTag value={task.status} meta={taskStatusMeta} />
                   {task.environment === 'staging' && <Tag color="warning">Staging</Tag>}
                 </Space>
@@ -35,12 +37,12 @@ export function TaskHistoryDrawer({ taskModal, compact, onClose }: TaskHistoryDr
               description={(
                 <Space orientation="vertical" size={2}>
                   <Typography.Text type="secondary">
-                    提交：{formatDateTime(task.created_at)}
-                    {task.finished_at ? ` · 完成：${formatDateTime(task.finished_at)}` : ''}
+                    {t('提交：')}{formatDateTime(task.created_at)}
+                    {task.finished_at ? ` · ${t('完成：')}${formatDateTime(task.finished_at)}` : ''}
                   </Typography.Text>
-                  {task.step && <Typography.Text type="secondary">阶段：{task.step}</Typography.Text>}
+                  {task.step && <Typography.Text type="secondary">{t('阶段：')}{task.step}</Typography.Text>}
                   {task.error_message && <Typography.Text type="danger">{task.error_message}</Typography.Text>}
-                  {task.error_hint && <Typography.Text type="secondary">建议：{task.error_hint}</Typography.Text>}
+                  {task.error_hint && <Typography.Text type="secondary">{t('建议：')}{task.error_hint}</Typography.Text>}
                 </Space>
               )}
             />

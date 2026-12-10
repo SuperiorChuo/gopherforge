@@ -1,24 +1,35 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Button, Card, Checkbox, Drawer, Form, Input, Select, Space, Switch, Table, Tag,
+  Button, Card, Checkbox, Drawer, Form, Input, Popconfirm, Select, Space, Switch, Table, Tag,
   Tooltip, Typography, Alert,
 } from 'antd'
 import {
   NotificationOutlined, ReloadOutlined, SendOutlined, EyeOutlined, EditOutlined,
-  SearchOutlined,
+  SearchOutlined, PlusOutlined, DeleteOutlined, RedoOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
+  createNotifyTemplate,
+  deleteNotifyOutboxJob,
+  deleteNotifyTemplate,
   getNotifyChannels,
+  getNotifyWebhookChannels,
   listAllNotifyDeliveries,
+  listNotifyOutbox,
   listNotifyTemplates,
   previewNotifyTemplate,
+  replayAllDeadNotifyOutbox,
+  replayNotifyOutboxJob,
+  saveNotifyWebhookChannels,
+  testNotifyWebhookChannel,
   testSendNotifyTemplate,
   updateNotifyTemplate,
   type NotifyChannelStatus,
   type NotifyDeliveryAdmin,
+  type NotifyOutboxJob,
   type NotifyTemplate,
+  type NotifyWebhookChannels,
 } from '@/api/notify'
 import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
@@ -37,6 +48,11 @@ const CHANNEL_OPTS = [
   { label: '邮件', value: 'email' },
   { label: '短信', value: 'sms' },
   { label: '语音', value: 'voice' },
+  { label: '飞书', value: 'feishu' },
+  { label: '企业微信', value: 'wecom' },
+  { label: '钉钉', value: 'dingtalk' },
+  { label: 'Slack', value: 'slack' },
+  { label: 'Webhook', value: 'webhook' },
 ]
 
 const CODE_LABEL: Record<string, string> = {
@@ -72,10 +88,24 @@ export default function NotifyTemplatesPage() {
     onError: useCallback(() => message.error(t('加载失败')), [t]),
   })
 
+  const openCreate = () => {
+    editModal.openCreate()
+    setPreview(null)
+    form.setFieldsValue({
+      code: '',
+      title_tpl: '',
+      body_tpl: '',
+      link_tpl: '',
+      channels: ['inbox'],
+      enabled: true,
+    })
+  }
+
   const openEdit = (row: NotifyTemplate) => {
     editModal.openEdit(row)
     setPreview(null)
     form.setFieldsValue({
+      code: row.code,
       title_tpl: row.title_tpl,
       body_tpl: row.body_tpl,
       link_tpl: row.link_tpl,
@@ -85,18 +115,28 @@ export default function NotifyTemplatesPage() {
   }
 
   const handleSave = async () => {
-    if (!editModal.record) return
     const v = await form.validateFields().catch(() => null)
     if (!v) return
     setSaving(true)
     try {
-      await updateNotifyTemplate(editModal.record.id, {
-        title_tpl: v.title_tpl,
-        body_tpl: v.body_tpl,
-        link_tpl: v.link_tpl ?? '',
-        channels: (v.channels as string[]).join(','),
-        enabled: v.enabled,
-      })
+      if (editModal.record) {
+        await updateNotifyTemplate(editModal.record.id, {
+          title_tpl: v.title_tpl,
+          body_tpl: v.body_tpl,
+          link_tpl: v.link_tpl ?? '',
+          channels: (v.channels as string[]).join(','),
+          enabled: v.enabled,
+        })
+      } else {
+        await createNotifyTemplate({
+          code: String(v.code || '').trim(),
+          title_tpl: v.title_tpl,
+          body_tpl: v.body_tpl,
+          link_tpl: v.link_tpl ?? '',
+          channels: (v.channels as string[]).join(','),
+          enabled: v.enabled ?? true,
+        })
+      }
       message.success(t('已保存'))
       editModal.close()
       void reload()
@@ -104,6 +144,16 @@ export default function NotifyTemplatesPage() {
       message.error(e instanceof Error ? e.message : t('保存失败'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDelete = async (row: NotifyTemplate) => {
+    try {
+      await deleteNotifyTemplate(row.id)
+      message.success(t('已删除'))
+      void reload()
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('删除失败'))
     }
   }
 
@@ -223,20 +273,33 @@ export default function NotifyTemplatesPage() {
     },
     {
       title: t('操作'),
-      width: 56,
+      width: 96,
       align: 'center',
       fixed: 'right',
       render: (_, row) => (
-        <Tooltip title={t('编辑模板')}>
-          <Button
-            type="text"
-            size="small"
-            className="notify-template-edit-button"
-            aria-label={t('编辑通知模板 {{name}}', { name: CODE_LABEL[row.code] || row.code })}
-            icon={<EditOutlined />}
-            onClick={() => openEdit(row)}
-          />
-        </Tooltip>
+        <Space size={0}>
+          <Tooltip title={t('编辑模板')}>
+            <Button
+              type="text"
+              size="small"
+              className="notify-template-edit-button"
+              aria-label={t('编辑通知模板 {{name}}', { name: CODE_LABEL[row.code] || row.code })}
+              icon={<EditOutlined />}
+              onClick={() => openEdit(row)}
+            />
+          </Tooltip>
+          <Popconfirm title={t('确认删除该模板？')} onConfirm={() => void handleDelete(row)}>
+            <Tooltip title={t('删除模板')}>
+              <Button
+                type="text"
+                size="small"
+                danger
+                aria-label={t('删除通知模板 {{name}}', { name: CODE_LABEL[row.code] || row.code })}
+                icon={<DeleteOutlined />}
+              />
+            </Tooltip>
+          </Popconfirm>
+        </Space>
       ),
     },
   ]
@@ -252,17 +315,22 @@ export default function NotifyTemplatesPage() {
             icon={<NotificationOutlined />}
             gradient="linear-gradient(135deg, #22d3ee, #0284c7)"
             glow="rgba(34, 211, 238, 0.3)"
-            description={t('工单 / IM / CRM 事件站内信文案与渠道；试发到当前账号验证闭环')}
+            description={t('工单 / IM / 审批 / 运维告警多通道通知模板；支持站内信实时推送、邮件、短信与 IM 机器人')}
             extra={
               <Space wrap>
                 <Tag color="green">{t('站内信 开')}</Tag>
                 <Tag color={channels?.email?.enabled ? 'blue' : 'default'}>
                   {t('邮件')} {channels?.email?.enabled ? t('开') : t('关')}
                 </Tag>
-                {/* stub 只写日志、不真发短信，标签必须说清楚，别让人以为通知已送达 */}
                 <Tag color={channels?.sms?.enabled ? (channels.sms.provider === 'stub' ? 'default' : 'orange') : 'default'}>
                   {t('短信')} {channels?.sms?.enabled ? (channels.sms.provider === 'stub' ? t('演示 stub（不真发）') : t('开')) : t('关')}
                 </Tag>
+                {(['feishu', 'wecom', 'dingtalk', 'slack', 'webhook'] as const).map((k) =>
+                  channels?.[k]?.enabled ? <Tag key={k} color="cyan">{k}</Tag> : null,
+                )}
+                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                  {t('新建模板')}
+                </Button>
                 <Button type="link" href="/system/inbox">
                   {t('站内信收件箱')}
                 </Button>
@@ -300,8 +368,18 @@ export default function NotifyTemplatesPage() {
               </Card>
             ),
           },
+          {
+            key: 'outbox',
+            label: t('死信队列 (DLQ)'),
+            children: <OutboxDLQPanel />,
+          },
           ...(isPlatform
             ? [
+                {
+                  key: 'webhooks',
+                  label: t('机器人 / Webhook 通道'),
+                  children: <WebhookChannelsPanel onSaved={() => void reload()} />,
+                },
                 {
                   key: 'deliveries',
                   label: t('发送日志'),
@@ -312,51 +390,63 @@ export default function NotifyTemplatesPage() {
         ]}
       />
       <Drawer
-        title={editModal.record ? t('编辑 · {{name}}', { name: CODE_LABEL[editModal.record.code] || editModal.record.code }) : t('编辑模板')}
+        title={editModal.record ? t('编辑 · {{name}}', { name: CODE_LABEL[editModal.record.code] || editModal.record.code }) : t('新建模板')}
         width={560}
         open={editModal.open}
         onClose={editModal.close}
         destroyOnHidden
         extra={
           <Space>
-            <Tooltip title={t('会先保存当前表单内容再渲染预览')}>
-              <Button icon={<EyeOutlined />} onClick={() => void handlePreview()}>
-                {t('预览')}
-              </Button>
-            </Tooltip>
-            <Tooltip title={t('会先保存当前表单内容再发送')}>
-              <Button icon={<SendOutlined />} onClick={() => void handleTestSend()}>
-                {t('试发给我')}
-              </Button>
-            </Tooltip>
+            {editModal.record && (
+              <>
+                <Tooltip title={t('会先保存当前表单内容再渲染预览')}>
+                  <Button icon={<EyeOutlined />} onClick={() => void handlePreview()}>
+                    {t('预览')}
+                  </Button>
+                </Tooltip>
+                <Tooltip title={t('会先保存当前表单内容再发送')}>
+                  <Button icon={<SendOutlined />} onClick={() => void handleTestSend()}>
+                    {t('试发给我')}
+                  </Button>
+                </Tooltip>
+              </>
+            )}
             <Button type="primary" loading={saving} onClick={() => void handleSave()}>
               {t('保存')}
             </Button>
           </Space>
         }
       >
-        {editModal.record && (
-          <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical">
+          {editModal.record ? (
             <Form.Item label={t('事件码')}>
               <Typography.Text code>{editModal.record.code}</Typography.Text>
             </Form.Item>
-            <Form.Item name="title_tpl" label={t('标题模板')} rules={[{ required: true, message: t('必填') }]}>
-              <Input maxLength={256} showCount />
+          ) : (
+            <Form.Item
+              name="code"
+              label={t('事件码')}
+              rules={[{ required: true, message: t('必填') }]}
+            >
+              <Input maxLength={64} placeholder="custom.alert" />
             </Form.Item>
-            <Form.Item name="body_tpl" label={t('正文模板')} rules={[{ required: true, message: t('必填') }]}>
-              <Input.TextArea rows={4} />
-            </Form.Item>
-            <Form.Item name="link_tpl" label={t('跳转链接模板')}>
-              <Input placeholder="/ticket?id={{ticket_id}}" />
-            </Form.Item>
-            <Form.Item name="channels" label={t('投递渠道')} rules={[{ required: true, message: t('至少选一个') }]}>
-              <Checkbox.Group options={CHANNEL_OPTS.map((o) => ({ ...o, label: t(o.label) }))} />
-            </Form.Item>
-            <Form.Item name="enabled" label={t('启用')} valuePropName="checked">
-              <FluidToggle size="md" ariaLabel={t('启用')} />
-            </Form.Item>
-          </Form>
-        )}
+          )}
+          <Form.Item name="title_tpl" label={t('标题模板')} rules={[{ required: true, message: t('必填') }]}>
+            <Input maxLength={256} showCount />
+          </Form.Item>
+          <Form.Item name="body_tpl" label={t('正文模板')} rules={[{ required: true, message: t('必填') }]}>
+            <Input.TextArea rows={4} />
+          </Form.Item>
+          <Form.Item name="link_tpl" label={t('跳转链接模板')}>
+            <Input placeholder="/ticket?id={{ticket_id}}" />
+          </Form.Item>
+          <Form.Item name="channels" label={t('投递渠道')} rules={[{ required: true, message: t('至少选一个') }]}>
+            <Checkbox.Group options={CHANNEL_OPTS.map((o) => ({ ...o, label: t(o.label) }))} />
+          </Form.Item>
+          <Form.Item name="enabled" label={t('启用')} valuePropName="checked">
+            <FluidToggle size="md" ariaLabel={t('启用')} />
+          </Form.Item>
+        </Form>
 
         {preview && (
           <Card size="small" title={t('预览效果')} style={{ marginTop: 16 }}>
@@ -493,6 +583,12 @@ function DeliveryLogsPanel() {
           options={[
             { label: t('邮件'), value: 'email' },
             { label: t('短信'), value: 'sms' },
+            { label: t('语音'), value: 'voice' },
+            { label: t('飞书'), value: 'feishu' },
+            { label: t('企业微信'), value: 'wecom' },
+            { label: t('钉钉'), value: 'dingtalk' },
+            { label: 'Slack', value: 'slack' },
+            { label: 'Webhook', value: 'webhook' },
           ]}
           onChange={(v) => setFilter({ ...filter, page: 1, channel: v })}
         />
@@ -543,6 +639,251 @@ function DeliveryLogsPanel() {
           onChange: (page, page_size) => setFilter({ ...filter, page, page_size }),
         }}
       />
+    </Card>
+  )
+}
+
+function OutboxDLQPanel() {
+  const { t } = useTranslation()
+  const [list, setList] = useState<NotifyOutboxJob[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [replayingAll, setReplayingAll] = useState(false)
+  const [filter, setFilter] = useState<{ status: string; page: number; page_size: number }>({
+    status: 'dead',
+    page: 1,
+    page_size: 20,
+  })
+
+  const reload = useCallback(() => {
+    setLoading(true)
+    listNotifyOutbox(filter)
+      .then((res) => {
+        setList(res?.list ?? [])
+        setTotal(res?.total ?? 0)
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [filter])
+
+  useEffect(() => {
+    void Promise.resolve().then(() => reload())
+  }, [reload])
+
+  const handleReplayOne = async (id: number) => {
+    try {
+      await replayNotifyOutboxJob(id)
+      message.success(t('已重新入队投递'))
+      reload()
+    } catch {
+      message.error(t('重放失败'))
+    }
+  }
+
+  const handleReplayAllDead = async () => {
+    setReplayingAll(true)
+    try {
+      const res = await replayAllDeadNotifyOutbox()
+      message.success(t('已批量重放 {{n}} 条死信任务', { n: res?.replayed ?? 0 }))
+      reload()
+    } catch {
+      message.error(t('批量重放失败'))
+    } finally {
+      setReplayingAll(false)
+    }
+  }
+
+  const handleDeleteOne = async (id: number) => {
+    try {
+      await deleteNotifyOutboxJob(id)
+      message.success(t('已删除'))
+      reload()
+    } catch {
+      message.error(t('删除失败'))
+    }
+  }
+
+  const columns: ColumnsType<NotifyOutboxJob> = [
+    { title: 'ID', dataIndex: 'id', width: 72 },
+    { title: t('模板'), dataIndex: 'template_code', width: 160, render: (v: string) => <Typography.Text code>{v || '-'}</Typography.Text> },
+    { title: t('失败渠道'), dataIndex: 'channels', width: 150, render: (v: string) => <Tag color="orange">{v}</Tag> },
+    {
+      title: t('状态'),
+      dataIndex: 'status',
+      width: 100,
+      render: (s: string) => <Tag color={s === 'dead' ? 'red' : 'blue'}>{s}</Tag>,
+    },
+    {
+      title: t('重试次数'),
+      width: 100,
+      render: (_, row) => `${row.attempts} / ${row.max_attempts}`,
+    },
+    { title: t('最后错误'), dataIndex: 'last_error', ellipsis: true },
+    { title: t('创建时间'), dataIndex: 'created_at', width: 170, render: formatDateTime },
+    {
+      title: t('操作'),
+      width: 140,
+      fixed: 'right',
+      render: (_, row) => (
+        <Space size={4}>
+          <Button type="link" size="small" icon={<RedoOutlined />} onClick={() => void handleReplayOne(row.id)}>
+            {t('重放')}
+          </Button>
+          <Popconfirm title={t('确认删除该死信任务？')} onConfirm={() => void handleDeleteOne(row.id)}>
+            <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+              {t('删除')}
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ]
+
+  return (
+    <Card className="list-main-card" variant="borderless">
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Select
+          value={filter.status}
+          style={{ width: 150 }}
+          options={[
+            { label: t('死信 (dead)'), value: 'dead' },
+            { label: t('待投递 (pending)'), value: 'pending' },
+            { label: t('全部状态'), value: 'all' },
+          ]}
+          onChange={(status) => setFilter({ ...filter, status, page: 1 })}
+        />
+        <Button icon={<ReloadOutlined />} onClick={reload}>
+          {t('刷新')}
+        </Button>
+        <Popconfirm title={t('确认重放所有死信任务？')} onConfirm={() => void handleReplayAllDead()}>
+          <Button type="primary" icon={<RedoOutlined />} loading={replayingAll}>
+            {t('一键重放全部死信')}
+          </Button>
+        </Popconfirm>
+      </Space>
+      <Table
+        rowKey="id"
+        size="small"
+        loading={loading}
+        columns={columns}
+        dataSource={list}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: <GlassEmpty text={t('暂无待处理或死信任务')} compact /> }}
+        pagination={{
+          total,
+          current: filter.page,
+          pageSize: filter.page_size,
+          showSizeChanger: true,
+          onChange: (page, page_size) => setFilter({ ...filter, page, page_size }),
+        }}
+      />
+    </Card>
+  )
+}
+
+const WEBHOOK_PROVIDERS: Array<{ key: keyof NotifyWebhookChannels; label: string; placeholder: string }> = [
+  { key: 'feishu', label: '飞书机器人 (Feishu)', placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
+  { key: 'wecom', label: '企业微信机器人 (WeCom)', placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...' },
+  { key: 'dingtalk', label: '钉钉机器人 (DingTalk)', placeholder: 'https://oapi.dingtalk.com/robot/send?access_token=...' },
+  { key: 'slack', label: 'Slack Incoming Webhook', placeholder: 'https://hooks.slack.com/services/...' },
+  { key: 'webhook', label: '通用 Webhook (HMAC 签名)', placeholder: 'https://your-service.example.com/hooks/notify' },
+]
+
+function WebhookChannelsPanel({ onSaved }: { onSaved: () => void }) {
+  const { t } = useTranslation()
+  const [form] = Form.useForm<NotifyWebhookChannels>()
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [testingKey, setTestingKey] = useState<string | null>(null)
+
+  const loadConfig = useCallback(() => {
+    setLoading(true)
+    getNotifyWebhookChannels()
+      .then((res) => form.setFieldsValue(res))
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [form])
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadConfig())
+  }, [loadConfig])
+
+  const handleSave = async () => {
+    const vals = await form.validateFields()
+    setSaving(true)
+    try {
+      await saveNotifyWebhookChannels(vals)
+      message.success(t('机器人通道配置已保存（立即生效）'))
+      onSaved()
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('保存失败'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTest = async (key: keyof NotifyWebhookChannels) => {
+    setTestingKey(key)
+    try {
+      await handleSave()
+      await testNotifyWebhookChannel(key)
+      message.success(t('测试消息已发送至 {{ch}}', { ch: key }))
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('测试发送失败'))
+    } finally {
+      setTestingKey(null)
+    }
+  }
+
+  return (
+    <Card
+      className="list-main-card"
+      variant="borderless"
+      loading={loading}
+      extra={
+        <Button type="primary" loading={saving} onClick={() => void handleSave()}>
+          {t('保存全部配置')}
+        </Button>
+      }
+    >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        title={t('配置完成后，在「模板」页勾选对应通道（如 feishu / wecom / dingtalk / slack / webhook），告警、工单和审批即可自动推送到群聊。所有外发均经 SSRF 防护校验。')}
+      />
+      <Form form={form} layout="vertical">
+        {WEBHOOK_PROVIDERS.map((p) => (
+          <Card
+            key={p.key}
+            size="small"
+            title={t(p.label)}
+            style={{ marginBottom: 12 }}
+            extra={
+              <Space>
+                <Form.Item name={[p.key, 'enabled']} valuePropName="checked" style={{ marginBottom: 0 }}>
+                  <Switch size="small" />
+                </Form.Item>
+                <Button
+                  size="small"
+                  icon={<SendOutlined />}
+                  loading={testingKey === p.key}
+                  onClick={() => void handleTest(p.key)}
+                >
+                  {t('测试连通')}
+                </Button>
+              </Space>
+            }
+          >
+            <Form.Item name={[p.key, 'url']} label="Webhook URL">
+              <Input placeholder={p.placeholder} />
+            </Form.Item>
+            <Form.Item name={[p.key, 'secret']} label={t('签名密钥（可选，已配留 ******** 不变）')} style={{ marginBottom: 0 }}>
+              <Input.Password placeholder="SEC..." autoComplete="off" />
+            </Form.Item>
+          </Card>
+        ))}
+      </Form>
     </Card>
   )
 }

@@ -239,6 +239,98 @@ func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, u
 	return err
 }
 
+// GetUserOnlineSessionsContext returns active Redis-tracked sessions for a specific user.
+func (s *OnlineUserService) GetUserOnlineSessionsContext(ctx context.Context, userID uint) ([]OnlineUser, error) {
+	if userID == 0 {
+		return nil, nil
+	}
+	client := s.redisClient()
+	if client == nil {
+		return nil, nil
+	}
+	userIndexKey := onlineUserUserIndexKey(userID)
+	tokenIDs, err := client.ZRange(ctx, userIndexKey, 0, -1).Result()
+	if err != nil {
+		return nil, err
+	}
+	if len(tokenIDs) == 0 {
+		return []OnlineUser{}, nil
+	}
+	keys := make([]string, len(tokenIDs))
+	for i, tid := range tokenIDs {
+		keys[i] = onlineUserKey(tid)
+	}
+	values, err := client.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]OnlineUser, 0, len(values))
+	stale := make([]any, 0)
+	for i, value := range values {
+		if value == nil {
+			stale = append(stale, tokenIDs[i])
+			continue
+		}
+		data, ok := value.(string)
+		if !ok {
+			data = fmt.Sprint(value)
+		}
+		var u OnlineUser
+		if err := json.Unmarshal([]byte(data), &u); err != nil {
+			stale = append(stale, tokenIDs[i])
+			continue
+		}
+		if u.TokenID == "" {
+			u.TokenID = tokenIDs[i]
+		}
+		if u.UserID != userID {
+			stale = append(stale, tokenIDs[i])
+			continue
+		}
+		sessions = append(sessions, u)
+	}
+	if len(stale) > 0 {
+		_ = client.ZRem(ctx, userIndexKey, stale...).Err()
+	}
+	return sessions, nil
+}
+
+// RevokeUserTokenContext revokes a single session owned by userID.
+func (s *OnlineUserService) RevokeUserTokenContext(ctx context.Context, userID uint, tokenID string) (bool, error) {
+	if userID == 0 || strings.TrimSpace(tokenID) == "" {
+		return false, nil
+	}
+	client := s.redisClient()
+	if client == nil {
+		return false, nil
+	}
+	data, err := client.Get(ctx, onlineUserKey(tokenID)).Result()
+	if err == goredis.Nil {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var user OnlineUser
+	if err := json.Unmarshal([]byte(data), &user); err != nil {
+		return false, nil
+	}
+	if user.UserID != userID {
+		return false, nil
+	}
+	if user.TokenID == "" {
+		user.TokenID = tokenID
+	}
+	s.revokeOnlineUserToken(ctx, user)
+	pipe := client.TxPipeline()
+	pipe.Del(ctx, onlineUserKey(tokenID))
+	pipe.ZRem(ctx, onlineUserIndexKey, tokenID)
+	pipe.ZRem(ctx, onlineUserUserIndexKey(userID), tokenID)
+	pipe.ZRem(ctx, onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID)), tokenID)
+	_, err = pipe.Exec(ctx)
+	return err == nil, err
+}
+
 func (s *OnlineUserService) revokeOnlineUserToken(ctx context.Context, user OnlineUser) {
 	if user.TokenID != "" && !user.AccessTokenExpiresAt.IsZero() {
 		if ttl := time.Until(user.AccessTokenExpiresAt); ttl > 0 {

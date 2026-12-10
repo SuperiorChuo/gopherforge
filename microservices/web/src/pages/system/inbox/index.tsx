@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Form, Select, Space, Table, Tag, Typography, Grid } from 'antd'
-import { CheckOutlined, EyeOutlined, MailOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Button, Form, Popconfirm, Select, Space, Table, Tag, Typography, Grid } from 'antd'
+import { CheckOutlined, DeleteOutlined, EyeOutlined, MailOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import type { ColumnsType } from 'antd/es/table'
 import {
+  batchDeleteNotifyMessages,
+  batchMarkNotifyRead,
   getNotifyChannels,
   getNotifyUnreadCount,
   listNotifyDeliveries,
@@ -45,6 +47,8 @@ export default function InboxPage() {
   const [unread, setUnread] = useState(0)
   const [channels, setChannels] = useState<NotifyChannelStatus | null>(null)
   const [deliveries, setDeliveries] = useState<NotifyDelivery[]>([])
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [batchLoading, setBatchLoading] = useState(false)
   const [params, setParams] = useUrlParams<Params>({ page: 1, page_size: 20 })
   const [searchForm] = Form.useForm()
   const screens = Grid.useBreakpoint()
@@ -113,6 +117,36 @@ export default function InboxPage() {
       void reload()
     } catch {
       message.error(t('操作失败'))
+    }
+  }
+
+  const handleBatchRead = async () => {
+    if (selectedIds.length === 0) return
+    setBatchLoading(true)
+    try {
+      const res = await batchMarkNotifyRead(selectedIds)
+      message.success(t('已读 {{n}} 条', { n: res?.updated ?? 0 }))
+      setSelectedIds([])
+      void reload()
+    } catch {
+      message.error(t('操作失败'))
+    } finally {
+      setBatchLoading(false)
+    }
+  }
+
+  const handleBatchDelete = async () => {
+    if (selectedIds.length === 0) return
+    setBatchLoading(true)
+    try {
+      const res = await batchDeleteNotifyMessages(selectedIds)
+      message.success(t('已删除 {{n}} 条', { n: res?.deleted ?? 0 }))
+      setSelectedIds([])
+      void reload()
+    } catch {
+      message.error(t('删除失败'))
+    } finally {
+      setBatchLoading(false)
     }
   }
 
@@ -231,6 +265,18 @@ export default function InboxPage() {
               >
                 {t('刷新')}
               </Button>
+              {selectedIds.length > 0 && (
+                <>
+                  <Button icon={<CheckOutlined />} loading={batchLoading} onClick={() => void handleBatchRead()}>
+                    {t('批量已读')} ({selectedIds.length})
+                  </Button>
+                  <Popconfirm title={t('确认删除选中的 {{n}} 条站内信？', { n: selectedIds.length })} onConfirm={() => void handleBatchDelete()}>
+                    <Button danger icon={<DeleteOutlined />} loading={batchLoading}>
+                      {t('批量删除')} ({selectedIds.length})
+                    </Button>
+                  </Popconfirm>
+                </>
+              )}
               <Button type="primary" icon={<CheckOutlined />} onClick={() => void handleMarkAll()}>
                 {t('全部已读')}
               </Button>
@@ -297,6 +343,10 @@ export default function InboxPage() {
           loading={loading}
           columns={columns}
           dataSource={list}
+          rowSelection={{
+            selectedRowKeys: selectedIds,
+            onChange: (keys) => setSelectedIds(keys.map(Number)),
+          }}
           locale={{ emptyText: <GlassEmpty text="暂无站内信" /> }}
           pagination={{
             current: params.page,

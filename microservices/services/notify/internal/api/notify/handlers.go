@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
+	"gorm.io/gorm"
 )
 
 func (s *Server) ListMessages(c *gin.Context) {
@@ -76,6 +77,48 @@ func (s *Server) MarkAllRead(c *gin.Context) {
 		return
 	}
 	ok(c, gin.H{"updated": n})
+}
+
+type batchMessageIDsReq struct {
+	IDs []uint64 `json:"ids"`
+}
+
+// BatchMarkRead POST /api/v1/notify/messages/batch-read
+func (s *Server) BatchMarkRead(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	var req batchMessageIDsReq
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.IDs) == 0 {
+		fail(c, http.StatusBadRequest, "ids required")
+		return
+	}
+	n, err := s.Store.BatchMarkRead(u.TenantID, u.UserID, req.IDs)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"updated": n})
+}
+
+// BatchDeleteMessages POST /api/v1/notify/messages/batch-delete
+func (s *Server) BatchDeleteMessages(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	var req batchMessageIDsReq
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.IDs) == 0 {
+		fail(c, http.StatusBadRequest, "ids required")
+		return
+	}
+	n, err := s.Store.BatchDeleteMessages(u.TenantID, u.UserID, req.IDs)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"deleted": n})
 }
 
 // ChannelStatus GET /api/v1/notify/channels — inbox always on; email/sms depend on env.
@@ -159,6 +202,236 @@ func (s *Server) UpdateTemplate(c *gin.Context) {
 		return
 	}
 	ok(c, t)
+}
+
+type createTemplateReq struct {
+	Code     string `json:"code"`
+	TitleTpl string `json:"title_tpl"`
+	BodyTpl  string `json:"body_tpl"`
+	LinkTpl  string `json:"link_tpl"`
+	Channels string `json:"channels"`
+	Enabled  *bool  `json:"enabled"`
+}
+
+// CreateTemplate POST /api/v1/notify/templates
+func (s *Server) CreateTemplate(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	var req createTemplateReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	t, err := s.Store.CreateTemplate(c.Request.Context(), u.TenantID, store.TemplateCreate{
+		Code:     req.Code,
+		TitleTpl: req.TitleTpl,
+		BodyTpl:  req.BodyTpl,
+		LinkTpl:  req.LinkTpl,
+		Channels: req.Channels,
+		Enabled:  enabled,
+	})
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	ok(c, t)
+}
+
+// DeleteTemplate DELETE /api/v1/notify/templates/:id
+func (s *Server) DeleteTemplate(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, http.StatusBadRequest, "invalid id")
+		return
+	}
+	if err := s.Store.DeleteTemplate(c.Request.Context(), id, u.TenantID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			fail(c, http.StatusNotFound, "template not found")
+			return
+		}
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"deleted": true})
+}
+
+// ListOutboxJobs GET /api/v1/notify/outbox
+func (s *Server) ListOutboxJobs(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	isPlatform := c.GetHeader("X-Auth-Platform-Admin") == "1"
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	status := c.DefaultQuery("status", "dead")
+	list, total, err := s.Store.ListOutboxJobs(u.TenantID, isPlatform, status, page, pageSize)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"list": list, "total": total})
+}
+
+// ReplayOutboxJob POST /api/v1/notify/outbox/:id/replay
+func (s *Server) ReplayOutboxJob(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, http.StatusBadRequest, "invalid id")
+		return
+	}
+	isPlatform := c.GetHeader("X-Auth-Platform-Admin") == "1"
+	if err := s.Store.ReplayOutboxJob(id, u.TenantID, isPlatform); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			fail(c, http.StatusNotFound, "outbox job not found")
+			return
+		}
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Outbox.Wake()
+	ok(c, gin.H{"replayed": true})
+}
+
+// ReplayDeadOutboxJobs POST /api/v1/notify/outbox/replay-dead
+func (s *Server) ReplayDeadOutboxJobs(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	isPlatform := c.GetHeader("X-Auth-Platform-Admin") == "1"
+	n, err := s.Store.ReplayAllDeadOutboxJobs(u.TenantID, isPlatform)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if n > 0 {
+		s.Outbox.Wake()
+	}
+	ok(c, gin.H{"replayed": n})
+}
+
+// DeleteOutboxJob DELETE /api/v1/notify/outbox/:id
+func (s *Server) DeleteOutboxJob(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		fail(c, http.StatusBadRequest, "invalid id")
+		return
+	}
+	isPlatform := c.GetHeader("X-Auth-Platform-Admin") == "1"
+	if err := s.Store.DeleteOutboxJob(id, u.TenantID, isPlatform); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			fail(c, http.StatusNotFound, "outbox job not found")
+			return
+		}
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"deleted": true})
+}
+
+// GetWebhookChannels GET /api/v1/notify/webhook-channels
+func (s *Server) GetWebhookChannels(c *gin.Context) {
+	if _, okU := s.requireUser(c); !okU {
+		return
+	}
+	if c.GetHeader("X-Auth-Platform-Admin") != "1" {
+		fail(c, http.StatusForbidden, "仅平台管理员可查看通知机器人配置")
+		return
+	}
+	var cfg channel.WebhookBotConfigs
+	if s.WebhooksReader != nil {
+		cfg = s.WebhooksReader.Current(c.Request.Context())
+	}
+	maskSecret := func(ch *channel.WebhookChannelConfig) {
+		if strings.TrimSpace(ch.Secret) != "" {
+			ch.Secret = "********"
+		}
+	}
+	maskSecret(&cfg.Feishu)
+	maskSecret(&cfg.WeCom)
+	maskSecret(&cfg.DingTalk)
+	maskSecret(&cfg.Slack)
+	maskSecret(&cfg.Webhook)
+	ok(c, cfg)
+}
+
+// SaveWebhookChannels PUT /api/v1/notify/webhook-channels
+func (s *Server) SaveWebhookChannels(c *gin.Context) {
+	if _, okU := s.requireUser(c); !okU {
+		return
+	}
+	if c.GetHeader("X-Auth-Platform-Admin") != "1" {
+		fail(c, http.StatusForbidden, "仅平台管理员可修改通知机器人配置")
+		return
+	}
+	if s.WebhooksReader == nil {
+		fail(c, http.StatusServiceUnavailable, "webhook settings store unavailable")
+		return
+	}
+	var req channel.WebhookBotConfigs
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if err := s.WebhooksReader.Save(c.Request.Context(), req); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"saved": true, "channels": s.channelStatus()})
+}
+
+// TestWebhookChannel POST /api/v1/notify/webhook-channels/:channel/test
+func (s *Server) TestWebhookChannel(c *gin.Context) {
+	u, okU := s.requireUser(c)
+	if !okU {
+		return
+	}
+	if c.GetHeader("X-Auth-Platform-Admin") != "1" {
+		fail(c, http.StatusForbidden, "仅平台管理员可测试通知通道")
+		return
+	}
+	ch := strings.ToLower(strings.TrimSpace(c.Param("channel")))
+	if !channel.IsWebhookChannel(ch) {
+		fail(c, http.StatusBadRequest, "unsupported webhook channel")
+		return
+	}
+	if s.Dispatcher == nil || s.Dispatcher.Webhooks == nil {
+		fail(c, http.StatusServiceUnavailable, "webhook sender unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	target, err := s.Dispatcher.Webhooks.Send(ctx, ch, channel.Payload{
+		TenantID:     u.TenantID,
+		TemplateCode: "channel.test",
+		Title:        "GopherForge 通道连通性测试",
+		Content:      "如果您看到这条消息，说明「" + ch + "」通知通道已配置成功。",
+		Link:         "/system/notify-templates",
+	})
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	ok(c, gin.H{"channel": ch, "target": target, "status": "sent"})
 }
 
 type previewReq struct {
@@ -247,6 +520,9 @@ func (s *Server) TestSendTemplate(c *gin.Context) {
 		}
 		fail(c, status, err.Error())
 		return
+	}
+	if res != nil && res.Message != nil {
+		s.publishRealtimeMessage(c.Request.Context(), u.UserID, res.Message.ID, res.Type, res.Title, res.Content, res.Link)
 	}
 	// external fan-out
 	var delivered []channel.Result
@@ -416,8 +692,8 @@ func (s *Server) InternalSend(c *gin.Context) {
 			uid, req.TenantID, req.RefType, req.RefID)
 	}
 
-	// 外部渠道（email/sms/voice）经持久化 Outbox 异步投递：站内信已落库故
-	// 接口可立即返回，HTTP 与 gRPC 路径共享同一入队实现。
+	// 站内信实时推 WebSocket，外部渠道经持久化 Outbox 异步投递。
+	s.publishRealtimeBatch(c.Request.Context(), res)
 	queued, dropped := s.enqueueExternalDeliveries(req.TenantID, req.RefType, req.RefID, req.Vars, res)
 
 	// 返回体向后兼容：created / skipped / rejected 语义不变；delivered 在

@@ -104,7 +104,7 @@ export default function FilePage() {
         await FileAPI.uploadFiles(files)
         message.success(t('已上传 {{n}} 个文件', { n: files.length }))
       } else {
-        await FileAPI.uploadFile(files[0])
+        await FileAPI.uploadFileSmart(files[0])
         message.success(t('上传成功'))
       }
       void reload()

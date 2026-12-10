@@ -28,6 +28,7 @@ import type { LoginLog } from '@/types'
 import { formatDateTime } from '@/utils/format'
 import { copyToClipboard } from '@/utils/clipboard'
 import { cleanupOldAvatars, uploadAvatar } from '@/api/system/file'
+import SecurityCenterCards from './SecurityCenterCards'
 
 export default function ProfilePage() {
   const dispatch = useAppDispatch()
@@ -443,6 +444,8 @@ export default function ProfilePage() {
           </div>
         </div>
       </Card>
+
+      <SecurityCenterCards />
 
       <Modal
         title={t('启用 TOTP')}

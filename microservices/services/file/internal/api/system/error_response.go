@@ -22,13 +22,17 @@ func writeSystemFileServiceError(c *gin.Context, operation string, err error) {
 	switch {
 	case errors.Is(err, systemsvc.ErrFileNotFoundOrPermissionDenied):
 		response.NotFoundWithCode(c, response.ErrorCodeFileNotFoundOrPermissionDenied, systemsvc.ErrFileNotFoundOrPermissionDenied.Error())
-	case errors.Is(err, systemsvc.ErrChunkSessionForbidden):
-		response.Forbidden(c, systemsvc.ErrChunkSessionForbidden.Error())
+	case errors.Is(err, systemsvc.ErrChunkSessionForbidden),
+		errors.Is(err, systemsvc.ErrPresignTokenForbidden):
+		response.Forbidden(c, err.Error())
 	case errors.Is(err, systemsvc.ErrChunkSessionNotFound):
 		response.NotFound(c, systemsvc.ErrChunkSessionNotFound.Error())
 	case errors.Is(err, systemsvc.ErrChunkSessionDone),
 		errors.Is(err, systemsvc.ErrChunkPartInvalid),
 		errors.Is(err, systemsvc.ErrChunkIncomplete),
+		errors.Is(err, systemsvc.ErrPresignTokenInvalid),
+		errors.Is(err, systemsvc.ErrPresignTokenExpired),
+		errors.Is(err, upload.ErrPresignNotSupported),
 		errors.Is(err, upload.ErrStorageQuotaExceeded):
 		response.BadRequest(c, err.Error())
 	case errors.Is(err, upload.ErrFileEmpty):

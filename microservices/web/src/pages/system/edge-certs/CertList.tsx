@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Alert, Button, Descriptions, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
@@ -58,9 +59,10 @@ export function CertList({
   onLoadTaskHistory,
   onDelete,
 }: CertListProps) {
+  const { t } = useTranslation()
   const columns = useMemo<ColumnsType<CertRow>>(() => [
     {
-      title: '域名 / 环境',
+      title: t('域名 / 环境'),
       key: 'domain',
       width: 196,
       fixed: 'left',
@@ -68,72 +70,72 @@ export function CertList({
         <Space orientation="vertical" size={2} style={{ minWidth: 0 }}>
           <Typography.Text strong ellipsis={{ tooltip: row.domain }}>{row.domain}</Typography.Text>
           <Space size={4} wrap>
-            {row.is_staging ? <Tag color="warning">Staging · 不受信任</Tag> : <Tag color="blue">Production</Tag>}
+            {row.is_staging ? <Tag color="warning">{t('Staging · 不受信任')}</Tag> : <Tag color="blue">Production</Tag>}
             <CertTaskTag task={row.active_task} />
           </Space>
         </Space>
       ),
     },
     {
-      title: '签发',
+      title: t('签发'),
       key: 'certificate',
       width: 136,
       render: (_, row) => (
         <Space orientation="vertical" size={2}>
           <CertStatusTag value={row.issuance.status} meta={issuanceStatusMeta} />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            证书：{certificateStatusMeta[row.certificate.status]?.label || row.certificate.status}
-            {row.certificate.not_after ? ` · 至 ${formatDateTime(row.certificate.not_after)}` : ''}
+            {t('证书：')}{t(certificateStatusMeta[row.certificate.status]?.label || row.certificate.status)}
+            {row.certificate.not_after ? ` · ${t('至')} ${formatDateTime(row.certificate.not_after)}` : ''}
           </Typography.Text>
         </Space>
       ),
     },
     {
-      title: '部署',
+      title: t('部署'),
       key: 'deployment',
       width: 136,
       render: (_, row) => (
         <Space orientation="vertical" size={2}>
           <CertStatusTag value={row.deployment.status} meta={deploymentStatusMeta} />
-          <Tooltip title={isExternal(row) ? '由 Caddy/外部网关管理，本系统不会覆盖线上配置' : undefined}>
+          <Tooltip title={isExternal(row) ? t('由 Caddy/外部网关管理，本系统不会覆盖线上配置') : undefined}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {isExternal(row) ? `${row.deployment.provider || 'external'} · 不接管` : row.deployment.provider}
+              {isExternal(row) ? `${row.deployment.provider || 'external'} · ${t('不接管')}` : row.deployment.provider}
             </Typography.Text>
           </Tooltip>
         </Space>
       ),
     },
     {
-      title: '线上使用',
+      title: t('线上使用'),
       key: 'serving',
       width: 152,
       render: (_, row) => (
         <Space orientation="vertical" size={2}>
           <CertServingTag row={row} />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.serving.checked_at ? `探测 ${formatDateTime(row.serving.checked_at)}` : '尚未探测'}
+            {row.serving.checked_at ? `${t('探测')} ${formatDateTime(row.serving.checked_at)}` : t('尚未探测')}
           </Typography.Text>
         </Space>
       ),
     },
     {
-      title: '续期',
+      title: t('续期'),
       key: 'renewal',
       width: 156,
       render: (_, row) => (
         <Space orientation="vertical" size={2}>
           <CertStatusTag value={row.renewal.status} meta={renewalStatusMeta} />
           <Tag color={row.renewal.auto_enabled ? 'blue' : undefined}>
-            {row.renewal.auto_enabled ? '自动续期已开启' : '自动续期未开启'}
+            {row.renewal.auto_enabled ? t('自动续期已开启') : t('自动续期未开启')}
           </Tag>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.renewal.renew_at ? `计划 ${formatDateTime(row.renewal.renew_at)}` : '无续期计划'}
+            {row.renewal.renew_at ? `${t('计划')} ${formatDateTime(row.renewal.renew_at)}` : t('无续期计划')}
           </Typography.Text>
         </Space>
       ),
     },
     {
-      title: '最近异常',
+      title: t('最近异常'),
       key: 'error',
       width: 184,
       ellipsis: true,
@@ -144,7 +146,7 @@ export function CertList({
       },
     },
     {
-      title: '操作',
+      title: t('操作'),
       key: 'actions',
       width: 76,
       fixed: 'right',
@@ -180,6 +182,7 @@ export function CertList({
     onLoadTaskHistory,
     onOpenExport,
     runningAction,
+    t,
     totpEnabled,
   ])
 
@@ -188,7 +191,7 @@ export function CertList({
       <div style={{ padding: '24px 0', textAlign: 'center' }}>
         <GlassEmpty text="证书列表加载失败" />
         <div style={{ marginTop: 12 }}>
-          <Button icon={<ReloadOutlined />} onClick={onRetry}>重试</Button>
+          <Button icon={<ReloadOutlined />} onClick={onRetry}>{t('重试')}</Button>
         </div>
       </div>
     )
@@ -228,28 +231,28 @@ export function CertList({
                 />
               </div>
               <Space wrap style={{ marginBottom: 10 }}>
-                {row.is_staging ? <Tag color="warning">Staging · 不受信任</Tag> : <Tag color="blue">Production</Tag>}
+                {row.is_staging ? <Tag color="warning">{t('Staging · 不受信任')}</Tag> : <Tag color="blue">Production</Tag>}
                 <CertTaskTag task={row.active_task} />
               </Space>
               <Descriptions size="small" column={1} colon={false} styles={{ label: { width: 78 } }}>
-                <Descriptions.Item label="签发">
+                <Descriptions.Item label={t('签发')}>
                   <CertStatusTag value={row.issuance.status} meta={issuanceStatusMeta} />
                   <Typography.Text type="secondary">
-                    {' '}证书：{certificateStatusMeta[row.certificate.status]?.label || row.certificate.status}
+                    {' '}{t('证书：')}{t(certificateStatusMeta[row.certificate.status]?.label || row.certificate.status)}
                   </Typography.Text>
                 </Descriptions.Item>
-                <Descriptions.Item label="部署">
+                <Descriptions.Item label={t('部署')}>
                   <CertStatusTag value={row.deployment.status} meta={deploymentStatusMeta} />
-                  {isExternal(row) && <Typography.Text type="secondary"> Caddy/外部托管，不接管</Typography.Text>}
+                  {isExternal(row) && <Typography.Text type="secondary"> {t('Caddy/外部托管，不接管')}</Typography.Text>}
                 </Descriptions.Item>
-                <Descriptions.Item label="线上使用">
+                <Descriptions.Item label={t('线上使用')}>
                   <CertServingTag row={row} />
                 </Descriptions.Item>
-                <Descriptions.Item label="证书到期">
+                <Descriptions.Item label={t('证书到期')}>
                   {row.certificate.not_after ? formatDateTime(row.certificate.not_after) : '—'}
                 </Descriptions.Item>
-                <Descriptions.Item label="续期计划">
-                  {row.renewal.renew_at ? formatDateTime(row.renewal.renew_at) : '未开启'}
+                <Descriptions.Item label={t('续期计划')}>
+                  {row.renewal.renew_at ? formatDateTime(row.renewal.renew_at) : t('未开启')}
                 </Descriptions.Item>
               </Descriptions>
               {(row.serving.error_message || row.deployment.last_error || row.issuance.last_error) && (
@@ -261,7 +264,7 @@ export function CertList({
                 />
               )}
             </div>
-          )) : <GlassEmpty text={loading ? '正在加载证书' : '暂无证书域名'} />}
+          )) : <GlassEmpty text={loading ? t('正在加载证书') : t('暂无证书域名')} />}
         </div>
       </Spin>
     )

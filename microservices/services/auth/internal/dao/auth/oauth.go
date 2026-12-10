@@ -50,3 +50,13 @@ func (d OAuthBindingDAO) DeleteByUserProviderContext(ctx context.Context, userID
 		Delete(&model.OAuthBinding{})
 	return result.RowsAffected, result.Error
 }
+
+func (d OAuthBindingDAO) ListByUserContext(ctx context.Context, userID uint) ([]model.OAuthBinding, error) {
+	var list []model.OAuthBinding
+	err := d.dbWithContext(ctx).
+		Where("user_id = ?", userID).
+		Order("id ASC").
+		Limit(20).
+		Find(&list).Error
+	return list, err
+}

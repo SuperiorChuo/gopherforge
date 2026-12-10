@@ -302,7 +302,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	jobScheduler := monitorSvc.InitJobService(database.DB)
+	jobScheduler := monitorSvc.InitJobServiceWithRedis(database.DB, redis.Client)
 	alertService := monitorSvc.NewAlertService(database.DB, redis.Client)
 	alertEvaluator := monitorSvc.StartAlertEvaluator(lifecycleCtx, alertService, monitorSvc.DefaultAlertEvaluationInterval)
 	metricSampler := monitorSvc.StartMetricSampler(

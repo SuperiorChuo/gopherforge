@@ -1,15 +1,18 @@
 package system
 
-var tplLayeredAPI = mustTpl("layered-api", `package system
+var tplLayeredAPI = mustTpl("layered-api", `package {{.TargetService}}
 
 import (
 	"errors"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+{{- if .EnableDataScope}}
+	"github.com/go-admin-kit/services/shared/pkg/authz"
+{{- end}}
 	"github.com/go-admin-kit/services/shared/pkg/response"
-	"github.com/go-admin-kit/services/system/internal/middleware"
-	systemsvc "github.com/go-admin-kit/services/system/internal/service/system"
+	"github.com/go-admin-kit/services/{{.TargetService}}/internal/middleware"
+	systemsvc "github.com/go-admin-kit/services/{{.TargetService}}/internal/service/{{.TargetService}}"
 	"gorm.io/gorm"
 )
 
@@ -43,14 +46,26 @@ func (a *{{.ModuleType}}API) Tree(c *gin.Context) {
 func (a *{{.ModuleType}}API) List(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	rows, total, err := a.service.List(c.Request.Context(), c.Query("keyword"), page, pageSize)
+	ctx := c.Request.Context()
+{{- if .EnableDataScope}}
+	if scope, scopeErr := authz.ResolveUserDataScopeFromContext(c); scopeErr == nil {
+		ctx = authz.EnableDataScope(ctx, scope)
+	}
+{{- end}}
+	rows, total, err := a.service.List(ctx, c.Query("keyword"), page, pageSize)
 	if err != nil { response.InternalServerError(c, "查询{{.Title}}失败"); return }
 	response.Success(c, gin.H{"list": rows, "total": total, "page": page, "page_size": pageSize})
 }
 
 func (a *{{.ModuleType}}API) Get(c *gin.Context) {
 	id, ok := parse{{.ModuleType}}ID(c); if !ok { return }
-	row, err := a.service.Get(c.Request.Context(), id)
+	ctx := c.Request.Context()
+{{- if .EnableDataScope}}
+	if scope, scopeErr := authz.ResolveUserDataScopeFromContext(c); scopeErr == nil {
+		ctx = authz.EnableDataScope(ctx, scope)
+	}
+{{- end}}
+	row, err := a.service.Get(ctx, id)
 	if err != nil { write{{.ModuleType}}Error(c, err); return }
 	response.Success(c, row)
 }

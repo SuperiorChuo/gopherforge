@@ -1,13 +1,14 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Select, Space, Table, Tag } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { getSecurityEventList, type SecurityEvent } from '@/api/system/security-events'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import { formatDateTime } from '@/utils/format'
+import { downloadCsv } from '@/utils/exportCsv'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 const RULE_LABELS: Record<string, string> = {
@@ -87,6 +88,27 @@ export default function SecurityEventsPage() {
               onChange={(v?: string) => setParams({ ...params, page: 1, severity: v })}
               options={Object.entries(SEVERITY_META).map(([value, meta]) => ({ value, label: t(meta.label) }))}
             />
+            <Button
+              icon={<DownloadOutlined />}
+              disabled={list.length === 0}
+              onClick={() => {
+                downloadCsv(
+                  'security-events.csv',
+                  [
+                    { header: 'ID', value: (r) => r.id },
+                    { header: t('级别'), value: (r) => t((SEVERITY_META[r.severity] ?? SEVERITY_META.info).label) },
+                    { header: t('规则'), value: (r) => (RULE_LABELS[r.rule] ? t(RULE_LABELS[r.rule]) : r.rule) },
+                    { header: t('操作者'), value: (r) => r.actor_id },
+                    { header: t('摘要'), value: (r) => r.summary },
+                    { header: t('通知'), value: (r) => (r.notified_at ? t('已通知') : t('未通知')) },
+                    { header: t('发生时间'), value: (r) => formatDateTime(r.occurred_at) },
+                  ],
+                  list,
+                )
+              }}
+            >
+              {t('导出')}
+            </Button>
             <Button icon={<ReloadOutlined />} onClick={() => void reload()} loading={loading}>
               {t('刷新')}
             </Button>

@@ -8,6 +8,7 @@ import { message } from '@/utils/feedback'
 import {
   SearchOutlined, ReloadOutlined, PhoneOutlined, ApiOutlined, ThunderboltOutlined,
   ArrowDownOutlined, ArrowUpOutlined, PlayCircleOutlined, UserOutlined, AudioOutlined,
+  DownloadOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -22,6 +23,7 @@ import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
+import { downloadCsv } from '@/utils/exportCsv'
 
 interface SearchParams {
   status?: string
@@ -446,6 +448,28 @@ export default function CcCallsPage() {
               </Button>
               <Button icon={<ApiOutlined />} onClick={() => getCcFsStatus().then(setFs)}>
                 {t('检测连接')}
+              </Button>
+              <Button
+                icon={<DownloadOutlined />}
+                disabled={list.length === 0}
+                onClick={() => {
+                  downloadCsv(
+                    'cc-calls.csv',
+                    [
+                      { header: 'Call ID', value: (r) => r.call_id },
+                      { header: t('方向'), value: (r) => r.direction },
+                      { header: t('主叫号码'), value: (r) => r.caller },
+                      { header: t('被叫号码'), value: (r) => r.callee },
+                      { header: t('坐席分机'), value: (r) => r.agent_ext || '' },
+                      { header: t('状态'), value: (r) => t(STATUS_META[r.status]?.label || r.status) },
+                      { header: t('通话时长(秒)'), value: (r) => r.duration_sec ?? 0 },
+                      { header: t('开始时间'), value: (r) => formatDateTime(r.started_at || r.created_at) },
+                    ],
+                    list,
+                  )
+                }}
+              >
+                {t('导出')}
               </Button>
               <Button icon={<ReloadOutlined />} onClick={() => void fetchList(params)}>{t('刷新')}</Button>
             </Space>

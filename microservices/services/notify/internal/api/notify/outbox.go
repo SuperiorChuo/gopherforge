@@ -75,11 +75,12 @@ const (
 )
 
 func filterExternalChannels(chs []string) []string {
-	out := make([]string, 0, 3)
+	out := make([]string, 0, len(chs))
 	for _, c := range chs {
-		switch strings.ToLower(strings.TrimSpace(c)) {
-		case "email", "sms", "voice":
-			out = append(out, strings.ToLower(strings.TrimSpace(c)))
+		name := strings.ToLower(strings.TrimSpace(c))
+		switch name {
+		case "email", "sms", "voice", "feishu", "wecom", "dingtalk", "slack", "webhook":
+			out = append(out, name)
 		}
 	}
 	return out
@@ -142,6 +143,11 @@ func (o *Outbox) signalWake() {
 	case o.wake <- struct{}{}:
 	default:
 	}
+}
+
+// Wake nudges an idle outbox worker immediately (used after DLQ replay).
+func (o *Outbox) Wake() {
+	o.signalWake()
 }
 
 func (o *Outbox) toModel(job outboxJob, extChs []string, now time.Time) (model.OutboxJob, error) {

@@ -15,6 +15,7 @@ import {
   Typography,
 } from 'antd'
 import {
+  DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   ReloadOutlined,
@@ -47,6 +48,7 @@ import { useAppSelector } from '@/hooks/store'
 import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
+import { downloadCsv } from '@/utils/exportCsv'
 
 interface SearchParams {
   status?: string
@@ -326,6 +328,26 @@ export default function BpmInstancesPage() {
                 value={params.status}
                 onChange={(v) => setParams({ ...params, page: 1, status: v })}
               />
+              <Button
+                icon={<DownloadOutlined />}
+                disabled={list.length === 0}
+                onClick={() => {
+                  downloadCsv(
+                    'bpm-instances.csv',
+                    [
+                      { header: 'ID', value: (r) => r.id },
+                      { header: t('标题'), value: (r) => r.title },
+                      { header: t('流程'), value: (r) => r.definition_key },
+                      { header: t('发起人'), value: (r) => r.initiator_name || displayUserName(userMap, r.initiator_id) },
+                      { header: t('状态'), value: (r) => t(BPM_INSTANCE_STATUS_META[r.status]?.label || r.status) },
+                      { header: t('发起时间'), value: (r) => formatDateTime(r.created_at) },
+                    ],
+                    list,
+                  )
+                }}
+              >
+                {t('导出')}
+              </Button>
               <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
                 {t('刷新')}
               </Button>

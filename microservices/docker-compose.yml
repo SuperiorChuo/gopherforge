@@ -878,6 +878,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
+      REDIS_HOST: ${REDIS_HOST:-go-admin-kit-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       NOTIFY_SYSTEM_SMS_URL: http://go-admin-kit-system:8084/internal/v1/sms/send

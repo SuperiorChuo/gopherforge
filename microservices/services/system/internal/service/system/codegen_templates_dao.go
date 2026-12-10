@@ -1,18 +1,30 @@
 package system
 
-var tplLayeredDAO = mustTpl("layered-dao", `package system
+var tplLayeredDAO = mustTpl("layered-dao", `package {{.TargetService}}
 
 import (
 	"context"
 	"fmt"
+{{- if .EnableDataScope}}
+	"reflect"
+{{- end}}
 	"strings"
 
-	localmodel "github.com/go-admin-kit/services/system/internal/model"
+{{- if .EnableDataScope}}
+	"github.com/go-admin-kit/services/shared/pkg/authz"
+{{- end}}
+	localmodel "github.com/go-admin-kit/services/{{.TargetService}}/internal/model"
 {{- if .NeedsTenant}}
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 {{- end}}
 	"gorm.io/gorm"
 )
+{{- if .EnableDataScope}}
+
+func init() {
+	authz.RegisterScopedModel(reflect.TypeOf(localmodel.{{.Entity}}{}), authz.ScopeByOwner)
+}
+{{- end}}
 
 type {{.ModuleType}}DAO struct { db *gorm.DB }
 
@@ -63,7 +75,7 @@ func (d *{{.ModuleType}}DAO) Get(ctx context.Context, id uint64) (*localmodel.{{
 {{- if .SubHasTenant}}
 	query = query.Where("tenant_id = ?", tenant.FromContextOrDefault(ctx))
 {{- end}}
-	if err := query.Find(&row.Items).Error; err != nil { return nil, err }
+	if err := query.Find(&row.Items).Error; err != nil { return nil, err } //nolint:unbounded-find
 {{- end}}
 	return &row, nil
 }
@@ -146,7 +158,7 @@ func (d *{{.ModuleType}}DAO) Delete(ctx context.Context, id uint64) error {
 
 func (d *{{.ModuleType}}DAO) Tree(ctx context.Context) ([]localmodel.{{.Entity}}, error) {
 	var rows []localmodel.{{.Entity}}
-	if err := d.base(ctx).Order("{{.TreeOrder}}").Find(&rows).Error; err != nil { return nil, err }
+	if err := d.base(ctx).Order("{{.TreeOrder}}").Find(&rows).Error; err != nil { return nil, err } //nolint:unbounded-find
 	children := make(map[uint64][]localmodel.{{.Entity}})
 	for _, row := range rows { children[row.{{.ParentCol.GoField}}] = append(children[row.{{.ParentCol.GoField}}], row) }
 	var build func(uint64) []localmodel.{{.Entity}}
@@ -198,7 +210,7 @@ func (d *{{.ModuleType}}DAO) loadRelations(ctx context.Context, db *gorm.DB, row
 {{- if .JoinHasTenant}}
 	query = query.Where("tenant_id = ?", tenant.FromContextOrDefault(ctx))
 {{- end}}
-	if err := query.Find(&{{.Name}}Links).Error; err != nil { return err }
+	if err := query.Find(&{{.Name}}Links).Error; err != nil { return err } //nolint:unbounded-find
 	for _, link := range {{.Name}}Links { index := positions[link.SourceID]; rows[index].{{exportedName .Name}}IDs = append(rows[index].{{exportedName .Name}}IDs, link.TargetID) }
 {{- end}}
 	return nil
@@ -243,12 +255,21 @@ type {{.ModuleType}}RelationOption struct {
 
 func (d *{{.ModuleType}}DAO) RelationOptions(ctx context.Context, name string) ([]{{.ModuleType}}RelationOption, error) {
 	var options []{{.ModuleType}}RelationOption
-{{- if not .M2Ms}}
+{{- if and (not .M2Ms) (not .M2Os)}}
 	_ = options
 {{- end}}
 	switch name {
 {{- range .M2Ms}}
 	case "{{.Name}}":
+		query := d.db.WithContext(ctx).Table("{{.TargetTable}}")
+{{- if .TargetHasTenant}}
+		query = query.Where("tenant_id = ?", tenant.FromContextOrDefault(ctx))
+{{- end}}
+		err := query.Select("id AS value, {{.DisplayField}} AS label").Order("{{.DisplayField}} ASC").Scan(&options).Error
+		return options, err
+{{- end}}
+{{- range .M2Os}}
+	case "{{.Field}}":
 		query := d.db.WithContext(ctx).Table("{{.TargetTable}}")
 {{- if .TargetHasTenant}}
 		query = query.Where("tenant_id = ?", tenant.FromContextOrDefault(ctx))

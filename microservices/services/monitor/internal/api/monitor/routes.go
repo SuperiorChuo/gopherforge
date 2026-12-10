@@ -59,7 +59,7 @@ func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependen
 	gatewayAlertGroup.POST("/alert-rules/:id/evaluate", middleware.PermissionMiddleware("system:alert:evaluate"), gatewayAlerts.EvaluateRule)
 	gatewayAlertGroup.POST("/alert-events/:id/retry", middleware.PermissionMiddleware("system:alert:evaluate"), gatewayAlerts.RetryEvent)
 	if deps.DB != nil {
-		jobAPI = &JobAPI{service: monitorsvc.InitJobService(deps.DB)}
+		jobAPI = &JobAPI{service: monitorsvc.InitJobServiceWithRedis(deps.DB, deps.Redis)}
 		taskRunAPI = &TaskRunAPI{service: monitorsvc.NewTaskRunService(deps.DB)}
 	} else if svc := monitorsvc.GetJobService(); svc != nil {
 		jobAPI = &JobAPI{service: svc}

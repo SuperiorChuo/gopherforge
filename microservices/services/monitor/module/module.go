@@ -144,7 +144,7 @@ func StartSingletonWorkers(ctx context.Context, deps sharedapi.Dependencies) fun
 		}
 	}()
 
-	jobScheduler := monitorSvc.InitJobService(deps.DB)
+	jobScheduler := monitorSvc.InitJobServiceWithRedis(deps.DB, deps.Redis)
 	alertSvc := monitorSvc.NewAlertService(deps.DB, deps.Redis)
 	alertEval := monitorSvc.StartAlertEvaluator(workerCtx, alertSvc, monitorSvc.DefaultAlertEvaluationInterval)
 	metricSampler := monitorSvc.StartMetricSampler(

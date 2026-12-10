@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/auth/internal/middleware"
+	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
 	"github.com/go-admin-kit/services/shared/pkg/cache"
 	"github.com/go-admin-kit/services/shared/pkg/consoleauth"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
@@ -36,11 +37,20 @@ type Handler struct {
 	consoleSessions middleware.ConsoleSessionValidator
 	users           middleware.AuthUserStore
 	permissions     middleware.AuthPermissionStore
+	pat             *authsvc.PATService
 }
 
 // NewHandler creates a forwardAuth verification handler.
 func NewHandler(consoleSessions middleware.ConsoleSessionValidator, users middleware.AuthUserStore, permissions middleware.AuthPermissionStore) *Handler {
 	return &Handler{consoleSessions: consoleSessions, users: users, permissions: permissions}
+}
+
+// WithPATService attaches Personal Access Token verification support.
+func (h *Handler) WithPATService(pat *authsvc.PATService) *Handler {
+	if h != nil {
+		h.pat = pat
+	}
+	return h
 }
 
 // Verify handles GET /internal/verify.
@@ -57,6 +67,33 @@ func (h *Handler) Verify(c *gin.Context) {
 	parts := strings.SplitN(authHeader, " ", 2)
 	if authHeader != "" && (len(parts) != 2 || parts[0] != "Bearer") {
 		response.UnauthorizedWithCode(c, response.ErrorCodeAuthHeaderInvalid, "Authorization header format must be Bearer {token}")
+		return
+	}
+
+	if authsvc.IsPersonalAccessToken(tokenString) {
+		patRes, err := h.authenticatePAT(c, tokenString)
+		if err != nil {
+			response.UnauthorizedWithCode(c, classifyPATError(err), err.Error())
+			return
+		}
+		c.Header(HeaderUserID, strconv.FormatUint(uint64(patRes.UserID), 10))
+		c.Header(HeaderUsername, patRes.Username)
+		c.Header(HeaderTenantID, strconv.FormatUint(uint64(patRes.TenantID), 10))
+		if patRes.PlatformAdmin {
+			c.Header(HeaderPlatformAdmin, "1")
+		} else {
+			c.Header(HeaderPlatformAdmin, "0")
+		}
+		permissionsHeader, err := h.resolvePermissionsHeader(c, patRes.UserID)
+		if err != nil {
+			response.Error(c, http.StatusServiceUnavailable, "failed to resolve user permissions")
+			return
+		}
+		permissionsHeader = authsvc.RestrictPermissionsHeader(permissionsHeader, patRes.Scopes)
+		if permissionsHeader != "" {
+			c.Header(HeaderPermissions, permissionsHeader)
+		}
+		c.Status(http.StatusOK)
 		return
 	}
 
@@ -148,6 +185,35 @@ func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
 		if authHeader != "" && (len(parts) != 2 || parts[0] != "Bearer") {
 			response.UnauthorizedWithCode(c, response.ErrorCodeAuthHeaderInvalid, "Authorization header format must be Bearer {token}")
 			c.Abort()
+			return
+		}
+
+		if authsvc.IsPersonalAccessToken(tokenString) {
+			patRes, err := h.authenticatePAT(c, tokenString)
+			if err != nil {
+				response.UnauthorizedWithCode(c, classifyPATError(err), err.Error())
+				c.Abort()
+				return
+			}
+			c.Request.Header.Set(HeaderUserID, strconv.FormatUint(uint64(patRes.UserID), 10))
+			c.Request.Header.Set(HeaderUsername, patRes.Username)
+			c.Request.Header.Set(HeaderTenantID, strconv.FormatUint(uint64(patRes.TenantID), 10))
+			if patRes.PlatformAdmin {
+				c.Request.Header.Set(HeaderPlatformAdmin, "1")
+			} else {
+				c.Request.Header.Set(HeaderPlatformAdmin, "0")
+			}
+			permissionsHeader, err := h.resolvePermissionsHeader(c, patRes.UserID)
+			if err != nil {
+				response.Error(c, http.StatusServiceUnavailable, "failed to resolve user permissions")
+				c.Abort()
+				return
+			}
+			permissionsHeader = authsvc.RestrictPermissionsHeader(permissionsHeader, patRes.Scopes)
+			if permissionsHeader != "" {
+				c.Request.Header.Set(HeaderPermissions, permissionsHeader)
+			}
+			c.Next()
 			return
 		}
 
@@ -288,4 +354,22 @@ func normalizedPermissionCodes(codes []string) []string {
 	}
 	sort.Strings(normalized)
 	return normalized
+}
+
+func (h *Handler) authenticatePAT(c *gin.Context, rawToken string) (*authsvc.PATAuthResult, error) {
+	if h == nil || h.pat == nil {
+		return nil, authsvc.ErrPATInvalid
+	}
+	return h.pat.AuthenticateContext(c.Request.Context(), rawToken, c.ClientIP())
+}
+
+func classifyPATError(err error) response.ErrorCode {
+	switch err {
+	case authsvc.ErrPATExpired:
+		return response.ErrorCodeAuthTokenExpired
+	case authsvc.ErrPATRevoked:
+		return response.ErrorCodeAuthTokenRevoked
+	default:
+		return response.ErrorCodeAuthTokenInvalid
+	}
 }

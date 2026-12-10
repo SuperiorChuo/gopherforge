@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "lint:i18n": "node scripts/i18n/check.mjs",
+    "api:types": "node ../scripts/generate-openapi-types.mjs",
     "test": "node --test --experimental-strip-types scripts/*.test.mjs",
     "cap:sync": "npx cap sync",
     "preview": "vite preview",

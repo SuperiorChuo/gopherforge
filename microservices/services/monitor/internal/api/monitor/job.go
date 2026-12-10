@@ -297,6 +297,10 @@ func (a *JobAPI) handleError(c *gin.Context, err error) {
 		// deliberately not echoed back: forwarding raw error text is what
 		// TestAPIResponsesDoNotForwardRawErrors guards against.
 		response.BadRequest(c, monitor.ErrUnknownInvokeTarget.Error())
+	case errors.Is(err, monitor.ErrInvalidWebhookTarget):
+		response.BadRequest(c, monitor.ErrInvalidWebhookTarget.Error())
+	case errors.Is(err, monitor.ErrUnsafeWebhookTarget):
+		response.BadRequest(c, monitor.ErrUnsafeWebhookTarget.Error())
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		response.NotFound(c, "job not found")
 	default:

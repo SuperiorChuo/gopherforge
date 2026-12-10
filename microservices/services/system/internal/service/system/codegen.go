@@ -131,33 +131,42 @@ type tplM2M struct {
 	JoinHasTenant   bool
 }
 
+type tplM2O struct {
+	M2OConfig
+	TargetHasTenant bool
+}
+
 type tplData struct {
-	Table          string
-	Module         string // URL 段，如 asset
-	Title          string // 人类可读标题
-	Entity         string // Go 类型名，如 Asset
-	EntityLower    string // 如 asset
-	ModuleType     string
-	Fields         []tplField // 已配置、非审计字段
-	ModelFields    []tplField
-	ListFields     []tplField
-	SearchStr      []tplField // 字符串搜索字段
-	FormFields     []tplField
-	HasTime        bool
-	ModelHasTime   bool
-	HasDateForm    bool
-	HasNumberInput bool
-	HasSwitchInput bool
-	HasSelectInput bool
-	HasTagList     bool
-	DictTypes      []string // 去重后的字典类型列表（前端需加载的字典）
-	M2Ms           []tplM2M // 多对多关联配置（用于生成关联字段和加载逻辑）
-	HasTenant      bool
-	HasCreated     bool
-	HasUpdated     bool
-	HasDeleted     bool
-	NeedsTenant    bool
-	IsTree         bool
+	Table           string
+	Module          string // URL 段，如 asset
+	TargetService   string // 目标微服务名，默认 system
+	EnableDataScope bool   // 是否启用数据权限过滤钩子
+	Title           string // 人类可读标题
+	Entity          string // Go 类型名，如 Asset
+	EntityLower     string // 如 asset
+	ModuleType      string
+	Fields          []tplField // 已配置、非审计字段
+	ModelFields     []tplField
+	ListFields      []tplField
+	SearchStr       []tplField // 字符串搜索字段
+	FormFields      []tplField
+	HasTime         bool
+	ModelHasTime    bool
+	HasDateForm     bool
+	HasNumberInput  bool
+	HasSwitchInput  bool
+	HasSelectInput  bool
+	HasTagList      bool
+	DictTypes       []string          // 去重后的字典类型列表（前端需加载的字典）
+	M2Ms            []tplM2M          // 多对多关联配置（用于生成关联字段和加载逻辑）
+	M2Os            []tplM2O           // 多对一外键下拉配置
+	M2OByField      map[string]*tplM2O // field -> M2O 配置映射
+	HasTenant       bool
+	HasCreated      bool
+	HasUpdated      bool
+	HasDeleted      bool
+	NeedsTenant     bool
+	IsTree          bool
 	IsSub          bool
 
 	// 树表模式专用（约定与部门树一致：后端组树 + 平铺分页列表并存）
@@ -314,6 +323,38 @@ func (s CodegenService) generateValidated(validated ValidatedRequest) ([]Generat
 		}
 	}
 
+	// 填充多对一外键下拉配置
+	targetSvc := strings.TrimSpace(req.TargetService)
+	if targetSvc == "" {
+		targetSvc = "system"
+	}
+	if !moduleRe.MatchString(targetSvc) {
+		return nil, fmt.Errorf("invalid target_service %q", targetSvc)
+	}
+	data.TargetService = targetSvc
+	data.EnableDataScope = req.EnableDataScope
+	data.M2OByField = make(map[string]*tplM2O, len(req.M2Os))
+	for _, m2o := range req.M2Os {
+		if m2o.Field == "" || m2o.TargetTable == "" || m2o.DisplayField == "" {
+			return nil, fmt.Errorf("m2o config incomplete: field, target_table, display_field required")
+		}
+		if _, ok := byName[m2o.Field]; !ok {
+			return nil, fmt.Errorf("m2o field %q not found in table %s", m2o.Field, req.Table)
+		}
+		if m2o.Label == "" {
+			m2o.Label = m2o.Field
+		}
+		target, _ := findTableSchema(validated.Schemas, m2o.TargetTable)
+		entry := tplM2O{
+			M2OConfig:       m2o,
+			TargetHasTenant: target.HasColumn("tenant_id"),
+		}
+		entryCopy := entry
+		data.M2Os = append(data.M2Os, entry)
+		data.M2OByField[m2o.Field] = &entryCopy
+		data.NeedsTenant = data.NeedsTenant || entry.TargetHasTenant
+	}
+
 	switch tplType {
 	case TplTypeTree:
 		if err := s.fillTreeData(&data, req.Tree, byName); err != nil {
@@ -337,9 +378,12 @@ func (s CodegenService) generateValidated(validated ValidatedRequest) ([]Generat
 		data.HasSelectInput = true
 		data.HasTagList = true
 	}
+	if len(data.M2Os) > 0 {
+		data.HasSelectInput = true
+	}
 
 	var out []GeneratedFile
-	for _, t := range templateSet(tplType, req.Module) {
+	for _, t := range templateSet(tplType, targetSvc, req.Module) {
 		var b strings.Builder
 		if err := t.tpl.Execute(&b, data); err != nil {
 			return nil, fmt.Errorf("render %s: %w", t.path, err)
@@ -362,8 +406,8 @@ type tplEntry struct {
 	tpl  *template.Template
 }
 
-// templateSet 选择分层 system 服务与管理端 Web 的产物模板。
-func templateSet(tplType, module string) []tplEntry {
+// templateSet 选择分层目标服务与管理端 Web 的产物模板。
+func templateSet(tplType, targetSvc, module string) []tplEntry {
 	page := tplPage
 	webAPI := tplAPI
 	switch tplType {
@@ -374,15 +418,23 @@ func templateSet(tplType, module string) []tplEntry {
 		page = tplSubPage
 		webAPI = tplSubAPI
 	}
-	return []tplEntry{
-		{fmt.Sprintf("microservices/services/system/internal/model/%s.go", module), tplLayeredModel},
-		{fmt.Sprintf("microservices/services/system/internal/dao/system/%s.go", module), tplLayeredDAO},
-		{fmt.Sprintf("microservices/services/system/internal/service/system/%s.go", module), tplLayeredService},
-		{fmt.Sprintf("microservices/services/system/internal/api/system/%s.go", module), tplLayeredAPI},
+	entries := []tplEntry{
+		{fmt.Sprintf("microservices/services/%s/internal/model/%s.go", targetSvc, module), tplLayeredModel},
+		{fmt.Sprintf("microservices/services/%s/internal/dao/%s/%s.go", targetSvc, targetSvc, module), tplLayeredDAO},
+		{fmt.Sprintf("microservices/services/%s/internal/service/%s/%s.go", targetSvc, targetSvc, module), tplLayeredService},
+		{fmt.Sprintf("microservices/services/%s/internal/service/%s/%s_test.go", targetSvc, targetSvc, module), tplLayeredServiceTest},
+		{fmt.Sprintf("microservices/services/%s/internal/api/%s/%s.go", targetSvc, targetSvc, module), tplLayeredAPI},
 		{fmt.Sprintf("microservices/web/src/api/%s.ts", module), webAPI},
 		{fmt.Sprintf("microservices/web/src/pages/system/%s/index.tsx", module), page},
 		{fmt.Sprintf("microservices/services/monitor/migrations/000000_codegen_%s.sql", module), tplPermissionMigration},
 	}
+	if targetSvc != "system" {
+		entries = append(entries, tplEntry{
+			fmt.Sprintf("microservices/services/%s/%s.traefik.yml", targetSvc, module),
+			tplTraefikSnippet,
+		})
+	}
+	return entries
 }
 
 // fillTreeData 校验并补齐树表专用模板数据。约定与部门管理一致：

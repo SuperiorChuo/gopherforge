@@ -1,3 +1,4 @@
+import i18n from '@/i18n/init'
 import type {
   EdgeCert,
   EdgeCertCapabilities,
@@ -260,7 +261,7 @@ export function buildCapabilityWarnings(
       ? [capabilitiesReason]
       : []
   if (canExport && !totpEnabled) {
-    warnings.push('私钥导出已锁定：请先在个人安全设置中启用两步验证（TOTP）')
+    warnings.push(i18n.t('私钥导出已锁定：请先在个人安全设置中启用两步验证（TOTP）'))
   }
-  return warnings
+  return warnings.map((w) => i18n.t(w))
 }

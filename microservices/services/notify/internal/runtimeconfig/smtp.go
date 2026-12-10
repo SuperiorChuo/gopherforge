@@ -1,11 +1,9 @@
-// Package runtimeconfig 提供 notify 的 DB 热配置读取（照 ai 服务
-// ai_provider.go 范式的精简版）：system_settings 行叠加 env 兜底 + TTL 缓存，
-// 控制台设置页改配置后 30s 内热生效，无需重启。
 package runtimeconfig
 
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,12 +12,15 @@ import (
 	"gorm.io/gorm"
 )
 
-// SMTPSettingKey system_settings 行键：控制台「通知设置 → 邮件发信（SMTP）」
-// 卡片写入（前缀 notification. 对齐设置页既有分组）。
-// value_json 字段：host / port / user / password / from / enabled(bool)。
-const SMTPSettingKey = "notification.smtp"
+// SMTPSettingKey and EmailSettingKey unify the legacy notify key (`notification.smtp`)
+// and core platform key (`notification.email`) so editing SMTP once in System Settings
+// takes effect across auth password reset, monitor alerts, and notify-service.
+const (
+	SMTPSettingKey  = "notification.smtp"
+	EmailSettingKey = "notification.email"
+)
 
-// SMTPReader system_settings 直读（同库）+ TTL 缓存 + env 兜底。
+// SMTPReader reads system_settings (notification.email + notification.smtp) with TTL cache and env fallback.
 type SMTPReader struct {
 	db  *gorm.DB
 	env channel.SMTPConfig
@@ -38,13 +39,13 @@ func NewSMTPReader(db *gorm.DB, env channel.SMTPConfig, ttl time.Duration) *SMTP
 	return &SMTPReader{db: db, env: env, ttl: ttl}
 }
 
-// settingRow 只映射需要的列，避免引入 system 服务的 model。
 type settingRow struct {
-	ValueJSON map[string]any `gorm:"column:value_json;type:json;serializer:json"`
+	SettingKey string         `gorm:"column:setting_key"`
+	ValueJSON  map[string]any `gorm:"column:value_json;type:json;serializer:json"`
 }
 
-// Current 返回叠加后的 SMTP 配置：DB 非空字段覆盖 env（enabled=false 显式
-// 关闭通道）。读库失败回退上次缓存 / env——发信路径不因配置读取失败中断。
+// Current merges env <- notification.email <- notification.smtp so both console
+// setting pages stay seamlessly synchronized.
 func (r *SMTPReader) Current(ctx context.Context) channel.SMTPConfig {
 	if r == nil {
 		return channel.SMTPConfig{}
@@ -59,25 +60,38 @@ func (r *SMTPReader) Current(ctx context.Context) channel.SMTPConfig {
 	r.mu.RUnlock()
 
 	cfg := r.env
-	var row settingRow
-	err := r.db.WithContext(ctx).Table("system_settings").
-		Select("value_json").Where("setting_key = ?", SMTPSettingKey).
-		Take(&row).Error
-	switch {
-	case err == nil:
-		cfg = applySMTPSetting(cfg, row.ValueJSON)
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		// 无 DB 配置：纯 env
-	default:
-		// 读库异常：有旧缓存用旧缓存（不刷新过期时间，下次重试）
-		r.mu.RLock()
-		if r.loaded {
-			cached := r.cached
+	if r.db != nil {
+		var rows []settingRow
+		err := r.db.WithContext(ctx).Table("system_settings").
+			Select("setting_key, value_json").
+			Where("setting_key IN ?", []string{EmailSettingKey, SMTPSettingKey}).
+			Limit(2).
+			Find(&rows).Error
+		switch {
+		case err == nil:
+			byKey := make(map[string]map[string]any, len(rows))
+			for _, row := range rows {
+				byKey[row.SettingKey] = row.ValueJSON
+			}
+			// Apply shared platform email setting first, then override with explicit notify.smtp if present.
+			if v, ok := byKey[EmailSettingKey]; ok {
+				cfg = applySMTPSetting(cfg, v)
+			}
+			if v, ok := byKey[SMTPSettingKey]; ok {
+				cfg = applySMTPSetting(cfg, v)
+			}
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			// env fallback
+		default:
+			r.mu.RLock()
+			if r.loaded {
+				cached := r.cached
+				r.mu.RUnlock()
+				return cached
+			}
 			r.mu.RUnlock()
-			return cached
+			return cfg
 		}
-		r.mu.RUnlock()
-		return cfg
 	}
 
 	r.mu.Lock()
@@ -92,21 +106,49 @@ func applySMTPSetting(cfg channel.SMTPConfig, v map[string]any) channel.SMTPConf
 	if v == nil {
 		return cfg
 	}
-	cfg.Host = strSetting(v, "host", cfg.Host)
-	cfg.Port = strSetting(v, "port", cfg.Port)
-	cfg.User = strSetting(v, "user", cfg.User)
-	cfg.Password = strSetting(v, "password", cfg.Password)
-	cfg.From = strSetting(v, "from", cfg.From)
+	cfg.Host = strSettingAny(v, cfg.Host, "host", "smtp_host")
+	cfg.Port = portSettingAny(v, cfg.Port, "port", "smtp_port")
+	cfg.User = strSettingAny(v, cfg.User, "user", "username")
+	cfg.Password = strSettingAny(v, cfg.Password, "password")
+	cfg.From = strSettingAny(v, cfg.From, "from", "sender")
+	if b, ok := v["use_tls"].(bool); ok {
+		cfg.UseTLS = b
+	}
+	if b, ok := v["start_tls"].(bool); ok {
+		cfg.StartTLS = b
+	}
 	if b, isBool := v["enabled"].(bool); isBool && !b {
-		cfg.Host = "" // 空 Host 即禁用（与 SMTPEmail.Enabled 判定一致）
+		cfg.Host = "" // disabled
 	}
 	return cfg
 }
 
-func strSetting(v map[string]any, key, fallback string) string {
-	if raw, isStr := v[key].(string); isStr {
-		if trimmed := strings.TrimSpace(raw); trimmed != "" {
-			return trimmed
+func strSettingAny(v map[string]any, fallback string, keys ...string) string {
+	for _, key := range keys {
+		if raw, isStr := v[key].(string); isStr {
+			if trimmed := strings.TrimSpace(raw); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return fallback
+}
+
+func portSettingAny(v map[string]any, fallback string, keys ...string) string {
+	for _, key := range keys {
+		switch val := v[key].(type) {
+		case string:
+			if trimmed := strings.TrimSpace(val); trimmed != "" {
+				return trimmed
+			}
+		case float64:
+			if val > 0 {
+				return strconv.Itoa(int(val))
+			}
+		case int:
+			if val > 0 {
+				return strconv.Itoa(val)
+			}
 		}
 	}
 	return fallback

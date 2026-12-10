@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -23,6 +25,7 @@ var (
 	ErrStorageProviderUnavailable   = errors.New("storage provider unavailable")
 	ErrStorageReadNotImplemented    = errors.New("storage provider read not implemented")
 	ErrStoredObjectNotFound         = errors.New("stored object not found")
+	ErrPresignNotSupported          = errors.New("presigned URLs are only supported for s3 or minio storage")
 )
 
 // StorageProvider hides the physical storage backend behind the uploader.
@@ -32,6 +35,23 @@ type StorageProvider interface {
 	Open(ctx context.Context, filePath string) (*StoredObjectReader, error)
 	Delete(ctx context.Context, filePath string) error
 	PublicURL(filePath string) (string, error)
+}
+
+// ObjectStat describes metadata of an object stored in an object storage bucket.
+type ObjectStat struct {
+	Key         string
+	Size        int64
+	ContentType string
+	ETag        string
+}
+
+// PresignStorageProvider is optionally implemented by S3-compatible object
+// storage backends (S3, MinIO, OSS, COS) that support direct presigned uploads
+// and downloads without proxying bytes through the API server.
+type PresignStorageProvider interface {
+	PresignPut(ctx context.Context, objectKey string, contentType string, expiry time.Duration) (string, error)
+	PresignGet(ctx context.Context, objectKey string, fileName string, expiry time.Duration) (string, error)
+	Stat(ctx context.Context, objectKey string) (*ObjectStat, error)
 }
 
 type StoredObject struct {
@@ -379,6 +399,84 @@ func (p *reservedObjectStorageProvider) PublicURL(filePath string) (string, erro
 		return "", err
 	}
 	return joinPublicURL(p.publicBaseURL, key), nil
+}
+
+func (p *reservedObjectStorageProvider) PresignPut(ctx context.Context, objectKey string, _ string, expiry time.Duration) (string, error) {
+	if p.configErr != nil {
+		return "", p.configErr
+	}
+	key, err := cleanObjectKey(objectKey)
+	if err != nil {
+		return "", err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	client, err := p.getClient()
+	if err != nil {
+		return "", err
+	}
+	signed, err := client.PresignedPutObject(ctx, p.cfg.Bucket, key, NormalizePresignTTL(expiry))
+	if err != nil {
+		return "", fmt.Errorf("%w: %s presign put %q failed: %v", ErrStorageProviderUnavailable, p.storageType, key, err)
+	}
+	return signed.String(), nil
+}
+
+func (p *reservedObjectStorageProvider) PresignGet(ctx context.Context, objectKey string, fileName string, expiry time.Duration) (string, error) {
+	if p.configErr != nil {
+		return "", p.configErr
+	}
+	key, err := cleanObjectKey(objectKey)
+	if err != nil {
+		return "", err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	client, err := p.getClient()
+	if err != nil {
+		return "", err
+	}
+	reqParams := make(url.Values)
+	if trimmed := strings.NewReplacer("\r", "_", "\n", "_").Replace(strings.TrimSpace(fileName)); trimmed != "" {
+		reqParams.Set("response-content-disposition", mime.FormatMediaType("attachment", map[string]string{"filename": trimmed}))
+	}
+	signed, err := client.PresignedGetObject(ctx, p.cfg.Bucket, key, NormalizePresignTTL(expiry), reqParams)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s presign get %q failed: %v", ErrStorageProviderUnavailable, p.storageType, key, err)
+	}
+	return signed.String(), nil
+}
+
+func (p *reservedObjectStorageProvider) Stat(ctx context.Context, objectKey string) (*ObjectStat, error) {
+	if p.configErr != nil {
+		return nil, p.configErr
+	}
+	key, err := cleanObjectKey(objectKey)
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	client, err := p.getClient()
+	if err != nil {
+		return nil, err
+	}
+	info, err := client.StatObject(ctx, p.cfg.Bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return nil, fmt.Errorf("%w: %s %q", ErrStoredObjectNotFound, p.storageType, key)
+		}
+		return nil, fmt.Errorf("%w: %s stat %q failed: %v", ErrStorageProviderUnavailable, p.storageType, key, err)
+	}
+	return &ObjectStat{
+		Key:         key,
+		Size:        info.Size,
+		ContentType: info.ContentType,
+		ETag:        strings.Trim(info.ETag, "\""),
+	}, nil
 }
 
 func validateObjectStorageConfig(storageType string, cfg config.ObjectStorageConfig) error {

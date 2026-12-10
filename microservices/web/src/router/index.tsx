@@ -187,6 +187,7 @@ const routes: RouteObject[] = [
       { path: 'system/oauth2', element: registerRoute('system/oauth2', () => import('@/pages/system/oauth2')) },
       { path: 'system/webhooks', element: registerRoute('system/webhooks', () => import('@/pages/system/webhooks')) },
       { path: 'system/errcodes', element: registerRoute('system/errcodes', () => import('@/pages/system/errcodes')) },
+      { path: 'system/api-docs', element: registerRoute('system/api-docs', () => import('@/pages/system/api-docs')) },
       { path: 'system/post', element: registerRoute('system/post', () => import('@/pages/system/posts')) },
       { path: 'system/tenant-packages', element: registerRoute('system/tenant-packages', () => import('@/pages/system/tenant-packages')) },
       { path: 'system/ai-models', element: registerRoute('system/ai-models', () => import('@/pages/system/ai-models'), [routeStyles.systemAI]) },

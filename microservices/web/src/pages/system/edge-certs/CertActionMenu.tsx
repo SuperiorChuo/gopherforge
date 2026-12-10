@@ -1,4 +1,5 @@
 import { Button, Dropdown, type MenuProps } from 'antd'
+import { useTranslation } from 'react-i18next'
 import {
   CloudDownloadOutlined,
   CloudServerOutlined,
@@ -54,6 +55,7 @@ export function CertActionMenu({
   onLoadTaskHistory,
   onDelete,
 }: CertActionMenuProps) {
+  const { t } = useTranslation()
   const active = hasActiveTask(row)
   const items: MenuProps['items'] = []
   const issueCap = getCapability('issue')
@@ -66,15 +68,15 @@ export function CertActionMenu({
     items.push({
       key: 'config',
       icon: <SafetyCertificateOutlined />,
-      label: '编辑管理方式',
+      label: t('编辑管理方式'),
       disabled: active,
-      title: active ? '任务执行期间不可修改配置' : undefined,
+      title: active ? t('任务执行期间不可修改配置') : undefined,
       onClick: () => onEdit(row),
     })
     items.push({
       key: 'issue',
       icon: <ThunderboltOutlined />,
-      label: '提交签发',
+      label: t('提交签发'),
       disabled: active || !issueCap.enabled,
       title: issueCap.enabled ? undefined : issueCap.reason,
       onClick: () => onEnqueue(row, 'issue'),
@@ -82,7 +84,7 @@ export function CertActionMenu({
     items.push({
       key: 'renew',
       icon: <SyncOutlined />,
-      label: '提交续期',
+      label: t('提交续期'),
       disabled: active || !hasCertificate(row) || !renewCap.enabled,
       title: renewCap.enabled ? undefined : renewCap.reason,
       onClick: () => onEnqueue(row, 'renew'),
@@ -90,15 +92,15 @@ export function CertActionMenu({
     items.push({
       key: 'deploy',
       icon: <CloudServerOutlined />,
-      label: isExternal(row) ? '外部托管，不接管部署' : '提交部署',
+      label: isExternal(row) ? t('外部托管，不接管部署') : t('提交部署'),
       disabled: active || !hasCertificate(row) || !deployCap.enabled || isExternal(row),
-      title: isExternal(row) ? 'Caddy/外部网关仍是证书来源，本系统不会覆盖' : deployCap.reason,
+      title: isExternal(row) ? t('Caddy/外部网关仍是证书来源，本系统不会覆盖') : deployCap.reason,
       onClick: () => onEnqueue(row, 'deploy'),
     })
     items.push({
       key: 'probe',
       icon: <SearchOutlined />,
-      label: '探测线上证书',
+      label: t('探测线上证书'),
       disabled: active || !probeCap.enabled,
       title: probeCap.enabled ? undefined : probeCap.reason,
       onClick: () => onEnqueue(row, 'probe'),
@@ -108,29 +110,29 @@ export function CertActionMenu({
     items.push({
       key: 'certificate',
       icon: <CloudDownloadOutlined />,
-      label: '下载证书链（不含私钥）',
+      label: t('下载证书链（不含私钥）'),
       disabled: runningAction === `${row.id}:certificate`,
       onClick: () => onDownloadCertificate(row),
     })
   }
   if (canExport && hasCertificate(row)) {
     const exportDisabledReason = !totpEnabled
-      ? '导出私钥前必须先在个人安全设置中启用两步验证（TOTP）'
+      ? t('导出私钥前必须先在个人安全设置中启用两步验证（TOTP）')
       : exportCap.reason
     items.push({
       key: 'export',
       danger: true,
       icon: <ExportOutlined />,
-      label: '二次认证后导出私钥',
+      label: t('二次认证后导出私钥'),
       disabled: active || !totpEnabled || !exportCap.enabled,
-      title: active ? '任务执行期间不可导出私钥' : exportDisabledReason,
+      title: active ? t('任务执行期间不可导出私钥') : exportDisabledReason,
       onClick: () => onOpenExport(row),
     })
   }
   items.push({
     key: 'history',
     icon: <HistoryOutlined />,
-    label: '任务记录',
+    label: t('任务记录'),
     onClick: () => onLoadTaskHistory(row),
   })
   if (canDelete) {
@@ -139,12 +141,12 @@ export function CertActionMenu({
       key: 'delete',
       danger: true,
       icon: <DeleteOutlined />,
-      label: '删除记录',
+      label: t('删除记录'),
       disabled: active || isInUse(row),
       title: active
-        ? '任务执行期间不可删除'
+        ? t('任务执行期间不可删除')
         : isInUse(row)
-          ? '证书已部署或线上正在使用，需先切换服务证书'
+          ? t('证书已部署或线上正在使用，需先切换服务证书')
           : undefined,
       onClick: () => onDelete(row),
     })
@@ -152,7 +154,7 @@ export function CertActionMenu({
 
   return (
     <Dropdown menu={{ items }} trigger={['click']}>
-      <Button size={size} type="text" icon={<MoreOutlined />} aria-label={`管理 ${row.domain}`} />
+      <Button size={size} type="text" icon={<MoreOutlined />} aria-label={t('管理 {{domain}}', { domain: row.domain })} />
     </Dropdown>
   )
 }

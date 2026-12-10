@@ -77,6 +77,7 @@ import { getDictItems, type DictItem } from '@/api/dict'
 [[- end]]
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { usePermission } from '@/hooks/usePermission'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 
@@ -101,6 +102,7 @@ function countTree(nodes: [[.Entity]][]): number {
 }
 
 export default function [[.ModuleType]]Page() {
+  const { hasPerm } = usePermission()
   const [list, setList] = useState<[[.Entity]][]>([])
   const [tree, setTree] = useState<[[.Entity]][]>([])
   const [total, setTotal] = useState(0)
@@ -266,11 +268,17 @@ export default function [[.ModuleType]]Page() {
       title: '操作', width: 210,
       render: (_, row) => (
         <Space size={0}>
-          <Button type="link" size="small" onClick={() => openEditor(null, row.id)}>新建下级</Button>
-          <Button type="link" size="small" onClick={() => openEditor(row)}>编辑</Button>
-          <Popconfirm title="确认删除？" onConfirm={() => void onDelete(row.id)}>
-            <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
-          </Popconfirm>
+          {hasPerm('system:[[.Module]]:create') && (
+            <Button type="link" size="small" onClick={() => openEditor(null, row.id)}>新建下级</Button>
+          )}
+          {hasPerm('system:[[.Module]]:update') && (
+            <Button type="link" size="small" onClick={() => openEditor(row)}>编辑</Button>
+          )}
+          {hasPerm('system:[[.Module]]:delete') && (
+            <Popconfirm title="确认删除？" onConfirm={() => void onDelete(row.id)}>
+              <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -308,7 +316,9 @@ export default function [[.ModuleType]]Page() {
           extra={
             <Space wrap>
               <Button icon={<ReloadOutlined />} onClick={refresh}>刷新</Button>
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor(null)}>新建</Button>
+              {hasPerm('system:[[.Module]]:create') && (
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor(null)}>新建</Button>
+              )}
             </Space>
           } />
         <Table rowKey="id" className="list-table" columns={columns} dataSource={isTree ? tree : list} loading={loading}

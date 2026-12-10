@@ -26,6 +26,10 @@ type oauthBindingStore interface {
 	DeleteByUserProviderContext(ctx context.Context, userID uint, provider string) (int64, error)
 }
 
+type oauthBindingLister interface {
+	ListByUserContext(ctx context.Context, userID uint) ([]model.OAuthBinding, error)
+}
+
 type oauthUserStore interface {
 	GetUserByIDContext(ctx context.Context, id uint) (*model.User, error)
 	GetUserWithRolesAndPermissionsContext(ctx context.Context, id uint) (*model.User, error)
@@ -115,6 +119,26 @@ func (s *OAuthService) GetGithubAuthURLContext(ctx context.Context) (string, err
 		return "", err
 	}
 	return client.AuthURLContext(ctx)
+}
+
+// AvailableProviders reports which third-party OAuth providers have valid credentials configured.
+func (s *OAuthService) AvailableProviders() map[string]bool {
+	return map[string]bool{
+		"github": config.Cfg.OAuth.Github.Ready(),
+		"wechat": config.Cfg.OAuth.Wechat.Ready(),
+	}
+}
+
+// ListBindingsContext returns all OAuth bindings owned by userID.
+func (s *OAuthService) ListBindingsContext(ctx context.Context, userID uint) ([]model.OAuthBinding, error) {
+	if s == nil || s.bindingDAO == nil {
+		return []model.OAuthBinding{}, nil
+	}
+	lister, ok := s.bindingDAO.(oauthBindingLister)
+	if !ok {
+		return []model.OAuthBinding{}, nil
+	}
+	return lister.ListByUserContext(ctx, userID)
 }
 
 func (s *OAuthService) GithubCallbackContext(ctx context.Context, code, state string) (*OAuthResponse, error) {

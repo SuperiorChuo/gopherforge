@@ -37,11 +37,24 @@ export function markAllNotifyRead() {
   return request.post('/api/v1/notify/messages/read-all', undefined, { silent: true }) as Promise<{ updated: number }>
 }
 
+export function batchMarkNotifyRead(ids: number[]) {
+  return request.post('/api/v1/notify/messages/batch-read', { ids }) as Promise<{ updated: number }>
+}
+
+export function batchDeleteNotifyMessages(ids: number[]) {
+  return request.post('/api/v1/notify/messages/batch-delete', { ids }) as Promise<{ deleted: number }>
+}
+
 export interface NotifyChannelStatus {
   inbox?: boolean
   email?: { enabled: boolean; provider?: string }
   sms?: { enabled: boolean; provider?: string }
   voice?: { enabled: boolean; provider?: string }
+  feishu?: { enabled: boolean; provider?: string }
+  wecom?: { enabled: boolean; provider?: string }
+  dingtalk?: { enabled: boolean; provider?: string }
+  slack?: { enabled: boolean; provider?: string }
+  webhook?: { enabled: boolean; provider?: string }
 }
 
 export function getNotifyChannels() {
@@ -81,6 +94,21 @@ export function updateNotifyTemplate(
   },
 ) {
   return request.put(`/api/v1/notify/templates/${id}`, body) as Promise<NotifyTemplate>
+}
+
+export function createNotifyTemplate(body: {
+  code: string
+  title_tpl: string
+  body_tpl: string
+  link_tpl?: string
+  channels: string
+  enabled?: boolean
+}) {
+  return request.post('/api/v1/notify/templates', body) as Promise<NotifyTemplate>
+}
+
+export function deleteNotifyTemplate(id: number) {
+  return request.delete(`/api/v1/notify/templates/${id}`) as Promise<{ deleted: boolean }>
 }
 
 export function previewNotifyTemplate(id: number, vars?: Record<string, string>) {
@@ -138,4 +166,65 @@ export function listAllNotifyDeliveries(params: {
     list: NotifyDeliveryAdmin[]
     total: number
   }>
+}
+
+export interface NotifyOutboxJob {
+  id: number
+  tenant_id: number
+  user_id: number
+  template_code: string
+  channels: string
+  contact_email?: string
+  contact_phone?: string
+  status: string
+  attempts: number
+  max_attempts: number
+  last_error?: string
+  next_at: string
+  created_at: string
+}
+
+export function listNotifyOutbox(params: { status?: string; page?: number; page_size?: number }) {
+  return request.get('/api/v1/notify/outbox', { params }) as Promise<{
+    list: NotifyOutboxJob[]
+    total: number
+  }>
+}
+
+export function replayNotifyOutboxJob(id: number) {
+  return request.post(`/api/v1/notify/outbox/${id}/replay`) as Promise<{ replayed: boolean }>
+}
+
+export function replayAllDeadNotifyOutbox() {
+  return request.post('/api/v1/notify/outbox/replay-dead') as Promise<{ replayed: number }>
+}
+
+export function deleteNotifyOutboxJob(id: number) {
+  return request.delete(`/api/v1/notify/outbox/${id}`) as Promise<{ deleted: boolean }>
+}
+
+export interface WebhookChannelItem {
+  enabled: boolean
+  url: string
+  secret?: string
+}
+
+export interface NotifyWebhookChannels {
+  feishu: WebhookChannelItem
+  wecom: WebhookChannelItem
+  dingtalk: WebhookChannelItem
+  slack: WebhookChannelItem
+  webhook: WebhookChannelItem
+}
+
+export function getNotifyWebhookChannels() {
+  return request.get('/api/v1/notify/webhook-channels') as Promise<NotifyWebhookChannels>
+}
+
+export function saveNotifyWebhookChannels(body: NotifyWebhookChannels) {
+  return request.put('/api/v1/notify/webhook-channels', body) as Promise<{ saved: boolean; channels?: NotifyChannelStatus }>
+}
+
+export function testNotifyWebhookChannel(channel: string) {
+  return request.post(`/api/v1/notify/webhook-channels/${channel}/test`) as Promise<{ channel: string; target: string; status: string }>
 }

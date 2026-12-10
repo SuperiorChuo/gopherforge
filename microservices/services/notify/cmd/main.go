@@ -22,9 +22,12 @@ import (
 	"github.com/go-admin-kit/services/notify/internal/runtimeconfig"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // startNotifyGRPC 启动 notify 发信 gRPC 服务并注册 Consul（Phase 3）。
@@ -105,26 +108,56 @@ func main() {
 	if !smsSender.Enabled() {
 		smsSender = channel.NewStubSMS(smsMode)
 	}
+	webhooksReader := runtimeconfig.NewWebhooksReader(st.DB(), runtimeconfig.WebhookConfigsFromEnv(), 30*time.Second)
+	webhookPolicy := webhookx.Policy{
+		AllowHTTP:    !cfg.ProductionMode(),
+		AllowPrivate: !cfg.ProductionMode(),
+	}
+
 	disp := &channel.Dispatcher{
-		Email: channel.NewDynamicSMTPEmail(smtpReader.Current),
-		SMS:   smsSender,
-		Voice: channel.NewCCVoice(cfg.CCAPIBase, cfg.CCInternalToken),
+		Email:    channel.NewDynamicSMTPEmail(smtpReader.Current),
+		SMS:      smsSender,
+		Voice:    channel.NewCCVoice(cfg.CCAPIBase, cfg.CCInternalToken),
+		Webhooks: channel.NewDynamicWebhookSender(webhooksReader.Current, webhookPolicy),
 	}
 	log.Printf("notify channels: email=%v sms=%v voice=%v provider=%s", disp.Email.Enabled(), disp.SMS.Enabled(), disp.Voice.Enabled(), disp.SMS.Name())
 
-	// 外发队列：email/sms 的阻塞外呼从 internal/send 请求路径移出，异步跑。
+	var rdb *goredis.Client
+	if redisHost := strings.TrimSpace(os.Getenv("REDIS_HOST")); redisHost != "" {
+		redisPort := strings.TrimSpace(os.Getenv("REDIS_PORT"))
+		if redisPort == "" {
+			redisPort = "6379"
+		}
+		redisDB, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("REDIS_DB")))
+		rdb = goredis.NewClient(&goredis.Options{
+			Addr:     net.JoinHostPort(redisHost, redisPort),
+			Password: envsecret.Get("REDIS_PASSWORD", ""),
+			DB:       redisDB,
+		})
+		pingCtx, pingCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := rdb.Ping(pingCtx).Err(); err != nil {
+			log.Printf("notify redis unavailable (WS realtime push disabled): %v", err)
+			_ = rdb.Close()
+			rdb = nil
+		}
+		pingCancel()
+	}
+
+	// 外发队列：email/sms/voice/webhooks 的阻塞外呼从 internal/send 请求路径移出，异步跑。
 	outbox := api.NewOutbox(st, disp, api.OutboxOptions{
 		Workers:   cfg.OutboxWorkers,
 		QueueSize: cfg.OutboxQueueSize,
 	})
 
 	srv := &api.Server{
-		Store:         st,
-		Secret:        cfg.JWTSecret,
-		InternalToken: cfg.InternalToken,
-		AlertUserID:   cfg.AlertUserID,
-		Dispatcher:    disp,
-		Outbox:        outbox,
+		Store:          st,
+		Secret:         cfg.JWTSecret,
+		InternalToken:  cfg.InternalToken,
+		AlertUserID:    cfg.AlertUserID,
+		Dispatcher:     disp,
+		WebhooksReader: webhooksReader,
+		Outbox:         outbox,
+		RedisClient:    rdb,
 	}
 
 	// OpenTelemetry tracing (noop when TRACING_ENABLED != "true").

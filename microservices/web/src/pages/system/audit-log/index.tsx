@@ -4,7 +4,7 @@ import {
   Table, Button, Space, Tag, Input, Select, Form, Descriptions, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
-import { SearchOutlined, ReloadOutlined, EyeOutlined } from '@ant-design/icons'
+import { SearchOutlined, ReloadOutlined, EyeOutlined, DownloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { getAuditLogList, type AuditLog, type AuditLogListResult } from '@/api/system/audit-log'
 import EntityDetailDrawer from '@/components/common/EntityDetailDrawer'
@@ -16,6 +16,7 @@ import { useUrlParams } from '@/hooks/useUrlParams'
 import { useCrudModal } from '@/hooks/useCrudModal'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { formatDateTime } from '@/utils/format'
+import { downloadCsv } from '@/utils/exportCsv'
 import './styles.css'
 
 interface SearchParams {
@@ -174,7 +175,31 @@ export default function AuditLogPage() {
         <TableToolbar
           title="审计日志"
           total={total}
-          extra={<Button icon={<ReloadOutlined />} onClick={() => { facetsFor.current = null; void reload() }}>{t('刷新')}</Button>}
+          extra={(
+            <Space>
+              <Button
+                icon={<DownloadOutlined />}
+                disabled={list.length === 0}
+                onClick={() => {
+                  downloadCsv(
+                    'audit-logs.csv',
+                    [
+                      { header: 'ID', value: (r) => r.id },
+                      { header: t('时间'), value: (r) => formatDateTime(r.created_at) },
+                      { header: t('操作者'), value: (r) => `${r.actor_type}:${r.actor_id}` },
+                      { header: t('动作'), value: (r) => r.action },
+                      { header: t('目标'), value: (r) => `${r.target_type}#${r.target_id}` },
+                      { header: t('摘要'), value: (r) => r.summary || '' },
+                    ],
+                    list,
+                  )
+                }}
+              >
+                {t('导出')}
+              </Button>
+              <Button icon={<ReloadOutlined />} onClick={() => { facetsFor.current = null; void reload() }}>{t('刷新')}</Button>
+            </Space>
+          )}
         />
       )}
     >

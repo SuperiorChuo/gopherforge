@@ -58,8 +58,87 @@ export const previewFile = async (id: number) => {
   return URL.createObjectURL(blob)
 }
 
-// 下载需带 Authorization，走 blob 再触发浏览器保存
+export interface PresignUploadRequest {
+  file_name: string
+  file_size: number
+  content_type?: string
+  expires_seconds?: number
+}
+
+export interface PresignUploadResponse {
+  supported: boolean
+  mode: 'direct' | 'local'
+  storage_type: string
+  method?: string
+  upload_url?: string
+  object_key?: string
+  upload_token?: string
+  headers?: Record<string, string>
+  expires_in?: number
+  expires_at?: string
+  fallback_endpoint?: string
+}
+
+export interface PresignDownloadResponse {
+  supported: boolean
+  mode: 'presigned' | 'proxy'
+  storage_type: string
+  download_url: string
+  expires_in?: number
+  expires_at?: string
+}
+
+export const presignUpload = (data: PresignUploadRequest) =>
+  request.post<unknown, PresignUploadResponse>('/api/v1/files/presign-upload', data, { silent: true })
+
+export const confirmPresignUpload = (data: { upload_token: string; hash?: string }) =>
+  request.post<unknown, FileRecord>('/api/v1/files/presign-confirm', data)
+
+export const presignDownload = (id: number, expiresSeconds?: number) =>
+  request.get<unknown, PresignDownloadResponse>(`/api/v1/files/${id}/presign-download`, {
+    params: expiresSeconds ? { expires_seconds: expiresSeconds } : undefined,
+    silent: true,
+  })
+
+// S3/MinIO 环境下优先走预签名直传（零后端带宽占用），本地存储或直传失败自动回退到表单上传
+export const uploadFileSmart = async (file: File): Promise<FileRecord> => {
+  try {
+    const grant = await presignUpload({
+      file_name: file.name,
+      file_size: file.size,
+      content_type: file.type || undefined,
+    })
+    if (grant.supported && grant.upload_url && grant.upload_token) {
+      const putRes = await fetch(grant.upload_url, {
+        method: grant.method || 'PUT',
+        headers: grant.headers,
+        body: file,
+      })
+      if (putRes.ok) {
+        return confirmPresignUpload({ upload_token: grant.upload_token })
+      }
+    }
+  } catch {
+    // 预签名不可用（本地盘 / 对象存储 CORS 未放开）时静默回退到常规上传
+  }
+  return uploadFile(file)
+}
+
+// 下载：S3/MinIO 优先使用预签名直链，本地盘回退到带 Authorization 的 blob 下载
 export const downloadFile = async (id: number, fileName: string) => {
+  try {
+    const presigned = await presignDownload(id)
+    if (presigned.supported && presigned.download_url) {
+      const a = document.createElement('a')
+      a.href = presigned.download_url
+      a.download = fileName
+      a.rel = 'noopener'
+      a.click()
+      return
+    }
+  } catch {
+    // 回退到代理下载
+  }
   const blob = await request.get<unknown, Blob>(`/api/v1/files/${id}/download`, {
     responseType: 'blob',
   })

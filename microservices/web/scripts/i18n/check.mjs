@@ -160,6 +160,18 @@ const MIGRATED = [
   'src/pages/mobile/me/logins.tsx',
   'src/pages/mobile/pwa.ts',
   'src/pages/mobile/native.ts',
+  // Wave 1 全量收口：边缘证书 + API 文档 + 安全中心
+  'src/pages/system/edge-certs/index.tsx',
+  'src/pages/system/edge-certs/CertList.tsx',
+  'src/pages/system/edge-certs/CertFormModal.tsx',
+  'src/pages/system/edge-certs/CertActionMenu.tsx',
+  'src/pages/system/edge-certs/CertStatusTags.tsx',
+  'src/pages/system/edge-certs/ExportKeyModal.tsx',
+  'src/pages/system/edge-certs/TaskHistoryDrawer.tsx',
+  'src/pages/system/edge-certs/helpers.ts',
+  'src/pages/system/edge-certs/useEdgeCerts.ts',
+  'src/pages/system/api-docs/index.tsx',
+  'src/pages/profile/SecurityCenterCards.tsx',
 ]
 
 const files = []

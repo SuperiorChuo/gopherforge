@@ -5,11 +5,12 @@ import (
 	"strings"
 )
 
-// Dispatcher fans out rendered payloads to email/sms after inbox is written.
+// Dispatcher fans out rendered payloads to email/sms/voice/bot webhooks after inbox is written.
 type Dispatcher struct {
-	Email EmailSender
-	SMS   SMSSender
-	Voice VoiceSender
+	Email    EmailSender
+	SMS      SMSSender
+	Voice    VoiceSender
+	Webhooks WebhookSender
 }
 
 // Status reports which external channels are live.
@@ -26,15 +27,20 @@ func (d *Dispatcher) Status() map[string]any {
 	if d != nil && d.Voice != nil && d.Voice.Enabled() {
 		voiceOn, voiceName = true, d.Voice.Name()
 	}
-	return map[string]any{
+	out := map[string]any{
 		"inbox": true,
 		"email": map[string]any{"enabled": emailOn, "provider": emailName},
 		"sms":   map[string]any{"enabled": smsOn, "provider": smsName},
 		"voice": map[string]any{"enabled": voiceOn, "provider": voiceName},
 	}
+	for _, ch := range WebhookChannelNames {
+		on := d != nil && d.Webhooks != nil && d.Webhooks.ChannelEnabled(ch)
+		out[ch] = map[string]any{"enabled": on, "provider": ch}
+	}
+	return out
 }
 
-// DeliverExternal sends email/sms for channels list; inbox is handled by store.
+// DeliverExternal sends email/sms/voice/bot webhooks for channels list; inbox is handled by store.
 func (d *Dispatcher) DeliverExternal(ctx context.Context, channels []string, contact Contact, p Payload) []Result {
 	var results []Result
 	if d == nil {
@@ -49,7 +55,31 @@ func (d *Dispatcher) DeliverExternal(ctx context.Context, channels []string, con
 	if Has(channels, "voice") {
 		results = append(results, d.sendVoice(ctx, contact, p))
 	}
+	for _, ch := range WebhookChannelNames {
+		if Has(channels, ch) {
+			results = append(results, d.sendWebhook(ctx, ch, p))
+		}
+	}
 	return results
+}
+
+func (d *Dispatcher) sendWebhook(ctx context.Context, ch string, p Payload) Result {
+	r := Result{Channel: ch}
+	if d.Webhooks == nil || !d.Webhooks.ChannelEnabled(ch) {
+		r.Status = "skipped"
+		r.Detail = ch + " webhook not configured"
+		return r
+	}
+	target, err := d.Webhooks.Send(ctx, ch, p)
+	r.Target = target
+	if err != nil {
+		r.Status = "failed"
+		r.Detail = err.Error()
+		return r
+	}
+	r.Status = "sent"
+	r.Detail = ch
+	return r
 }
 
 func (d *Dispatcher) sendEmail(ctx context.Context, contact Contact, p Payload) Result {

@@ -3,11 +3,13 @@ import { useTranslation } from 'react-i18next'
 import {
   Button,
   Card,
+  Checkbox,
   Col,
   DatePicker,
   Form,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Select,
   Space,
@@ -15,10 +17,12 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { message } from '@/utils/feedback'
 import {
+  assignTicket,
+  changeTicketStatus,
   createTicket,
   getTicketSLAPolicy,
   getTicketStats,
@@ -34,7 +38,9 @@ import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
 import { isTicketOverdue, notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { useUrlParams } from '@/hooks/useUrlParams'
+import { useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDateTime } from '@/utils/format'
+import { downloadCsv } from '@/utils/exportCsv'
 
 const { Text } = Typography
 
@@ -98,6 +104,69 @@ export default function TicketPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm] = Form.useForm()
   const [searchForm] = Form.useForm()
+  const userMap = useUserNameMap()
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [batchLoading, setBatchLoading] = useState(false)
+  const [batchAssignOpen, setBatchAssignOpen] = useState(false)
+  const [batchAssigneeId, setBatchAssigneeId] = useState<number | undefined>(undefined)
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const handleBatchClose = async () => {
+    if (selectedIds.length === 0) return
+    setBatchLoading(true)
+    try {
+      const results = await Promise.allSettled(selectedIds.map((id) => changeTicketStatus(id, 'closed', '批量关闭')))
+      const ok = results.filter((r) => r.status === 'fulfilled').length
+      message.success(t('已批量关闭 {{n}} 条工单', { n: ok }))
+      setSelectedIds([])
+      notifyTicketStatsRefresh()
+      void fetchList(params)
+      void fetchStats()
+    } finally {
+      setBatchLoading(false)
+    }
+  }
+
+  const handleBatchAssign = async () => {
+    if (selectedIds.length === 0 || !batchAssigneeId) {
+      message.warning(t('请选择指派目标处理人'))
+      return
+    }
+    setBatchLoading(true)
+    try {
+      const results = await Promise.allSettled(selectedIds.map((id) => assignTicket(id, batchAssigneeId)))
+      const ok = results.filter((r) => r.status === 'fulfilled').length
+      message.success(t('已批量指派 {{n}} 条工单', { n: ok }))
+      setSelectedIds([])
+      setBatchAssignOpen(false)
+      setBatchAssigneeId(undefined)
+      notifyTicketStatsRefresh()
+      void fetchList(params)
+      void fetchStats()
+    } finally {
+      setBatchLoading(false)
+    }
+  }
+
+  const handleExportCsv = () => {
+    downloadCsv(
+      'tickets.csv',
+      [
+        { header: t('工单号'), value: (r) => r.ticket_no },
+        { header: t('标题'), value: (r) => r.title },
+        { header: t('状态'), value: (r) => t(STATUS_META[r.status]?.label || r.status) },
+        { header: t('优先级'), value: (r) => t(PRIORITY_META[r.priority]?.label || r.priority) },
+        { header: t('来源'), value: (r) => t(SOURCE_META[r.source] || r.source) },
+        { header: t('处理人'), value: (r) => (r.assignee_user_id ? (userMap[r.assignee_user_id] || `#${r.assignee_user_id}`) : t('未指派')) },
+        { header: t('截止时间'), value: (r) => (r.due_at ? formatDateTime(r.due_at) : '') },
+        { header: t('创建时间'), value: (r) => formatDateTime(r.created_at) },
+      ],
+      list,
+    )
+  }
 
   const fetchList = async (p: SearchParams) => {
     setLoading(true)
@@ -296,7 +365,25 @@ export default function TicketPage() {
         variant="borderless"
         title={t('工单中心')}
         extra={
-          <Space>
+          <Space wrap>
+            {selectedIds.length > 0 && (
+              <>
+                <Button icon={<UserSwitchOutlined />} loading={batchLoading} onClick={() => setBatchAssignOpen(true)}>
+                  {t('批量指派')} ({selectedIds.length})
+                </Button>
+                <Popconfirm
+                  title={t('确认批量关闭选中的 {{n}} 条工单？', { n: selectedIds.length })}
+                  onConfirm={() => void handleBatchClose()}
+                >
+                  <Button danger icon={<CheckCircleOutlined />} loading={batchLoading}>
+                    {t('批量关闭')} ({selectedIds.length})
+                  </Button>
+                </Popconfirm>
+              </>
+            )}
+            <Button icon={<DownloadOutlined />} disabled={list.length === 0} onClick={handleExportCsv}>
+              {t('导出')}
+            </Button>
             <Button
               icon={<ReloadOutlined />}
               onClick={() => {
@@ -384,6 +471,11 @@ export default function TicketPage() {
                     <div className="ticket-card-body">
                       <Space orientation="vertical" size={6} style={{ width: '100%', flex: 1 }}>
                         <Space wrap>
+                          <Checkbox
+                            checked={selectedIds.includes(card.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => toggleSelect(card.id)}
+                          />
                           <Text code>{card.ticket_no}</Text>
                           <Tag color={sm.color}>{t(sm.label)}</Tag>
                           <Tag color={pm.color}>{t(pm.label)}</Tag>
@@ -472,6 +564,25 @@ export default function TicketPage() {
             </Form.Item>
           </Space>
         </Form>
+      </Modal>
+
+      <Modal
+        title={t('批量指派工单 ({{n}} 条)', { n: selectedIds.length })}
+        open={batchAssignOpen}
+        onOk={() => void handleBatchAssign()}
+        onCancel={() => setBatchAssignOpen(false)}
+        confirmLoading={batchLoading}
+        destroyOnHidden
+      >
+        <Select
+          showSearch
+          optionFilterProp="label"
+          style={{ width: '100%', marginTop: 12 }}
+          placeholder={t('请选择处理人')}
+          value={batchAssigneeId}
+          onChange={(v) => setBatchAssigneeId(v)}
+          options={Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name }))}
+        />
       </Modal>
 
       <TicketDetailDrawer

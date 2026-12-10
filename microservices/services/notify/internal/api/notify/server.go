@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,18 +12,73 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/notify/internal/authjwt"
 	"github.com/go-admin-kit/services/notify/internal/channel"
+	"github.com/go-admin-kit/services/notify/internal/runtimeconfig"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
+	goredis "github.com/redis/go-redis/v9"
 )
 
+// NotificationRedisChannel matches system-service's NotificationBroadcaster channel
+// so inbox / ticket / BPM alerts push directly to logged-in WebSocket sessions.
+const NotificationRedisChannel = "go_admin_kit:notifications"
+
+type realtimePayload struct {
+	ID        string    `json:"id"`
+	Type      string    `json:"type"`
+	Title     string    `json:"title"`
+	Content   string    `json:"content"`
+	UserID    uint64    `json:"user_id,omitempty"`
+	Link      string    `json:"link,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Server struct {
-	Store         *store.Store
-	Secret        string
-	InternalToken string
-	Dispatcher    *channel.Dispatcher
-	// Outbox 异步外发队列（email/sms）；nil 时 internal/send 不做外部投递。
+	Store          *store.Store
+	Secret         string
+	InternalToken  string
+	Dispatcher     *channel.Dispatcher
+	WebhooksReader *runtimeconfig.WebhooksReader
+	// Outbox 异步外发队列（email/sms/voice/webhooks）；nil 时 internal/send 不做外部投递。
 	Outbox *Outbox
 	// AlertUserID Prometheus 告警站内信收件人（运维管理员），0 时回退 1。
 	AlertUserID uint64
+	// RedisClient (optional) publishes inbox creation events onto NotificationRedisChannel
+	// for real-time WebSocket delivery via system-service's NotificationBroadcaster.
+	RedisClient *goredis.Client
+}
+
+func (s *Server) publishRealtimeMessage(ctx context.Context, userID, msgID uint64, msgType, title, content, link string) {
+	if s == nil || s.RedisClient == nil || userID == 0 || msgID == 0 {
+		return
+	}
+	if msgType == "" {
+		msgType = "notice"
+	}
+	raw, err := json.Marshal(realtimePayload{
+		ID:        fmt.Sprintf("inbox-%d", msgID),
+		Type:      msgType,
+		Title:     title,
+		Content:   content,
+		UserID:    userID,
+		Link:      link,
+		CreatedAt: time.Now(),
+	})
+	if err != nil {
+		return
+	}
+	pubCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_ = s.RedisClient.Publish(pubCtx, NotificationRedisChannel, string(raw)).Err()
+}
+
+func (s *Server) publishRealtimeBatch(ctx context.Context, res *store.BatchSendResult) {
+	if s == nil || s.RedisClient == nil || res == nil || len(res.Recipients) == 0 {
+		return
+	}
+	for _, rec := range res.Recipients {
+		if rec.MessageID > 0 {
+			s.publishRealtimeMessage(ctx, rec.UserID, rec.MessageID, res.Rendered.Type, res.Rendered.Title, res.Rendered.Content, res.Rendered.Link)
+		}
+	}
 }
 
 func ok(c *gin.Context, data any) {

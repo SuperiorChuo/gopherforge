@@ -14,7 +14,8 @@ import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
 import { publishTicketMineCounts } from './ticketMeta'
 
-const POLL_MS = 60_000
+// 正常工单变更由 NotificationBell WebSocket 实时派发 ticket-stats-refresh；此处保留 3 分钟低频兜底。
+const POLL_MS = 180_000
 const FOCUS_THROTTLE_MS = 10_000
 const PAGE_SIZE = 10
 

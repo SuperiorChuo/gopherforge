@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -13,6 +14,8 @@ import (
 	"github.com/go-admin-kit/services/monitor/internal/dao/monitor"
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 )
@@ -93,12 +96,24 @@ func ListJobTargets() []JobTarget {
 }
 
 // validateInvokeTarget rejects unknown targets at write time instead of
-// letting them fail silently on the next trigger.
+// letting them fail silently on the next trigger. Built-in targets and valid
+// HTTP webhook targets (https://..., webhook:POST:https://...) are accepted.
 func validateInvokeTarget(target string) error {
-	if _, ok := jobTargets[strings.TrimSpace(target)]; !ok {
-		return fmt.Errorf("%w: %s", ErrUnknownInvokeTarget, target)
+	return validateInvokeTargetWithPolicy(target, defaultJobWebhookPolicy())
+}
+
+func validateInvokeTargetWithPolicy(target string, policy webhookx.Policy) error {
+	trimmed := strings.TrimSpace(target)
+	if _, ok := jobTargets[trimmed]; ok {
+		return nil
 	}
-	return nil
+	if _, isWebhook, err := parseWebhookInvokeTarget(trimmed); err != nil {
+		return err
+	} else if isWebhook {
+		_, err := validateWebhookTarget(trimmed, policy)
+		return err
+	}
+	return fmt.Errorf("%w: %s", ErrUnknownInvokeTarget, target)
 }
 
 var jobCronParser = cron.NewParser(
@@ -127,9 +142,15 @@ type jobDAO interface {
 }
 
 type JobService struct {
-	dao        jobDAO
-	cron       *cron.Cron
-	runningMap sync.Map // map[uint]cron.EntryID
+	dao            jobDAO
+	cron           *cron.Cron
+	runningMap     sync.Map // map[uint]cron.EntryID
+	mu             sync.RWMutex
+	locker         jobDistributedLocker
+	lockTTL        time.Duration
+	webhookPolicy  *webhookx.Policy
+	webhookTimeout time.Duration
+	webhookSecret  string
 }
 
 type JobLogCleanupResult struct {
@@ -180,6 +201,40 @@ func InitJobService(db *gorm.DB) *JobService {
 		jobService = newJobService(jobDAO, jobDAO.Ready())
 	})
 	return jobService
+}
+
+// InitJobServiceWithRedis initializes the singleton job service and wires a
+// Redis client for multi-replica distributed cron locking.
+func InitJobServiceWithRedis(db *gorm.DB, rdb *goredis.Client) *JobService {
+	svc := InitJobService(db)
+	if rdb != nil {
+		svc.SetRedis(rdb)
+	}
+	return svc
+}
+
+func (s *JobService) effectiveWebhookPolicy() webhookx.Policy {
+	if s != nil {
+		s.mu.RLock()
+		policy := s.webhookPolicy
+		s.mu.RUnlock()
+		if policy != nil {
+			return *policy
+		}
+	}
+	return defaultJobWebhookPolicy()
+}
+
+func (s *JobService) effectiveWebhookSecret() string {
+	if s != nil {
+		s.mu.RLock()
+		secret := s.webhookSecret
+		s.mu.RUnlock()
+		if secret != "" {
+			return secret
+		}
+	}
+	return strings.TrimSpace(os.Getenv("MONITOR_JOB_WEBHOOK_SECRET"))
 }
 
 func newJobService(dao jobDAO, bootstrapJobs bool) *JobService {
@@ -270,11 +325,19 @@ func (s *JobService) runTask(job localmodel.ScheduledJob) {
 
 func (s *JobService) runTaskContext(ctx context.Context, job localmodel.ScheduledJob, trigger string) {
 	startTime := time.Now()
+	if trigger == "scheduled" {
+		release, acquired := s.acquireScheduledLock(ctx, job.ID, startTime)
+		if !acquired {
+			return
+		}
+		defer release()
+	}
+
 	trackedRun := beginScheduledTaskRun(ctx, s.dao, job, trigger, startTime)
 
 	var status int8 = 1
 	message := "Success"
-	executeMessage, runErr := s.executeTaskContext(ctx, job.InvokeTarget)
+	executeMessage, runErr := s.executeJobTargetContext(ctx, job, trigger)
 	if runErr != nil {
 		status = 0
 		message = runErr.Error()
@@ -305,13 +368,29 @@ func (s *JobService) runTaskContext(ctx context.Context, job localmodel.Schedule
 
 // executeTaskContext executes a specific job target.
 func (s *JobService) executeTaskContext(ctx context.Context, target string) (string, error) {
-	entry, ok := jobTargets[strings.TrimSpace(target)]
-	if !ok {
-		// Rows predating the write-time check may still hold an unlisted
-		// target; report it into the execution log rather than skipping.
-		return "", fmt.Errorf("%w: %s", ErrUnknownInvokeTarget, target)
+	return s.executeJobTargetContext(ctx, localmodel.ScheduledJob{InvokeTarget: target}, "manual")
+}
+
+func (s *JobService) executeJobTargetContext(ctx context.Context, job localmodel.ScheduledJob, trigger string) (string, error) {
+	trimmed := strings.TrimSpace(job.InvokeTarget)
+	if entry, ok := jobTargets[trimmed]; ok {
+		return entry.execute(ctx, s)
 	}
-	return entry.execute(ctx, s)
+	if webhookTarget, isWebhook, err := parseWebhookInvokeTarget(trimmed); err != nil {
+		return "", err
+	} else if isWebhook {
+		policy := s.effectiveWebhookPolicy()
+		validated, valErr := validateWebhookTarget(trimmed, policy)
+		if valErr != nil {
+			return "", valErr
+		}
+		return executeWebhookTarget(ctx, job, trigger, validated, policy, s.webhookTimeout, s.effectiveWebhookSecret())
+	} else {
+		_ = webhookTarget
+	}
+	// Rows predating the write-time check may still hold an unlisted
+	// target; report it into the execution log rather than skipping.
+	return "", fmt.Errorf("%w: %s", ErrUnknownInvokeTarget, job.InvokeTarget)
 }
 
 // GetJobLogListContext pages through scheduled-job execution logs. jobID=0
@@ -455,7 +534,7 @@ func (s *JobService) CreateJobContext(ctx context.Context, job *localmodel.Sched
 	if err := validateCronExpression(job.CronExpression); err != nil {
 		return err
 	}
-	if err := validateInvokeTarget(job.InvokeTarget); err != nil {
+	if err := validateInvokeTargetWithPolicy(job.InvokeTarget, s.effectiveWebhookPolicy()); err != nil {
 		return err
 	}
 
@@ -482,7 +561,7 @@ func (s *JobService) UpdateJobContext(ctx context.Context, job *localmodel.Sched
 	if err := validateCronExpression(job.CronExpression); err != nil {
 		return err
 	}
-	if err := validateInvokeTarget(job.InvokeTarget); err != nil {
+	if err := validateInvokeTargetWithPolicy(job.InvokeTarget, s.effectiveWebhookPolicy()); err != nil {
 		return err
 	}
 

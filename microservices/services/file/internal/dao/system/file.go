@@ -249,6 +249,9 @@ type StorageQuota struct {
 // (MB, 0 = unlimited) and their used bytes. The quota column lives on
 // tenant_packages (0 = no limit).
 func (d *FileDAO) GetTenantStorageQuotaContext(ctx context.Context, tenantID uint) (StorageQuota, error) {
+	if d == nil || d.db == nil {
+		return StorageQuota{}, nil
+	}
 	var quotaMB int64
 	err := d.dbWithContext(ctx).Raw(
 		"SELECT COALESCE(storage_quota_mb, 0) FROM tenant_packages WHERE id = ?", tenantID,

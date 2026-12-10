@@ -22,11 +22,13 @@ import {
   DownOutlined,
   UpOutlined,
   WarningOutlined,
+  GithubOutlined,
+  WechatOutlined,
 } from '@ant-design/icons'
 import { GlassActionButton } from '@/components/liquid-glass'
 import { useAppDispatch } from '@/hooks/store'
 import { fetchCurrentUser, fetchUserMenus, login } from '@/store/slices/authSlice'
-import { getCaptcha } from '@/api/auth'
+import { getCaptcha, getOAuthProviders } from '@/api/auth'
 import { setTokens } from '@/utils/request'
 import { prefetchMainLayout } from '@/router'
 import AuthShell from '@/components/auth/AuthShell'
@@ -98,6 +100,19 @@ export default function LoginPage() {
   const [captchaId, setCaptchaId] = useState('')
   const [captchaLoading, setCaptchaLoading] = useState(false)
   const [captchaFlash, setCaptchaFlash] = useState(false)
+  const [oauthProviders, setOAuthProviders] = useState<{ github: boolean; wechat: boolean }>({ github: false, wechat: false })
+
+  useEffect(() => {
+    let alive = true
+    void getOAuthProviders()
+      .then((res) => {
+        if (alive && res?.providers) setOAuthProviders(res.providers)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const usernameRef = useRef<InputRef>(null)
   const captchaRef = useRef<InputRef>(null)
@@ -427,6 +442,32 @@ export default function LoginPage() {
                 </GlassActionButton>
               </div>
             </Form.Item>
+            {(oauthProviders.github || oauthProviders.wechat) && (
+              <div style={{ marginTop: 12, display: 'flex', gap: 10 }}>
+                {oauthProviders.github && (
+                  <Button
+                    block
+                    icon={<GithubOutlined />}
+                    onClick={() => {
+                      window.location.href = '/api/v1/oauth/github/login'
+                    }}
+                  >
+                    {t('使用 GitHub 登录')}
+                  </Button>
+                )}
+                {oauthProviders.wechat && (
+                  <Button
+                    block
+                    icon={<WechatOutlined style={{ color: '#07c160' }} />}
+                    onClick={() => {
+                      window.location.href = '/api/v1/oauth/wechat/login'
+                    }}
+                  >
+                    {t('使用微信登录')}
+                  </Button>
+                )}
+              </div>
+            )}
           </Form>
         </div>
       ) : (

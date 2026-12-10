@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Alert, Button, Grid, Modal, Space } from 'antd'
 import { PlusOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import ListPageShell from '@/components/common/ListPageShell'
@@ -15,6 +16,7 @@ import { buildCapabilityWarnings, type CertRow } from './helpers'
 import { useEdgeCerts } from './useEdgeCerts'
 
 export default function EdgeCertsPage() {
+  const { t } = useTranslation()
   const { hasPerm } = usePermission()
   const screens = Grid.useBreakpoint()
   const compact = !screens.md
@@ -71,18 +73,18 @@ export default function EdgeCertsPage() {
 
   const confirmDelete = useCallback((row: CertRow) => {
     confirmModal.confirm({
-      title: `删除 ${row.domain}？`,
-      content: '只删除本系统记录；外部 Caddy/网关上正在使用的证书不会被接管或删除。此操作无法恢复。',
-      okText: '删除记录',
-      cancelText: '取消',
+      title: t('删除 {{domain}}？', { domain: row.domain }),
+      content: t('只删除本系统记录；外部 Caddy/网关上正在使用的证书不会被接管或删除。此操作无法恢复。'),
+      okText: t('删除记录'),
+      cancelText: t('取消'),
       okButtonProps: { danger: true },
       onOk: async () => {
         await API.deleteEdgeCert(row.id)
-        message.success('证书记录已删除')
+        message.success(t('证书记录已删除'))
         await fetchData()
       },
     })
-  }, [confirmModal, fetchData])
+  }, [confirmModal, fetchData, t])
 
   const handleRetry = useCallback(() => {
     void fetchData()
@@ -102,15 +104,15 @@ export default function EdgeCertsPage() {
           <TableToolbar
             title="边缘证书"
             total={rows.length}
-            description="签发、部署、线上使用是三个独立状态；本系统不会自动接管 Caddy 等外部 TLS"
+            description={t('签发、部署、线上使用是三个独立状态；本系统不会自动接管 Caddy 等外部 TLS')}
             extra={(
               <Space wrap>
                 <Button icon={<ReloadOutlined />} onClick={refreshAll}>
-                  刷新
+                  {t('刷新')}
                 </Button>
                 {canIssue && (
                   <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                    添加域名
+                    {t('添加域名')}
                   </Button>
                 )}
               </Space>
@@ -123,15 +125,15 @@ export default function EdgeCertsPage() {
           showIcon
           icon={<SafetyCertificateOutlined />}
           style={{ marginBottom: 12 }}
-          title="签发不等于已经上线"
-          description="证书签发成功，只代表 PEM 已安全保存。只有部署状态成功且线上探测匹配，才能确认访客实际使用了该证书。若显示“外部托管”，Caddy/外部网关仍是线上证书来源，本系统只管理记录和探测，不会覆盖它。"
+          title={t('签发不等于已经上线')}
+          description={t('证书签发成功，只代表 PEM 已安全保存。只有部署状态成功且线上探测匹配，才能确认访客实际使用了该证书。若显示“外部托管”，Caddy/外部网关仍是线上证书来源，本系统只管理记录和探测，不会覆盖它。')}
         />
         <Alert
           type="warning"
           showIcon
           style={{ marginBottom: capabilityWarnings.length ? 8 : 16 }}
-          title="Staging 仅用于流程验证"
-          description="Staging 证书不受浏览器信任，不可用于正式流量。测试通过后应新建或切换为 Production，再重新签发、部署和探测。"
+          title={t('Staging 仅用于流程验证')}
+          description={t('Staging 证书不受浏览器信任，不可用于正式流量。测试通过后应新建或切换为 Production，再重新签发、部署和探测。')}
         />
         {capabilityWarnings.length > 0 && (
           <Alert
@@ -139,7 +141,7 @@ export default function EdgeCertsPage() {
             showIcon
             closable
             style={{ marginBottom: 16 }}
-            title="部分能力当前不可用"
+            title={t('部分能力当前不可用')}
             description={capabilityWarnings.join('；')}
           />
         )}
@@ -148,8 +150,8 @@ export default function EdgeCertsPage() {
             type="warning"
             showIcon
             style={{ marginBottom: 16 }}
-            title="刷新失败，当前显示上次成功加载的数据"
-            action={<Button size="small" onClick={handleRetry}>重试</Button>}
+            title={t('刷新失败，当前显示上次成功加载的数据')}
+            action={<Button size="small" onClick={handleRetry}>{t('重试')}</Button>}
           />
         )}
 

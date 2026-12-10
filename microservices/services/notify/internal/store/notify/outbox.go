@@ -84,3 +84,91 @@ func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChann
 	updates["next_at"] = time.Now().Add(backoff)
 	return s.db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
 }
+
+// ListOutboxJobs lists pending/dead outbox jobs for ops inspection & DLQ management.
+func (s *Store) ListOutboxJobs(tenantID uint64, isPlatformAdmin bool, status string, page, pageSize int) ([]model.OutboxJob, int64, error) {
+	q := s.db.Model(&model.OutboxJob{})
+	if !isPlatformAdmin {
+		if tenantID == 0 {
+			tenantID = 1
+		}
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	if st := strings.TrimSpace(status); st != "" && st != "all" {
+		q = q.Where("status = ?", st)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	var list []model.OutboxJob
+	err := q.Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error
+	return list, total, err
+}
+
+// ReplayOutboxJob resets a single dead/pending outbox job so workers deliver it immediately.
+func (s *Store) ReplayOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error {
+	q := s.db.Model(&model.OutboxJob{}).Where("id = ?", id)
+	if !isPlatformAdmin {
+		if tenantID == 0 {
+			tenantID = 1
+		}
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	res := q.Updates(map[string]any{
+		"status":     "pending",
+		"attempts":   0,
+		"next_at":    time.Now(),
+		"last_error": "",
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// ReplayAllDeadOutboxJobs resets all dead outbox jobs in scope back to pending.
+func (s *Store) ReplayAllDeadOutboxJobs(tenantID uint64, isPlatformAdmin bool) (int64, error) {
+	q := s.db.Model(&model.OutboxJob{}).Where("status = ?", "dead")
+	if !isPlatformAdmin {
+		if tenantID == 0 {
+			tenantID = 1
+		}
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	res := q.Updates(map[string]any{
+		"status":     "pending",
+		"attempts":   0,
+		"next_at":    time.Now(),
+		"last_error": "",
+	})
+	return res.RowsAffected, res.Error
+}
+
+// DeleteOutboxJob removes a dead/obsolete outbox job.
+func (s *Store) DeleteOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error {
+	q := s.db.Where("id = ?", id)
+	if !isPlatformAdmin {
+		if tenantID == 0 {
+			tenantID = 1
+		}
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	res := q.Delete(&model.OutboxJob{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}

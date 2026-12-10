@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { message } from '@/utils/feedback'
 import * as API from '@/api/system/edgeCert'
 import type { EdgeCertCapabilities, EdgeCertTask, EdgeCertTaskKind } from '@/api/system/edgeCert'
@@ -15,6 +16,7 @@ import {
 } from './helpers'
 
 export function useEdgeCerts() {
+  const { t } = useTranslation()
   const [rows, setRows] = useState<CertRow[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -42,11 +44,11 @@ export function useEdgeCerts() {
     } catch {
       if (requestId !== listRequest.current) return
       setLoadFailed(true)
-      if (!quiet) message.error('加载边缘证书失败')
+      if (!quiet) message.error(t('加载边缘证书失败'))
     } finally {
       if (requestId === listRequest.current && !quiet) setLoading(false)
     }
-  }, [])
+  }, [t])
 
   const fetchCapabilities = useCallback(async () => {
     try {
@@ -55,9 +57,9 @@ export function useEdgeCerts() {
       setCapabilitiesReason('')
     } catch (error) {
       setCapabilities(null)
-      setCapabilitiesReason(readError(error, '能力探测失败，危险操作已关闭'))
+      setCapabilitiesReason(readError(error, t('能力探测失败，危险操作已关闭')))
     }
-  }, [])
+  }, [t])
 
   const refreshAll = useCallback(() => {
     void Promise.all([fetchData(), fetchCapabilities()])
@@ -88,9 +90,9 @@ export function useEdgeCerts() {
         activePolls.current.delete(certificateId)
         setRunningAction(null)
         if (task.status === 'succeeded') {
-          message.success(`${taskKindMeta[task.kind]?.label || '任务'}已完成`)
+          message.success(t('{{kind}}已完成', { kind: t(taskKindMeta[task.kind]?.label || '任务') }))
         } else {
-          message.error(task.error_message || `${taskKindMeta[task.kind]?.label || '任务'}失败`)
+          message.error(task.error_message || t('{{kind}}失败', { kind: t(taskKindMeta[task.kind]?.label || '任务') }))
         }
         await fetchData(true)
       } catch {
@@ -100,7 +102,7 @@ export function useEdgeCerts() {
         if (timer) window.clearInterval(timer)
         activePolls.current.delete(certificateId)
         setRunningAction(null)
-        message.warning('任务状态暂时无法刷新，请稍后手动刷新')
+        message.warning(t('任务状态暂时无法刷新，请稍后手动刷新'))
       }
     }
 
@@ -108,7 +110,7 @@ export function useEdgeCerts() {
     const timer = window.setInterval(() => void poll(), 2_000)
     activePolls.current.set(certificateId, timer)
     void poll()
-  }, [fetchData])
+  }, [fetchData, t])
 
   useEffect(() => {
     let cancelled = false
@@ -125,7 +127,7 @@ export function useEdgeCerts() {
         if (cancelled || requestId !== listRequest.current) return
         setLoadFailed(true)
         setLoading(false)
-        message.error('加载边缘证书失败')
+        message.error(t('加载边缘证书失败'))
       },
     )
     void API.getEdgeCertCapabilities().then(
@@ -137,13 +139,13 @@ export function useEdgeCerts() {
       (error) => {
         if (cancelled) return
         setCapabilities(null)
-        setCapabilitiesReason(readError(error, '能力探测失败，危险操作已关闭'))
+        setCapabilitiesReason(readError(error, t('能力探测失败，危险操作已关闭')))
       },
     )
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     rows.forEach((row) => {
@@ -171,27 +173,27 @@ export function useEdgeCerts() {
             : await API.probeEdgeCert(row.id)
       const task = result.task
       setRows((current) => current.map((item) => item.id === row.id ? { ...item, active_task: task } : item))
-      message.success(result.reused ? '已有任务正在执行，已继续跟踪' : taskKindMeta[kind].submitted)
+      message.success(result.reused ? t('已有任务正在执行，已继续跟踪') : t(taskKindMeta[kind].submitted))
       setRunningAction(null)
       pollTask(row.id, task)
     } catch (error) {
       setRunningAction(null)
-      message.error(readError(error, `${taskKindMeta[kind].label}任务提交失败`))
+      message.error(readError(error, t('{{kind}}任务提交失败', { kind: t(taskKindMeta[kind].label) })))
     }
-  }, [pollTask])
+  }, [pollTask, t])
 
   const downloadCertificate = useCallback(async (row: CertRow) => {
     setRunningAction(`${row.id}:certificate`)
     try {
       const blob = await API.downloadEdgeCertificate(row.id)
       saveBlob(blob, `${row.domain}.fullchain.pem`)
-      message.success('公钥证书链已下载（不含私钥）')
+      message.success(t('公钥证书链已下载（不含私钥）'))
     } catch {
-      message.error('证书链下载失败')
+      message.error(t('证书链下载失败'))
     } finally {
       setRunningAction(null)
     }
-  }, [])
+  }, [t])
 
   const loadTaskHistory = useCallback(async (row: CertRow) => {
     setTaskModal({ row, tasks: [], loading: true })
@@ -201,9 +203,9 @@ export function useEdgeCerts() {
       setTaskModal({ row, tasks, loading: false })
     } catch {
       setTaskModal({ row, tasks: [], loading: false })
-      message.error('任务记录加载失败')
+      message.error(t('任务记录加载失败'))
     }
-  }, [])
+  }, [t])
 
   const closeTaskHistory = useCallback(() => {
     setTaskModal(null)
