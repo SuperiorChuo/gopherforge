@@ -2,8 +2,10 @@ package system
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -107,6 +109,32 @@ func TestPermissionDiagnosticHidesCrossTenantUser(t *testing.T) {
 	})
 	if !errors.Is(err, ErrPermissionDiagnosticUserNotFound) {
 		t.Fatalf("DiagnoseContext() error = %v, want not found", err)
+	}
+}
+
+func TestPermissionDiagnosticSerializesEmptySlicesNotNull(t *testing.T) {
+	db, mock := setupSystemUserServiceContextTestDB(t)
+	expectDiagnosticUser(mock, 7, 2, 1)
+	mock.ExpectQuery(`SELECT .* FROM "roles" JOIN user_roles ON user_roles.role_id = roles.id WHERE user_roles.user_id = \$1 ORDER BY roles.id ASC`).
+		WithArgs(uint(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "name", "code", "data_scope"}))
+	expectMissingDiagnosticResource(mock, "ai:agent:approve")
+	expectDiagnosticTenantWithoutPackage(mock, 2)
+
+	svc := NewPermissionDiagnosticServiceWithDB(db)
+	result, err := svc.DiagnoseContext(tenant.WithContext(context.Background(), 2), PermissionDiagnosticRequest{
+		UserID: 7, Permission: "ai:agent:approve",
+	})
+	if err != nil {
+		t.Fatalf("DiagnoseContext() error = %v", err)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	body := string(raw)
+	if strings.Contains(body, `"effective_permissions":null`) || strings.Contains(body, `"department_ids":null`) || strings.Contains(body, `"roles":null`) {
+		t.Fatalf("serialized null slice in diagnostic JSON: %s", body)
 	}
 }
 

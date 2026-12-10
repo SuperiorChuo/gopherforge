@@ -126,7 +126,8 @@ func (s *PermissionDiagnosticService) DiagnoseContext(ctx context.Context, req P
 			ID: user.ID, TenantID: user.TenantID, Username: user.Username,
 			Nickname: user.Nickname, Department: user.DepartmentID, Status: user.Status,
 		},
-		Roles: make([]PermissionDiagnosticRole, 0, len(roles)),
+		Roles:                make([]PermissionDiagnosticRole, 0, len(roles)),
+		EffectivePermissions: make([]string, 0),
 	}
 	permissionSet := make(map[string]struct{})
 	for _, role := range roles {
@@ -263,9 +264,13 @@ func (s *PermissionDiagnosticService) fillDataScopeContext(ctx context.Context, 
 	if err != nil {
 		return err
 	}
+	deptIDs := scope.DepartmentIDs
+	if deptIDs == nil {
+		deptIDs = make([]uint, 0)
+	}
 	result.DataScope = PermissionDiagnosticDataScope{
 		Scope: string(scope.Scope), DepartmentID: scope.DepartmentID,
-		DepartmentIDs: scope.DepartmentIDs,
+		DepartmentIDs: deptIDs,
 	}
 	return nil
 }

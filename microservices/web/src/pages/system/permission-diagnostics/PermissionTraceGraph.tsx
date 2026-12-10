@@ -136,6 +136,11 @@ export default function PermissionTraceGraph({
       },
     })
 
+    const roles = Array.isArray(result.roles) ? result.roles : []
+    const effectivePerms = Array.isArray(result.effective_permissions) ? result.effective_permissions : []
+    const deptIds = Array.isArray(result.data_scope?.department_ids) ? result.data_scope.department_ids : []
+    const safeMenus = Array.isArray(menus) ? menus : []
+
     // Layer 2: 裁决节点（先定义 ID 供第 1 层连线）
     const verdictId = 'trace:verdict'
     nodes.push({
@@ -152,13 +157,13 @@ export default function PermissionTraceGraph({
         subtitle: result.reason,
         badge: result.matched_by || undefined,
         badgeColor: result.allowed ? 'success' : 'error',
-        chips: [`${t('生效权限')}: ${result.effective_permissions.length}`],
+        chips: [`${t('生效权限')}: ${effectivePerms.length}`],
       },
     })
 
     // Layer 1: 角色 + 租户套餐 + 数据范围
     let layer1Order = 0
-    if (result.roles.length === 0) {
+    if (roles.length === 0) {
       const noRoleId = 'trace:no-role'
       nodes.push({
         id: noRoleId,
@@ -176,7 +181,8 @@ export default function PermissionTraceGraph({
       edges.push({ id: `e:${userId}->${noRoleId}`, source: userId, target: noRoleId, variant: 'muted' })
       edges.push({ id: `e:${noRoleId}->${verdictId}`, source: noRoleId, target: verdictId, variant: 'muted' })
     } else {
-      for (const role of result.roles) {
+      for (const role of roles) {
+        const rolePerms = Array.isArray(role.permissions) ? role.permissions : []
         const rid = `trace:role:${role.id}`
         nodes.push({
           id: rid,
@@ -192,7 +198,7 @@ export default function PermissionTraceGraph({
             subtitle: role.match_reason || role.code,
             badge: role.matches ? t('命中') : t('未命中'),
             badgeColor: role.matches ? 'success' : undefined,
-            chips: [translateScope(role.data_scope), `${role.permissions.length} perms`],
+            chips: [translateScope(role.data_scope), `${rolePerms.length} perms`],
           },
         })
         edges.push({
@@ -263,9 +269,9 @@ export default function PermissionTraceGraph({
       data: {
         kind: 'scope',
         tone: 'purple',
-        title: `${t('数据范围')}: ${translateScope(result.data_scope.scope)}`,
-        chips: result.data_scope.department_ids.length
-          ? [t('可访问 {{n}} 个部门', { n: result.data_scope.department_ids.length })]
+        title: `${t('数据范围')}: ${translateScope(result.data_scope?.scope ?? '')}`,
+        chips: deptIds.length
+          ? [t('可访问 {{n}} 个部门', { n: deptIds.length })]
           : undefined,
       },
     })
@@ -317,7 +323,7 @@ export default function PermissionTraceGraph({
         data: { kind: 'menu', tone: 'amber', title: t('菜单链暂不可用') },
       })
       edges.push({ id: `e:${resourceId}->${mId}`, source: resourceId, target: mId, variant: 'warning' })
-    } else if (menus.length === 0) {
+    } else if (safeMenus.length === 0) {
       const mId = 'trace:menu-empty'
       nodes.push({
         id: mId,
@@ -330,7 +336,7 @@ export default function PermissionTraceGraph({
       })
       edges.push({ id: `e:${resourceId}->${mId}`, source: resourceId, target: mId, variant: 'muted' })
     } else {
-      menus.forEach((menu, idx) => {
+      safeMenus.forEach((menu, idx) => {
         const mId = `trace:menu:${menu.id}`
         const chips: string[] = []
         if (menu.status !== 1) chips.push(t('停用'))
@@ -379,7 +385,7 @@ export default function PermissionTraceGraph({
       nodeTypes={TRACE_NODE_TYPES}
       height={380}
       exportFileName="permission-trace"
-      fitViewKey={`${result.user.id}-${result.requested_permission}-${menus.length}`}
+      fitViewKey={`${result.user.id}-${result.requested_permission}-${Array.isArray(menus) ? menus.length : 0}`}
       defaultMiniMap={false}
       toolbarLeft={
         <Space size={6}>

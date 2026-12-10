@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -18,10 +19,19 @@ type Client struct {
 }
 
 func New(base, token string) *Client {
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   1500 * time.Millisecond,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ResponseHeaderTimeout: 6 * time.Second,
+		MaxIdleConns:          32,
+		IdleConnTimeout:       60 * time.Second,
+	}
 	return &Client{
 		base:  strings.TrimRight(base, "/"),
 		token: token,
-		http:  &http.Client{Timeout: 8 * time.Second},
+		http:  &http.Client{Timeout: 8 * time.Second, Transport: transport},
 	}
 }
 

@@ -275,9 +275,11 @@ export default function PermissionDiagnosticsPage() {
                 }}
               >
                 <div style={{ fontWeight: 600, marginBottom: 12 }}>{t('角色授权链')}</div>
-                {result.roles.length === 0 ? <GlassEmpty compact text="该用户没有角色" /> : (
+                {!(result.roles?.length) ? <GlassEmpty compact text="该用户没有角色" /> : (
                   <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-                    {result.roles.map((role) => (
+                    {(result.roles ?? []).map((role) => {
+                      const rolePerms = Array.isArray(role.permissions) ? role.permissions : []
+                      return (
                       <div key={role.id} className="diagnostic-role-row">
                         <div className="diagnostic-role-title">
                           <Space wrap>
@@ -289,12 +291,13 @@ export default function PermissionDiagnosticsPage() {
                           <Typography.Text type="secondary">{role.match_reason || t('未命中')}</Typography.Text>
                         </div>
                         <div className="diagnostic-permission-tags">
-                          {role.permissions.length > 0
-                            ? role.permissions.map((permission) => <Tag key={permission} className="cell-mono">{permission}</Tag>)
+                          {rolePerms.length > 0
+                            ? rolePerms.map((permission) => <Tag key={permission} className="cell-mono">{permission}</Tag>)
                             : <Typography.Text type="secondary">{t('无权限')}</Typography.Text>}
                         </div>
                       </div>
-                    ))}
+                      )
+                    })}
                   </Space>
                 )}
               </section>

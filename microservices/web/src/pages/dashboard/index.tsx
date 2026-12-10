@@ -40,6 +40,7 @@ import { listTodoTasks } from '@/api/bpm'
 import { getTicketStats } from '@/api/ticket'
 import { getAlertSummary } from '@/api/monitor'
 import { getEnabledAIModels } from '@/api/ai/model'
+import { getAiStatus } from '@/api/ai'
 import type { Notice } from '@/types'
 import { usePermission } from '@/hooks/usePermission'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -231,6 +232,9 @@ interface DashboardSnapshot {
   notices: Notice[] | null
   lastLogin: LoginLog | null
   trendByDays: Record<number, LoginTrendItem[]>
+  opsStrip?: { bpmTodo: number; ticketMine: number; ticketOverdue: number; ticketTotal: number; alertsFiring: number }
+  aiModelCount?: number
+  kbDocCount?: number
 }
 let dashboardSnapshot: DashboardSnapshot | null = null
 const DASHBOARD_SWR_TTL = 120_000
@@ -486,13 +490,21 @@ export default function DashboardPage() {
   ].filter((a) => a.visible)
 
   const [activeNotice, setActiveNotice] = useState<Notice | null>(null)
-  const [opsStrip, setOpsStrip] = useState<{ bpmTodo: number; ticketMine: number; ticketOverdue: number; alertsFiring: number }>({
+  const [opsStrip, setOpsStrip] = useState<{
+    bpmTodo: number
+    ticketMine: number
+    ticketOverdue: number
+    ticketTotal: number
+    alertsFiring: number
+  }>(() => initialSnap?.opsStrip ?? {
     bpmTodo: 0,
     ticketMine: 0,
     ticketOverdue: 0,
+    ticketTotal: 0,
     alertsFiring: 0,
   })
-  const [aiModelCount, setAiModelCount] = useState<number | null>(null)
+  const [aiModelCount, setAiModelCount] = useState<number | null>(() => initialSnap?.aiModelCount ?? null)
+  const [kbDocCount, setKbDocCount] = useState<number>(() => initialSnap?.kbDocCount ?? 0)
   const onboardingKey = `gf_onboarding_dismissed_${userInfo?.tenant_id ?? 1}`
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(
     () => localStorage.getItem(onboardingKey) === '1',
@@ -505,22 +517,47 @@ export default function DashboardPage() {
       getTicketStats(),
       getAlertSummary(),
       getEnabledAIModels(),
-    ]).then(([bpmRes, tkRes, alertRes, aiRes]) => {
+      getAiStatus(),
+    ]).then(([bpmRes, tkRes, alertRes, aiRes, statusRes]) => {
       if (!alive) return
-      setOpsStrip({
+      const tk = tkRes.status === 'fulfilled' ? tkRes.value : null
+      const ticketTotal = tk
+        ? Number(tk.open ?? 0) + Number(tk.in_progress ?? 0) + Number(tk.resolved ?? 0) + Number(tk.closed ?? 0)
+        : 0
+      const nextOps = {
         bpmTodo: bpmRes.status === 'fulfilled' ? Number(bpmRes.value?.total ?? 0) : 0,
-        ticketMine: tkRes.status === 'fulfilled' ? Number(tkRes.value?.mine_open ?? 0) : 0,
-        ticketOverdue: tkRes.status === 'fulfilled' ? Number(tkRes.value?.mine_overdue ?? 0) : 0,
+        ticketMine: Number(tk?.mine_open ?? 0),
+        ticketOverdue: Number(tk?.mine_overdue ?? 0),
+        ticketTotal,
         alertsFiring: alertRes.status === 'fulfilled' ? Number(alertRes.value?.firing ?? 0) : 0,
-      })
+      }
+      setOpsStrip(nextOps)
+      let nextAiCount = aiModelCount ?? 0
       if (aiRes.status === 'fulfilled') {
         const list = Array.isArray(aiRes.value) ? aiRes.value : []
-        setAiModelCount(list.length)
+        nextAiCount = list.length
+        setAiModelCount(nextAiCount)
       }
+      let nextKbCount = kbDocCount
+      if (statusRes.status === 'fulfilled') {
+        nextKbCount = Number(statusRes.value?.kb_documents ?? 0)
+        setKbDocCount(nextKbCount)
+        if (nextAiCount === 0 && statusRes.value?.configured) {
+          nextAiCount = 1
+          setAiModelCount(1)
+        }
+      }
+      patchSnapshot(cacheKey, (snap) => ({
+        ...snap,
+        opsStrip: nextOps,
+        aiModelCount: nextAiCount,
+        kbDocCount: nextKbCount,
+      }))
     })
     return () => {
       alive = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userInfo?.tenant_id])
 
   const onboardingSteps = [
@@ -539,13 +576,13 @@ export default function DashboardPage() {
     {
       key: 'kb',
       label: t('导入首份企业知识库文档开启 Hybrid RAG'),
-      done: false,
+      done: kbDocCount > 0,
       path: '/ai/knowledge',
     },
     {
       key: 'bpm',
       label: t('发布审批流程或开启工单 SLA 策略'),
-      done: opsStrip.bpmTodo > 0 || opsStrip.ticketMine > 0,
+      done: opsStrip.bpmTodo > 0 || opsStrip.ticketTotal > 0,
       path: '/bpm/definitions',
     },
   ]
