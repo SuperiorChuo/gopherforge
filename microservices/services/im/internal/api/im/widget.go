@@ -234,7 +234,7 @@ func (s *Server) CreateConversation(c *gin.Context) {
 			}
 		}
 		if noticeText == "" {
-			if n, err := s.Store.OnlineAgentCount(); err == nil && n == 0 {
+			if n, err := s.Store.OnlineAgentCount(conv.TenantID); err == nil && n == 0 {
 				noticeText = "当前坐席均不在线，您可以留言，我们上线后会第一时间回复。"
 			}
 		}

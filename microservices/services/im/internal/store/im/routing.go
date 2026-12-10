@@ -220,6 +220,27 @@ func (s *Store) UpsertPresence(agentUserID uint64, status, displayName string) (
 	return &p, nil
 }
 
+// TouchPresence 刷新在线坐席的 LastSeenAt 心跳时间（WS ping 调用）。
+func (s *Store) TouchPresence(agentUserID uint64) error {
+	if agentUserID == 0 {
+		return nil
+	}
+	return s.db.Model(&model.AgentPresence{}).
+		Where("agent_user_id = ?", agentUserID).
+		Update("last_seen_at", time.Now()).Error
+}
+
+// MarkAgentOfflineIfOnline 仅在坐席当前为 online/busy 时转为 offline（WS 末连接断开用）。
+func (s *Store) MarkAgentOfflineIfOnline(agentUserID uint64) (bool, error) {
+	if agentUserID == 0 {
+		return false, nil
+	}
+	res := s.db.Model(&model.AgentPresence{}).
+		Where("agent_user_id = ? AND status IN ?", agentUserID, []string{"online", "busy"}).
+		Updates(map[string]any{"status": "offline", "last_seen_at": time.Now()})
+	return res.RowsAffected > 0, res.Error
+}
+
 func (s *Store) GetPresence(agentUserID uint64) (*model.AgentPresence, error) {
 	var p model.AgentPresence
 	if err := s.db.First(&p, agentUserID).Error; err != nil {

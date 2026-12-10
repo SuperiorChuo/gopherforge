@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -68,7 +69,15 @@ func (a *PasswordResetAPI) ResetPassword(c *gin.Context) {
 		return
 	}
 	if err := a.service.ResetPasswordContext(c.Request.Context(), req.Token, req.NewPassword); err != nil {
-		response.BadRequest(c, "reset token is invalid or expired")
+		var pwdErr authsvc.PasswordValidationError
+		switch {
+		case errors.As(err, &pwdErr):
+			response.BadRequestWithCode(c, response.ErrorCodeAuthPasswordValidationFailed, pwdErr.Error())
+		case errors.Is(err, authsvc.ErrPasswordRecentlyUsed):
+			response.BadRequestWithCode(c, response.ErrorCodeAuthPasswordRecentlyUsed, authsvc.ErrPasswordRecentlyUsed.Error())
+		default:
+			response.BadRequest(c, "reset token is invalid or expired")
+		}
 		return
 	}
 	response.Success(c, gin.H{"message": "password has been reset, please sign in"})

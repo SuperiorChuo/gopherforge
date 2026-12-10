@@ -188,7 +188,7 @@ func TestTicketWritesRejectInvalidAndCrossTenantRequests(t *testing.T) {
 				t.Fatalf("code=%d want=%d body=%s", w.Code, tc.code, w.Body)
 			}
 			got, err := st.GetTicket(tk.ID, 7)
-			if err != nil || got.Title != "original" || got.AssigneeUserID != 10 || got.Status != "open" || rows(t, st, &model.TicketEvent{}) != before || len(jobs(t, st)) != 0 {
+			if err != nil || got.Title != "original" || got.AssigneeUserID != 0 || got.Status != "open" || rows(t, st, &model.TicketEvent{}) != before || len(jobs(t, st)) != 0 {
 				t.Fatalf("rejected request mutated state: %+v %v", got, err)
 			}
 		})

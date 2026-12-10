@@ -1,4 +1,4 @@
-import { getActTenantId, getToken } from '@/utils/request'
+import { getActTenantId, getToken, refreshAccessToken } from '@/utils/request'
 
 export interface SseFrame<E> {
   id?: string
@@ -20,17 +20,33 @@ export interface SseGetOptions<E> {
   onEvent: (frame: SseFrame<E>) => void
 }
 
-function authHeaders(): Record<string, string> {
+function authHeaders(overrideToken?: string | null): Record<string, string> {
   if (import.meta.env.VITE_DEMO === '1') {
     throw new Error('Streaming is unavailable in the static Demo; deploy the backend to use this feature.')
   }
-  const token = getToken()
+  const token = overrideToken ?? getToken()
   const actTenant = getActTenantId()
   return {
     Accept: 'text/event-stream',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(actTenant ? { 'X-Act-Tenant-ID': actTenant } : {}),
   }
+}
+
+async function fetchWithAuthRefresh(
+  url: string,
+  buildInit: (overrideToken?: string | null) => RequestInit,
+): Promise<Response> {
+  const initialToken = getToken()
+  const response = await fetch(url, buildInit(initialToken))
+  if (response.status !== 401) {
+    return response
+  }
+  const refreshed = await refreshAccessToken(initialToken)
+  if (!refreshed) {
+    return response
+  }
+  return fetch(url, buildInit(refreshed))
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -92,24 +108,25 @@ async function consumeSSE<E>(response: Response, onEvent: (frame: SseFrame<E>) =
 
 /** POST SSE（用于模型流式生成）。 */
 export async function ssePost<E>({ url, body, signal, onEvent }: SsePostOptions<E>): Promise<void> {
-  const response = await fetch(url, {
+  const payload = JSON.stringify(body)
+  const response = await fetchWithAuthRefresh(url, (tok) => ({
     method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: { ...authHeaders(tok), 'Content-Type': 'application/json' },
+    body: payload,
     signal,
-  })
+  }))
   return consumeSSE(response, (frame: SseFrame<E>) => onEvent(frame.data))
 }
 
 /** GET SSE（用于 Agent Run 等可按 Last-Event-ID 续传的事件账本）。 */
 export async function sseGet<E>({ url, signal, lastEventId, onEvent }: SseGetOptions<E>): Promise<void> {
-  const response = await fetch(url, {
+  const response = await fetchWithAuthRefresh(url, (tok) => ({
     method: 'GET',
     headers: {
-      ...authHeaders(),
+      ...authHeaders(tok),
       ...(lastEventId !== undefined ? { 'Last-Event-ID': String(lastEventId) } : {}),
     },
     signal,
-  })
+  }))
   return consumeSSE(response, onEvent)
 }

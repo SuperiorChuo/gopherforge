@@ -7,11 +7,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
 	"github.com/go-admin-kit/services/ai/internal/middleware"
+	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
@@ -40,7 +42,10 @@ func (h *Handler) CreateDocument(c *gin.Context) {
 		return
 	}
 
+	startedAt := time.Now()
 	result, err := h.knowledge.CreateDocument(c.Request.Context(), req.Title, req.Content, userID)
+	latencyMs := int(time.Since(startedAt).Milliseconds())
+	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
 	if err != nil {
 		writeAIServiceError(c, "create document failed", err)
 		return
@@ -92,7 +97,10 @@ func (h *Handler) UpdateDocument(c *gin.Context) {
 		return
 	}
 
+	startedAt := time.Now()
 	result, err := h.knowledge.UpdateDocument(c.Request.Context(), documentID, req.Title, req.Content, userID)
+	latencyMs := int(time.Since(startedAt).Milliseconds())
+	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
 	if err != nil {
 		writeAIServiceError(c, "update document failed", err)
 		return
@@ -156,12 +164,17 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 		skipVector = !h.status(c.Request.Context()).Configured
 	}
 
+	startedAt := time.Now()
 	res, err := h.knowledge.SearchWithOptions(c.Request.Context(), aisvc.HybridSearchRequest{
 		Query:      req.Query,
 		TopK:       req.TopK,
 		Mode:       req.Mode,
 		SkipVector: skipVector,
 	})
+	if !skipVector && mode != "keyword" {
+		uid := optionalUserID(c)
+		h.recordUsageOp(c, uid, localmodel.AIOperationEmbed, "", nil, 0, int(time.Since(startedAt).Milliseconds()), err)
+	}
 	if err != nil {
 		writeAIServiceError(c, "knowledge base search failed", err)
 		return
@@ -246,7 +259,9 @@ func (h *Handler) GenerateLogInsight(c *gin.Context) {
 	var req insightRequest
 	_ = c.ShouldBindJSON(&req)
 
-	report, err := h.insight.GenerateLogInsight(c.Request.Context(), req.Days)
+	startedAt := time.Now()
+	report, usage, err := h.insight.GenerateLogInsightWithUsage(c.Request.Context(), req.Days)
+	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationChat, "", usage, 0, int(time.Since(startedAt).Milliseconds()), err)
 	if err != nil {
 		writeAIServiceError(c, "log insight generation failed", err)
 		return
@@ -274,12 +289,14 @@ func (h *Handler) Compose(c *gin.Context) {
 		return
 	}
 
-	content, err := h.insight.Compose(c.Request.Context(), aisvc.ComposeRequest{
+	startedAt := time.Now()
+	content, usage, err := h.insight.ComposeWithUsage(c.Request.Context(), aisvc.ComposeRequest{
 		Kind:     req.Kind,
 		Prompt:   req.Prompt,
 		Draft:    req.Draft,
 		Platform: req.Platform,
 	})
+	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationChat, "", usage, 0, int(time.Since(startedAt).Milliseconds()), err)
 	if err != nil {
 		writeAIServiceError(c, "compose failed", err)
 		return
@@ -306,14 +323,31 @@ func (h *Handler) Image(c *gin.Context) {
 		return
 	}
 
+	startedAt := time.Now()
 	result, err := h.insight.GenerateImage(c.Request.Context(), req.Prompt, aiclient.ImageOptions{
 		Size: req.Size,
 	})
+	imgCount := len(result.URLs) + len(result.B64)
+	if err == nil && imgCount == 0 {
+		imgCount = 1
+	}
+	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationImage, "", nil, imgCount, int(time.Since(startedAt).Milliseconds()), err)
 	if err != nil {
 		writeAIServiceError(c, "image generation failed", err)
 		return
 	}
 	response.Success(c, gin.H{"urls": result.URLs, "b64": result.B64})
+}
+
+func optionalUserID(c *gin.Context) uint {
+	v, ok := c.Get("user_id")
+	if !ok {
+		return 0
+	}
+	if uid, ok := v.(uint); ok {
+		return uid
+	}
+	return 0
 }
 
 // paginationFromQuery reads page/page_size query parameters.

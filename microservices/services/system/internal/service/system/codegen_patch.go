@@ -98,8 +98,8 @@ func integrationPatchSpecs(req GenerateRequest) []integrationPatchSpec {
 			path: "microservices/web/src/router/index.tsx",
 			apply: func(source string) (string, error) {
 				return patchAfterUniqueAnchor(source,
-					"  { path: 'system/codegen', element: lazyLoad(() => import('@/pages/system/codegen')) },",
-					fmt.Sprintf("\n  { path: 'system/%s', element: lazyLoad(() => import('@/pages/system/%s')) },", req.Module, req.Module))
+					"      { path: 'system/codegen', element: registerRoute('system/codegen', () => import('@/pages/system/codegen')) },",
+					fmt.Sprintf("\n      { path: 'system/%s', element: registerRoute('system/%s', () => import('@/pages/system/%s')) },", req.Module, req.Module, req.Module))
 			},
 		},
 		{

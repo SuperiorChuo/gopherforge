@@ -105,25 +105,29 @@ export const BPM_ON_REJECT_META: Record<string, string> = {
   back_to_start: '退回发起人',
 }
 
-/** 表单快照的已知字段中文名（M1/M2 业务类型字段并集；时间线与重提编辑器共用） */
+/** 表单快照的已知字段中文名（通用审批与表单快照展示共用） */
 export const BPM_FORM_FIELD_LABELS: Record<string, string> = {
   amount_cents: '金额',
-  customer_id: '客户 ID',
   owner_user_id: '负责人',
   no: '编号',
   title: '标题',
-  contract_id: '合同 ID',
-  method: '方式',
+  reason: '事由',
+  days: '天数',
+  department: '部门',
 }
 
-/** biz_type 预置（M1 发起节点 formFields 由业务类型预置，只读展示；见 §3.6/§5.1） */
+/** biz_type 预置（通用脚手架审批类型） */
 export const BPM_BIZ_TYPE_PRESETS: Record<string, { label: string; formFields: string[] }> = {
-  crm_contract: {
-    label: 'CRM 合同审批',
-    formFields: ['amount_cents', 'customer_id', 'owner_user_id', 'no', 'title'],
+  flow_form: {
+    label: '通用流程表单',
+    formFields: ['title', 'reason'],
   },
-  crm_payment: {
-    label: 'CRM 回款审批',
-    formFields: ['amount_cents', 'contract_id', 'method'],
+  leave_request: {
+    label: '请假审批',
+    formFields: ['title', 'days', 'reason'],
+  },
+  expense_claim: {
+    label: '费用报销审批',
+    formFields: ['no', 'title', 'amount_cents', 'reason'],
   },
 }

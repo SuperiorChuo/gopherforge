@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,11 +28,22 @@ const chunkUploadChunkSize = 5 * 1024 * 1024 // 5 MB
 const chunkUploadTTL = 24 * time.Hour
 
 var (
-	ErrChunkSessionNotFound = errors.New("chunk upload session not found")
-	ErrChunkSessionDone     = errors.New("chunk upload session already completed")
-	ErrChunkPartInvalid     = errors.New("invalid chunk part number")
-	ErrChunkIncomplete      = errors.New("chunk upload incomplete")
+	ErrChunkSessionNotFound  = errors.New("chunk upload session not found")
+	ErrChunkSessionForbidden = errors.New("chunk upload session does not belong to current user")
+	ErrChunkSessionDone      = errors.New("chunk upload session already completed")
+	ErrChunkPartInvalid      = errors.New("invalid chunk part number")
+	ErrChunkIncomplete       = errors.New("chunk upload incomplete")
 )
+
+func assertChunkSessionOwner(ctx context.Context, session *localmodel.UploadSession, userID uint) error {
+	if tid := tenant.IDFromContext(ctx); tid > 0 && session.TenantID > 0 && session.TenantID != tid {
+		return ErrChunkSessionNotFound
+	}
+	if session.UserID != 0 && session.UserID != userID {
+		return ErrChunkSessionForbidden
+	}
+	return nil
+}
 
 // ChunkedInitRequest describes a file the client wants to upload in parts.
 type ChunkedInitRequest struct {
@@ -106,7 +116,7 @@ func (s *FileService) InitChunkedUploadContext(ctx context.Context, req ChunkedI
 
 // UploadChunkContext stores one part (1-based) and records it in the bitmap.
 // Re-uploading the same part idempotently overwrites it.
-func (s *FileService) UploadChunkContext(ctx context.Context, sessionID uint, partN int, body io.Reader) (*localmodel.UploadSession, error) {
+func (s *FileService) UploadChunkContext(ctx context.Context, sessionID uint, userID uint, partN int, body io.Reader) (*localmodel.UploadSession, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -115,6 +125,9 @@ func (s *FileService) UploadChunkContext(ctx context.Context, sessionID uint, pa
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrChunkSessionNotFound
 		}
+		return nil, err
+	}
+	if err := assertChunkSessionOwner(ctx, session, userID); err != nil {
 		return nil, err
 	}
 	if session.Status != "pending" {
@@ -160,8 +173,8 @@ func (s *FileService) UploadChunkContext(ctx context.Context, sessionID uint, pa
 
 // CompleteChunkedUploadContext assembles all parts into one object, creates
 // the file record and deletes the session. The assembled bytes run through the
-// same StorageProvider as a normal upload.
-func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionID uint) (*localmodel.File, error) {
+// same StorageProvider and extension/MIME checks as a normal upload.
+func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionID uint, userID uint) (*localmodel.File, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -172,6 +185,9 @@ func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionI
 		}
 		return nil, err
 	}
+	if err := assertChunkSessionOwner(ctx, session, userID); err != nil {
+		return nil, err
+	}
 	if session.Status != "pending" {
 		return nil, ErrChunkSessionDone
 	}
@@ -180,6 +196,18 @@ func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionI
 	}
 
 	dir := chunkDir(session.ID)
+	head, computedHash, actualSize, err := inspectChunks(dir, session.TotalChunks, session.Hash == "")
+	if err != nil {
+		return nil, err
+	}
+	ext, mimeType, err := s.uploader.ValidateChunkedFile(session.FileName, actualSize, head)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.enforceStorageQuota(ctx, actualSize); err != nil {
+		return nil, err
+	}
+
 	merged, err := mergeChunks(dir, session.TotalChunks)
 	if err != nil {
 		return nil, err
@@ -195,10 +223,7 @@ func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionI
 
 	hash := session.Hash
 	if hash == "" {
-		if f, err := os.Open(stored.FilePath); err == nil {
-			hash = fileHash(f)
-			_ = f.Close()
-		}
+		hash = computedHash
 	}
 
 	record := &localmodel.File{
@@ -206,13 +231,13 @@ func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionI
 		UserID:      session.UserID,
 		FileName:    session.FileName,
 		FilePath:    stored.FilePath,
-		FileSize:    session.FileSize,
+		FileSize:    actualSize,
 		StorageType: stored.StorageType,
 		URL:         stored.URL,
 		Hash:        hash,
-		Extension:   filepath.Ext(session.FileName),
-		MimeType:    detectMime(stored.FilePath),
-		FileType:    classifyFileType(detectMime(stored.FilePath)),
+		Extension:   ext,
+		MimeType:    mimeType,
+		FileType:    classifyFileType(mimeType),
 	}
 	if err := s.fileDAO.CreateContext(ctx, record); err != nil {
 		_ = s.uploader.DeleteContext(ctx, stored.FilePath)
@@ -223,18 +248,68 @@ func (s *FileService) CompleteChunkedUploadContext(ctx context.Context, sessionI
 }
 
 // AbortChunkedUploadContext discards the session and any stored parts.
-func (s *FileService) AbortChunkedUploadContext(ctx context.Context, sessionID uint) error {
+func (s *FileService) AbortChunkedUploadContext(ctx context.Context, sessionID uint, userID uint) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if _, err := s.sessionDAO.GetByIDContext(ctx, sessionID); err != nil {
+	session, err := s.sessionDAO.GetByIDContext(ctx, sessionID)
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrChunkSessionNotFound
 		}
 		return err
 	}
+	if err := assertChunkSessionOwner(ctx, session, userID); err != nil {
+		return err
+	}
 	_ = os.RemoveAll(chunkDir(sessionID))
 	return s.sessionDAO.DeleteContext(ctx, sessionID)
+}
+
+// inspectChunks scans local chunk files in order before uploading to object
+// storage, capturing the first 512 bytes for MIME sniffing, total byte length,
+// and an optional SHA-256 hex digest. Works identically for local and S3/MinIO
+// backends because chunks always live in local staging before StoreObjectContext.
+func inspectChunks(dir string, total int, needHash bool) ([]byte, string, int64, error) {
+	merged, err := mergeChunks(dir, total)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	defer merged.Close()
+
+	var (
+		head  = make([]byte, 0, 512)
+		buf   = make([]byte, 32*1024)
+		hasher = sha256.New()
+		size  int64
+	)
+	for {
+		n, rerr := merged.Read(buf)
+		if n > 0 {
+			size += int64(n)
+			if len(head) < 512 {
+				take := 512 - len(head)
+				if take > n {
+					take = n
+				}
+				head = append(head, buf[:take]...)
+			}
+			if needHash {
+				_, _ = hasher.Write(buf[:n])
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, "", 0, rerr
+		}
+	}
+	hashHex := ""
+	if needHash {
+		hashHex = fmt.Sprintf("%x", hasher.Sum(nil))
+	}
+	return head, hashHex, size, nil
 }
 
 func chunkDir(sessionID uint) string {
@@ -319,17 +394,6 @@ func randomObjectName(fileName string) string {
 	return fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
 }
 
-func detectMime(path string) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return "application/octet-stream"
-	}
-	defer f.Close()
-	buf := make([]byte, 512)
-	n, _ := f.Read(buf)
-	return http.DetectContentType(buf[:n])
-}
-
 func classifyFileType(mime string) string {
 	switch {
 	case strings.HasPrefix(mime, "image/"):
@@ -343,12 +407,4 @@ func classifyFileType(mime string) string {
 	default:
 		return "file"
 	}
-}
-
-func fileHash(f *os.File) string {
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", h.Sum(nil))
 }

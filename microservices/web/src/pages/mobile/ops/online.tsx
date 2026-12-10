@@ -4,12 +4,15 @@ import { ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { getOnlineUserList, kickUser } from '@/api/system/online-user'
 import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
+import { usePermission } from '@/hooks/usePermission'
 import { message } from '@/utils/feedback'
 import type { OnlineUser } from '@/types'
 import { MOBILE_GLASS_SECONDARY } from '../nav'
 
 export default function MobileOnlinePage() {
   const { t } = useTranslation()
+  const { hasPerm } = usePermission()
+  const canKick = hasPerm('system:online-user:kick')
   const [list, setList] = useState<OnlineUser[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -97,22 +100,24 @@ export default function MobileOnlinePage() {
               <p>
                 {[row.ip, row.location, row.browser].filter(Boolean).join(' · ') || t('当前在线会话')}
               </p>
-              <div className="m-actions">
-                <button
-                  type="button"
-                  className="m-danger-btn"
-                  disabled={kicking === row.token_id}
-                  onClick={() => setPendingKick(row)}
-                >
-                  {kicking === row.token_id ? t('加载中…') : t('踢出')}
-                </button>
-              </div>
+              {canKick ? (
+                <div className="m-actions">
+                  <button
+                    type="button"
+                    className="m-danger-btn"
+                    disabled={kicking === row.token_id}
+                    onClick={() => setPendingKick(row)}
+                  >
+                    {kicking === row.token_id ? t('加载中…') : t('踢出')}
+                  </button>
+                </div>
+              ) : null}
             </article>
           ))}
         </div>
       )}
 
-      {pendingKick && (
+      {canKick && pendingKick && (
         <div className="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-kick-title">
           <div className="m-sheet-card">
             <div className="m-row-top">

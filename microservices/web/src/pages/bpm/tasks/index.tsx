@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, Card, Drawer, Space, Table, Tag, Typography } from 'antd'
 import { AuditOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -42,6 +43,9 @@ export default function BpmTasksPage() {
   const [ccUnread, setCcUnread] = useState(0)
   const [ccDetail, setCcDetail] = useState<BpmCcRecord | null>(null)
   const [ccReadAt, setCcReadAt] = useState<Record<number, string>>({})
+  // 站内信深链：/bpm/tasks?taskId=<id> 直接打开任务抽屉
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [deepTask, setDeepTask] = useState<{ task: BpmTask; actions?: string[] } | null>(null)
   const userMap = useUserNameMap()
 
   const tab = params.tab === 'done' ? 'done' : params.tab === 'cc' ? 'cc' : 'todo'
@@ -91,6 +95,28 @@ export default function BpmTasksPage() {
   useEffect(() => {
     refreshUnread()
   }, [refreshUnread])
+
+  useEffect(() => {
+    const raw = searchParams.get('taskId')
+    if (!raw) return
+    const taskId = Number(raw)
+    if (!Number.isFinite(taskId) || taskId <= 0) return
+    let alive = true
+    void getTask(taskId, true)
+      .then((res) => {
+        if (!alive || !res?.task) return
+        setDeepTask({ task: res.task, actions: res.actions })
+      })
+      .finally(() => {
+        if (!alive) return
+        const next = new URLSearchParams(searchParams)
+        next.delete('taskId')
+        setSearchParams(next, { replace: true })
+      })
+    return () => {
+      alive = false
+    }
+  }, [searchParams, setSearchParams])
 
   const refresh = () => {
     void reload()
@@ -353,6 +379,28 @@ export default function BpmTasksPage() {
         destroyOnHidden
       >
         {ccDetail && <BpmInstanceTimeline instanceId={ccDetail.instance_id} showHeader showForm />}
+      </Drawer>
+
+      <Drawer
+        title={deepTask ? deepTask.task.instance_title || t('待办 #{{n}}', { n: deepTask.task.id }) : t('待办详情')}
+        open={!!deepTask}
+        onClose={() => setDeepTask(null)}
+        width={560}
+        destroyOnHidden
+        extra={
+          deepTask && deepTask.task.status === 'pending' ? (
+            <BpmTaskActions
+              task={deepTask.task}
+              actions={deepTask.actions}
+              onDone={() => {
+                setDeepTask(null)
+                refresh()
+              }}
+            />
+          ) : null
+        }
+      >
+        {deepTask && <BpmInstanceTimeline instanceId={deepTask.task.instance_id} showHeader showForm />}
       </Drawer>
     </>
   )

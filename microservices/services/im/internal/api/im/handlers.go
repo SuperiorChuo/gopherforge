@@ -54,6 +54,39 @@ type Server struct {
 	// WSTickets 签发与单次消费坐席 /im/ws 握手票据（避免长期 JWT 进入 URL/日志）。
 	WSTickets     *wsticket.Store
 	wsTicketsOnce sync.Once
+
+	// activeAgentConns 跟踪每个坐席当前活跃 WS 连接数；最后一条断开时自动置 offline。
+	agentConnMu      sync.Mutex
+	activeAgentConns map[uint64]int
+}
+
+func (s *Server) trackAgentWSConnect(agentID uint64) {
+	if agentID == 0 {
+		return
+	}
+	s.agentConnMu.Lock()
+	if s.activeAgentConns == nil {
+		s.activeAgentConns = make(map[uint64]int)
+	}
+	s.activeAgentConns[agentID]++
+	s.agentConnMu.Unlock()
+}
+
+func (s *Server) trackAgentWSDisconnect(agentID uint64) bool {
+	if agentID == 0 {
+		return false
+	}
+	s.agentConnMu.Lock()
+	defer s.agentConnMu.Unlock()
+	if s.activeAgentConns == nil {
+		return false
+	}
+	if s.activeAgentConns[agentID] > 1 {
+		s.activeAgentConns[agentID]--
+		return false
+	}
+	delete(s.activeAgentConns, agentID)
+	return true
 }
 
 func (s *Server) wsTicketStore() *wsticket.Store {

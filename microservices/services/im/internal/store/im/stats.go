@@ -174,10 +174,16 @@ func (s *Store) QueuePosition(conv *model.Conversation) int64 {
 	return ahead + 1
 }
 
-// OnlineAgentCount 报告 online/busy 状态的坐席数，用于离线通知决策。
-func (s *Store) OnlineAgentCount() (int64, error) {
+// OnlineAgentCount 报告指定租户下 online/busy 且活跃的坐席数，用于离线通知决策。
+func (s *Store) OnlineAgentCount(tenantID uint64) (int64, error) {
 	var n int64
-	err := s.db.Model(&model.AgentPresence{}).Where("status IN ?", []string{"online", "busy"}).Count(&n).Error
+	q := s.db.Model(&model.AgentPresence{}).Where("status IN ?", []string{"online", "busy"})
+	if tenantID > 0 {
+		q = q.Where(`EXISTS (SELECT 1 FROM im_agent_skills sk
+			JOIN im_skill_groups sg ON sg.id = sk.skill_group_id
+			WHERE sk.agent_user_id = im_agent_presence.agent_user_id AND sg.tenant_id = ?)`, tenantID)
+	}
+	err := q.Count(&n).Error
 	return n, err
 }
 

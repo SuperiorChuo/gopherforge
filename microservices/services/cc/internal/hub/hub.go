@@ -16,10 +16,11 @@ type Event struct {
 	Type       string `json:"type"` // call.ringing | call.answered | call.hangup
 	CallID     string `json:"call_id"`
 	Direction  string `json:"direction"` // inbound | outbound
-	Caller     string `json:"caller"`
-	Callee     string `json:"callee"`
-	AgentExt   string `json:"agent_ext,omitempty"`
-	Queue      string `json:"queue,omitempty"`
+	Caller      string `json:"caller"`
+	Callee      string `json:"callee"`
+	AgentExt    string `json:"agent_ext,omitempty"`
+	AgentUserID uint64 `json:"agent_user_id,omitempty"`
+	Queue       string `json:"queue,omitempty"`
 	CallerName string `json:"caller_name,omitempty"` // cc_contacts 命中的客户名，可空
 	BillSec    int    `json:"bill_sec,omitempty"`    // call.hangup 时带通话时长
 	TS         int64  `json:"ts"`                    // 事件毫秒时间戳
@@ -66,6 +67,11 @@ func (h *Hub) remove(c *conn) {
 // 调用方（webhook 是热路径）。
 func (h *Hub) BroadcastTenant(tenantID uint64, ev Event) {
 	h.broadcast(func(c *conn) bool { return c.tenantID == tenantID }, ev)
+}
+
+// BroadcastUser 定向推给指定租户下绑定了该坐席的用户连接，避免来电弹屏广播骚扰全租户。
+func (h *Hub) BroadcastUser(tenantID, userID uint64, ev Event) {
+	h.broadcast(func(c *conn) bool { return c.tenantID == tenantID && c.userID == userID }, ev)
 }
 
 // BroadcastAll 全量广播。仅用于无敏感字段的全局运维事件（如系统公告），

@@ -102,10 +102,10 @@ export function renderContent(content: string, highlightContact = false, t: TFun
     }
     if (o.event) return t('[系统] {{text}}', { text: `${o.event}${o.note ? ` · ${o.note}` : ''}` })
     if (o.url) {
-      // 安全测试 2026-08-12：附件/图片 URL 仅允许 http(s)/blob/data:image——
-      // 防止被污染的 url 注入 javascript: 等协议（点击即执行）。
+      // 安全测试 2026-08-12：附件/图片 URL 仅允许同源相对路径（如 /im/uploads/...）或 http(s)/blob/data:image——
+      // 防止被污染的 url 注入 javascript: 或 //evil.com 等协议。
       const u = String(o.url)
-      if (!/^(https?:|blob:|data:image\/)/i.test(u)) {
+      if (!/^(\/(?!\/)|https?:|blob:|data:image\/)/i.test(u)) {
         return <Text type="secondary">{t('（不支持的链接）')}</Text>
       }
       const isImage = /\.(jpe?g|png|gif|webp)$/i.test(u)

@@ -318,6 +318,55 @@ func TestTencentSenderSend(t *testing.T) {
 	}
 }
 
+func TestTencentSenderSendWithRenderedContent(t *testing.T) {
+	var capturedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &capturedBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"Response":{"SendStatusSet":[{"SerialNo":"sn-2","Code":"Ok","Message":"ok"}],"RequestId":"req-2"}}`))
+	}))
+	defer server.Close()
+
+	sender := NewTencentSender(TencentConfig{
+		SecretID:  "id",
+		SecretKey: "key",
+		SdkAppID:  "1400000000",
+		SignName:  "测试签名",
+		Endpoint:  server.URL,
+	})
+
+	// 真实链路中 Content 已被渲染替换，占位符留在 TemplateContent 中
+	if _, err := sender.Send(context.Background(), SendRequest{
+		Mobile:             "13800000000",
+		Content:            "验证码 8888，5 分钟内有效",
+		TemplateContent:    "验证码 {1}，{2} 分钟内有效",
+		Params:             map[string]string{"1": "8888", "2": "5"},
+		ProviderTemplateID: "1234567",
+	}); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	params, _ := capturedBody["TemplateParamSet"].([]any)
+	if len(params) != 2 || params[0] != "8888" || params[1] != "5" {
+		t.Fatalf("TemplateParamSet with rendered content = %v, want [8888 5]", params)
+	}
+
+	// 即使未传 TemplateContent，也应按 Params key 排序兜底
+	capturedBody = nil
+	if _, err := sender.Send(context.Background(), SendRequest{
+		Mobile:             "13800000000",
+		Content:            "验证码 9999，10 分钟内有效",
+		Params:             map[string]string{"1": "9999", "2": "10"},
+		ProviderTemplateID: "1234567",
+	}); err != nil {
+		t.Fatalf("Send() fallback error = %v", err)
+	}
+	params, _ = capturedBody["TemplateParamSet"].([]any)
+	if len(params) != 2 || params[0] != "9999" || params[1] != "10" {
+		t.Fatalf("TemplateParamSet fallback = %v, want [9999 10]", params)
+	}
+}
+
 func TestTencentSenderSendFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

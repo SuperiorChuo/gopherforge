@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -97,9 +98,21 @@ func (s *TencentSender) Send(ctx context.Context, req SendRequest) (*SendResult,
 		sign = s.cfg.SignName
 	}
 
-	// 位次参数：按占位 key 排序依序取值（ExtractParams 已稳定排序）。
-	paramSet := make([]string, 0, len(req.Params))
-	for _, key := range ExtractParams(req.Content) {
+	// 位次参数：优先从原始 TemplateContent 提取占位符，兼容直调时 Content 仍带占位符；
+	// 若两者均已渲染（无占位符），则按 Params key 稳定排序兜底，避免 TemplateParamSet 为空。
+	keys := ExtractParams(req.TemplateContent)
+	if len(keys) == 0 {
+		keys = ExtractParams(req.Content)
+	}
+	if len(keys) == 0 && len(req.Params) > 0 {
+		keys = make([]string, 0, len(req.Params))
+		for k := range req.Params {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+	}
+	paramSet := make([]string, 0, len(keys))
+	for _, key := range keys {
 		if v, ok := req.Params[key]; ok {
 			paramSet = append(paramSet, v)
 		}

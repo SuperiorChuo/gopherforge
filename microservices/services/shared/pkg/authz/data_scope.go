@@ -268,6 +268,44 @@ func (s UserDataScope) CanAccessAll() bool {
 	return s.Scope == DataScopeAll
 }
 
+// AllowsDepartment reports whether the caller's data scope covers departmentID.
+// Callers with DataScopeAll are always allowed (including departmentID == 0).
+func (s UserDataScope) AllowsDepartment(departmentID uint) bool {
+	switch s.Scope {
+	case DataScopeAll:
+		return true
+	case DataScopeDepartment, DataScopeDepartmentTree, DataScopeCustom:
+		return departmentID > 0 && containsUintID(s.DepartmentIDs, departmentID)
+	default:
+		return false
+	}
+}
+
+// AllowsUser reports whether the caller's data scope covers the target user.
+// Matches ApplyUserEntityScope semantics so single-record endpoints cannot be
+// bypassed via direct IDOR.
+func (s UserDataScope) AllowsUser(targetUserID, targetDepartmentID uint) bool {
+	switch s.Scope {
+	case DataScopeAll:
+		return true
+	case DataScopeDepartment, DataScopeDepartmentTree, DataScopeCustom:
+		return targetDepartmentID > 0 && containsUintID(s.DepartmentIDs, targetDepartmentID)
+	case DataScopeSelf:
+		return s.UserID > 0 && targetUserID == s.UserID
+	default:
+		return false
+	}
+}
+
+func containsUintID(ids []uint, target uint) bool {
+	for _, id := range ids {
+		if id == target {
+			return true
+		}
+	}
+	return false
+}
+
 // RoleCodesContextKey is the Gin context key under which PermissionMiddleware
 // memoizes the caller's role codes for the duration of one request.
 const RoleCodesContextKey = "authz_role_codes"

@@ -107,17 +107,26 @@ func TestChunkBitmapAppend(t *testing.T) {
 
 func TestChunkPartValidation(t *testing.T) {
 	svc := &FileService{sessionDAO: newFakeUploadSessionDAO()}
-	sess := &localmodel.UploadSession{ID: 1, TotalChunks: 3, Status: "pending", ChunkSize: 5}
+	sess := &localmodel.UploadSession{ID: 1, UserID: 7, TotalChunks: 3, Status: "pending", ChunkSize: 5}
 	_ = svc.sessionDAO.CreateContext(context.Background(), sess)
 
-	if _, err := svc.UploadChunkContext(context.Background(), 1, 0, bytes.NewReader(nil)); err != ErrChunkPartInvalid {
+	if _, err := svc.UploadChunkContext(context.Background(), 1, 7, 0, bytes.NewReader(nil)); err != ErrChunkPartInvalid {
 		t.Fatalf("part 0 error = %v, want ErrChunkPartInvalid", err)
 	}
-	if _, err := svc.UploadChunkContext(context.Background(), 1, 4, bytes.NewReader(nil)); err != ErrChunkPartInvalid {
+	if _, err := svc.UploadChunkContext(context.Background(), 1, 7, 4, bytes.NewReader(nil)); err != ErrChunkPartInvalid {
 		t.Fatalf("part 4 error = %v, want ErrChunkPartInvalid", err)
 	}
-	if _, err := svc.UploadChunkContext(context.Background(), 999, 1, bytes.NewReader(nil)); err != ErrChunkSessionNotFound {
+	if _, err := svc.UploadChunkContext(context.Background(), 999, 7, 1, bytes.NewReader(nil)); err != ErrChunkSessionNotFound {
 		t.Fatalf("missing session error = %v, want ErrChunkSessionNotFound", err)
+	}
+	if _, err := svc.UploadChunkContext(context.Background(), 1, 99, 1, bytes.NewReader(nil)); err != ErrChunkSessionForbidden {
+		t.Fatalf("cross-user upload error = %v, want ErrChunkSessionForbidden", err)
+	}
+	if _, err := svc.CompleteChunkedUploadContext(context.Background(), 1, 99); err != ErrChunkSessionForbidden {
+		t.Fatalf("cross-user complete error = %v, want ErrChunkSessionForbidden", err)
+	}
+	if err := svc.AbortChunkedUploadContext(context.Background(), 1, 99); err != ErrChunkSessionForbidden {
+		t.Fatalf("cross-user abort error = %v, want ErrChunkSessionForbidden", err)
 	}
 }
 
@@ -197,7 +206,7 @@ func TestChunkCompleteRequiresAllParts(t *testing.T) {
 	_ = svc.sessionDAO.CreateContext(context.Background(), sess)
 
 	// 只传 1 片 → complete 拒绝
-	if _, err := svc.CompleteChunkedUploadContext(context.Background(), 1); err != ErrChunkIncomplete {
+	if _, err := svc.CompleteChunkedUploadContext(context.Background(), 1, 1); err != ErrChunkIncomplete {
 		t.Fatalf("incomplete complete error = %v, want ErrChunkIncomplete", err)
 	}
 }

@@ -21,16 +21,18 @@ export const listStartableDefinitions = () =>
     .get<unknown, { list?: BpmDefinition[] }>('/api/v1/bpm/startable')
     .then((d) => d?.list ?? [])
 
-/** 通用发起（表单构建器 M1）：仅流程表单定义；biz 锚点由服务端生成 */
+/** 通用发起（表单构建器 M1）：仅流程表单定义；biz 锚点由服务端生成，支持传入自选审批人变量 */
 export const startFormInstance = (
   definitionKey: string,
   formSnapshot: Record<string, unknown>,
   title?: string,
+  variables?: Record<string, unknown>,
 ) =>
   request.post<unknown, { instance_id: number; status: string }>('/api/v1/bpm/instances', {
     definition_key: definitionKey,
     form_snapshot: formSnapshot,
     title: title || undefined,
+    variables: variables && Object.keys(variables).length > 0 ? variables : undefined,
   })
 
 /** 我发起的 */

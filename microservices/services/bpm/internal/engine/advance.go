@@ -274,6 +274,10 @@ func (e *Engine) finish(tx *gorm.DB, inst *model.ProcessInstance, result string,
 }
 
 func enqueueCallback(tx *gorm.DB, inst *model.ProcessInstance) error {
+	// 通用流程表单（flow_form）或无业务锚点的实例没有外部业务回调接收方，不入队避免死信堆积。
+	if inst == nil || inst.BizType == "" || inst.BizType == model.BizTypeFlowForm {
+		return nil
+	}
 	return tx.Create(&model.CallbackJob{
 		TenantID: inst.TenantID, InstanceID: inst.ID, NextAt: time.Now(), Status: "pending",
 	}).Error

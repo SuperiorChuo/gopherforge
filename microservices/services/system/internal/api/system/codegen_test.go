@@ -192,7 +192,7 @@ func setup() {
 }
 `,
 		"microservices/web/src/router/index.tsx": `const routes = [
-  { path: 'system/codegen', element: lazyLoad(() => import('@/pages/system/codegen')) },
+      { path: 'system/codegen', element: registerRoute('system/codegen', () => import('@/pages/system/codegen')) },
 ]
 `,
 		"microservices/web/src/layouts/menu-defs.tsx": `const MENU_DEFS = [

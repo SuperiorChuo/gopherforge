@@ -2,10 +2,12 @@
  * 可复用工单详情抽屉（工单中心 / IM 客户 360 共用）。
  * 传入 ticketId 打开；关闭时 ticketId 置空。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import dayjs from 'dayjs'
 import {
   Button,
+  DatePicker,
   Descriptions,
   Drawer,
   Input,
@@ -36,6 +38,7 @@ import {
   type TicketEvent,
 } from '@/api/ticket'
 import { formatDateTime } from '@/utils/format'
+import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { isTicketOverdue } from './ticketMeta'
 
 const { Text, Paragraph } = Typography
@@ -84,6 +87,14 @@ export default function TicketDetailDrawer({
   width = 560,
 }: TicketDetailDrawerProps) {
   const { t } = useTranslation()
+  const userMap = useUserNameMap()
+  const assigneeOptions = useMemo(
+    () => [
+      { value: 0, label: t('未指派') },
+      ...Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name })),
+    ],
+    [t, userMap],
+  )
   const [detail, setDetail] = useState<Ticket | null>(null)
   const [events, setEvents] = useState<TicketEvent[]>([])
   const [loading, setLoading] = useState(false)
@@ -160,6 +171,20 @@ export default function TicketDetailDrawer({
     }
   }
 
+  async function onAssignTo(assigneeId: number) {
+    if (!detail) return
+    setActionLoading(true)
+    try {
+      await assignTicket(detail.id, assigneeId)
+      message.success(assigneeId ? t('已指派处理人') : t('已取消指派'))
+      await refresh(detail.id)
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('指派失败'))
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
   async function onComment() {
     if (!detail || !comment.trim()) return
     setActionLoading(true)
@@ -185,6 +210,7 @@ export default function TicketDetailDrawer({
         priority: detail.priority,
         contact_name: detail.contact_name,
         contact_phone: detail.contact_phone,
+        due_at: detail.due_at ? detail.due_at : '',
       })
       message.success(t('已保存'))
       await refresh(detail.id)
@@ -229,14 +255,23 @@ export default function TicketDetailDrawer({
 
           <Descriptions column={1} size="small">
             <Descriptions.Item label={t('创建')}>
-              {t('用户 #{{id}} · {{time}}', { id: detail.creator_user_id, time: formatDateTime(detail.created_at) })}
+              {`${displayUserName(userMap, detail.creator_user_id)} · ${formatDateTime(detail.created_at)}`}
             </Descriptions.Item>
             <Descriptions.Item label={t('处理人')}>
-              {detail.assignee_user_id ? t('用户 #{{id}}', { id: detail.assignee_user_id }) : t('未指派')}
+              <Select
+                size="small"
+                showSearch
+                optionFilterProp="label"
+                value={detail.assignee_user_id || 0}
+                options={assigneeOptions}
+                loading={actionLoading}
+                style={{ minWidth: 160 }}
+                onChange={(v) => void onAssignTo(v)}
+              />
             </Descriptions.Item>
             {detail.conversation_public_id ? (
               <Descriptions.Item label={t('IM 会话')}>
-                <a href="/im/desk" target="_blank" rel="noreferrer">
+                <a href={`/im/desk?cid=${encodeURIComponent(detail.conversation_public_id)}`} target="_blank" rel="noreferrer">
                   {detail.conversation_public_id}
                 </a>
               </Descriptions.Item>
@@ -303,6 +338,17 @@ export default function TicketDetailDrawer({
                 style={{ width: 140, marginTop: 4, display: 'block' }}
               />
             </div>
+            <div>
+              <Text type="secondary">{t('截止时间')}</Text>
+              <br />
+              <DatePicker
+                showTime
+                allowClear
+                value={detail.due_at ? dayjs(detail.due_at) : null}
+                onChange={(v) => setDetail({ ...detail, due_at: v ? v.toISOString() : undefined })}
+                style={{ width: 196, marginTop: 4 }}
+              />
+            </div>
           </Space>
 
           <div>
@@ -358,7 +404,7 @@ export default function TicketDetailDrawer({
                       <Space size={4} wrap>
                         <Tag>{ev.kind}</Tag>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                          {t('用户 #{{id}} · {{time}}', { id: ev.by_user_id, time: formatDateTime(ev.created_at) })}
+                          {`${displayUserName(userMap, ev.by_user_id)} · ${formatDateTime(ev.created_at)}`}
                         </Text>
                       </Space>
                       <div>{ev.content}</div>

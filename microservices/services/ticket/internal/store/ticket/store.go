@@ -323,10 +323,8 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 	if err != nil {
 		return nil, err
 	}
+	// 保留 0 表示未指派，使新建工单可进入「待认领」池由客服/运维主动认领或指派。
 	assignee := in.AssigneeUserID
-	if assignee == 0 {
-		assignee = in.CreatorUserID
-	}
 
 	// M1.5：未显式指定截止时间时，按优先级套默认 SLA
 	dueAt := in.DueAt
@@ -440,6 +438,15 @@ func (s *Store) UpdateTicket(ctx context.Context, id, tenantID uint64, in Update
 			if p != t.Priority {
 				t.Priority = p
 				changed = append(changed, "优先级→"+p)
+				// 优先级变更且调用方未显式覆写截止时间时，按新优先级重算默认 SLA。
+				if in.DueAt == nil {
+					base := t.CreatedAt
+					if base.IsZero() {
+						base = time.Now()
+					}
+					t.DueAt = DefaultDueAt(p, base)
+					changed = append(changed, "SLA截止时间")
+				}
 			}
 		}
 		if in.CustomerID != nil {

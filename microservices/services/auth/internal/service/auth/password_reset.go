@@ -7,12 +7,15 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/go-admin-kit/services/auth/internal/dao/auth"
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
 	"github.com/go-admin-kit/services/auth/internal/pkg/runtimeconfig"
+	systemsvc "github.com/go-admin-kit/services/auth/internal/service/system"
+	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/mailer"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"golang.org/x/crypto/bcrypt"
@@ -41,9 +44,10 @@ type PasswordResetStore interface {
 // mirroring the invite-registration pattern: only a sha256(token) is stored,
 // tokens are consumed atomically, and every failure collapses to one error.
 type PasswordResetService struct {
-	userDAO     auth.UserDAO
-	resetDAO    PasswordResetStore
-	emailReader runtimeconfig.EmailNotificationReader
+	userDAO        auth.UserDAO
+	resetDAO       PasswordResetStore
+	consoleSession ConsoleSessionService
+	emailReader    runtimeconfig.EmailNotificationReader
 	// sender, when non-nil, bypasses the reader-built SMTP sender (tests).
 	sender mailer.Sender
 	now    func() time.Time
@@ -54,10 +58,11 @@ func NewPasswordResetService(db *gorm.DB) *PasswordResetService {
 		return &PasswordResetService{now: time.Now}
 	}
 	return &PasswordResetService{
-		userDAO:     *auth.NewUserDAO(db),
-		resetDAO:    auth.NewPasswordResetDAO(db),
-		emailReader: runtimeconfig.DefaultEmailNotificationReader(),
-		now:         time.Now,
+		userDAO:        *auth.NewUserDAO(db),
+		resetDAO:       auth.NewPasswordResetDAO(db),
+		consoleSession: NewConsoleSessionServiceWithDB(db),
+		emailReader:    runtimeconfig.DefaultEmailNotificationReader(),
+		now:            time.Now,
 	}
 }
 
@@ -123,11 +128,8 @@ func (s *PasswordResetService) ResetPasswordContext(ctx context.Context, token, 
 	if reset.UsedAt != nil || now.After(reset.ExpiresAt) {
 		return ErrResetTokenInvalid
 	}
-	// Atomic consumption: conditional update; only one concurrent use succeeds.
-	if err := s.resetDAO.MarkUsedContext(ctx, reset.ID); err != nil {
-		return ErrResetTokenInvalid
-	}
-
+	// Validate password strength BEFORE consuming the reset token so a weak
+	// password submission does not burn a valid one-time link.
 	if err := validatePasswordStrength(newPassword); err != nil {
 		return err
 	}
@@ -139,11 +141,31 @@ func (s *PasswordResetService) ResetPasswordContext(ctx context.Context, token, 
 	if err != nil {
 		return errors.New("password hashing failed")
 	}
+	// Atomic consumption: conditional update; only one concurrent use succeeds.
+	if err := s.resetDAO.MarkUsedContext(ctx, reset.ID); err != nil {
+		return ErrResetTokenInvalid
+	}
 	// History check: historyCount 1 blocks reusing the current password — the
 	// important guard for a reset flow. Full history reuse-policy is enforced
 	// on subsequent ChangePassword calls as before.
-	return s.userDAO.UpdatePasswordWithHistoryContext(
-		ctx, user.ID, user.Password, string(hashed), now, 1)
+	if err := s.userDAO.UpdatePasswordWithHistoryContext(
+		ctx, user.ID, user.Password, string(hashed), now, 1); err != nil {
+		return mapPasswordUpdateError(err)
+	}
+	// Revoke all active access tokens and console sessions after a password reset
+	// so any compromised session is terminated immediately.
+	_ = systemsvc.NewOnlineUserService().RevokeUserTokensContext(ctx, user.ID)
+	_ = s.consoleSession.RevokeAllByUserIDContext(ctx, user.ID, "")
+	return nil
+}
+
+func passwordResetBaseURL() string {
+	for _, key := range []string{"FRONTEND_BASE_URL", "APP_BASE_URL", "PUBLIC_BASE_URL"} {
+		if base := strings.TrimRight(strings.TrimSpace(os.Getenv(key)), "/"); base != "" {
+			return base
+		}
+	}
+	return ""
 }
 
 func (s *PasswordResetService) sendResetEmail(ctx context.Context, user *model.User, token string) {
@@ -174,13 +196,18 @@ func (s *PasswordResetService) sendResetEmail(ctx context.Context, user *model.U
 	if from == "" {
 		from = "no-reply@localhost"
 	}
-	link := fmt.Sprintf("/reset-password?token=%s", token)
-	_ = sender.Send(ctx, mailer.Message{
+	link := fmt.Sprintf("%s/reset-password?token=%s", passwordResetBaseURL(), token)
+	if err := sender.Send(ctx, mailer.Message{
 		From:    from,
 		To:      []string{user.Email},
 		Subject: "重置你的 GopherForge 密码",
 		Body:    resetEmailBody(link),
-	})
+	}); err != nil && logger.Logger != nil {
+		logger.Warn("failed to send password reset email",
+			logger.Uint("user_id", user.ID),
+			logger.Err(err),
+		)
+	}
 }
 
 func (s *PasswordResetService) prune(ctx context.Context) {

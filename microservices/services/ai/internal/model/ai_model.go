@@ -31,11 +31,9 @@ type AIUsageLog struct {
 	ID        uint64  `gorm:"primaryKey" json:"id"`
 	ModelID   uint64  `gorm:"column:model_id;not null;index:idx_model_time" json:"model_id"`
 	ModelName string  `gorm:"column:model_name;size:100;not null" json:"model_name"`
-	UserID    *uint64 `gorm:"column:user_id;index:idx_user_time" json:"user_id,omitempty"`
-	Username  string  `gorm:"column:username;size:100" json:"username,omitempty"`
-	TenantID  *uint64 `gorm:"column:tenant_id;index:idx_tenant_time" json:"tenant_id,omitempty"`
-	// Hermes 模型代理的调用归属设备；控制台自身的调用留空。
-	DeviceID         string    `gorm:"column:device_id;size:36;not null;default:''" json:"device_id,omitempty"`
+	UserID           *uint64   `gorm:"column:user_id;index:idx_user_time" json:"user_id,omitempty"`
+	Username         string    `gorm:"column:username;size:100" json:"username,omitempty"`
+	TenantID         *uint64   `gorm:"column:tenant_id;index:idx_tenant_time" json:"tenant_id,omitempty"`
 	Operation        string    `gorm:"column:operation;size:50;not null" json:"operation"`
 	PromptTokens     *int      `gorm:"column:prompt_tokens" json:"prompt_tokens,omitempty"`
 	CompletionTokens *int      `gorm:"column:completion_tokens" json:"completion_tokens,omitempty"`

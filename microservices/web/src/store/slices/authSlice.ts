@@ -4,7 +4,7 @@ import {
   enableTotp, disableTotp, type TotpVerification,
 } from '@/api/auth'
 import type { AppDispatch, RootState } from '@/store'
-import { getRefreshToken, getToken, setTokens, clearTokens } from '@/utils/request'
+import { getRefreshToken, getToken, setTokens, clearTokens, clearActTenantId } from '@/utils/request'
 import type { LoginRequest, UserInfo, MenuItem } from '@/types'
 
 interface AuthState {
@@ -60,6 +60,7 @@ export const logout = createAsyncThunk('auth/logout', async (_, { getState }) =>
     if (refreshToken) await logoutAPI({ refresh_token: refreshToken })
   } finally {
     clearTokens()
+    clearActTenantId()
   }
 })
 
@@ -84,6 +85,7 @@ const authSlice = createSlice({
       state.userRevision++
     },
     clearAuth(state) {
+      clearActTenantId()
       state.userRevision++
       state.token = null
       state.refreshToken = null

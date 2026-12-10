@@ -224,6 +224,32 @@ func (u *Uploader) StoreObjectContext(ctx context.Context, objectKey string, bod
 	return u.provider.Store(ctx, objectKey, body)
 }
 
+// ValidateChunkedFile enforces the same extension allow-list, size ceiling, and
+// header-sniffed MIME compatibility rules as normal multipart uploads.
+func (u *Uploader) ValidateChunkedFile(fileName string, fileSize int64, head []byte) (string, string, error) {
+	if fileSize <= 0 || len(head) == 0 {
+		return "", "", ErrFileEmpty
+	}
+	ext := strings.ToLower(filepath.Ext(fileName))
+	if ext == "" {
+		return "", "", ErrFileTypeNotAllowed
+	}
+	if u != nil && u.config.MaxSize > 0 {
+		maxSize := int64(u.config.MaxSize) * 1024 * 1024
+		if fileSize > maxSize {
+			return "", "", ErrFileTooLarge
+		}
+	}
+	if u != nil && len(u.config.AllowedTypes) > 0 && !u.isAllowedType(ext) {
+		return "", "", ErrFileTypeNotAllowed
+	}
+	mimeType := http.DetectContentType(head)
+	if !isCompatibleContentType(ext, mimeType) {
+		return "", "", ErrFileTypeNotAllowed
+	}
+	return ext, mimeType, nil
+}
+
 func (u *Uploader) DeleteContext(ctx context.Context, filePath string) error {
 	if ctx == nil {
 		ctx = context.Background()

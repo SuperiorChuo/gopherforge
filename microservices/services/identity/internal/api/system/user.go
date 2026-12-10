@@ -35,6 +35,16 @@ func (a *UserManagementAPI) CreateUser(c *gin.Context) {
 		return
 	}
 
+	dataScope, err := authz.ResolveUserDataScopeFromContext(c)
+	if err != nil {
+		internalServerError(c, "failed to resolve user data scope", err)
+		return
+	}
+	if !dataScope.AllowsDepartment(req.DepartmentID) {
+		response.Forbidden(c, "no permission to create user in this department")
+		return
+	}
+
 	user, err := a.userService.CreateUserContext(c.Request.Context(), req)
 	if err != nil {
 		writeSystemUserServiceError(c, "failed to create user", err)
@@ -118,6 +128,29 @@ func (a *UserManagementAPI) GetIdentitySummary(c *gin.Context) {
 	response.Success(c, summary)
 }
 
+// ensureUserInDataScope verifies that the caller's data scope allows accessing
+// the target user. Returns false after writing the HTTP error response.
+func (a *UserManagementAPI) ensureUserInDataScope(c *gin.Context, targetID uint) (authz.UserDataScope, bool) {
+	dataScope, err := authz.ResolveUserDataScopeFromContext(c)
+	if err != nil {
+		internalServerError(c, "failed to resolve user data scope", err)
+		return dataScope, false
+	}
+	if dataScope.CanAccessAll() {
+		return dataScope, true
+	}
+	target, err := a.userService.GetUserByIDContext(c.Request.Context(), targetID)
+	if err != nil {
+		writeSystemUserServiceError(c, "failed to load target user", err)
+		return dataScope, false
+	}
+	if !dataScope.AllowsUser(target.ID, target.DepartmentID) {
+		response.Forbidden(c, "no permission to access this user")
+		return dataScope, false
+	}
+	return dataScope, true
+}
+
 // GetUser returns a user by id.
 func (a *UserManagementAPI) GetUser(c *gin.Context) {
 	idStr := c.Param("id")
@@ -127,9 +160,19 @@ func (a *UserManagementAPI) GetUser(c *gin.Context) {
 		return
 	}
 
+	dataScope, err := authz.ResolveUserDataScopeFromContext(c)
+	if err != nil {
+		internalServerError(c, "failed to resolve user data scope", err)
+		return
+	}
+
 	user, err := a.userService.GetUserWithRolesContext(c.Request.Context(), uint(id))
 	if err != nil {
 		response.NotFound(c, "user not found")
+		return
+	}
+	if !dataScope.AllowsUser(user.ID, user.DepartmentID) {
+		response.Forbidden(c, "no permission to access this user")
 		return
 	}
 
@@ -151,6 +194,15 @@ func (a *UserManagementAPI) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	dataScope, ok := a.ensureUserInDataScope(c, uint(id))
+	if !ok {
+		return
+	}
+	if req.DepartmentID != nil && !dataScope.AllowsDepartment(*req.DepartmentID) {
+		response.Forbidden(c, "no permission to assign user to this department")
+		return
+	}
+
 	user, err := a.userService.UpdateUserContext(c.Request.Context(), uint(id), req)
 	if err != nil {
 		writeSystemUserServiceError(c, "failed to update user", err)
@@ -169,8 +221,12 @@ func (a *UserManagementAPI) DeleteUser(c *gin.Context) {
 		return
 	}
 
+	if _, ok := a.ensureUserInDataScope(c, uint(id)); !ok {
+		return
+	}
+
 	if err := a.userService.DeleteUserContext(c.Request.Context(), uint(id)); err != nil {
-		internalServerError(c, "failed to delete user", err)
+		writeSystemUserServiceError(c, "failed to delete user", err)
 		return
 	}
 
@@ -194,8 +250,12 @@ func (a *UserManagementAPI) UpdateUserStatus(c *gin.Context) {
 		return
 	}
 
+	if _, ok := a.ensureUserInDataScope(c, uint(id)); !ok {
+		return
+	}
+
 	if err := a.userService.UpdateUserStatusContext(c.Request.Context(), uint(id), req.Status); err != nil {
-		internalServerError(c, "failed to update user status", err)
+		writeSystemUserServiceError(c, "failed to update user status", err)
 		return
 	}
 
@@ -215,6 +275,10 @@ func (a *UserManagementAPI) ResetUserPassword(c *gin.Context) {
 	var req system.ResetPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "invalid request body")
+		return
+	}
+
+	if _, ok := a.ensureUserInDataScope(c, uint(id)); !ok {
 		return
 	}
 
@@ -238,6 +302,10 @@ func (a *UserManagementAPI) AssignRoles(c *gin.Context) {
 	var req system.AssignRolesRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "invalid request body")
+		return
+	}
+
+	if _, ok := a.ensureUserInDataScope(c, uint(id)); !ok {
 		return
 	}
 

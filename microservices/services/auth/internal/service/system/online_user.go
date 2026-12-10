@@ -154,12 +154,27 @@ func (s *OnlineUserService) ForceLogoutContext(ctx context.Context, tokenID stri
 		}
 	}
 	if targetUserID != 0 {
-		_ = s.revokeUserOnlineTokensContext(ctx, targetUserID)
+		_ = s.revokeUserOnlineTokensContext(ctx, targetUserID, "")
 	}
 	return s.RemoveOnlineUserContext(ctx, tokenID)
 }
 
-func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, userID uint) error {
+// RevokeUserTokensContext blacklists every live access token belonging to
+// userID and drops their online-session entries.
+func (s *OnlineUserService) RevokeUserTokensContext(ctx context.Context, userID uint) error {
+	return s.RevokeUserTokensExceptContext(ctx, userID, "")
+}
+
+// RevokeUserTokensExceptContext blacklists every live access token belonging to
+// userID except exceptTokenID (when non-empty). Safe no-op when Redis is unset.
+func (s *OnlineUserService) RevokeUserTokensExceptContext(ctx context.Context, userID uint, exceptTokenID string) error {
+	if s == nil || userID == 0 || s.redisClient() == nil {
+		return nil
+	}
+	return s.revokeUserOnlineTokensContext(ctx, userID, exceptTokenID)
+}
+
+func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, userID uint, exceptTokenID string) error {
 	userIndexKey := onlineUserUserIndexKey(userID)
 	if err := s.pruneExpiredUserOnlineUsers(ctx, userID); err != nil {
 		return err
@@ -186,6 +201,9 @@ func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, u
 	pipe := client.TxPipeline()
 	for i, value := range values {
 		tokenID := tokenIDs[i]
+		if exceptTokenID != "" && tokenID == exceptTokenID {
+			continue
+		}
 		if value == nil {
 			pipe.ZRem(ctx, onlineUserIndexKey, tokenID)
 			pipe.ZRem(ctx, userIndexKey, tokenID)

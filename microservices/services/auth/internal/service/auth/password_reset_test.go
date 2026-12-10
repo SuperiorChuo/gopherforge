@@ -101,3 +101,30 @@ func TestResetPasswordEmptyTokenRejected(t *testing.T) {
 		t.Fatalf("empty token error = %v, want ErrResetTokenInvalid", err)
 	}
 }
+
+func TestResetPasswordWeakPasswordDoesNotConsumeToken(t *testing.T) {
+	dao := newFakeResetDAO()
+	token := "valid-token-abc"
+	row := &localmodel.PasswordReset{
+		UserID:    42,
+		TokenHash: hashResetToken(token),
+		ExpiresAt: time.Now().UTC().Add(time.Hour),
+	}
+	_ = dao.CreateContext(context.Background(), row)
+	svc := &PasswordResetService{resetDAO: dao, now: time.Now}
+
+	err := svc.ResetPasswordContext(context.Background(), token, "weak")
+	if err == nil {
+		t.Fatal("expected password validation error")
+	}
+	if row.UsedAt != nil {
+		t.Fatal("weak password submission must NOT consume reset token")
+	}
+}
+
+func TestPasswordResetBaseURLFromEnv(t *testing.T) {
+	t.Setenv("FRONTEND_BASE_URL", "https://admin.example.com/")
+	if got := passwordResetBaseURL(); got != "https://admin.example.com" {
+		t.Fatalf("passwordResetBaseURL() = %q, want https://admin.example.com", got)
+	}
+}

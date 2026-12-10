@@ -198,6 +198,24 @@ func (s ConsoleSessionService) RevokeBySessionIDContext(ctx context.Context, ses
 	return record, nil
 }
 
+// RevokeAllByUserIDContext revokes all active console sessions for userID
+// (except exceptSessionID when non-empty) and clears their validation cache.
+func (s ConsoleSessionService) RevokeAllByUserIDContext(ctx context.Context, userID uint, exceptSessionID string) error {
+	sessionDAO := s.sessionDAO()
+	if userID == 0 || !sessionDAO.Ready() {
+		return nil
+	}
+	sessionIDs, err := sessionDAO.RevokeAllByUserIDContext(ctx, userID, strings.TrimSpace(exceptSessionID), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	cacheSvc := cache.NewCacheService()
+	for _, sid := range sessionIDs {
+		_ = cacheSvc.DelConsoleSessionContext(ctx, sid)
+	}
+	return nil
+}
+
 func ConsoleSessionSnapshot(record *model.ConsoleSession) map[string]any {
 	if record == nil {
 		return nil

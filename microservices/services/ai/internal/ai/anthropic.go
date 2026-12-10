@@ -69,7 +69,13 @@ type anthropicChatMessage struct {
 }
 
 type anthropicStreamEvent struct {
-	Type  string `json:"type"`
+	Type    string `json:"type"`
+	Message *struct {
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	} `json:"message"`
 	Delta struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -128,7 +134,17 @@ func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelt
 	}
 
 	done := false
-	var usage *Usage
+	var inputTokens, outputTokens int
+	buildUsage := func() *Usage {
+		if inputTokens == 0 && outputTokens == 0 {
+			return nil
+		}
+		return &Usage{
+			PromptTokens:     inputTokens,
+			CompletionTokens: outputTokens,
+			TotalTokens:      inputTokens + outputTokens,
+		}
+	}
 	err = readSSE(resp.Body, func(ev sseEvent) error {
 		if ev.data == "" {
 			return nil
@@ -138,22 +154,31 @@ func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelt
 			return fmt.Errorf("anthropic stream event decode: %w", err)
 		}
 		switch event.Type {
+		case "message_start":
+			// Anthropic emits input_tokens in message_start, not message_delta.
+			if event.Message != nil {
+				if event.Message.Usage.InputTokens > 0 {
+					inputTokens = event.Message.Usage.InputTokens
+				}
+				if event.Message.Usage.OutputTokens > 0 {
+					outputTokens = event.Message.Usage.OutputTokens
+				}
+			}
 		case "content_block_delta":
 			if event.Delta.Type == "text_delta" && event.Delta.Text != "" {
 				return onDelta(ChatDelta{Content: event.Delta.Text})
 			}
 		case "message_delta":
-			// usage 信息在 message_delta 事件中
-			if event.Usage.InputTokens > 0 || event.Usage.OutputTokens > 0 {
-				usage = &Usage{
-					PromptTokens:     event.Usage.InputTokens,
-					CompletionTokens: event.Usage.OutputTokens,
-					TotalTokens:      event.Usage.InputTokens + event.Usage.OutputTokens,
-				}
+			// message_delta carries cumulative output_tokens (and occasionally input_tokens).
+			if event.Usage.InputTokens > 0 {
+				inputTokens = event.Usage.InputTokens
+			}
+			if event.Usage.OutputTokens > 0 {
+				outputTokens = event.Usage.OutputTokens
 			}
 		case "message_stop":
 			done = true
-			return onDelta(ChatDelta{Done: true, Usage: usage})
+			return onDelta(ChatDelta{Done: true, Usage: buildUsage()})
 		case "error":
 			return newUpstreamError("anthropic stream error %s: %s", event.Error.Type, event.Error.Message)
 		}
@@ -163,7 +188,7 @@ func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelt
 		return err
 	}
 	if !done {
-		return onDelta(ChatDelta{Done: true, Usage: usage})
+		return onDelta(ChatDelta{Done: true, Usage: buildUsage()})
 	}
 	return nil
 }

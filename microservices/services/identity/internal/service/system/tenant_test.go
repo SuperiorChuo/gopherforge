@@ -29,3 +29,32 @@ func TestRandomStrongPasswordPassesStrength(t *testing.T) {
 		t.Fatalf("password %q failed strength: %v", pwd, err)
 	}
 }
+
+func TestIsPlatformOnlyPermission(t *testing.T) {
+	blocked := []string{
+		"system:tenant:list",
+		"system:tenant:create",
+		"system:tenant-package:update",
+		"system:setting:update",
+		"system:edge-cert:create",
+		"system:codegen:write",
+		"monitor:gateway:view",
+	}
+	for _, code := range blocked {
+		if !isPlatformOnlyPermission(code) {
+			t.Fatalf("isPlatformOnlyPermission(%q) = false, want true", code)
+		}
+	}
+	allowed := []string{
+		"system:user:list",
+		"system:role:update",
+		"system:department:create",
+		"ai:chat:use",
+		"bpm:task:list",
+	}
+	for _, code := range allowed {
+		if isPlatformOnlyPermission(code) {
+			t.Fatalf("isPlatformOnlyPermission(%q) = true, want false", code)
+		}
+	}
+}

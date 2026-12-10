@@ -382,4 +382,5 @@ func registerAuthzScopedModels() {
 	authz.RegisterScopedModel(reflect.TypeOf(model.File{}), authz.ScopeByOwner)
 	authz.RegisterScopedModel(reflect.TypeOf(localmodel.LoginLog{}), authz.ScopeByOwner)
 	authz.RegisterScopedModel(reflect.TypeOf(localmodel.OperationLog{}), authz.ScopeByOwner)
+	authz.RegisterScopedModel(reflect.TypeOf(localmodel.LoginRiskEvent{}), authz.ScopeByOwner)
 }

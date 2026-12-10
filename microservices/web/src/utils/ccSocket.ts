@@ -12,6 +12,7 @@ export interface CcCallEvent {
   caller: string
   callee: string
   agent_ext?: string
+  agent_user_id?: number
   queue?: string
   caller_name?: string
   bill_sec?: number

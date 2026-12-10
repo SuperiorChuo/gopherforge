@@ -199,7 +199,8 @@ func (s *TenantService) provision(t *localmodel.Tenant) (*ProvisionedAdmin, erro
 		return nil, err
 	}
 
-	// 权限：绑套餐 → 套餐内权限码；未绑 → 全量。天然 ⊆ 套餐约束。
+	// 权限：绑套餐 → 套餐内权限码；未绑 → 全量业务权限。
+	// 无论是否绑定套餐，非默认租户开通时一律过滤平台级管理权限，避免普通租户提权。
 	var ids []uint
 	if t.PackageID != nil {
 		pkg, err := s.pkgDAO.GetByIDContext(pctx, *t.PackageID)
@@ -207,6 +208,9 @@ func (s *TenantService) provision(t *localmodel.Tenant) (*ProvisionedAdmin, erro
 			return nil, err
 		}
 		for _, code := range pkg.PermissionCodes {
+			if t.ID != 1 && isPlatformOnlyPermission(code) {
+				continue
+			}
 			p, err := permDAO.GetPermissionByCodeContext(pctx, code)
 			if err != nil {
 				return nil, err
@@ -219,6 +223,9 @@ func (s *TenantService) provision(t *localmodel.Tenant) (*ProvisionedAdmin, erro
 			return nil, err
 		}
 		for _, p := range all {
+			if t.ID != 1 && isPlatformOnlyPermission(p.Code) {
+				continue
+			}
 			ids = append(ids, p.ID)
 		}
 	}
@@ -367,4 +374,26 @@ func (s *TenantService) UserCount(ctx context.Context, tenantID uint) (int64, er
 	// Count users of another tenant requires bypassing the actor tenant filter.
 	ctx = tenant.DisableScope(ctx)
 	return s.dao.CountUsersContext(ctx, tenantID)
+}
+
+// platformOnlyPermissionPrefixes lists permission code prefixes reserved for
+// platform operators. Non-default tenants must never receive these during
+// provisioning even when no package is bound.
+var platformOnlyPermissionPrefixes = []string{
+	"system:tenant:",
+	"system:tenant-package:",
+	"system:setting:",
+	"system:edge-cert:",
+	"system:codegen:",
+	"monitor:gateway:",
+}
+
+func isPlatformOnlyPermission(code string) bool {
+	code = strings.TrimSpace(code)
+	for _, prefix := range platformOnlyPermissionPrefixes {
+		if strings.HasPrefix(code, prefix) {
+			return true
+		}
+	}
+	return false
 }

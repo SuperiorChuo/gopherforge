@@ -4,8 +4,6 @@ import (
 	"context"
 	"sort"
 	"time"
-
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
 )
 
 // 呼叫报表：数据源就是 cc_calls。为避免 Postgres(生产) 与 sqlite(测试) 的时间
@@ -52,16 +50,19 @@ type QueueReportRow struct {
 	Abandoned int    `json:"abandoned"`
 }
 
-// ReportOverview 拉取 [from,to) 内的话单并在 Go 内聚合出整包报表。
+// ReportOverview 流式扫描 [from,to) 内的话单并聚合出整包报表（O(1) 内存，适配 256m 容器）。
 func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to time.Time) (*ReportOverview, error) {
-	// 以 started_at 为准落桶；started_at 为空的（异常/未起振铃）用 created_at 兜底。
-	rows, err := fullread.All[Call](s.db.WithContext(ctx).
+	rows, err := s.db.WithContext(ctx).
+		Model(&Call{}).
+		Select("direction, answered_at, started_at, created_at, duration_sec, agent_ext, queue").
 		Where("tenant_id = ?", EnsureTenant(tenantID)).
 		Where("(started_at >= ? AND started_at < ?) OR (started_at IS NULL AND created_at >= ? AND created_at < ?)",
-			from, to, from, to))
+			from, to, from, to).
+		Rows()
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
 
 	out := &ReportOverview{
 		From:        from.Format(time.RFC3339),
@@ -77,8 +78,20 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 	agents := map[string]*AgentReportRow{}
 	queues := map[string]*QueueReportRow{}
 
-	for i := range rows {
-		r := rows[i]
+	type reportRow struct {
+		Direction   string
+		AnsweredAt  *time.Time
+		StartedAt   *time.Time
+		CreatedAt   time.Time
+		DurationSec int
+		AgentExt    string
+		Queue       string
+	}
+	for rows.Next() {
+		var r reportRow
+		if err := s.db.ScanRows(rows, &r); err != nil {
+			return nil, err
+		}
 		inbound := r.Direction != "outbound" // 缺省/inbound 都算呼入
 		answered := r.AnsweredAt != nil
 		if inbound {
@@ -92,7 +105,7 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 			out.Abandoned++ // 呼入未接通=放弃
 		}
 
-		// 时段落桶（本地时区小时）
+		// 时段落桶（本地时区小时）：Inbound 与 Answered 均仅统计呼入维度，避免外呼混入导致接通率 >100%。
 		bucketTime := r.CreatedAt
 		if r.StartedAt != nil {
 			bucketTime = *r.StartedAt
@@ -101,9 +114,9 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 		if h >= 0 && h < 24 {
 			if inbound {
 				out.HourBuckets[h].Inbound++
-			}
-			if answered {
-				out.HourBuckets[h].Answered++
+				if answered {
+					out.HourBuckets[h].Answered++
+				}
 			}
 		}
 
@@ -146,6 +159,9 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 				q.Abandoned++
 			}
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	out.Total = out.TotalInbound + out.TotalOutbound

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/go-admin-kit/services/ai/internal/dao"
+	localmodel "github.com/go-admin-kit/services/ai/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 // ErrQuotaExceeded 表示 AI 模型调用超出当前周期的配额上限。
@@ -45,9 +47,11 @@ func (g *QuotaGuard) Check(ctx context.Context, userID, tenantID uint) error {
 		return nil
 	}
 
+	queryCtx, queryUserID, queryTenantID := scopeQuotaQuery(ctx, quota, &uid, tid)
+
 	now := g.now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	if err := g.checkWindow(ctx, &uid, tid, startOfDay, startOfDay.Add(24*time.Hour), quotaWindow{
+	if err := g.checkWindow(queryCtx, queryUserID, queryTenantID, startOfDay, startOfDay.Add(24*time.Hour), quotaWindow{
 		label:    "daily",
 		requests: quota.DailyRequestLimit,
 		tokens:   quota.DailyTokenLimit,
@@ -60,12 +64,27 @@ func (g *QuotaGuard) Check(ctx context.Context, userID, tenantID uint) error {
 		return nil
 	}
 	startOfMonth := monthlyWindowStart(now, quota.ResetDayOfMonth)
-	return g.checkWindow(ctx, &uid, tid, startOfMonth, startOfMonth.AddDate(0, 1, 0), quotaWindow{
+	return g.checkWindow(queryCtx, queryUserID, queryTenantID, startOfMonth, startOfMonth.AddDate(0, 1, 0), quotaWindow{
 		label:    "monthly",
 		requests: quota.MonthlyRequestLimit,
 		tokens:   quota.MonthlyTokenLimit,
 		cost:     quota.MonthlyCostLimit,
 	})
+}
+
+// scopeQuotaQuery aligns usage aggregation with the matched quota's scope:
+//   - user: filter by userID (+ tenantID)
+//   - tenant: aggregate across all users in the tenant (userID = nil)
+//   - global: aggregate across the entire platform (DisableScope, userID/tenantID = nil)
+func scopeQuotaQuery(ctx context.Context, quota *localmodel.AIQuota, userID, tenantID *uint64) (context.Context, *uint64, *uint64) {
+	switch quota.Scope {
+	case localmodel.AIQuotaScopeGlobal:
+		return tenant.DisableScope(ctx), nil, nil
+	case localmodel.AIQuotaScopeTenant:
+		return ctx, nil, tenantID
+	default:
+		return ctx, userID, tenantID
+	}
 }
 
 type quotaWindow struct {
@@ -85,13 +104,14 @@ func (g *QuotaGuard) checkWindow(
 	if err != nil || summary == nil {
 		return nil
 	}
-	if window.requests != nil && summary.TotalRequests >= *window.requests {
+	// 0 或空表示不限，仅当上限 > 0 时触发阻断。
+	if window.requests != nil && *window.requests > 0 && summary.TotalRequests >= *window.requests {
 		return fmt.Errorf("%w: %s request limit %d/%d", ErrQuotaExceeded, window.label, summary.TotalRequests, *window.requests)
 	}
-	if window.tokens != nil && summary.TotalTokens >= *window.tokens {
+	if window.tokens != nil && *window.tokens > 0 && summary.TotalTokens >= *window.tokens {
 		return fmt.Errorf("%w: %s token limit %d/%d", ErrQuotaExceeded, window.label, summary.TotalTokens, *window.tokens)
 	}
-	if window.cost != nil && summary.TotalCost >= *window.cost {
+	if window.cost != nil && *window.cost > 0 && summary.TotalCost >= *window.cost {
 		return fmt.Errorf("%w: %s cost limit %.2f/%.2f", ErrQuotaExceeded, window.label, summary.TotalCost, *window.cost)
 	}
 	return nil

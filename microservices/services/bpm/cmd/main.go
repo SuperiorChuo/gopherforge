@@ -341,7 +341,7 @@ func scanTimeoutDue(ctx context.Context, srv *api.Server, st *store.Store, notif
 			},
 			Title:   "审批超时提醒：" + row.InstanceTitle,
 			Content: "节点「" + row.NodeName + "」的待办已超过 " + strconv.Itoa(hours) + " 小时未处理，请尽快审批",
-			Link:    "/bpm/todo?taskId=" + taskID,
+			Link:    "/bpm/tasks?taskId=" + taskID,
 		}); err != nil {
 			// 通知失败不回滚 reminded_at（notify 自带 24h 去重，重发意义有限；
 			// 与全仓"通知失败不阻断"惯例一致），仅日志。

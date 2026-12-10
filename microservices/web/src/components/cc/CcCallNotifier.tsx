@@ -28,15 +28,17 @@ export default function CcCallNotifier() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const menus = useAppSelector((s) => s.auth.menus)
-  const roles = useAppSelector((s) => s.auth.userInfo?.roles)
-  const isSuperAdmin = roles?.some((r) => r.code === 'super_admin') ?? false
+  const userInfo = useAppSelector((s) => s.auth.userInfo)
+  const myUserId = userInfo?.id
+  const isSuperAdmin = userInfo?.roles?.some((r) => r.code === 'super_admin') ?? false
   const enabled = isSuperAdmin || hasCcMenu(menus)
 
   useEffect(() => {
     if (!enabled) return
     const unsub = subscribeCcEvents((ev: CcCallEvent) => {
-      // 只对入方向来电弹屏；接通/挂断由页面自身事件驱动刷新，不打扰坐席。
+      // 只对入方向来电弹屏；若事件携带定向 agent_user_id 且非当前登录坐席则忽略，避免无关弹屏。
       if (ev.type !== 'call.ringing' || ev.direction !== 'inbound') return
+      if (ev.agent_user_id && myUserId && ev.agent_user_id !== myUserId) return
       void popFor(ev)
     })
 
@@ -91,7 +93,7 @@ export default function CcCallNotifier() {
     }
 
     return unsub
-  }, [enabled, navigate, t])
+  }, [enabled, myUserId, navigate, t])
 
   return null
 }

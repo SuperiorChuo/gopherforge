@@ -62,13 +62,16 @@ const AIQuotaManagement: React.FC = () => {
   const handleOpenModal = (record?: AIQuota) => {
     setEditingQuota(record || null);
     if (record) {
-      form.setFieldsValue(record);
+      form.setFieldsValue({
+        ...record,
+        enabled: record.enabled === 1,
+      });
     } else {
       form.resetFields();
       form.setFieldsValue({
         scope: 'global',
         reset_day_of_month: 1,
-        enabled: 1,
+        enabled: true,
       });
     }
     setModalVisible(true);
@@ -78,10 +81,18 @@ const AIQuotaManagement: React.FC = () => {
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields();
+      const normalizeLimit = (val: number | null | undefined) =>
+        val === undefined || val === null || val <= 0 ? null : val;
 
-      // 转换数值类型（处理空值）
+      // 转换数值类型（0 或空转 null 表示不限）
       const data: Partial<AIQuota> = {
         ...values,
+        daily_request_limit: normalizeLimit(values.daily_request_limit) as number | undefined,
+        daily_token_limit: normalizeLimit(values.daily_token_limit) as number | undefined,
+        daily_cost_limit: normalizeLimit(values.daily_cost_limit) as number | undefined,
+        monthly_request_limit: normalizeLimit(values.monthly_request_limit) as number | undefined,
+        monthly_token_limit: normalizeLimit(values.monthly_token_limit) as number | undefined,
+        monthly_cost_limit: normalizeLimit(values.monthly_cost_limit) as number | undefined,
         enabled: values.enabled ? 1 : 0,
       };
 

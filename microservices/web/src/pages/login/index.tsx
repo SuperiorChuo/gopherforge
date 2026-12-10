@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Form, Input, Button, Spin } from 'antd'
 import type { InputRef } from 'antd'
@@ -83,6 +83,7 @@ export default function LoginPage() {
   // 同一条错误重复出现时靠 nonce 重挂载横幅，重新触发摇晃动画
   const [errorNonce, setErrorNonce] = useState(0)
   const [totpStep, setTotpStep] = useState(false)
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false)
   const [challengeId, setChallengeId] = useState<string | null>(null)
   // 租户：URL / 子域预填时自动展开；否则默认折叠
   const [initialFormValues] = useState<{ tenant_code: string } | undefined>(() => {
@@ -268,6 +269,11 @@ export default function LoginPage() {
   }
 
   const onTotpCodeChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (useRecoveryCode) {
+      const cleaned = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24)
+      totpForm.setFieldValue('code', cleaned)
+      return
+    }
     const raw = e.target.value.replace(/\D/g, '').slice(0, 6)
     totpForm.setFieldValue('code', raw)
     if (raw.length === 6) {
@@ -288,7 +294,9 @@ export default function LoginPage() {
         <span className="login-step active">{t('2 二次验证')}</span>
       </div>
       <h2 className="login-form-title">{t('身份核验')}</h2>
-      <p className="login-form-sub">{t('请输入身份验证器中的 6 位动态码')}</p>
+      <p className="login-form-sub">
+        {useRecoveryCode ? t('请输入一次性恢复码（如 ABCDE-FGHIJ-KLMNO）') : t('请输入身份验证器中的 6 位动态码')}
+      </p>
     </>
   )
 
@@ -365,9 +373,9 @@ export default function LoginPage() {
               />
             </Form.Item>
             <div className="login-forgot-row">
-              <a className="login-forgot-link" href="/forgot-password">
+              <Link className="login-forgot-link" to="/forgot-password">
                 {t('忘记密码？')}
-              </a>
+              </Link>
             </div>
             {capsLock && (
               <div className="login-caps-hint" role="status">
@@ -436,18 +444,22 @@ export default function LoginPage() {
           >
             <Form.Item
               name="code"
-              rules={[
-                { required: true, message: t('请输入 6 位验证码') },
-                { len: 6, message: t('请输入 6 位数字') },
-              ]}
+              rules={
+                useRecoveryCode
+                  ? [{ required: true, message: t('请输入恢复码') }]
+                  : [
+                      { required: true, message: t('请输入 6 位验证码') },
+                      { len: 6, message: t('请输入 6 位数字') },
+                    ]
+              }
             >
               <Input
                 ref={totpRef}
-                className="login-totp-input"
-                placeholder="······"
-                maxLength={6}
-                inputMode="numeric"
-                aria-label={t('6 位动态验证码')}
+                className={useRecoveryCode ? undefined : 'login-totp-input'}
+                placeholder={useRecoveryCode ? 'XXXXX-XXXXX-XXXXX' : '······'}
+                maxLength={useRecoveryCode ? 24 : 6}
+                inputMode={useRecoveryCode ? 'text' : 'numeric'}
+                aria-label={useRecoveryCode ? t('恢复码') : t('6 位动态验证码')}
                 onChange={onTotpCodeChange}
                 disabled={success}
               />
@@ -473,7 +485,21 @@ export default function LoginPage() {
               block
               className="login-back-link"
               onClick={() => {
+                setUseRecoveryCode((v) => !v)
+                setError(null)
+                totpForm.resetFields()
+                window.setTimeout(() => totpRef.current?.focus(), 0)
+              }}
+            >
+              {useRecoveryCode ? t('改用 6 位动态验证码') : t('无法访问验证器？改用恢复码')}
+            </Button>
+            <Button
+              type="link"
+              block
+              className="login-back-link"
+              onClick={() => {
                 setTotpStep(false)
+                setUseRecoveryCode(false)
                 setChallengeId(null)
                 setError(null)
                 totpForm.resetFields()

@@ -70,6 +70,8 @@ export default function ProfilePage() {
   const [enableStep, setEnableStep] = useState(0)
   const [setupPassword, setSetupPassword] = useState('')
   const [qrCode, setQrCode] = useState('')
+  const [totpSecret, setTotpSecret] = useState('')
+  const [otpAuthUrl, setOtpAuthUrl] = useState('')
   const [enableLoading, setEnableLoading] = useState(false)
   const [enableForm] = Form.useForm()
   const [enableCodeForm] = Form.useForm()
@@ -153,6 +155,8 @@ export default function ProfilePage() {
   const openEnableTotp = () => {
     setEnableStep(0)
     setQrCode('')
+    setTotpSecret('')
+    setOtpAuthUrl('')
     setSetupPassword('')
     enableForm.resetFields()
     enableCodeForm.resetFields()
@@ -166,6 +170,8 @@ export default function ProfilePage() {
     try {
       const res = await generateTotpSetup({ current_password: values.current_password }) as unknown as Record<string, unknown>
       setQrCode(String(res.qr_code ?? ''))
+      setTotpSecret(String(res.secret ?? ''))
+      setOtpAuthUrl(String(res.otp_auth_url ?? ''))
       setSetupPassword(values.current_password)
       setEnableStep(1)
     } catch {
@@ -475,6 +481,36 @@ export default function ProfilePage() {
                 <div className="qr-white-box">
                   <img src={qrCode} alt="TOTP QR Code" style={{ width: 200, height: 200, display: 'block' }} />
                 </div>
+              </div>
+            )}
+            {(totpSecret || otpAuthUrl) && (
+              <div style={{ marginBottom: 16, padding: '10px 12px', borderRadius: 8, background: 'var(--surface-subtle)', border: '1px solid var(--border-hairline)' }}>
+                {totpSecret && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {t('无法扫码？手动密钥：')}
+                      <code style={{ marginLeft: 4, userSelect: 'all', fontWeight: 600 }}>{totpSecret}</code>
+                    </span>
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={async () => {
+                        const ok = await copyToClipboard(totpSecret)
+                        if (ok) message.success(t('密钥已复制'))
+                        else message.error(t('复制失败，请手动复制'))
+                      }}
+                    >
+                      {t('复制')}
+                    </Button>
+                  </div>
+                )}
+                {otpAuthUrl && (
+                  <div style={{ marginTop: 4 }}>
+                    <a href={otpAuthUrl} style={{ fontSize: 12 }}>
+                      {t('在本机验证器应用中打开')}
+                    </a>
+                  </div>
+                )}
               </div>
             )}
             <Form form={enableCodeForm} layout="vertical">

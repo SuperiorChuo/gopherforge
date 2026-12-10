@@ -196,7 +196,7 @@ func (s *Server) notifyTaskAssigned(inst *model.ProcessInstance, t *model.Task) 
 		},
 		Title:   "新的审批待办：" + inst.Title,
 		Content: "节点「" + t.NodeName + "」等待你审批",
-		Link:    "/bpm/todo?taskId=" + taskID,
+		Link:    "/bpm/tasks?taskId=" + taskID,
 	}
 	s.sendNotify(in, "task-assigned")
 }
@@ -222,7 +222,7 @@ func (s *Server) notifyTaskDelegated(inst *model.ProcessInstance, t *model.Task)
 		},
 		Title:   "审批委派：" + inst.Title,
 		Content: "节点「" + t.NodeName + "」的任务委派给你办理",
-		Link:    "/bpm/todo?taskId=" + taskID,
+		Link:    "/bpm/tasks?taskId=" + taskID,
 	}
 	s.sendNotify(in, "task-delegated")
 }
@@ -249,7 +249,7 @@ func (s *Server) notifyDelegateResolved(inst *model.ProcessInstance, t *model.Ta
 		},
 		Title:   "委派办结：" + inst.Title,
 		Content: "节点「" + t.NodeName + "」受托人已办理完成，任务已回到你名下，请继续审批",
-		Link:    "/bpm/todo?taskId=" + taskID,
+		Link:    "/bpm/tasks?taskId=" + taskID,
 	}
 	s.sendNotify(in, "delegate-resolved")
 }
@@ -274,7 +274,7 @@ func (s *Server) notifyCc(inst *model.ProcessInstance, rec *model.CcRecord) {
 		},
 		Title:   "审批抄送：" + inst.Title,
 		Content: "流程「" + inst.Title + "」抄送给你",
-		Link:    "/bpm/instance/" + instID,
+		Link:    "/bpm/instances?id=" + instID,
 	}
 	s.sendNotify(in, "cc")
 }
@@ -309,7 +309,7 @@ func (s *Server) notifyResult(inst *model.ProcessInstance, overrideText string) 
 		},
 		Title:   "审批结果：" + inst.Title + " " + resultText,
 		Content: "你发起的流程「" + inst.Title + "」" + resultText,
-		Link:    "/bpm/instance/" + instID,
+		Link:    "/bpm/instances?id=" + instID,
 	}
 	s.sendNotify(in, "result")
 }

@@ -163,6 +163,12 @@ func (s *Server) WebSocket(c *gin.Context) {
 		}()
 	}
 
+	if !isGuest {
+		s.trackAgentWSConnect(agentID)
+		ch := s.AgentHub.Subscribe(agentTenant)
+		addSub(ch, func() { s.AgentHub.Unsubscribe(agentTenant, ch) })
+	}
+
 	defer func() {
 		closeDone()
 		_ = conn.Close()
@@ -173,12 +179,15 @@ func (s *Server) WebSocket(c *gin.Context) {
 		mu.Unlock()
 		subWG.Wait()
 		writeWG.Wait()
+		if !isGuest && s.trackAgentWSDisconnect(agentID) {
+			if changed, err := s.Store.MarkAgentOfflineIfOnline(agentID); err == nil && changed {
+				s.AgentHub.Publish(agentTenant, gin.H{
+					"type":    "presence.updated",
+					"payload": gin.H{"agent_user_id": agentID, "status": "offline"},
+				})
+			}
+		}
 	}()
-
-	if !isGuest {
-		ch := s.AgentHub.Subscribe(agentTenant)
-		addSub(ch, func() { s.AgentHub.Unsubscribe(agentTenant, ch) })
-	}
 
 	writeJSON(gin.H{
 		"type": "auth_ok",
@@ -199,6 +208,9 @@ func (s *Server) WebSocket(c *gin.Context) {
 		}
 		switch msg.Type {
 		case "ping":
+			if !isGuest && agentID > 0 {
+				_ = s.Store.TouchPresence(agentID)
+			}
 			writeJSON(gin.H{"type": "pong"})
 		case "conversation.subscribe":
 			var p struct {

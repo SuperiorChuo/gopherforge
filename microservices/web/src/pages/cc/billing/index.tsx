@@ -23,6 +23,7 @@ import TableToolbar from '@/components/common/TableToolbar'
 import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { useAppSelector } from '@/hooks/store'
 import { formatDateTime } from '@/utils/format'
 
 const { Text, Paragraph } = Typography
@@ -39,6 +40,7 @@ function formatDuration(sec: number, t: TFunction) {
 // ---- 账户页签 ----
 function AccountTab() {
   const { t } = useTranslation()
+  const isPlatformAdmin = Boolean(useAppSelector((s) => s.auth.userInfo?.is_platform_admin))
   const [data, setData] = useState<CcAccountResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [recharging, setRecharging] = useState(false)
@@ -96,11 +98,15 @@ function AccountTab() {
       </Space>
       <div>
         <Space>
-          <Button type="primary" icon={<PayCircleOutlined />} onClick={() => setRecharging(true)}>{t('充值 / 调减')}</Button>
+          {isPlatformAdmin ? (
+            <Button type="primary" icon={<PayCircleOutlined />} onClick={() => setRecharging(true)}>{t('充值 / 调减')}</Button>
+          ) : null}
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>{t('刷新')}</Button>
         </Space>
         <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-          {t('充值填正数、调减填负数（如 -50 表示扣减 50 元）。可用额 = 余额 + 透支额度，可用额 ≤ 0 时外呼被拦截（402）。')}
+          {isPlatformAdmin
+            ? t('充值填正数、调减填负数（如 -50 表示扣减 50 元）。可用额 = 余额 + 透支额度，可用额 ≤ 0 时外呼被拦截（402）。')
+            : t('可用额 = 余额 + 透支额度，可用额 ≤ 0 时外呼被拦截（402）。如需充值或调整额度，请联系平台管理员。')}
         </Paragraph>
       </div>
 

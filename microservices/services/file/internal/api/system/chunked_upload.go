@@ -67,7 +67,7 @@ func (a *FileAPI) UploadChunk(c *gin.Context) {
 	}
 	defer src.Close()
 
-	session, err := a.fileService.UploadChunkContext(c.Request.Context(), sessionID, partN, src)
+	session, err := a.fileService.UploadChunkContext(c.Request.Context(), sessionID, currentUserID(c), partN, src)
 	if err != nil {
 		writeSystemFileServiceError(c, "failed to store chunk", err)
 		return
@@ -81,7 +81,7 @@ func (a *FileAPI) CompleteChunkedUpload(c *gin.Context) {
 	if !ok {
 		return
 	}
-	record, err := a.fileService.CompleteChunkedUploadContext(c.Request.Context(), sessionID)
+	record, err := a.fileService.CompleteChunkedUploadContext(c.Request.Context(), sessionID, currentUserID(c))
 	if err != nil {
 		writeSystemFileServiceError(c, "failed to complete chunked upload", err)
 		return
@@ -96,7 +96,7 @@ func (a *FileAPI) AbortChunkedUpload(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := a.fileService.AbortChunkedUploadContext(c.Request.Context(), sessionID); err != nil {
+	if err := a.fileService.AbortChunkedUploadContext(c.Request.Context(), sessionID, currentUserID(c)); err != nil {
 		writeSystemFileServiceError(c, "failed to abort chunked upload", err)
 		return
 	}

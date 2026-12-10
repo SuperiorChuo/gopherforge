@@ -55,3 +55,30 @@ func (d ConsoleSessionDAO) TouchContext(ctx context.Context, sessionID string, s
 func (d ConsoleSessionDAO) RevokeContext(ctx context.Context, record *model.ConsoleSession, revokedAt time.Time) error {
 	return d.dbWithContext(ctx).Model(record).Update("revoked_at", revokedAt).Error
 }
+
+// RevokeAllByUserIDContext revokes all active console sessions belonging to
+// userID (optionally keeping exceptSessionID alive) and returns the revoked
+// session IDs so callers can evict them from the validation cache.
+func (d ConsoleSessionDAO) RevokeAllByUserIDContext(ctx context.Context, userID uint, exceptSessionID string, revokedAt time.Time) ([]string, error) {
+	if !d.Ready() || userID == 0 {
+		return nil, nil
+	}
+	query := d.dbWithContext(ctx).Model(&model.ConsoleSession{}).
+		Where("user_id = ? AND revoked_at IS NULL", userID)
+	if exceptSessionID != "" {
+		query = query.Where("session_id <> ?", exceptSessionID)
+	}
+	var sessionIDs []string
+	if err := query.Pluck("session_id", &sessionIDs).Error; err != nil {
+		return nil, err
+	}
+	if len(sessionIDs) == 0 {
+		return nil, nil
+	}
+	if err := d.dbWithContext(ctx).Model(&model.ConsoleSession{}).
+		Where("session_id IN ?", sessionIDs).
+		Update("revoked_at", revokedAt).Error; err != nil {
+		return nil, err
+	}
+	return sessionIDs, nil
+}

@@ -26,6 +26,7 @@ type AIModelUsagePricing struct {
 	Name            string
 	CostPer1KInput  float64
 	CostPer1KOutput float64
+	CostPerImage    float64
 }
 
 // CostForUsage 按 token 消耗折算费用：prompt/1000*输入单价 + completion/1000*输出单价。
@@ -123,6 +124,7 @@ func (s *AIModelService) GetUsagePricingByName(ctx context.Context, name string)
 		Name:            m.Name,
 		CostPer1KInput:  m.CostPer1KInput,
 		CostPer1KOutput: m.CostPer1KOutput,
+		CostPerImage:    m.CostPerImage,
 	}, nil
 }
 
@@ -137,6 +139,7 @@ func (s *AIModelService) GetUsagePricingByID(ctx context.Context, id uint64) (*A
 		Name:            m.Name,
 		CostPer1KInput:  m.CostPer1KInput,
 		CostPer1KOutput: m.CostPer1KOutput,
+		CostPerImage:    m.CostPerImage,
 	}, nil
 }
 
@@ -160,6 +163,95 @@ func (s *AIModelService) CreateModel(ctx context.Context, m *localmodel.AIModel)
 	}
 
 	return s.dao.Create(ctx, m)
+}
+
+// AIModelUpdatePatch uses pointer fields so explicit zero values (status=0,
+// cost=0, sort=0, empty description) are distinguished from omitted fields.
+type AIModelUpdatePatch struct {
+	Name            *string                `json:"name"`
+	DisplayName     *string                `json:"display_name"`
+	Provider        *string                `json:"provider"`
+	APIKey          *string                `json:"api_key"`
+	BaseURL         *string                `json:"base_url"`
+	ModelConfig     map[string]interface{} `json:"model_config"`
+	Capabilities    *[]string              `json:"capabilities"`
+	Status          *int                   `json:"status"`
+	CostPer1KInput  *float64               `json:"cost_per_1k_input"`
+	CostPer1KOutput *float64               `json:"cost_per_1k_output"`
+	CostPerImage    *float64               `json:"cost_per_image"`
+	DailyLimit      *int                   `json:"daily_limit"`
+	Description     *string                `json:"description"`
+	Sort            *int                   `json:"sort"`
+}
+
+// UpdateModelPatch applies partial updates while preserving explicit zero values.
+func (s *AIModelService) UpdateModelPatch(ctx context.Context, id uint64, patch AIModelUpdatePatch) error {
+	existing, err := s.dao.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if patch.Name != nil && *patch.Name != "" && *patch.Name != existing.Name {
+		dup, err := s.dao.GetByName(ctx, *patch.Name)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && dup != nil {
+			return fmt.Errorf("模型名称 %s 已存在", *patch.Name)
+		}
+		existing.Name = *patch.Name
+	}
+	if patch.DisplayName != nil && *patch.DisplayName != "" {
+		existing.DisplayName = *patch.DisplayName
+	}
+	if patch.Provider != nil && *patch.Provider != "" {
+		existing.Provider = *patch.Provider
+	}
+	if patch.BaseURL != nil {
+		existing.BaseURL = *patch.BaseURL
+	}
+	if patch.ModelConfig != nil {
+		existing.ModelConfig = patch.ModelConfig
+	}
+	if patch.Capabilities != nil {
+		existing.Capabilities = *patch.Capabilities
+	}
+	if patch.Status != nil {
+		existing.Status = *patch.Status
+	}
+	if patch.CostPer1KInput != nil {
+		existing.CostPer1KInput = *patch.CostPer1KInput
+	}
+	if patch.CostPer1KOutput != nil {
+		existing.CostPer1KOutput = *patch.CostPer1KOutput
+	}
+	if patch.CostPerImage != nil {
+		existing.CostPerImage = *patch.CostPerImage
+	}
+	if patch.DailyLimit != nil {
+		if *patch.DailyLimit <= 0 {
+			existing.DailyLimit = nil
+		} else {
+			v := *patch.DailyLimit
+			existing.DailyLimit = &v
+		}
+	}
+	if patch.Description != nil {
+		existing.Description = *patch.Description
+	}
+	if patch.Sort != nil {
+		existing.Sort = *patch.Sort
+	}
+	if patch.APIKey != nil && *patch.APIKey != "" && *patch.APIKey != "********" {
+		encrypted, iv, err := s.encryptor.Encrypt(*patch.APIKey)
+		if err != nil {
+			return fmt.Errorf("encrypt api key: %w", err)
+		}
+		existing.APIKey = encrypted
+		existing.APIKeyIV = iv
+	}
+
+	return s.dao.Update(ctx, existing)
 }
 
 // UpdateModel 更新模型。

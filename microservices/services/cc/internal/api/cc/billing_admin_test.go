@@ -44,15 +44,20 @@ func TestRechargeWritesAuditTxn(t *testing.T) {
 	srv, r := newBillingAdminServer(t)
 	ctx := context.Background()
 
-	// 租户 2 充值 100 元带备注，再调减 30 元。
-	if w := doAs(r, 2, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"首充"}`); w.Code != http.StatusOK {
+	// 非平台租户调用 /billing/recharge 必须被 403 拦截，防止自助刷余额。
+	if w := doAs(r, 2, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"非法自助充值"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("tenant2 self-recharge status = %d, want 403", w.Code)
+	}
+
+	// 平台管理员（tenant=1）充值 100 元带备注，再调减 30 元。
+	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"首充"}`); w.Code != http.StatusOK {
 		t.Fatalf("recharge status = %d body=%s", w.Code, w.Body.String())
 	}
-	if w := doAs(r, 2, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":-3000,"remark":"冲正"}`); w.Code != http.StatusOK {
+	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":-3000,"remark":"冲正"}`); w.Code != http.StatusOK {
 		t.Fatalf("adjust status = %d", w.Code)
 	}
 
-	txns, total, err := srv.Store.ListAccountTxns(ctx, 2, 1, 10)
+	txns, total, err := srv.Store.ListAccountTxns(ctx, 1, 1, 10)
 	if err != nil || total != 2 {
 		t.Fatalf("txns total = %d err=%v, want 2", total, err)
 	}

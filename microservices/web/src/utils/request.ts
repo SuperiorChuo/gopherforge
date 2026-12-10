@@ -133,15 +133,28 @@ function announceTokenChange() {
   getAuthChannel()?.postMessage({ type: 'tokens-updated' })
 }
 
+export const ACT_TENANT_CHANGE_EVENT = 'gak:act-tenant-changed'
+
+function announceActTenantChange() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ACT_TENANT_CHANGE_EVENT))
+  }
+}
+
 export const getActTenantId = () => localStorage.getItem(ACT_TENANT_KEY)
 export const setActTenantId = (id: string | number | null) => {
   if (id === null || id === undefined || id === '') {
     localStorage.removeItem(ACT_TENANT_KEY)
+    announceActTenantChange()
     return
   }
   localStorage.setItem(ACT_TENANT_KEY, String(id))
+  announceActTenantChange()
 }
-export const clearActTenantId = () => localStorage.removeItem(ACT_TENANT_KEY)
+export const clearActTenantId = () => {
+  localStorage.removeItem(ACT_TENANT_KEY)
+  announceActTenantChange()
+}
 
 // 允许单个请求关闭全局错误提示（如仪表盘的可选模块，无权限时静默降级）
 declare module 'axios' {
@@ -647,9 +660,35 @@ function redirectToLogin() {
   if (loginRedirectStarted) return
   loginRedirectStarted = true
   clearTokens()
-  // 按当前壳回跳：移动壳内 401 回 /m/login，桌面回 /login，
-  // 避免把管理台会话送进 /m（或把手机会话送进桌面登录）。
+  clearActTenantId()
   window.location.href = loginPathForCurrentLocation()
+}
+
+/**
+ * 供非 Axios 调用方（如 SSE fetch）在遇到 401 时复用跨标签令牌刷新协调器；
+ * 刷新成功返回新 access_token，失败则返回 null 并跳转登录页。
+ */
+export async function refreshAccessToken(previousAccessToken?: string | null): Promise<string | null> {
+  const current = readTokenPair()
+  const previous: TokenPair = {
+    access: previousAccessToken || current.access,
+    refresh: current.refresh,
+  }
+  if (!previous.refresh) {
+    redirectToLogin()
+    return null
+  }
+  try {
+    const tokens = await refreshCoordinator.refreshTokenPair(previous)
+    return tokens.access
+  } catch {
+    const latest = readTokenPair()
+    if (tokenPairChanged(latest, previous) && latest.access) {
+      return latest.access
+    }
+    redirectToLogin()
+    return null
+  }
 }
 
 const instance: AxiosInstance = axios.create({

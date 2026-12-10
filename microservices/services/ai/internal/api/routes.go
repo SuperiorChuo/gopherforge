@@ -32,6 +32,7 @@ func SetupRoutesWithDeps(
 	modelHandler *aihandler.AIModelHandler,
 	usageHandler *aihandler.AIUsageHandler,
 	quotaHandler *aihandler.AIQuotaHandler,
+	extraProtectedMiddleware ...gin.HandlerFunc,
 ) {
 	api := router.Group("/api/v1")
 
@@ -46,6 +47,9 @@ func SetupRoutesWithDeps(
 
 	protected := api.Group("/ai")
 	protected.Use(middleware.AuthMiddleware(), middleware.OperationLogger())
+	if len(extraProtectedMiddleware) > 0 {
+		protected.Use(extraProtectedMiddleware...)
+	}
 	{
 		protected.GET("/status", handler.GetStatus)
 

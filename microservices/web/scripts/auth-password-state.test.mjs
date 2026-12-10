@@ -20,6 +20,7 @@ const transport = new URL('data:text/javascript,' + encodeURIComponent(`
   export function getRefreshToken() { return null }
   export function setTokens() {}
   export function clearTokens() {}
+  export function clearActTenantId() {}
 `)).href
 const hooks = registerHooks({
   resolve(specifier, context, next) {

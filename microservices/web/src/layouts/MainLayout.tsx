@@ -40,6 +40,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ROUTE_PERMISSIONS } from '@/router/route-permissions'
 import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
 import NotificationBell from '@/components/common/NotificationBell'
+import { ActingTenantBanner, TenantSwitcher } from '@/components/common/TenantSwitcher'
 import TicketMineBadge from '@/components/ticket/TicketMineBadge'
 import { subscribeTicketMineCounts, type TicketMineCounts } from '@/components/ticket/ticketMeta'
 const CcCallNotifier = lazy(() => import('@/components/cc/CcCallNotifier'))
@@ -591,6 +592,11 @@ export default function MainLayout() {
   const currentPath = location.pathname
   const isWorkspace = WORKSPACE_PATHS.has(currentPath)
   const breadcrumbTitle = pathBreadcrumbMap[currentPath] || ''
+
+  useEffect(() => {
+    const pageTitle = breadcrumbTitle ? t(breadcrumbTitle) : ''
+    document.title = pageTitle ? `${pageTitle} · GopherForge` : 'GopherForge'
+  }, [breadcrumbTitle, t])
   // 面包屑分组取最近一层分组（嵌套时如 社媒中心>公众号运营 取后者），与旧行为一致
   const groupMeta = useMemo(() => {
     const groupTrail = trailOf(currentPath)
@@ -700,6 +706,7 @@ export default function MainLayout() {
           </div>
 
           <div className="app-header-actions">
+            <TenantSwitcher />
             <button
               type="button"
               onClick={openCommandPalette}
@@ -784,6 +791,7 @@ export default function MainLayout() {
         </Header>
 
         <div className="app-content-glow" data-glass-skip="" />
+        <ActingTenantBanner />
         <Suspense fallback={null}><CcCallNotifier /></Suspense>
         <Content
           className={isWorkspace ? 'app-content app-content--workspace' : 'app-content'}

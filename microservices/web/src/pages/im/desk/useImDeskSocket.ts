@@ -63,13 +63,39 @@ export function useImDeskSocket({
     if (import.meta.env.VITE_DEMO === '1') return
     let cancelled = false
     let ws: WebSocket | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let pingTimer: ReturnType<typeof setInterval> | null = null
+    let attempt = 0
+
+    const clearTimers = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+      if (pingTimer !== null) {
+        clearInterval(pingTimer)
+        pingTimer = null
+      }
+    }
+
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer !== null) return
+      const delay = Math.min(1500 * 2 ** attempt, 30000)
+      attempt = Math.min(attempt + 1, 6)
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null
+        void openSocket()
+      }, delay)
+    }
 
     const openSocket = async () => {
+      if (cancelled) return
       let ticket = ''
       try {
         const res = await createImWsTicket()
         ticket = res?.ticket || ''
       } catch {
+        scheduleReconnect()
         return
       }
       if (cancelled || !ticket) return
@@ -77,6 +103,13 @@ export function useImDeskSocket({
       ws = new WebSocket(`${proto}://${location.host}/im/ws?ticket=${encodeURIComponent(ticket)}`)
       wsRef.current = ws
       ws.onopen = () => {
+        attempt = 0
+        clearTimers()
+        pingTimer = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ping' }))
+          }
+        }, 25000)
         const cur = activeRef.current
         if (cur && ws) {
           ws.send(
@@ -86,6 +119,7 @@ export function useImDeskSocket({
             }),
           )
         }
+        throttledRefreshList()
       }
       ws.onmessage = (ev) => {
         try {
@@ -141,11 +175,20 @@ export function useImDeskSocket({
           /* ignore malformed ws payload */
         }
       }
+      ws.onclose = () => {
+        clearTimers()
+        if (wsRef.current === ws) wsRef.current = null
+        scheduleReconnect()
+      }
+      ws.onerror = () => {
+        ws?.close()
+      }
     }
 
     void openSocket()
     return () => {
       cancelled = true
+      clearTimers()
       wsRef.current = null
       if (ws) ws.close()
     }

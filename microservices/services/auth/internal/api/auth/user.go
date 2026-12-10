@@ -398,10 +398,22 @@ func (a *UserAPI) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	if err := a.userService.ChangePasswordContext(c.Request.Context(), userID.(uint), req); err != nil {
+	uid := userID.(uint)
+	if err := a.userService.ChangePasswordContext(c.Request.Context(), uid, req); err != nil {
 		writeAuthServiceError(c, "failed to change password", err)
 		return
 	}
+
+	// Revoke other active tokens/sessions for this user while keeping the
+	// caller's current session valid (required by forced first-login password change).
+	currentTokenID := ""
+	if token := bearerToken(c); token != "" {
+		if claims, err := jwt.ParseTokenContext(c.Request.Context(), token); err == nil && claims != nil {
+			currentTokenID = claims.ID
+		}
+	}
+	_ = system.NewOnlineUserService().RevokeUserTokensExceptContext(c.Request.Context(), uid, currentTokenID)
+	_ = a.consoleSessionService.RevokeAllByUserIDContext(c.Request.Context(), uid, currentTokenID)
 
 	response.SuccessWithMessage(c, "password changed successfully", nil)
 }

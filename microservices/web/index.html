@@ -9,15 +9,17 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="GAK 控制台" />
+    <meta name="apple-mobile-web-app-title" content="GopherForge" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Go Admin Kit</title>
+    <title>GopherForge</title>
     <script>
       // 首屏前应用已保存的主题，避免闪烁
       try {
-        document.documentElement.dataset.theme =
-          localStorage.getItem('app_theme') === 'light' ? 'light' : 'dark'
+        var t = localStorage.getItem('app_theme') === 'light' ? 'light' : 'dark'
+        document.documentElement.dataset.theme = t
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', t === 'light' ? '#edf3fb' : '#0a0b14')
       } catch (e) {}
     </script>
     <style>

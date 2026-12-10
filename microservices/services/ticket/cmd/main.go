@@ -294,7 +294,24 @@ func scanDueSoonOnce(st *store.Store, notify *notifyclient.Client, withinHours i
 		if uid == 0 || t.DueAt == nil {
 			continue
 		}
-		hoursLeft := int(math.Ceil(t.DueAt.Sub(now).Hours()))
+		// 按优先级 SLA 比例裁剪预警窗口：min(withinHours, slaHours/4)（保底 1h），
+		// 避免 urgent（默认 4h SLA）刚建单即在 4h 窗口内立刻误报即将超时。
+		slaHours := store.DefaultSLAHours(t.Priority)
+		effWindow := withinHours
+		if slaHours > 0 {
+			proportional := slaHours / 4
+			if proportional < 1 {
+				proportional = 1
+			}
+			if proportional < effWindow {
+				effWindow = proportional
+			}
+		}
+		remaining := t.DueAt.Sub(now)
+		if remaining > time.Duration(effWindow)*time.Hour {
+			continue
+		}
+		hoursLeft := int(math.Ceil(remaining.Hours()))
 		if hoursLeft < 1 {
 			hoursLeft = 1
 		}

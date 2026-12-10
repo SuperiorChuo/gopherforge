@@ -274,6 +274,10 @@ export default function App() {
       persistentStyle.flushCssVars()
       setMode(next)
       root.dataset.theme = next
+      const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+      if (themeMeta) {
+        themeMeta.setAttribute('content', next === 'light' ? '#edf3fb' : '#0a0b14')
+      }
     }
     const cleanup = () => {
       root.style.removeProperty('--theme-reveal-x')

@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
   Button,
@@ -26,6 +27,7 @@ import { message } from '@/utils/feedback'
 import {
   BPM_INSTANCE_STATUS_META,
   cancelInstance,
+  getInstance,
   getTask,
   listAllInstances,
   listMyInstances,
@@ -65,6 +67,7 @@ export default function BpmInstancesPage() {
     ['page', 'page_size'],
   )
   const [detail, setDetail] = useState<BpmInstance | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
   const [terminateFor, setTerminateFor] = useState<BpmInstance | null>(null)
   const [terminateReason, setTerminateReason] = useState('')
   const [terminating, setTerminating] = useState(false)
@@ -122,6 +125,28 @@ export default function BpmInstancesPage() {
       // 错误提示由 request 拦截器统一弹出
     }, []),
   })
+
+  // 站内信深链：/bpm/instances?id=<instance_id> 自动打开实例详情抽屉
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) return
+    const instId = Number(raw)
+    if (!Number.isFinite(instId) || instId <= 0) return
+    let alive = true
+    void getInstance(instId, true)
+      .then((inst) => {
+        if (alive && inst) setDetail(inst)
+      })
+      .finally(() => {
+        if (!alive) return
+        const next = new URLSearchParams(searchParams)
+        next.delete('id')
+        setSearchParams(next, { replace: true })
+      })
+    return () => {
+      alive = false
+    }
+  }, [searchParams, setSearchParams])
 
   const onTerminate = async () => {
     if (!terminateFor) return

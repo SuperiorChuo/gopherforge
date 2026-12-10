@@ -35,6 +35,12 @@ func NewInsightServiceWithDB(db *gorm.DB, providers aiclient.Providers) InsightS
 // GenerateLogInsight aggregates login and operation logs over the last days
 // days and asks the model for a Chinese markdown security report.
 func (s *InsightService) GenerateLogInsight(ctx context.Context, days int) (string, error) {
+	report, _, err := s.GenerateLogInsightWithUsage(ctx, days)
+	return report, err
+}
+
+// GenerateLogInsightWithUsage returns the report together with provider token usage.
+func (s *InsightService) GenerateLogInsightWithUsage(ctx context.Context, days int) (string, *aiclient.Usage, error) {
 	if days <= 0 {
 		days = defaultInsightDays
 	}
@@ -42,11 +48,11 @@ func (s *InsightService) GenerateLogInsight(ctx context.Context, days int) (stri
 
 	loginStats, err := s.insights.LoginStatsSinceContext(ctx, since)
 	if err != nil {
-		return "", fmt.Errorf("aggregate login logs: %w", err)
+		return "", nil, fmt.Errorf("aggregate login logs: %w", err)
 	}
 	operationStats, err := s.insights.OperationStatsSinceContext(ctx, since)
 	if err != nil {
-		return "", fmt.Errorf("aggregate operation logs: %w", err)
+		return "", nil, fmt.Errorf("aggregate operation logs: %w", err)
 	}
 
 	payload, err := json.Marshal(map[string]any{
@@ -55,7 +61,7 @@ func (s *InsightService) GenerateLogInsight(ctx context.Context, days int) (stri
 		"operation_logs": operationStats,
 	})
 	if err != nil {
-		return "", fmt.Errorf("encode insight payload: %w", err)
+		return "", nil, fmt.Errorf("encode insight payload: %w", err)
 	}
 
 	msgs := []aiclient.ChatMessage{
@@ -71,7 +77,7 @@ func (s *InsightService) GenerateLogInsight(ctx context.Context, days int) (stri
 		},
 	}
 
-	return s.complete(ctx, msgs)
+	return s.completeWithUsage(ctx, msgs)
 }
 
 // ComposeRequest describes a content-drafting request.
@@ -112,6 +118,12 @@ func platformSystemPrompt(platform string) string {
 // Compose drafts operator-facing content. The system prompt is customized
 // per kind; unknown kinds fall back to a generic writing assistant.
 func (s *InsightService) Compose(ctx context.Context, req ComposeRequest) (string, error) {
+	content, _, err := s.ComposeWithUsage(ctx, req)
+	return content, err
+}
+
+// ComposeWithUsage drafts content and returns provider token usage when reported.
+func (s *InsightService) ComposeWithUsage(ctx context.Context, req ComposeRequest) (string, *aiclient.Usage, error) {
 	var system string
 	switch strings.ToLower(strings.TrimSpace(req.Kind)) {
 	case "notice":
@@ -140,7 +152,7 @@ func (s *InsightService) Compose(ctx context.Context, req ComposeRequest) (strin
 		{Role: aiclient.RoleSystem, Content: system},
 		{Role: aiclient.RoleUser, Content: userPrompt},
 	}
-	return s.complete(ctx, msgs)
+	return s.completeWithUsage(ctx, msgs)
 }
 
 // GenerateImage produces AI images for prompt via the configured chat
@@ -149,17 +161,22 @@ func (s *InsightService) GenerateImage(ctx context.Context, prompt string, opts 
 	return s.providers.Chat.GenerateImage(ctx, prompt, opts)
 }
 
-// complete runs a streaming chat call and collects the full reply.
-func (s *InsightService) complete(ctx context.Context, msgs []aiclient.ChatMessage) (string, error) {
+// completeWithUsage runs a streaming chat call and collects both the full reply and token usage.
+func (s *InsightService) completeWithUsage(ctx context.Context, msgs []aiclient.ChatMessage) (string, *aiclient.Usage, error) {
 	var reply strings.Builder
+	var usage *aiclient.Usage
 	err := s.providers.Chat.Chat(ctx, msgs, func(delta aiclient.ChatDelta) error {
+		if delta.Usage != nil {
+			u := *delta.Usage
+			usage = &u
+		}
 		if !delta.Done {
 			reply.WriteString(delta.Content)
 		}
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", usage, err
 	}
-	return reply.String(), nil
+	return reply.String(), usage, nil
 }

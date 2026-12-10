@@ -361,7 +361,7 @@ export default function ImKbMissesPage() {
               width: 120,
               render: (id?: string) =>
                 id ? (
-                  <a href="/im/desk" className="cell-mono" style={{ fontSize: 12 }}>
+                  <a href={`/im/desk?cid=${encodeURIComponent(id)}`} className="cell-mono" style={{ fontSize: 12 }}>
                     {id.slice(0, 8)}
                   </a>
                 ) : (

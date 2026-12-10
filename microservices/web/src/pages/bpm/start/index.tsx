@@ -1,20 +1,43 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Col, Form, Modal, Row, Space, Tag, Typography } from 'antd'
+import { Button, Card, Col, Divider, Form, Modal, Row, Select, Space, Tag, Typography } from 'antd'
 import { FormOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { message } from '@/utils/feedback'
 import {
   listStartableDefinitions,
   startFormInstance,
+  type AnyNode,
+  type ApprovalNode,
   type BpmDefinition,
 } from '@/api/bpm'
 import BpmDynamicForm from '@/components/bpm/BpmDynamicForm'
 import { formValuesToSnapshot } from '@/components/bpm/bpmFormUtils'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { useUserNameMap } from '@/hooks/useUserNameMap'
 
 const { Text } = Typography
+
+function collectSelfSelectNodes(root?: AnyNode | null): ApprovalNode[] {
+  const out: ApprovalNode[] = []
+  const seen = new Set<string>()
+  const walk = (node?: AnyNode | null) => {
+    if (!node || seen.has(node.id)) return
+    seen.add(node.id)
+    if (node.type === 'approval' && node.assignee?.type === 'self_select') {
+      out.push(node)
+    }
+    if (node.type === 'condition' && Array.isArray(node.branches)) {
+      for (const b of node.branches) {
+        walk(b.next)
+      }
+    }
+    walk(node.next)
+  }
+  walk(root)
+  return out
+}
 
 /**
  * 通用发起页（表单构建器 M1）：流程表单模式的统一发起入口——浏览可发起
@@ -23,11 +46,20 @@ const { Text } = Typography
 export default function BpmStartPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const userMap = useUserNameMap()
+  const userOptions = useMemo(
+    () => Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name })),
+    [userMap],
+  )
   const [list, setList] = useState<BpmDefinition[]>([])
   const [loading, setLoading] = useState(false)
   const [current, setCurrent] = useState<BpmDefinition | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [form] = Form.useForm()
+  const selfSelectNodes = useMemo(
+    () => collectSelfSelectNodes(current?.node_tree?.start),
+    [current],
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -53,9 +85,28 @@ export default function BpmStartPage() {
   const submit = async () => {
     if (!current) return
     const values = await form.validateFields()
+    const selectedAssignees: Record<string, number[]> = {}
+    const formValues = { ...values }
+    for (const node of selfSelectNodes) {
+      const fieldKey = `__self_select_${node.id}`
+      const picked = formValues[fieldKey]
+      delete formValues[fieldKey]
+      if (Array.isArray(picked) && picked.length > 0) {
+        selectedAssignees[node.id] = picked.map(Number)
+      }
+    }
+    const variables =
+      Object.keys(selectedAssignees).length > 0
+        ? { selected_assignees: selectedAssignees }
+        : undefined
     setSubmitting(true)
     try {
-      await startFormInstance(current.key, formValuesToSnapshot(current.form_schema, values))
+      await startFormInstance(
+        current.key,
+        formValuesToSnapshot(current.form_schema, formValues),
+        undefined,
+        variables,
+      )
       message.success(t('已发起，可在「我发起的」查看进度'))
       setCurrent(null)
       navigate('/bpm/instances')
@@ -148,6 +199,29 @@ export default function BpmStartPage() {
       >
         <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
           <BpmDynamicForm schema={current?.form_schema} />
+          {selfSelectNodes.length > 0 ? (
+            <>
+              <Divider plain style={{ margin: '12px 0' }}>
+                {t('自选审批人')}
+              </Divider>
+              {selfSelectNodes.map((node) => (
+                <Form.Item
+                  key={node.id}
+                  name={`__self_select_${node.id}`}
+                  label={node.name || t('审批节点')}
+                  rules={[{ required: true, message: t('请为「{{name}}」选择审批人', { name: node.name || node.id }) }]}
+                >
+                  <Select
+                    mode="multiple"
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder={t('请选择审批人')}
+                    options={userOptions}
+                  />
+                </Form.Item>
+              ))}
+            </>
+          ) : null}
         </Form>
       </Modal>
     </div>

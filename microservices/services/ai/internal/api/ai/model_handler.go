@@ -126,13 +126,13 @@ func (h *AIModelHandler) UpdateModel(c *gin.Context) {
 		return
 	}
 
-	var req localmodel.AIModel
+	var req aisvc.AIModelUpdatePatch
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "invalid request body"})
 		return
 	}
 
-	if err := h.service.UpdateModel(c.Request.Context(), id, &req); err != nil {
+	if err := h.service.UpdateModelPatch(c.Request.Context(), id, req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": err.Error()})
 		return
 	}

@@ -19,6 +19,8 @@ export default function MobileTotpPage() {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [qrCode, setQrCode] = useState('')
+  const [totpSecret, setTotpSecret] = useState('')
+  const [otpAuthUrl, setOtpAuthUrl] = useState('')
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submitWrapRef = useRef<HTMLDivElement>(null)
@@ -28,6 +30,8 @@ export default function MobileTotpPage() {
     setPassword('')
     setCode('')
     setQrCode('')
+    setTotpSecret('')
+    setOtpAuthUrl('')
     setStep(0)
     setMode('idle')
   }
@@ -56,8 +60,14 @@ export default function MobileTotpPage() {
     }
     setSubmitting(true)
     try {
-      const res = await generateTotpSetup({ current_password: password }) as { qr_code?: string }
+      const res = await generateTotpSetup({ current_password: password }) as {
+        qr_code?: string
+        secret?: string
+        otp_auth_url?: string
+      }
       setQrCode(String(res.qr_code ?? ''))
+      setTotpSecret(String(res.secret ?? ''))
+      setOtpAuthUrl(String(res.otp_auth_url ?? ''))
       setStep(1)
     } catch (err) {
       message.error(t('获取二维码失败'))
@@ -205,6 +215,31 @@ export default function MobileTotpPage() {
               {qrCode ? (
                 <div className="m-qr-box">
                   <img src={qrCode} alt={t('TOTP 二维码')} width={200} height={200} />
+                </div>
+              ) : null}
+              {totpSecret ? (
+                <div className="m-field" style={{ gap: 6 }}>
+                  <span>{t('手动密钥（手机端可直接复制添加）')}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <code style={{ fontSize: 13, wordBreak: 'break-all', userSelect: 'all' }}>{totpSecret}</code>
+                    <GlassButton
+                      size="sm"
+                      material="tinted"
+                      className={MOBILE_GLASS_SECONDARY}
+                      onClick={async () => {
+                        const ok = await copyToClipboard(totpSecret)
+                        if (ok) message.success(t('密钥已复制'))
+                        else message.error(t('复制失败，请手动选择复制'))
+                      }}
+                    >
+                      {t('复制密钥')}
+                    </GlassButton>
+                    {otpAuthUrl ? (
+                      <a href={otpAuthUrl} style={{ fontSize: 13, textDecoration: 'underline' }}>
+                        {t('打开验证器')}
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
               <label className="m-field">

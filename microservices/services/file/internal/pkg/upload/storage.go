@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -246,6 +247,9 @@ type reservedObjectStorageProvider struct {
 	cfg           config.ObjectStorageConfig
 	publicBaseURL string
 	configErr     error
+
+	clientMu sync.Mutex
+	client   *minio.Client
 }
 
 func newReservedObjectStorageProvider(storageType string, cfg config.ObjectStorageConfig, publicBaseURL string) (StorageProvider, error) {
@@ -256,6 +260,20 @@ func newReservedObjectStorageProvider(storageType string, cfg config.ObjectStora
 	}
 	provider.configErr = validateObjectStorageConfig(storageType, cfg)
 	return provider, provider.configErr
+}
+
+func (p *reservedObjectStorageProvider) getClient() (*minio.Client, error) {
+	p.clientMu.Lock()
+	defer p.clientMu.Unlock()
+	if p.client != nil {
+		return p.client, nil
+	}
+	client, err := newObjectStorageClient(p.storageType, p.cfg)
+	if err != nil {
+		return nil, err
+	}
+	p.client = client
+	return p.client, nil
 }
 
 func (p *reservedObjectStorageProvider) Type() string {
@@ -273,7 +291,7 @@ func (p *reservedObjectStorageProvider) Store(ctx context.Context, objectKey str
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	client, err := newObjectStorageClient(p.storageType, p.cfg)
+	client, err := p.getClient()
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +318,7 @@ func (p *reservedObjectStorageProvider) Open(ctx context.Context, filePath strin
 	if err != nil {
 		return nil, err
 	}
-	client, err := newObjectStorageClient(p.storageType, p.cfg)
+	client, err := p.getClient()
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +357,7 @@ func (p *reservedObjectStorageProvider) Delete(ctx context.Context, filePath str
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	client, err := newObjectStorageClient(p.storageType, p.cfg)
+	client, err := p.getClient()
 	if err != nil {
 		return err
 	}

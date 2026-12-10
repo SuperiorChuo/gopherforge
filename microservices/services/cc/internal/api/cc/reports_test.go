@@ -105,7 +105,8 @@ func TestReportsOverviewAggregates(t *testing.T) {
 	if len(d.HourBuckets) != 24 {
 		t.Fatalf("hour buckets = %d, want 24", len(d.HourBuckets))
 	}
-	if d.HourBuckets[10].Inbound != 2 || d.HourBuckets[10].Answered != 2 {
+	// 小时桶呼入维度：c1 呼入接通 + c2 呼入放弃 → Inbound=2, Answered=1（不混入 c3 外呼）。
+	if d.HourBuckets[10].Inbound != 2 || d.HourBuckets[10].Answered != 1 {
 		t.Fatalf("hour 10 bucket wrong: %+v", d.HourBuckets[10])
 	}
 	if len(d.AgentLeaderboard) != 1 || d.AgentLeaderboard[0].AgentExt != "1001" || d.AgentLeaderboard[0].Answered != 2 {

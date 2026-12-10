@@ -51,6 +51,7 @@ func Mount(router *gin.Engine, deps sharedapi.Dependencies) {
 	authz.RegisterScopedModel(reflect.TypeOf(model.File{}), authz.ScopeByOwner)
 	authz.RegisterScopedModel(reflect.TypeOf(localmodel.LoginLog{}), authz.ScopeByOwner)
 	authz.RegisterScopedModel(reflect.TypeOf(localmodel.OperationLog{}), authz.ScopeByOwner)
+	authz.RegisterScopedModel(reflect.TypeOf(localmodel.LoginRiskEvent{}), authz.ScopeByOwner)
 
 	var kr *secretbox.Keyring
 	if key, err := config.WebhookEncryptionKey(config.Cfg); err != nil {

@@ -75,12 +75,13 @@ const AIModelManagement: React.FC = () => {
     if (record) {
       form.setFieldsValue({
         ...record,
+        status: record.status === 1,
         api_key: record.api_key === '********' ? '' : record.api_key,
       });
     } else {
       form.resetFields();
       form.setFieldsValue({
-        status: 1,
+        status: true,
         sort: 0,
         capabilities: [],
         cost_per_1k_input: 0,
@@ -94,17 +95,21 @@ const AIModelManagement: React.FC = () => {
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields();
+      const payload = {
+        ...values,
+        status: values.status ? 1 : 0,
+      };
 
       // 如果 API Key 为空且是编辑，则不提交该字段
-      if (editingModel && !values.api_key) {
-        delete values.api_key;
+      if (editingModel && !payload.api_key) {
+        delete payload.api_key;
       }
 
       if (editingModel) {
-        await updateAIModel(editingModel.id, values);
+        await updateAIModel(editingModel.id, payload);
         message.success(t('更新成功'));
       } else {
-        await createAIModel(values);
+        await createAIModel(payload);
         message.success(t('创建成功'));
       }
 
@@ -174,8 +179,11 @@ const AIModelManagement: React.FC = () => {
       width: 148,
       responsive: ['md'],
       render: (key, record) => {
-        if (!key || key === '********') {
+        if (!key) {
           return <span style={{ color: 'var(--text-tertiary)' }}>{t('未配置')}</span>;
+        }
+        if (key === '********') {
+          return <Tag color="green">{t('已配置')}</Tag>;
         }
         const visible = showApiKey[record.id];
         return (

@@ -43,15 +43,27 @@ func (s *Store) SearchKnowledge(tenantID uint64, query string, topK int) ([]KBHi
 		Content    string
 	}
 	var rows []row
-	// M1 限制扫描量。
-	err := s.db.Raw(`
-		SELECT c.document_id, d.title, c.content
-		FROM ai_document_chunks c
-		JOIN ai_documents d ON d.id = c.document_id
-		WHERE d.tenant_id = ?
-		ORDER BY c.id DESC
-		LIMIT 500
-	`, tenantID).Scan(&rows).Error
+	// M1 限制扫描量。PG 生产环境 im_svc 的 search_path 为 im_svc,public，ai 表位于 ai_svc schema，
+	// 因此在 PG 上优先查 ai_svc.*，关系不存在时再回退到未限定表名（兼容 SQLite 测试与单 schema 部署）。
+	chunkTable, docTable := "ai_document_chunks", "ai_documents"
+	if s.db.Dialector.Name() == "postgres" {
+		chunkTable, docTable = "ai_svc.ai_document_chunks", "ai_svc.ai_documents"
+	}
+	queryChunks := func(cTbl, dTbl string) error {
+		return s.db.Raw(fmt.Sprintf(`
+			SELECT c.document_id, d.title, c.content
+			FROM %s c
+			JOIN %s d ON d.id = c.document_id
+			WHERE d.tenant_id = ?
+			ORDER BY c.id DESC
+			LIMIT 500
+		`, cTbl, dTbl), tenantID).Scan(&rows).Error
+	}
+	err := queryChunks(chunkTable, docTable)
+	if err != nil && isMissingRelation(err) && chunkTable != "ai_document_chunks" {
+		chunkTable, docTable = "ai_document_chunks", "ai_documents"
+		err = queryChunks(chunkTable, docTable)
+	}
 	if err != nil {
 		// 表可能还不存在（ai 从未迁移）——视为没有知识库。
 		if isMissingRelation(err) {
@@ -60,13 +72,13 @@ func (s *Store) SearchKnowledge(tenantID uint64, query string, topK int) ([]KBHi
 		return nil, err
 	}
 	if len(rows) == 0 {
-		err = s.db.Raw(`
+		err = s.db.Raw(fmt.Sprintf(`
 			SELECT id AS document_id, title, content
-			FROM ai_documents
+			FROM %s
 			WHERE tenant_id = ?
 			ORDER BY id DESC
 			LIMIT 100
-		`, tenantID).Scan(&rows).Error
+		`, docTable), tenantID).Scan(&rows).Error
 		if err != nil {
 			if isMissingRelation(err) {
 				return nil, nil

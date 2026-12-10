@@ -255,6 +255,9 @@ func (s *Server) pushCallEvent(eventType string, rec *store.Call) {
 		BillSec:   rec.DurationSec,
 		TS:        time.Now().UnixMilli(),
 	}
+	if rec.AgentUserID != nil && *rec.AgentUserID > 0 {
+		ev.AgentUserID = *rec.AgentUserID
+	}
 	// 弹屏显名：入方向查主叫、出方向查被叫。查库放同一 goroutine，用后台 ctx。
 	lookupNum := rec.Caller
 	if strings.EqualFold(rec.Direction, "outbound") {
@@ -262,10 +265,21 @@ func (s *Server) pushCallEvent(eventType string, rec *store.Call) {
 	}
 	tenantID := store.EnsureTenant(rec.TenantID)
 	go func() {
+		ctx := context.Background()
+		if ev.AgentUserID == 0 && ev.AgentExt != "" {
+			if a, err := s.Store.GetAgentByExtension(ctx, tenantID, ev.AgentExt); err == nil && a != nil {
+				ev.AgentUserID = a.UserID
+			}
+		}
 		if lookupNum != "" {
-			if name, err := s.Store.LookupContactName(context.Background(), tenantID, lookupNum); err == nil {
+			if name, err := s.Store.LookupContactName(ctx, tenantID, lookupNum); err == nil {
 				ev.CallerName = name
 			}
+		}
+		// 来电振铃且已命中绑定坐席时，仅定向投递给对应坐席，不广播全租户造成无关弹屏。
+		if eventType == "call.ringing" && ev.AgentUserID > 0 {
+			s.Hub.BroadcastUser(tenantID, ev.AgentUserID, ev)
+			return
 		}
 		s.Hub.BroadcastTenant(tenantID, ev)
 	}()

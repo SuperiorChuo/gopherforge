@@ -45,8 +45,8 @@ func TestCreateAndStatusMachine(t *testing.T) {
 	if tk.Status != model.StatusOpen {
 		t.Fatalf("status = %s", tk.Status)
 	}
-	if tk.AssigneeUserID != 9 {
-		t.Fatalf("default assignee = %d", tk.AssigneeUserID)
+	if tk.AssigneeUserID != 0 {
+		t.Fatalf("unassigned create should stay 0, got %d", tk.AssigneeUserID)
 	}
 	// M1.5：未指定 due_at 时按 normal SLA 自动填
 	if tk.DueAt == nil {
@@ -95,12 +95,13 @@ func TestAssignAutoProgress(t *testing.T) {
 	tk, err := st.CreateTicket(context.Background(), 1, CreateTicketInput{
 		Title: "指派测试", CreatorUserID: 1, AssigneeUserID: 0,
 	})
-	// CreateTicket forces assignee to creator when 0
+	// CreateTicket keeps assignee=0 so unassigned tickets enter the claimable queue.
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// force unassigned open state for assign path
-	_ = st.db.Model(tk).Updates(map[string]any{"assignee_user_id": 0, "status": model.StatusOpen}).Error
+	if tk.AssigneeUserID != 0 || tk.Status != model.StatusOpen {
+		t.Fatalf("expected unassigned open ticket, got assignee=%d status=%s", tk.AssigneeUserID, tk.Status)
+	}
 	tk, err = st.Assign(context.Background(), tk.ID, 1, 1, 42)
 	if err != nil {
 		t.Fatalf("assign: %v", err)

@@ -197,6 +197,7 @@ func (s *Server) CancelInstance(c *gin.Context) {
 
 // ResubmitInstance handles POST /api/v1/bpm/instances/:id/resubmit —
 // 被退回后发起人修改快照重新提交（M2）；form_snapshot 缺省沿用旧快照。
+// 当实例对应的流程定义配置了 form_schema 时，强制与发起同口径做服务端 Schema 校验。
 func (s *Server) ResubmitInstance(c *gin.Context) {
 	u, authed := s.requireUser(c)
 	if !authed {
@@ -213,7 +214,25 @@ func (s *Server) ResubmitInstance(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	eff, err := s.Engine.Resubmit(u.TenantID, id, u.UserID, req.FormSnapshot)
+	snapshot := req.FormSnapshot
+	if len(snapshot) > 0 {
+		inst, err := s.Store.GetInstance(id, u.TenantID)
+		if err != nil {
+			fail(c, http.StatusNotFound, "流程实例不存在")
+			return
+		}
+		if def, err := s.Store.GetDefinition(c.Request.Context(), inst.DefinitionID, u.TenantID); err == nil && def != nil && len(def.FormSchema) > 0 {
+			if fs, err := form.Parse(def.FormSchema); err == nil && fs != nil {
+				validated, err := fs.ValidateSnapshot(snapshot)
+				if err != nil {
+					fail(c, http.StatusBadRequest, err.Error())
+					return
+				}
+				snapshot = validated
+			}
+		}
+	}
+	eff, err := s.Engine.Resubmit(u.TenantID, id, u.UserID, snapshot)
 	if err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return

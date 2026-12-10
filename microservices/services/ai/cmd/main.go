@@ -195,9 +195,8 @@ func run(ctx context.Context) error {
 	usageService := aisvc.NewAIUsageService(usageLogDAO)
 	quotaService := aisvc.NewAIQuotaService(quotaDAO)
 
-	// 配额检查中间件（在所有业务中间件之后注册）
+	// 配额检查中间件：必须挂载在 /api/v1/ai 的 AuthMiddleware 之后，才能读到 user_id / tenant_id。
 	quotaChecker := middleware.NewAIQuotaChecker(quotaService, usageLogDAO, database.DB)
-	router.Use(quotaChecker.CheckQuota())
 
 	// Assemble the AI provider stack. Settings resolve per request from the
 	// ai.provider system setting layered over AI_* env vars, so console edits
@@ -238,6 +237,7 @@ func run(ctx context.Context) error {
 				Provider:   providerName,
 				ChatModel:  s.ChatModel,
 				EmbedModel: s.EmbedModel,
+				ImageModel: s.ImageModel,
 			}
 		},
 		aisvc.NewChatServiceWithDB(database.DB, providers),
@@ -389,7 +389,15 @@ func run(ctx context.Context) error {
 		go agentWorker.Run(lifecycleCtx)
 	}
 
-	api.SetupRoutesWithDeps(router, sharedapi.Dependencies{DB: database.DB, Redis: redis.Client}, handler, modelHandler, usageHandler, quotaHandler)
+	api.SetupRoutesWithDeps(
+		router,
+		sharedapi.Dependencies{DB: database.DB, Redis: redis.Client},
+		handler,
+		modelHandler,
+		usageHandler,
+		quotaHandler,
+		quotaChecker.CheckQuota(),
+	)
 
 	return bootstrap.ListenAndServe(ctx, bootstrap.ServerOptions{
 		Port:    config.Cfg.App.Port,

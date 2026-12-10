@@ -7,7 +7,6 @@ import {
   DatePicker,
   Form,
   Input,
-  InputNumber,
   Modal,
   Row,
   Select,
@@ -470,9 +469,6 @@ export default function TicketPage() {
             </Form.Item>
             <Form.Item name="contact_phone" label={t('电话')} style={{ marginBottom: 0 }}>
               <Input style={{ width: 140 }} />
-            </Form.Item>
-            <Form.Item name="customer_id" label={t('CRM 客户 ID')} style={{ marginBottom: 0 }}>
-              <InputNumber min={0} style={{ width: 120 }} placeholder={t('可选')} />
             </Form.Item>
           </Space>
         </Form>

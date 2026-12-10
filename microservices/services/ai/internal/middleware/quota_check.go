@@ -63,8 +63,21 @@ func (c *AIQuotaChecker) CheckQuota() gin.HandlerFunc {
 			return
 		}
 
+		// 按匹配到的配额作用域对齐聚合维度：user 按用户、tenant 按租户汇总、global 按全平台汇总。
+		queryCtx := ctx.Request.Context()
+		var queryUserID, queryTenantID *uint64
+		switch quota.Scope {
+		case localmodel.AIQuotaScopeGlobal:
+			queryCtx = tenant.DisableScope(queryCtx)
+		case localmodel.AIQuotaScopeTenant:
+			queryTenantID = tenantIDU64
+		default:
+			queryUserID = &userIDU64
+			queryTenantID = tenantIDU64
+		}
+
 		// 检查每日配额
-		if err := c.checkDailyQuota(ctx.Request.Context(), quota, &userIDU64, tenantIDU64); err != nil {
+		if err := c.checkDailyQuota(queryCtx, quota, queryUserID, queryTenantID); err != nil {
 			ctx.JSON(http.StatusTooManyRequests, gin.H{
 				"code":    429,
 				"message": err.Error(),
@@ -75,7 +88,7 @@ func (c *AIQuotaChecker) CheckQuota() gin.HandlerFunc {
 
 		// 检查每月配额（如果配置了）
 		if quota.MonthlyTokenLimit != nil || quota.MonthlyCostLimit != nil || quota.MonthlyRequestLimit != nil {
-			if err := c.checkMonthlyQuota(ctx.Request.Context(), quota, &userIDU64, tenantIDU64); err != nil {
+			if err := c.checkMonthlyQuota(queryCtx, quota, queryUserID, queryTenantID); err != nil {
 				ctx.JSON(http.StatusTooManyRequests, gin.H{
 					"code":    429,
 					"message": err.Error(),
@@ -100,18 +113,18 @@ func (c *AIQuotaChecker) checkDailyQuota(ctx context.Context, quota *localmodel.
 		return nil // 查询失败时不阻断，记录日志即可
 	}
 
-	// 检查每日请求次数
-	if quota.DailyRequestLimit != nil && summary.TotalRequests >= *quota.DailyRequestLimit {
+	// 检查每日请求次数（0 或空表示不限）
+	if quota.DailyRequestLimit != nil && *quota.DailyRequestLimit > 0 && summary.TotalRequests >= *quota.DailyRequestLimit {
 		return fmt.Errorf("daily request limit exceeded: %d/%d", summary.TotalRequests, *quota.DailyRequestLimit)
 	}
 
 	// 检查每日 token 用量
-	if quota.DailyTokenLimit != nil && summary.TotalTokens >= *quota.DailyTokenLimit {
+	if quota.DailyTokenLimit != nil && *quota.DailyTokenLimit > 0 && summary.TotalTokens >= *quota.DailyTokenLimit {
 		return fmt.Errorf("daily token limit exceeded: %d/%d", summary.TotalTokens, *quota.DailyTokenLimit)
 	}
 
 	// 检查每日费用
-	if quota.DailyCostLimit != nil && summary.TotalCost >= *quota.DailyCostLimit {
+	if quota.DailyCostLimit != nil && *quota.DailyCostLimit > 0 && summary.TotalCost >= *quota.DailyCostLimit {
 		return fmt.Errorf("daily cost limit exceeded: %.2f/%.2f", summary.TotalCost, *quota.DailyCostLimit)
 	}
 
@@ -146,18 +159,18 @@ func (c *AIQuotaChecker) checkMonthlyQuota(ctx context.Context, quota *localmode
 		return nil
 	}
 
-	// 检查每月请求次数
-	if quota.MonthlyRequestLimit != nil && summary.TotalRequests >= *quota.MonthlyRequestLimit {
+	// 检查每月请求次数（0 或空表示不限）
+	if quota.MonthlyRequestLimit != nil && *quota.MonthlyRequestLimit > 0 && summary.TotalRequests >= *quota.MonthlyRequestLimit {
 		return fmt.Errorf("monthly request limit exceeded: %d/%d", summary.TotalRequests, *quota.MonthlyRequestLimit)
 	}
 
 	// 检查每月 token 用量
-	if quota.MonthlyTokenLimit != nil && summary.TotalTokens >= *quota.MonthlyTokenLimit {
+	if quota.MonthlyTokenLimit != nil && *quota.MonthlyTokenLimit > 0 && summary.TotalTokens >= *quota.MonthlyTokenLimit {
 		return fmt.Errorf("monthly token limit exceeded: %d/%d", summary.TotalTokens, *quota.MonthlyTokenLimit)
 	}
 
 	// 检查每月费用
-	if quota.MonthlyCostLimit != nil && summary.TotalCost >= *quota.MonthlyCostLimit {
+	if quota.MonthlyCostLimit != nil && *quota.MonthlyCostLimit > 0 && summary.TotalCost >= *quota.MonthlyCostLimit {
 		return fmt.Errorf("monthly cost limit exceeded: %.2f/%.2f", summary.TotalCost, *quota.MonthlyCostLimit)
 	}
 
@@ -170,6 +183,7 @@ func isAICallEndpoint(path string) bool {
 		"/api/v1/ai/chat",
 		"/api/v1/ai/compose",
 		"/api/v1/ai/image",
+		"/api/v1/ai/logs/insight",
 		"/api/v1/ai/kb/search",
 	}
 	for _, p := range aiCallPaths {

@@ -108,8 +108,21 @@ func TestTenantCreateProvisionsAdminRoleAndUser(t *testing.T) {
 	if err := db.Model(&model.RolePermission{}).Where("role_id = ?", role.ID).Count(&rpCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if rpCount < 3 {
-		t.Fatalf("role permissions = %d, want >= 3 (all seeded)", rpCount)
+	// system:user:list & system:role:list granted; platform-only system:tenant:list must be filtered out
+	if rpCount != 2 {
+		t.Fatalf("role permissions = %d, want 2 (excluding platform-only system:tenant:list)", rpCount)
+	}
+	var grantedCodes []string
+	if err := db.Table("permissions").
+		Joins("JOIN role_permissions ON role_permissions.permission_id = permissions.id").
+		Where("role_permissions.role_id = ?", role.ID).
+		Pluck("permissions.code", &grantedCodes).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range grantedCodes {
+		if isPlatformOnlyPermission(code) {
+			t.Fatalf("provisioned tenant admin must not receive platform-only permission %q", code)
+		}
 	}
 }
 

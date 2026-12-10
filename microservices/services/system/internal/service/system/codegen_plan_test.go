@@ -65,7 +65,7 @@ func setup() {
 }
 `,
 		"microservices/web/src/router/index.tsx": `const routes = [
-  { path: 'system/codegen', element: lazyLoad(() => import('@/pages/system/codegen')) },
+      { path: 'system/codegen', element: registerRoute('system/codegen', () => import('@/pages/system/codegen')) },
 ]
 `,
 		"microservices/web/src/layouts/menu-defs.tsx": `const MENU_DEFS = [
@@ -226,5 +226,25 @@ func TestBuildPlanMarksMissingIntegrationFileInvalid(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("missing-file diagnostic not found: %#v", plan.Diagnostics)
+	}
+}
+
+func TestCodegenAnchorsMatchRealRepoFiles(t *testing.T) {
+	// Walk up from microservices/services/system/internal/service/system to repo root.
+	writer, err := NewRepositoryWriter("../../../../../..")
+	if err != nil {
+		t.Fatalf("NewRepositoryWriter: %v", err)
+	}
+	plan := mustBuildAssetPlan(t, writer)
+	for _, path := range []string{
+		"microservices/services/system/internal/api/routes.go",
+		"microservices/web/src/router/index.tsx",
+		"microservices/web/src/layouts/menu-defs.tsx",
+		"microservices/services/system/internal/service/system/menu_seed.go",
+	} {
+		artifact := findArtifact(t, plan, path)
+		if artifact.Status != ArtifactReady {
+			t.Fatalf("real repo anchor drifted for %s: status=%s diagnostics=%#v", path, artifact.Status, plan.Diagnostics)
+		}
 	}
 }

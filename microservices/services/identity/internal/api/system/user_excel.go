@@ -107,6 +107,12 @@ func (a *UserManagementAPI) DownloadUserImportTemplate(c *gin.Context) {
 // ImportUsers 批量导入用户（POST /users/import，multipart 字段 file）。
 // 部分成功语义：单行失败不中断其余行，逐行错误明细返回给前端展示。
 func (a *UserManagementAPI) ImportUsers(c *gin.Context) {
+	dataScope, err := authz.ResolveUserDataScopeFromContext(c)
+	if err != nil {
+		internalServerError(c, "failed to resolve user data scope", err)
+		return
+	}
+
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
 		response.BadRequest(c, "缺少上传文件（form 字段 file）")
@@ -201,6 +207,10 @@ func (a *UserManagementAPI) ImportUsers(c *gin.Context) {
 				continue
 			}
 			deptID = id
+		}
+		if !dataScope.AllowsDepartment(deptID) {
+			fail("无权限在该部门下导入用户")
+			continue
 		}
 		var status int8
 		switch statusText {

@@ -20,6 +20,7 @@ type StatusInfo struct {
 	Provider   string
 	ChatModel  string
 	EmbedModel string
+	ImageModel string
 }
 
 // StatusSource resolves the current provider status.

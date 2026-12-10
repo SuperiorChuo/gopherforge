@@ -69,6 +69,7 @@ func (h *Handler) Chat(c *gin.Context) {
 		return nil
 	}
 
+	startedAt := time.Now()
 	result, err := h.chat.StreamChat(c.Request.Context(), aisvc.ChatRequest{
 		ConversationID:   req.ConversationID,
 		UserID:           userID,
@@ -80,19 +81,20 @@ func (h *Handler) Chat(c *gin.Context) {
 		}
 		return writeEvent(gin.H{"type": "delta", "content": delta.Content})
 	})
+	latencyMs := int(time.Since(startedAt).Milliseconds())
 	if err != nil {
 		message := "chat completion failed"
 		if errors.Is(err, aisvc.ErrConversationNotFound) {
 			message = aisvc.ErrConversationNotFound.Error()
 		}
 		// 记录失败的调用
-		h.recordUsage(c, userID, nil, err)
+		h.recordUsageOp(c, userID, localmodel.AIOperationChat, "", nil, 0, latencyMs, err)
 		_ = writeEvent(gin.H{"type": "error", "message": message})
 		return
 	}
 
 	// 记录成功的调用
-	h.recordUsage(c, userID, result.Usage, nil)
+	h.recordUsageOp(c, userID, localmodel.AIOperationChat, "", result.Usage, 0, latencyMs, nil)
 
 	_ = writeEvent(gin.H{
 		"type":            "done",
@@ -101,8 +103,22 @@ func (h *Handler) Chat(c *gin.Context) {
 	})
 }
 
-// recordUsage 记录AI调用到 ai_usage_logs
+// recordUsage preserves the chat-only usage recording entrypoint used by tests.
 func (h *Handler) recordUsage(c *gin.Context, userID uint, usage *aiclient.Usage, err error) {
+	h.recordUsageOp(c, userID, localmodel.AIOperationChat, "", usage, 0, 0, err)
+}
+
+// recordUsageOp 记录任意 AI 调用（chat / image / embed）到 ai_usage_logs，并补齐延迟、IP、UA 与 RequestID。
+func (h *Handler) recordUsageOp(
+	c *gin.Context,
+	userID uint,
+	operation string,
+	modelNameOverride string,
+	usage *aiclient.Usage,
+	imageCount int,
+	latencyMs int,
+	err error,
+) {
 	if h.usage == nil {
 		return // usage service 未注入，跳过记录
 	}
@@ -111,7 +127,20 @@ func (h *Handler) recordUsage(c *gin.Context, userID uint, usage *aiclient.Usage
 	// while retaining tenant and auth values carried by its context.
 	recordBaseCtx := context.WithoutCancel(c.Request.Context())
 	status := h.status(recordBaseCtx)
-	modelName := status.ChatModel
+	modelName := modelNameOverride
+	if modelName == "" {
+		switch operation {
+		case localmodel.AIOperationEmbed:
+			modelName = status.EmbedModel
+		case localmodel.AIOperationImage:
+			modelName = status.ImageModel
+		default:
+			modelName = status.ChatModel
+		}
+	}
+	if modelName == "" {
+		modelName = status.ChatModel
+	}
 	if modelName == "" {
 		modelName = "unknown"
 	}
@@ -123,18 +152,41 @@ func (h *Handler) recordUsage(c *gin.Context, userID uint, usage *aiclient.Usage
 		tenantIDPtr = &tid
 	}
 
-	userIDU64 := uint64(userID)
+	var userIDPtr *uint64
+	if userID > 0 {
+		uid := uint64(userID)
+		userIDPtr = &uid
+	}
 	username, _ := c.Get("username")
 	usernameStr, _ := username.(string)
 
+	reqID := c.GetString("request_id")
+	if reqID == "" {
+		reqID = c.GetHeader("X-Request-ID")
+	}
+	ua := c.Request.UserAgent()
+	if len(ua) > 255 {
+		ua = ua[:255]
+	}
+	var latencyPtr *int
+	if latencyMs >= 0 {
+		v := latencyMs
+		latencyPtr = &v
+	}
+
 	log := &localmodel.AIUsageLog{
-		ModelName: modelName,
-		UserID:    &userIDU64,
-		Username:  usernameStr,
-		TenantID:  tenantIDPtr,
-		Operation: localmodel.AIOperationChat,
-		Status:    localmodel.AIUsageStatusSuccess,
-		CreatedAt: time.Now(),
+		ModelName:  modelName,
+		UserID:     userIDPtr,
+		Username:   usernameStr,
+		TenantID:   tenantIDPtr,
+		Operation:  operation,
+		ImageCount: imageCount,
+		LatencyMs:  latencyPtr,
+		Status:     localmodel.AIUsageStatusSuccess,
+		RequestID:  reqID,
+		IP:         c.ClientIP(),
+		UserAgent:  ua,
+		CreatedAt:  time.Now(),
 	}
 
 	if usage != nil {
@@ -158,6 +210,9 @@ func (h *Handler) recordUsage(c *gin.Context, userID uint, usage *aiclient.Usage
 				log.ModelName = pricing.Name
 				if usage != nil {
 					log.Cost = calculateUsageCost(usage, pricing)
+				}
+				if imageCount > 0 && pricing.CostPerImage > 0 {
+					log.Cost += float64(imageCount) * pricing.CostPerImage
 				}
 			}
 		}

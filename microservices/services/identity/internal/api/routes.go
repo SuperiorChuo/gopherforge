@@ -48,11 +48,12 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 	protected.Use(middleware.AuthMiddleware(), middleware.OperationLogger())
 	{
 		if tenantAPI != nil {
-			protected.GET("/tenants", middleware.PermissionMiddleware("system:tenant:list"), tenantAPI.GetTenantList)
-			protected.POST("/tenants", middleware.PermissionMiddleware("system:tenant:create"), tenantAPI.CreateTenant)
-			protected.GET("/tenants/:id", middleware.PermissionMiddleware("system:tenant:detail"), tenantAPI.GetTenant)
-			protected.PUT("/tenants/:id", middleware.PermissionMiddleware("system:tenant:update"), tenantAPI.UpdateTenant)
-			protected.DELETE("/tenants/:id", middleware.PermissionMiddleware("system:tenant:delete"), tenantAPI.DeleteTenant)
+			tenantGuard := middleware.PlatformAdminMiddleware()
+			protected.GET("/tenants", tenantGuard, middleware.PermissionMiddleware("system:tenant:list"), tenantAPI.GetTenantList)
+			protected.POST("/tenants", tenantGuard, middleware.PermissionMiddleware("system:tenant:create"), tenantAPI.CreateTenant)
+			protected.GET("/tenants/:id", tenantGuard, middleware.PermissionMiddleware("system:tenant:detail"), tenantAPI.GetTenant)
+			protected.PUT("/tenants/:id", tenantGuard, middleware.PermissionMiddleware("system:tenant:update"), tenantAPI.UpdateTenant)
+			protected.DELETE("/tenants/:id", tenantGuard, middleware.PermissionMiddleware("system:tenant:delete"), tenantAPI.DeleteTenant)
 		}
 
 		if inviteAPI != nil {
@@ -63,13 +64,14 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 		}
 
 		if tenantPackageAPI != nil {
-			// 租户套餐（权限包）：/all 供租户管理页下拉，放宽到 system:tenant:list 亦可访问。
-			protected.GET("/tenant-packages", middleware.PermissionMiddleware("system:tenant-package:list"), tenantPackageAPI.GetTenantPackageList)
-			protected.GET("/tenant-packages/all", middleware.PermissionMiddleware("system:tenant-package:list", "system:tenant:list"), tenantPackageAPI.GetAllTenantPackages)
-			protected.GET("/tenant-packages/:id", middleware.PermissionMiddleware("system:tenant-package:list"), tenantPackageAPI.GetTenantPackage)
-			protected.POST("/tenant-packages", middleware.PermissionMiddleware("system:tenant-package:create"), tenantPackageAPI.CreateTenantPackage)
-			protected.PUT("/tenant-packages/:id", middleware.PermissionMiddleware("system:tenant-package:update"), tenantPackageAPI.UpdateTenantPackage)
-			protected.DELETE("/tenant-packages/:id", middleware.PermissionMiddleware("system:tenant-package:delete"), tenantPackageAPI.DeleteTenantPackage)
+			// 租户套餐（权限包）：平台级资源，限定平台管理员访问；/all 供租户管理页下拉，放宽到 system:tenant:list。
+			pkgGuard := middleware.PlatformAdminMiddleware()
+			protected.GET("/tenant-packages", pkgGuard, middleware.PermissionMiddleware("system:tenant-package:list"), tenantPackageAPI.GetTenantPackageList)
+			protected.GET("/tenant-packages/all", pkgGuard, middleware.PermissionMiddleware("system:tenant-package:list", "system:tenant:list"), tenantPackageAPI.GetAllTenantPackages)
+			protected.GET("/tenant-packages/:id", pkgGuard, middleware.PermissionMiddleware("system:tenant-package:list"), tenantPackageAPI.GetTenantPackage)
+			protected.POST("/tenant-packages", pkgGuard, middleware.PermissionMiddleware("system:tenant-package:create"), tenantPackageAPI.CreateTenantPackage)
+			protected.PUT("/tenant-packages/:id", pkgGuard, middleware.PermissionMiddleware("system:tenant-package:update"), tenantPackageAPI.UpdateTenantPackage)
+			protected.DELETE("/tenant-packages/:id", pkgGuard, middleware.PermissionMiddleware("system:tenant-package:delete"), tenantPackageAPI.DeleteTenantPackage)
 		}
 
 		protected.GET("/users", middleware.PermissionMiddleware("system:user:list"), userMgmtAPI.GetUserList)

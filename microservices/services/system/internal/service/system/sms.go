@@ -495,6 +495,7 @@ func (s *SmsSendService) SendContext(ctx context.Context, req SendSmsRequest) (*
 		Mobile:             req.Mobile,
 		Params:             req.Params,
 		Content:            content,
+		TemplateContent:    template.Content,
 		ProviderTemplateID: template.ProviderTemplateID,
 	})
 	msgID := ""

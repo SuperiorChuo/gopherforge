@@ -394,36 +394,57 @@
         }
 
         var wsBase = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-        ws = new WebSocket(wsBase + '/im/ws?token=' + encodeURIComponent(guestToken));
-        ws.onopen = function () {
-          ws.send(JSON.stringify({ type: 'conversation.subscribe', payload: { conversation_public_id: convId } }));
-          meta.textContent = '已连接 · ' + convId.slice(0, 8) + '…';
-          if (window.parent) window.parent.postMessage({ type: 'goadmin-im-ready' }, PARENT_ORIGIN || '*');
+        var wsAttempt = 0;
+        var wsPingTimer = null;
+        var wsReconnectTimer = null;
+        var connectWS = function () {
+          if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
+          if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null; }
+          ws = new WebSocket(wsBase + '/im/ws?token=' + encodeURIComponent(guestToken));
+          ws.onopen = function () {
+            wsAttempt = 0;
+            ws.send(JSON.stringify({ type: 'conversation.subscribe', payload: { conversation_public_id: convId } }));
+            meta.textContent = '已连接 · ' + convId.slice(0, 8) + '…';
+            wsPingTimer = setInterval(function () {
+              if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
+            }, 25000);
+            if (window.parent) window.parent.postMessage({ type: 'goadmin-im-ready' }, PARENT_ORIGIN || '*');
+          };
+          ws.onmessage = function (ev) {
+            var msg = JSON.parse(ev.data);
+            if (msg.type === 'message.new') {
+              var m = msg.payload.message;
+              if (m.sender_type === 'visitor') return;
+              addRich(bubbleClass(m.sender_type), m.content);
+              markReadUpTo(m.seq); // 面板开着即已读
+            }
+            if (msg.type === 'message.ack' && msg.payload && msg.payload.seq) {
+              noteMine(null, msg.payload.seq);
+            }
+            if (msg.type === 'conversation.read' && msg.payload && msg.payload.reader === 'agent') {
+              agentReadSeq = Math.max(agentReadSeq, msg.payload.seq || 0);
+              updateReadMark();
+            }
+            if (msg.type === 'message.recalled' && msg.payload && msg.payload.message) {
+              add('sys', '（对方撤回了一条消息）');
+            }
+            if (msg.type === 'conversation.updated' && msg.payload && msg.payload.status) {
+              meta.textContent = '会话 ' + convId.slice(0, 8) + '… · ' + msg.payload.status;
+              if (msg.payload.status === 'closed' && !msg.payload.rating_score) showRating();
+            }
+          };
+          ws.onclose = function () {
+            if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null; }
+            var delay = Math.min(1500 * Math.pow(2, wsAttempt), 30000);
+            wsAttempt = Math.min(wsAttempt + 1, 6);
+            meta.textContent = '连接已断开，正在重连…';
+            wsReconnectTimer = setTimeout(connectWS, delay);
+          };
+          ws.onerror = function () {
+            if (ws) ws.close();
+          };
         };
-        ws.onmessage = function (ev) {
-          var msg = JSON.parse(ev.data);
-          if (msg.type === 'message.new') {
-            var m = msg.payload.message;
-            if (m.sender_type === 'visitor') return;
-            addRich(bubbleClass(m.sender_type), m.content);
-            markReadUpTo(m.seq); // 面板开着即已读
-          }
-          if (msg.type === 'message.ack' && msg.payload && msg.payload.seq) {
-            noteMine(null, msg.payload.seq);
-          }
-          if (msg.type === 'conversation.read' && msg.payload && msg.payload.reader === 'agent') {
-            agentReadSeq = Math.max(agentReadSeq, msg.payload.seq || 0);
-            updateReadMark();
-          }
-          if (msg.type === 'message.recalled' && msg.payload && msg.payload.message) {
-            add('sys', '（对方撤回了一条消息）');
-          }
-          if (msg.type === 'conversation.updated' && msg.payload && msg.payload.status) {
-            meta.textContent = '会话 ' + convId.slice(0, 8) + '… · ' + msg.payload.status;
-            if (msg.payload.status === 'closed' && !msg.payload.rating_score) showRating();
-          }
-        };
-        ws.onclose = function () { meta.textContent = '连接断开，请关闭后重开'; };
+        connectWS();
       }
 
       document.getElementById('attach').onclick = function () {

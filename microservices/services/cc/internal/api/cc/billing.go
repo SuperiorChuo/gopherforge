@@ -126,9 +126,9 @@ type rechargeReq struct {
 	Remark    string `json:"remark"`     // 留痕备注（进资金流水）
 }
 
-// Recharge handles POST /api/v1/cc/billing/recharge。
+// Recharge handles POST /api/v1/cc/billing/recharge — 仅限平台管理员操作，防止普通租户自助刷余额。
 func (s *Server) Recharge(c *gin.Context) {
-	agent, authorized := s.requireAgent(c)
+	agent, authorized := s.requirePlatformAdmin(c)
 	if !authorized {
 		return
 	}
