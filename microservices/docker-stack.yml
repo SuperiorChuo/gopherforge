@@ -475,6 +475,7 @@ services:
       TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-im
+      NATS_URL: ${NATS_URL:-nats://go-admin-kit-nats:4222}
       IM_RETENTION_DAYS: ${IM_RETENTION_DAYS:-180}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8087}
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}

@@ -18,15 +18,25 @@ const (
 	TypeAmount   = "amount" // 存分（int64），渲染时元展示
 	TypeSelect   = "select"
 	TypeRadio    = "radio"
-	TypeDate     = "date" // YYYY-MM-DD 字符串
+	TypeCheckbox = "checkbox" // 多选字符串数组
+	TypeDate     = "date"     // YYYY-MM-DD 字符串
+	TypeDateTime = "datetime" // YYYY-MM-DD HH:mm[:ss] 或 RFC3339
 	TypeSwitch   = "switch"
+	TypeFile     = "file"     // 附件数组 [{name,url,size}] 或 URL 数组
+	TypeUser     = "user"     // 人员（ID 或 {id,name}）
+	TypeDept     = "dept"     // 部门（ID 或 {id,name}）
+	TypeSubtable = "subtable" // 明细子表（[]map[string]any）
 )
 
 // MaxFields 单表单字段数上限。
 const MaxFields = 50
 
-// PermHidden 字段权限（M1 仅"隐藏"）：审批节点 fieldPerms 的合法值。
-const PermHidden = "hidden"
+// 字段权限：审批节点 fieldPerms 的合法值。
+const (
+	PermHidden   = "hidden"
+	PermReadonly = "readonly"
+	PermEditable = "editable"
+)
 
 var keyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
@@ -36,17 +46,26 @@ type Schema struct {
 	Fields  []Field `json:"fields"`
 }
 
+// VisibleRule 字段条件显隐联动规则（前端渲染与提交时生效）。
+type VisibleRule struct {
+	Field string `json:"field"`
+	Op    string `json:"op"` // eq | ne | in | gt | lt | empty | not_empty
+	Value any    `json:"value,omitempty"`
+}
+
 // Field 单个字段声明。
 type Field struct {
-	Key         string   `json:"key"`
-	Label       string   `json:"label"`
-	Type        string   `json:"type"`
-	Required    bool     `json:"required,omitempty"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Options     []string `json:"options,omitempty"`
-	Min         *float64 `json:"min,omitempty"`
-	Max         *float64 `json:"max,omitempty"`
-	Rows        int      `json:"rows,omitempty"`
+	Key         string       `json:"key"`
+	Label       string       `json:"label"`
+	Type        string       `json:"type"`
+	Required    bool         `json:"required,omitempty"`
+	Placeholder string       `json:"placeholder,omitempty"`
+	Options     []string     `json:"options,omitempty"`
+	Min         *float64     `json:"min,omitempty"`
+	Max         *float64     `json:"max,omitempty"`
+	Rows        int          `json:"rows,omitempty"`
+	Columns     []Field      `json:"columns,omitempty"`
+	VisibleWhen *VisibleRule `json:"visibleWhen,omitempty"`
 }
 
 // Parse 解析 form_schema（空 / "null" / "{}" 视为无表单，返回 nil）。
@@ -112,8 +131,8 @@ func (s *Schema) Validate() error {
 			return fmt.Errorf("字段「%s」缺少显示名", f.Key)
 		}
 		switch f.Type {
-		case TypeInput, TypeTextarea, TypeNumber, TypeAmount, TypeDate, TypeSwitch:
-		case TypeSelect, TypeRadio:
+		case TypeInput, TypeTextarea, TypeNumber, TypeAmount, TypeDate, TypeDateTime, TypeSwitch, TypeFile, TypeUser, TypeDept:
+		case TypeSelect, TypeRadio, TypeCheckbox:
 			if len(f.Options) == 0 {
 				return fmt.Errorf("字段「%s」（%s）需要至少一个选项", f.Label, f.Type)
 			}
@@ -127,6 +146,26 @@ func (s *Schema) Validate() error {
 				}
 				optSeen[opt] = true
 			}
+		case TypeSubtable:
+			if len(f.Columns) == 0 {
+				return fmt.Errorf("子表字段「%s」至少需要一个列定义", f.Label)
+			}
+			if len(f.Columns) > 20 {
+				return fmt.Errorf("子表字段「%s」列数超过上限 20", f.Label)
+			}
+			colSeen := map[string]bool{}
+			for _, col := range f.Columns {
+				if !keyRe.MatchString(col.Key) || strings.TrimSpace(col.Label) == "" {
+					return fmt.Errorf("子表「%s」列「%s」配置非法", f.Label, col.Key)
+				}
+				if colSeen[col.Key] {
+					return fmt.Errorf("子表「%s」列 key 重复: %s", f.Label, col.Key)
+				}
+				colSeen[col.Key] = true
+				if col.Type == TypeSubtable {
+					return fmt.Errorf("子表「%s」不支持嵌套子表", f.Label)
+				}
+			}
 		default:
 			return fmt.Errorf("字段「%s」类型未知: %s", f.Label, f.Type)
 		}
@@ -137,10 +176,10 @@ func (s *Schema) Validate() error {
 	return nil
 }
 
-// ValidateFieldPerms 校验审批节点的字段权限：key 须在 Schema 内、值仅 hidden。
+// ValidateFieldPerms 校验审批节点的字段权限：key 须在 Schema 内、值为 hidden / readonly / editable。
 func (s *Schema) ValidateFieldPerms(nodeName string, perms map[string]string) error {
 	for key, perm := range perms {
-		if perm != PermHidden {
+		if perm != PermHidden && perm != PermReadonly && perm != PermEditable {
 			return fmt.Errorf("节点「%s」字段「%s」的权限值未知: %s", nodeName, key, perm)
 		}
 		if s == nil || s.FieldByKey(key) == nil {
@@ -148,6 +187,175 @@ func (s *Schema) ValidateFieldPerms(nodeName string, perms map[string]string) er
 		}
 	}
 	return nil
+}
+
+// validateFieldValue 校验并规范化单个字段值。
+func validateFieldValue(f *Field, v any) (any, error) {
+	switch f.Type {
+	case TypeInput, TypeTextarea, TypeDate, TypeDateTime:
+		str, isStr := v.(string)
+		if !isStr {
+			return nil, fmt.Errorf("「%s」应为文本", f.Label)
+		}
+		if f.Type == TypeDate && !dateRe.MatchString(str) {
+			return nil, fmt.Errorf("「%s」应为 YYYY-MM-DD 日期", f.Label)
+		}
+		if f.Type == TypeDateTime && len(strings.TrimSpace(str)) < 10 {
+			return nil, fmt.Errorf("「%s」应为有效日期时间", f.Label)
+		}
+		if len(str) > 4000 {
+			return nil, fmt.Errorf("「%s」超长", f.Label)
+		}
+		return str, nil
+	case TypeNumber, TypeAmount:
+		n, isNum := v.(float64)
+		if !isNum {
+			return nil, fmt.Errorf("「%s」应为数字", f.Label)
+		}
+		if f.Type == TypeAmount && n != float64(int64(n)) {
+			return nil, fmt.Errorf("「%s」金额应为整数分", f.Label)
+		}
+		if f.Min != nil && n < *f.Min {
+			return nil, fmt.Errorf("「%s」不能小于 %v", f.Label, *f.Min)
+		}
+		if f.Max != nil && n > *f.Max {
+			return nil, fmt.Errorf("「%s」不能大于 %v", f.Label, *f.Max)
+		}
+		return n, nil
+	case TypeSelect, TypeRadio:
+		str, isStr := v.(string)
+		if !isStr {
+			return nil, fmt.Errorf("「%s」应为选项值", f.Label)
+		}
+		hit := false
+		for _, opt := range f.Options {
+			if opt == str {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			return nil, fmt.Errorf("「%s」的值不在选项内", f.Label)
+		}
+		return str, nil
+	case TypeCheckbox:
+		arr, isArr := v.([]any)
+		if !isArr {
+			return nil, fmt.Errorf("「%s」应为多选数组", f.Label)
+		}
+		optSet := map[string]bool{}
+		for _, opt := range f.Options {
+			optSet[opt] = true
+		}
+		clean := make([]string, 0, len(arr))
+		for _, item := range arr {
+			str, ok := item.(string)
+			if !ok || !optSet[str] {
+				return nil, fmt.Errorf("「%s」包含不在选项内的值", f.Label)
+			}
+			clean = append(clean, str)
+		}
+		return clean, nil
+	case TypeSwitch:
+		b, isBool := v.(bool)
+		if !isBool {
+			return nil, fmt.Errorf("「%s」应为开关值", f.Label)
+		}
+		return b, nil
+	case TypeUser, TypeDept:
+		switch val := v.(type) {
+		case float64:
+			if val <= 0 {
+				return nil, fmt.Errorf("「%s」ID 无效", f.Label)
+			}
+			return val, nil
+		case string:
+			if strings.TrimSpace(val) == "" {
+				return nil, fmt.Errorf("「%s」不能为空", f.Label)
+			}
+			return strings.TrimSpace(val), nil
+		default:
+			return nil, fmt.Errorf("「%s」应为有效人员/部门标识", f.Label)
+		}
+	case TypeFile:
+		arr, isArr := v.([]any)
+		if !isArr {
+			return nil, fmt.Errorf("「%s」应为附件列表", f.Label)
+		}
+		if len(arr) > 20 {
+			return nil, fmt.Errorf("「%s」附件数量不能超过 20 个", f.Label)
+		}
+		return arr, nil
+	case TypeSubtable:
+		rows, isArr := v.([]any)
+		if !isArr {
+			return nil, fmt.Errorf("「%s」应为子表明细数组", f.Label)
+		}
+		if len(rows) > 100 {
+			return nil, fmt.Errorf("「%s」明细行数不能超过 100 行", f.Label)
+		}
+		colMap := map[string]*Field{}
+		for i := range f.Columns {
+			colMap[f.Columns[i].Key] = &f.Columns[i]
+		}
+		cleanRows := make([]map[string]any, 0, len(rows))
+		for idx, rawRow := range rows {
+			rm, ok := rawRow.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("「%s」第 %d 行格式非法", f.Label, idx+1)
+			}
+			cleanRow := map[string]any{}
+			for k, cv := range rm {
+				col := colMap[k]
+				if col == nil || cv == nil || cv == "" {
+					continue
+				}
+				norm, err := validateFieldValue(col, cv)
+				if err != nil {
+					return nil, fmt.Errorf("「%s」第 %d 行: %w", f.Label, idx+1, err)
+				}
+				cleanRow[k] = norm
+			}
+			cleanRows = append(cleanRows, cleanRow)
+		}
+		return cleanRows, nil
+	default:
+		return v, nil
+	}
+}
+
+// ValidatePartialUpdates 审批节点编辑字段回写校验：仅允许 editableKeys 中的字段。
+func (s *Schema) ValidatePartialUpdates(updates map[string]any, editableKeys map[string]bool) (map[string]any, error) {
+	if len(updates) == 0 {
+		return nil, nil
+	}
+	clean := make(map[string]any, len(updates))
+	for k, v := range updates {
+		if !editableKeys[k] {
+			return nil, fmt.Errorf("字段「%s」在当前节点不可编辑", k)
+		}
+		if s == nil {
+			clean[k] = v
+			continue
+		}
+		f := s.FieldByKey(k)
+		if f == nil {
+			return nil, fmt.Errorf("表单未声明字段: %s", k)
+		}
+		if v == nil || v == "" {
+			if f.Required {
+				return nil, fmt.Errorf("「%s」为必填项", f.Label)
+			}
+			clean[k] = v
+			continue
+		}
+		norm, err := validateFieldValue(f, v)
+		if err != nil {
+			return nil, err
+		}
+		clean[k] = norm
+	}
+	return clean, nil
 }
 
 // ValidateSnapshot 发起时的服务端权威校验：必填、类型、选项、范围；
@@ -171,63 +379,23 @@ func (s *Schema) ValidateSnapshot(raw []byte) ([]byte, error) {
 	for i := range s.Fields {
 		f := &s.Fields[i]
 		v, exists := m[f.Key]
-		if !exists || v == nil || v == "" {
+		isEmpty := !exists || v == nil || v == ""
+		if !isEmpty {
+			if arr, ok := v.([]any); ok && len(arr) == 0 {
+				isEmpty = true
+			}
+		}
+		if isEmpty {
 			if f.Required {
 				return nil, fmt.Errorf("「%s」为必填项", f.Label)
 			}
 			continue
 		}
-		switch f.Type {
-		case TypeInput, TypeTextarea, TypeDate:
-			str, isStr := v.(string)
-			if !isStr {
-				return nil, fmt.Errorf("「%s」应为文本", f.Label)
-			}
-			if f.Type == TypeDate && !dateRe.MatchString(str) {
-				return nil, fmt.Errorf("「%s」应为 YYYY-MM-DD 日期", f.Label)
-			}
-			if len(str) > 2000 {
-				return nil, fmt.Errorf("「%s」超长", f.Label)
-			}
-			out[f.Key] = str
-		case TypeNumber, TypeAmount:
-			n, isNum := v.(float64)
-			if !isNum {
-				return nil, fmt.Errorf("「%s」应为数字", f.Label)
-			}
-			if f.Type == TypeAmount && n != float64(int64(n)) {
-				return nil, fmt.Errorf("「%s」金额应为整数分", f.Label)
-			}
-			if f.Min != nil && n < *f.Min {
-				return nil, fmt.Errorf("「%s」不能小于 %v", f.Label, *f.Min)
-			}
-			if f.Max != nil && n > *f.Max {
-				return nil, fmt.Errorf("「%s」不能大于 %v", f.Label, *f.Max)
-			}
-			out[f.Key] = n
-		case TypeSelect, TypeRadio:
-			str, isStr := v.(string)
-			if !isStr {
-				return nil, fmt.Errorf("「%s」应为选项值", f.Label)
-			}
-			hit := false
-			for _, opt := range f.Options {
-				if opt == str {
-					hit = true
-					break
-				}
-			}
-			if !hit {
-				return nil, fmt.Errorf("「%s」的值不在选项内", f.Label)
-			}
-			out[f.Key] = str
-		case TypeSwitch:
-			b, isBool := v.(bool)
-			if !isBool {
-				return nil, fmt.Errorf("「%s」应为开关值", f.Label)
-			}
-			out[f.Key] = b
+		norm, err := validateFieldValue(f, v)
+		if err != nil {
+			return nil, err
 		}
+		out[f.Key] = norm
 	}
 	return json.Marshal(out)
 }

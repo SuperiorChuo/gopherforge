@@ -39,6 +39,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	agent.POST("/conversations/:public_id/transfer", s.AgentTransfer)
 	agent.POST("/conversations/:public_id/close", s.AgentClose)
 	agent.POST("/conversations/:public_id/summary", s.AgentSummary)
+	agent.POST("/conversations/:public_id/suggest-reply", s.AgentSuggestReply)
 	agent.POST("/conversations/:public_id/read", s.AgentMarkRead)
 
 	// 坐席访客名片 + 快捷回复（M5）

@@ -6,9 +6,10 @@ import { usePermission } from '@/hooks/usePermission'
 import { logout } from '@/store/slices/authSlice'
 import { message } from '@/utils/feedback'
 import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
+import { useLocale } from '@/i18n/LocaleContext'
 import { GlassButton } from '@/components/liquid-glass'
 import { openDesktopConsole } from '../open-desktop'
-import { isNativeApp } from '../native'
+import { getNativeAppInfo, isNativeApp } from '../native'
 import {
   canPromptInstall,
   isAppleMobile,
@@ -18,6 +19,7 @@ import {
 
 export default function MobileMePage() {
   const { t } = useTranslation()
+  const { locale, setLocale } = useLocale()
   const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
@@ -25,6 +27,11 @@ export default function MobileMePage() {
   const [standalone, setStandalone] = useState(() => isStandaloneDisplay())
   const [installReady, setInstallReady] = useState(() => canPromptInstall())
   const [installing, setInstalling] = useState(false)
+  const [nativeInfo, setNativeInfo] = useState<{ name: string; version: string; build: string } | null>(null)
+
+  useEffect(() => {
+    void getNativeAppInfo().then(setNativeInfo)
+  }, [])
 
   useEffect(() => {
     const sync = () => {
@@ -86,9 +93,13 @@ export default function MobileMePage() {
           <strong>{t('最近登录')}</strong>
           <p>{t('查看本账号登录记录')}</p>
         </button>
+        <button type="button" className="m-row" onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}>
+          <strong>{t('界面语言')}</strong>
+          <p>{locale === 'zh' ? t('当前：简体中文（点此切换为 English）') : t('当前：English（点此切换为简体中文）')}</p>
+        </button>
         {isNativeApp() ? (
           <div className="m-row is-static">
-            <strong>{t('已安装原生壳')}</strong>
+            <strong>{t('已安装原生壳')}{nativeInfo ? ` v${nativeInfo.version} (${nativeInfo.build})` : ''}</strong>
             <p>{t('内容仍走现网 /m，热更新不用重装')}</p>
           </div>
         ) : standalone ? (

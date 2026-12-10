@@ -109,6 +109,7 @@ func main() {
 
 	eng := engine.New(st.DB())
 	eng.SetIdentity(cfg.IdentityAPIBase, cfg.IdentityInternalToken)
+	eng.SetAI(os.Getenv("AI_API_BASE"), os.Getenv("AI_INTERNAL_TOKEN"), os.Getenv("BPM_AI_MODEL"))
 	srv := &api.Server{
 		Store:         st,
 		Engine:        eng,

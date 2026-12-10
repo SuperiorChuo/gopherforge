@@ -86,13 +86,15 @@ func TestValidateSnapshot(t *testing.T) {
 	}
 }
 
-// 字段权限：仅 hidden、须引用已声明字段。
+// 字段权限：支持 hidden / readonly / editable，须引用已声明字段。
 func TestValidateFieldPerms(t *testing.T) {
 	s := mustSchema(t, demoSchema)
-	if err := s.ValidateFieldPerms("审批", map[string]string{"amount_cents": "hidden"}); err != nil {
-		t.Fatalf("合法权限: %v", err)
+	for _, perm := range []string{"hidden", "readonly", "editable"} {
+		if err := s.ValidateFieldPerms("审批", map[string]string{"amount_cents": perm}); err != nil {
+			t.Fatalf("合法权限 %s: %v", perm, err)
+		}
 	}
-	if err := s.ValidateFieldPerms("审批", map[string]string{"amount_cents": "readonly"}); err == nil {
+	if err := s.ValidateFieldPerms("审批", map[string]string{"amount_cents": "invalid_perm"}); err == nil {
 		t.Fatal("非法权限值应拒绝")
 	}
 	if err := s.ValidateFieldPerms("审批", map[string]string{"ghost": "hidden"}); err == nil {

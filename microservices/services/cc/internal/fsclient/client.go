@@ -79,6 +79,12 @@ func (c *Client) PostMultipart(ctx context.Context, path, contentType string, bo
 // Stream issues a GET and returns the raw response for streaming bodies
 // (录音 wav 透传)。Caller must Close the body. 非 2xx 也原样返回，由调用方转发状态码。
 func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error) {
+	return c.StreamWithHeaders(ctx, path, nil)
+}
+
+// StreamWithHeaders issues a streaming GET while forwarding optional client
+// headers such as Range / If-Range / If-None-Match so HTML5 audio seek (206) works.
+func (c *Client) StreamWithHeaders(ctx context.Context, path string, headers map[string]string) (*http.Response, error) {
 	if !c.Enabled() {
 		return nil, fmt.Errorf("fs control-api is not configured (CC_FS_API_BASE empty)")
 	}
@@ -87,6 +93,11 @@ func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error
 		return nil, err
 	}
 	req.Header.Set("X-CC-Token", c.token)
+	for k, v := range headers {
+		if strings.TrimSpace(v) != "" {
+			req.Header.Set(k, v)
+		}
+	}
 	// 录音文件可能较大，流式请求不复用带 8s 超时的 JSON client
 	streamClient := &http.Client{Timeout: 2 * time.Minute}
 	return streamClient.Do(req)

@@ -23,6 +23,9 @@ const (
 	TypeApproval  = "approval"
 	TypeCc        = "cc"
 	TypeCondition = "condition"
+	TypeParallel  = "parallel"
+	TypeWebhook   = "webhook"
+	TypeAIReview  = "ai_review"
 )
 
 // 多人模式。
@@ -101,8 +104,32 @@ type Node struct {
 	// --- cc ---
 	Targets *AssigneeRule `json:"targets,omitempty"`
 
-	// --- condition（M3 启用）---
+	// --- condition / parallel ---
 	Branches []Branch `json:"branches,omitempty"`
+
+	// --- webhook（自动化 HTTP 调用，受 SSRF 防护约束）---
+	Webhook *WebhookConfig `json:"webhook,omitempty"`
+
+	// --- ai_review（AI 语义初审/建议节点）---
+	AIReview *AIReviewConfig `json:"aiReview,omitempty"`
+}
+
+// WebhookConfig 自动化 Webhook 节点配置。
+type WebhookConfig struct {
+	URL          string            `json:"url"`
+	Method       string            `json:"method,omitempty"` // POST(default) | PUT | GET
+	Headers      map[string]string `json:"headers,omitempty"`
+	BodyTemplate string            `json:"bodyTemplate,omitempty"`
+	OnError      string            `json:"onError,omitempty"` // suspend(default) | continue
+	TimeoutSec   int               `json:"timeoutSec,omitempty"`
+}
+
+// AIReviewConfig AI 审查节点配置。
+type AIReviewConfig struct {
+	Prompt       string `json:"prompt"`
+	Model        string `json:"model,omitempty"`
+	AutoDecision string `json:"autoDecision,omitempty"` // suggest(default) | auto_approve_pass
+	OnError      string `json:"onError,omitempty"`      // continue(default) | suspend
 }
 
 // Branch 条件分支（M3）：expr=null 为 default 兜底分支（数组末尾唯一一个）。
@@ -165,7 +192,7 @@ func walkChain(head *Node, fn func(n *Node) bool, depth int) bool {
 		if !fn(n) {
 			return false
 		}
-		if n.Type == TypeCondition {
+		if n.Type == TypeCondition || n.Type == TypeParallel {
 			for i := range n.Branches {
 				if !walkChain(n.Branches[i].Next, fn, depth+1) {
 					return false
@@ -210,7 +237,7 @@ func succIn(chain *Node, id string, joins []*Node) (*Node, bool) {
 			}
 			return firstJoin(joins), true
 		}
-		if n.Type == TypeCondition {
+		if n.Type == TypeCondition || n.Type == TypeParallel {
 			inner := append([]*Node{n.Next}, joins...)
 			for i := range n.Branches {
 				if got, found := succIn(n.Branches[i].Next, id, inner); found {
@@ -220,6 +247,51 @@ func succIn(chain *Node, id string, joins []*Node) (*Node, bool) {
 		}
 	}
 	return nil, false
+}
+
+// BranchSuccessor 计算节点的执行后继，同时感知并行网关汇合边界：
+//   - 若节点位于某个 parallel 分支链内且已走到该分支链尾，返回 (nil, parallelNode, branchID)，
+//     由引擎在确认所有并行分支都汇合后再推进到 parallelNode.Next；
+//   - 否则返回 (nextNode, nil, "")（与 Successor 同口径）。
+func BranchSuccessor(s *Schema, id string) (next *Node, joinedParallel *Node, branchID string) {
+	if s == nil {
+		return nil, nil, ""
+	}
+	n, p, bid, _ := branchSuccIn(s.Start, id, nil, nil, "")
+	return n, p, bid
+}
+
+func branchSuccIn(chain *Node, id string, joins []*Node, activeParallel *Node, activeBranchID string) (*Node, *Node, string, bool) {
+	for n := chain; n != nil; n = n.Next {
+		if n.ID == id {
+			if n.Next != nil {
+				return n.Next, nil, "", true
+			}
+			if j := firstJoin(joins); j != nil {
+				return j, nil, "", true
+			}
+			if activeParallel != nil {
+				return nil, activeParallel, activeBranchID, true
+			}
+			return nil, nil, "", true
+		}
+		if n.Type == TypeCondition {
+			inner := append([]*Node{n.Next}, joins...)
+			for i := range n.Branches {
+				if nxt, p, bid, found := branchSuccIn(n.Branches[i].Next, id, inner, activeParallel, activeBranchID); found {
+					return nxt, p, bid, true
+				}
+			}
+		} else if n.Type == TypeParallel {
+			for i := range n.Branches {
+				// 进入并行分支后清空外层 joins，让分支链尾精确归属本 parallel 网关汇合
+				if nxt, p, bid, found := branchSuccIn(n.Branches[i].Next, id, nil, n, n.Branches[i].ID); found {
+					return nxt, p, bid, true
+				}
+			}
+		}
+	}
+	return nil, nil, "", false
 }
 
 func firstJoin(joins []*Node) *Node {
@@ -324,9 +396,79 @@ func (v *validator) chain(head *Node, topLevel bool) error {
 			if err := v.condition(n); err != nil {
 				return err
 			}
+		case TypeParallel:
+			if err := v.parallel(n); err != nil {
+				return err
+			}
+		case TypeWebhook:
+			if err := validateWebhook(n); err != nil {
+				return err
+			}
+		case TypeAIReview:
+			if err := validateAIReview(n); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("节点 %s 类型未知: %s", n.ID, n.Type)
 		}
+	}
+	return nil
+}
+
+func (v *validator) parallel(n *Node) error {
+	if len(n.Branches) < 2 {
+		return fmt.Errorf("并行网关节点 %s 至少需要 2 个分支", n.Name)
+	}
+	branchSeen := map[string]bool{}
+	for i := range n.Branches {
+		b := &n.Branches[i]
+		if b.ID == "" {
+			return fmt.Errorf("并行网关节点 %s 存在缺少 id 的分支", n.Name)
+		}
+		if branchSeen[b.ID] {
+			return fmt.Errorf("并行网关节点 %s 分支 id 重复: %s", n.Name, b.ID)
+		}
+		branchSeen[b.ID] = true
+		if b.Name == "" {
+			return fmt.Errorf("并行网关节点 %s 存在缺少名称的分支", n.Name)
+		}
+		if err := v.chain(b.Next, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateWebhook(n *Node) error {
+	if n.Webhook == nil || len(n.Webhook.URL) == 0 {
+		return fmt.Errorf("Webhook 节点 %s 缺少请求 URL", n.Name)
+	}
+	switch n.Webhook.Method {
+	case "", "POST", "PUT", "GET":
+	default:
+		return fmt.Errorf("Webhook 节点 %s：不支持的 HTTP 方法 %s", n.Name, n.Webhook.Method)
+	}
+	switch n.Webhook.OnError {
+	case "", "suspend", "continue":
+	default:
+		return fmt.Errorf("Webhook 节点 %s：未知失败策略 %s", n.Name, n.Webhook.OnError)
+	}
+	return nil
+}
+
+func validateAIReview(n *Node) error {
+	if n.AIReview == nil || len(n.AIReview.Prompt) == 0 {
+		return fmt.Errorf("AI 审查节点 %s 缺少审查提示词", n.Name)
+	}
+	switch n.AIReview.AutoDecision {
+	case "", "suggest", "auto_approve_pass":
+	default:
+		return fmt.Errorf("AI 审查节点 %s：未知决策策略 %s", n.Name, n.AIReview.AutoDecision)
+	}
+	switch n.AIReview.OnError {
+	case "", "continue", "suspend":
+	default:
+		return fmt.Errorf("AI 审查节点 %s：未知失败策略 %s", n.Name, n.AIReview.OnError)
 	}
 	return nil
 }

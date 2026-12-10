@@ -175,6 +175,10 @@ func (s *Server) respondTranscribeJob(c *gin.Context, tenantID uint64, job *stor
 		}
 		if r, err := s.Store.GetQcResult(c.Request.Context(), tenantID, job.CallID); err == nil {
 			resp["score"] = r.Score
+			resp["qc_mode"] = r.QcMode
+			resp["llm_score"] = r.LLMScore
+			resp["llm_summary"] = r.LLMSummary
+			resp["speaker_analysis"] = r.SpeakerAnalysisJSON
 			var hits []QcHit
 			if r.Hits != "" {
 				_ = json.Unmarshal([]byte(r.Hits), &hits)
@@ -185,42 +189,9 @@ func (s *Server) respondTranscribeJob(c *gin.Context, tenantID uint64, job *stor
 	ok(c, resp)
 }
 
-// runQc 遍历关键词库对 text 数命中，算分并存质检结论。
-// 评分规则：满分 100；每个违禁词命中一次 -20；每个必说词缺失（未出现）-10；下限 0。
+// runQc 遍历关键词库对 text 数命中，算分并存质检结论（无 segments 时委托 runQcWithSegments）。
 func (s *Server) runQc(ctx context.Context, tenantID uint64, callID, text string) (int, []QcHit, error) {
-	keywords, err := s.Store.ListKeywords(ctx, tenantID)
-	if err != nil {
-		return 0, nil, err
-	}
-	score := 100
-	hits := make([]QcHit, 0)
-	for _, k := range keywords {
-		count := strings.Count(text, k.Word)
-		switch k.Type {
-		case "forbidden":
-			if count > 0 {
-				score -= 20 * count
-				hits = append(hits, QcHit{Word: k.Word, Type: k.Type, Count: count})
-			}
-		case "required":
-			if count == 0 {
-				score -= 10
-				hits = append(hits, QcHit{Word: k.Word, Type: k.Type, Count: 0})
-			} else {
-				hits = append(hits, QcHit{Word: k.Word, Type: k.Type, Count: count})
-			}
-		}
-	}
-	if score < 0 {
-		score = 0
-	}
-	hitsJSON, _ := json.Marshal(hits)
-	if err := s.Store.UpsertQcResult(ctx, &store.CCQcResult{
-		TenantID: tenantID, CallID: callID, Score: score, Hits: string(hitsJSON),
-	}); err != nil {
-		return 0, nil, err
-	}
-	return score, hits, nil
+	return s.runQcWithSegments(ctx, tenantID, callID, text, "")
 }
 
 // parseASRResponse 解析 OpenAI 兼容 /v1/audio/transcriptions 的响应，
@@ -275,7 +246,7 @@ func (s *Server) QcTranscript(c *gin.Context) {
 	ok(c, t)
 }
 
-// QcResults handles GET /api/v1/cc/qc/results?page=&page_size=.
+// QcResults handles GET /api/v1/cc/qc/results?page=&page_size=&keyword=&min_score=&max_score=&qc_mode=.
 func (s *Server) QcResults(c *gin.Context) {
 	agent, authorized := s.requireAgent(c)
 	if !authorized {
@@ -283,7 +254,23 @@ func (s *Server) QcResults(c *gin.Context) {
 	}
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	rows, total, err := s.Store.ListQcResults(c.Request.Context(), agent.TenantID, page, pageSize)
+	filter := store.QcResultFilter{
+		Keyword:  c.Query("keyword"),
+		QcMode:   c.Query("qc_mode"),
+		Page:     page,
+		PageSize: pageSize,
+	}
+	if raw := strings.TrimSpace(c.Query("min_score")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			filter.MinScore = &v
+		}
+	}
+	if raw := strings.TrimSpace(c.Query("max_score")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			filter.MaxScore = &v
+		}
+	}
+	rows, total, err := s.Store.ListQcResultsFiltered(c.Request.Context(), agent.TenantID, filter)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "list qc results failed")
 		return

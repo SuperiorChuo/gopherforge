@@ -4,6 +4,7 @@ import { Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typograp
 import {
   ApartmentOutlined,
   CopyOutlined,
+  DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   PauseCircleOutlined,
@@ -20,6 +21,7 @@ import {
   BPM_DEFINITION_STATUS_META,
   createDefaultFlowSchema,
   createDefinition,
+  deleteDefinition,
   listDefinitions,
   newDefinitionVersion,
   publishDefinition,
@@ -149,6 +151,16 @@ export default function BpmDefinitionsPage() {
     }
   }
 
+  const onDeleteDraft = async (row: BpmDefinition) => {
+    try {
+      await deleteDefinition(row.id)
+      message.success(t('草稿已删除'))
+      void reload()
+    } catch {
+      // 错误提示由 request 拦截器统一弹出
+    }
+  }
+
   const columns: ColumnsType<BpmDefinition> = [
     {
       title: t('流程名称'),
@@ -234,6 +246,18 @@ export default function BpmDefinitionsPage() {
                       description: t('发布后立即生效，同一 key 的旧生效版本将自动归档'),
                     },
                     onClick: () => { void onPublish(row) },
+                  },
+                  {
+                    key: 'delete',
+                    label: t('删除草稿'),
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    show: hasPerm('bpm:definition:update'),
+                    confirm: {
+                      title: t('确认删除该草稿版本？'),
+                      description: t('删除后不可恢复'),
+                    },
+                    onClick: () => { void onDeleteDraft(row) },
                   },
                 ]
               : [

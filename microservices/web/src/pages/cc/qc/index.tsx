@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Card, Input, Form, Modal, Tag, Radio,
+  Table, Button, Space, Card, Input, Form, Modal, Tag, Radio, Select, Progress, Alert, Divider, Typography,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, SafetyCertificateOutlined, FileTextOutlined,
-  ProfileOutlined,
+  ProfileOutlined, RobotOutlined, SoundOutlined, SearchOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
   listQcResults, listQcKeywords, createQcKeyword, deleteQcKeyword, getTranscript,
-  type QcResult, type QcKeyword, type QcHit,
+  reEvaluateQc, fetchFsRecordingBlob,
+  type QcResult, type QcKeyword, type QcHit, type SpeakerAnalysis,
 } from '@/api/cc'
 import TableToolbar from '@/components/common/TableToolbar'
 import TabbedPageShell from '@/components/common/TabbedPageShell'
@@ -28,6 +29,29 @@ function parseHits(raw: string): QcHit[] {
   }
 }
 
+function parseSpeakerAnalysis(raw?: string): SpeakerAnalysis | null {
+  if (!raw) return null
+  try {
+    const o = JSON.parse(raw) as SpeakerAnalysis
+    return o && typeof o === 'object' ? o : null
+  } catch {
+    return null
+  }
+}
+
+function formatSec(sec: number): string {
+  const s = Math.max(0, Math.floor(sec))
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+}
+
+function recordingBasename(path?: string): string {
+  if (!path) return ''
+  const parts = path.split('/')
+  return parts[parts.length - 1] || ''
+}
+
 // ---- Tab 1：质检结果 ----
 function QcResultsTab() {
   const { t } = useTranslation()
@@ -36,14 +60,33 @@ function QcResultsTab() {
   const [loading, setLoading] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  // 查看全文弹窗
-  const [viewing, setViewing] = useState<{ callId: string; text: string; hits: QcHit[] } | null>(null)
+  const [keyword, setKeyword] = useState('')
+  const [scoreBand, setScoreBand] = useState<'all' | 'fail' | 'warn' | 'pass'>('all')
+  const [qcModeFilter, setQcModeFilter] = useState<string>('')
+  const [reevalId, setReevalId] = useState<string | null>(null)
+  // 查看全文与语义质检详情弹窗
+  const [viewing, setViewing] = useState<{
+    row: QcResult
+    text: string
+    hits: QcHit[]
+    analysis: SpeakerAnalysis | null
+    audioUrl?: string
+  } | null>(null)
   const [loadingText, setLoadingText] = useState(false)
 
-  const fetchList = useCallback(async (p: number, ps: number) => {
+  const fetchList = useCallback(async (p: number, ps: number, kw = keyword, band = scoreBand, mode = qcModeFilter) => {
     setLoading(true)
     try {
-      const res = await listQcResults({ page: p, page_size: ps })
+      const params: Parameters<typeof listQcResults>[0] = {
+        page: p,
+        page_size: ps,
+        keyword: kw.trim() || undefined,
+        qc_mode: mode || undefined,
+      }
+      if (band === 'fail') params.max_score = 59
+      else if (band === 'warn') { params.min_score = 60; params.max_score = 79 }
+      else if (band === 'pass') params.min_score = 80
+      const res = await listQcResults(params)
       setList(res.list ?? [])
       setTotal(res.total ?? 0)
     } catch {
@@ -51,7 +94,7 @@ function QcResultsTab() {
     } finally {
       setLoading(false)
     }
-  }, [t])
+  }, [t, keyword, scoreBand, qcModeFilter])
 
   useEffect(() => {
     let active = true
@@ -63,11 +106,32 @@ function QcResultsTab() {
     }
   }, [fetchList, page, pageSize])
 
+  const closeViewing = () => {
+    if (viewing?.audioUrl) URL.revokeObjectURL(viewing.audioUrl)
+    setViewing(null)
+  }
+
   const handleViewText = async (row: QcResult) => {
     setLoadingText(true)
     try {
       const tr = await getTranscript(row.call_id)
-      setViewing({ callId: row.call_id, text: tr.text, hits: parseHits(row.hits) })
+      let audioUrl: string | undefined
+      const recFile = recordingBasename(row.recording)
+      if (recFile) {
+        try {
+          const blob = await fetchFsRecordingBlob(recFile)
+          audioUrl = URL.createObjectURL(blob)
+        } catch {
+          /* 录音已清理时仅展示文本 */
+        }
+      }
+      setViewing({
+        row,
+        text: tr.text,
+        hits: parseHits(row.hits),
+        analysis: parseSpeakerAnalysis(row.speaker_analysis),
+        audioUrl,
+      })
     } catch {
       message.error(t('尚无转写全文（可在话单页转写）'))
     } finally {
@@ -75,33 +139,54 @@ function QcResultsTab() {
     }
   }
 
+  const handleReEvaluate = async (row: QcResult) => {
+    setReevalId(row.call_id)
+    try {
+      const res = await reEvaluateQc(row.call_id)
+      message.success(t('已重新质检，最新评分 {{n}} 分', { n: res.score }))
+      void fetchList(page, pageSize)
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('重新质检失败'))
+    } finally {
+      setReevalId(null)
+    }
+  }
+
   const columns: ColumnsType<QcResult> = [
-    { title: t('时间'), dataIndex: 'created_at', width: 170, className: 'cell-time', render: formatDateTime },
+    { title: t('时间'), dataIndex: 'created_at', width: 168, className: 'cell-time', render: formatDateTime },
     {
-      title: t('主叫'),
-      dataIndex: 'caller',
-      width: 140,
-      render: (v: string) => <span className="cell-mono">{v || '—'}</span>,
-    },
-    {
-      title: t('被叫'),
-      dataIndex: 'callee',
-      width: 140,
-      render: (v: string) => <span className="cell-mono">{v || '—'}</span>,
+      title: t('主叫 / 被叫'),
+      key: 'phones',
+      width: 170,
+      render: (_, row) => (
+        <span className="cell-mono">{row.caller || '—'} → {row.callee || '—'}</span>
+      ),
     },
     {
       title: t('坐席'),
       dataIndex: 'agent_ext',
-      width: 100,
+      width: 90,
       render: (v: string) => (v ? <span className="cell-mono">{v}</span> : <span className="cell-dim">—</span>),
     },
     {
       title: t('评分'),
       dataIndex: 'score',
-      width: 100,
-      render: (v: number) => (
-        <Tag color={v >= 80 ? 'green' : v >= 60 ? 'orange' : 'red'} variant="filled">{t('{{n}} 分', { n: v })}</Tag>
+      width: 120,
+      render: (v: number, row) => (
+        <Space size={4} wrap>
+          <Tag color={v >= 80 ? 'green' : v >= 60 ? 'orange' : 'red'} variant="filled">{t('{{n}} 分', { n: v })}</Tag>
+          {row.qc_mode === 'llm+keyword' && (
+            <Tag color="purple" variant="filled">{t('LLM')}</Tag>
+          )}
+        </Space>
       ),
+    },
+    {
+      title: t('AI 语义摘要'),
+      dataIndex: 'llm_summary',
+      width: 240,
+      ellipsis: true,
+      render: (v?: string) => (v ? <span>{v}</span> : <span className="cell-dim">{t('关键词质检')}</span>),
     },
     {
       title: t('命中词'),
@@ -124,18 +209,25 @@ function QcResultsTab() {
     {
       title: t('操作'),
       key: 'action',
-      width: 48,
+      width: 96,
       align: 'center' as const,
       render: (_, row) => (
         <TableRowActions
-          maxInline={1}
+          maxInline={2}
           actions={[
             {
               key: 'view',
-              label: t('查看全文'),
+              label: t('查看详情'),
               icon: <FileTextOutlined />,
               loading: loadingText,
-              onClick: () => handleViewText(row),
+              onClick: () => void handleViewText(row),
+            },
+            {
+              key: 'reeval',
+              label: t('重新质检'),
+              icon: <RobotOutlined />,
+              loading: reevalId === row.call_id,
+              onClick: () => void handleReEvaluate(row),
             },
           ]}
         />
@@ -148,7 +240,41 @@ function QcResultsTab() {
       <TableToolbar
         title="质检结果"
         total={total}
-        extra={<Button icon={<ReloadOutlined />} onClick={() => fetchList(page, pageSize)}>{t('刷新')}</Button>}
+        extra={
+          <Space wrap>
+            <Input
+              allowClear
+              style={{ width: 200 }}
+              prefix={<SearchOutlined />}
+              placeholder={t('号码/分机/摘要关键词')}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onPressEnter={() => { setPage(1); void fetchList(1, pageSize) }}
+            />
+            <Select
+              style={{ width: 130 }}
+              value={scoreBand}
+              onChange={(v) => { setScoreBand(v); setPage(1) }}
+              options={[
+                { value: 'all', label: t('全部评分') },
+                { value: 'fail', label: t('不合格 (<60)') },
+                { value: 'warn', label: t('待改善 (60-79)') },
+                { value: 'pass', label: t('优秀 (≥80)') },
+              ]}
+            />
+            <Select
+              style={{ width: 130 }}
+              value={qcModeFilter}
+              onChange={(v) => { setQcModeFilter(v); setPage(1) }}
+              options={[
+                { value: '', label: t('全部模式') },
+                { value: 'llm+keyword', label: t('LLM + 关键词') },
+                { value: 'keyword', label: t('仅关键词') },
+              ]}
+            />
+            <Button icon={<ReloadOutlined />} onClick={() => void fetchList(page, pageSize)}>{t('刷新')}</Button>
+          </Space>
+        }
       />
       <Table
         rowKey="id"
@@ -156,7 +282,7 @@ function QcResultsTab() {
         columns={columns}
         dataSource={list}
         loading={loading}
-        scroll={{ x: 1000 }}
+        scroll={{ x: 1120 }}
         locale={{ emptyText: <GlassEmpty text="暂无质检结果（在话单页对有录音的通话点转写质检）" compact /> }}
         pagination={{
           total,
@@ -169,27 +295,131 @@ function QcResultsTab() {
       />
 
       <Modal
-        title={<Space><FileTextOutlined />{t('转写全文')}</Space>}
+        title={
+          <Space>
+            <FileTextOutlined />
+            <span>{t('质检详情与话者转写')}</span>
+            {viewing ? (
+              <Tag color={viewing.row.score >= 80 ? 'green' : viewing.row.score >= 60 ? 'orange' : 'red'} variant="filled">
+                {t('综合 {{n}} 分', { n: viewing.row.score })}
+              </Tag>
+            ) : null}
+          </Space>
+        }
         open={!!viewing}
-        onCancel={() => setViewing(null)}
+        onCancel={closeViewing}
         footer={null}
         destroyOnHidden
-        width={720}
+        width={780}
       >
         {viewing && (
-          <div
-            style={{
-              maxHeight: 420,
-              overflow: 'auto',
-              padding: 12,
-              borderRadius: 8,
-              background: 'rgba(128,128,160,0.08)',
-              lineHeight: 1.9,
-              whiteSpace: 'pre-wrap',
-            }}
-          >
-            {viewing.text || <span className="cell-dim">{t('（空）')}</span>}
-          </div>
+          <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            {viewing.audioUrl && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <SoundOutlined style={{ color: 'var(--c-primary)' }} />
+                {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+                <audio controls src={viewing.audioUrl} style={{ width: '100%', height: 36 }} />
+              </div>
+            )}
+
+            {(viewing.row.llm_summary || viewing.analysis) && (
+              <Card size="small" title={<Space><RobotOutlined /><span>{t('语义质检与话者分析')}</span></Space>}>
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  {viewing.row.llm_summary && (
+                    <Typography.Paragraph style={{ marginBottom: 4 }}>
+                      {viewing.row.llm_summary}
+                    </Typography.Paragraph>
+                  )}
+                  <Space wrap>
+                    {viewing.row.llm_score !== undefined && (
+                      <Tag color="purple" variant="filled">{t('LLM 评分：{{n}}', { n: viewing.row.llm_score })}</Tag>
+                    )}
+                    {viewing.analysis?.sentiment && (
+                      <Tag
+                        color={viewing.analysis.sentiment === 'positive' ? 'green' : viewing.analysis.sentiment === 'negative' ? 'red' : 'blue'}
+                        variant="filled"
+                      >
+                        {t('客户情绪：{{s}}', { s: viewing.analysis.sentiment })}
+                      </Tag>
+                    )}
+                    {viewing.analysis?.turn_count ? (
+                      <Tag variant="filled">{t('对话轮次：{{n}}', { n: viewing.analysis.turn_count })}</Tag>
+                    ) : null}
+                  </Space>
+                  {viewing.analysis && (viewing.analysis.agent_ratio !== undefined) && (
+                    <div>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {t('话者占比：坐席 {{a}}% · 客户 {{c}}%', {
+                          a: viewing.analysis.agent_ratio ?? 50,
+                          c: viewing.analysis.customer_ratio ?? 50,
+                        })}
+                      </Typography.Text>
+                      <Progress percent={viewing.analysis.agent_ratio ?? 50} showInfo={false} size="small" />
+                    </div>
+                  )}
+                  {viewing.analysis?.compliance_issues && viewing.analysis.compliance_issues.length > 0 && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      message={t('合规风险点')}
+                      description={viewing.analysis.compliance_issues.join('；')}
+                    />
+                  )}
+                  {viewing.analysis?.highlights && viewing.analysis.highlights.length > 0 && (
+                    <Space size={4} wrap>
+                      {viewing.analysis.highlights.map((h) => (
+                        <Tag key={h} color="green" variant="filled">✓ {h}</Tag>
+                      ))}
+                    </Space>
+                  )}
+                </Space>
+              </Card>
+            )}
+
+            {viewing.analysis?.turns && viewing.analysis.turns.length > 0 ? (
+              <div>
+                <Divider titlePlacement="left" plain style={{ margin: '4px 0 8px' }}>{t('话者分离时间轴')}</Divider>
+                <div style={{ maxHeight: 280, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {viewing.analysis.turns.map((turn, idx) => (
+                    <div
+                      key={`${idx}-${turn.start}`}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: turn.speaker === 'agent' ? 'rgba(37,99,235,0.08)' : 'rgba(148,163,184,0.1)',
+                      }}
+                    >
+                      <Space size={6} style={{ marginBottom: 2 }}>
+                        <Tag color={turn.speaker === 'agent' ? 'blue' : 'default'} variant="filled" style={{ margin: 0 }}>
+                          {turn.speaker === 'agent' ? t('坐席') : t('客户')}
+                        </Tag>
+                        {(turn.start > 0 || turn.end > 0) && (
+                          <span className="cell-mono" style={{ fontSize: 11, opacity: 0.7 }}>
+                            {formatSec(turn.start)} - {formatSec(turn.end)}
+                          </span>
+                        )}
+                      </Space>
+                      <div style={{ lineHeight: 1.7 }}>{turn.text}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  maxHeight: 360,
+                  overflow: 'auto',
+                  padding: 12,
+                  borderRadius: 8,
+                  background: 'rgba(128,128,160,0.08)',
+                  lineHeight: 1.9,
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {viewing.text || <span className="cell-dim">{t('（空）')}</span>}
+              </div>
+            )}
+          </Space>
         )}
       </Modal>
     </Card>

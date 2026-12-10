@@ -140,9 +140,64 @@ func (s *Server) FSSetAgentStatus(c *gin.Context) {
 	ok(c, out)
 }
 
-// FSMonitor handles GET /api/v1/cc/fs/monitor — 班长话务监控台聚合（队列+坐席+
-// 通道，全平台数据，仅平台管理员）。
-func (s *Server) FSMonitor(c *gin.Context) { s.fsAdminProxyGet(c, "/v1/cc-monitor") }
+// FSMonitor handles GET /api/v1/cc/fs/monitor — 班长话务监控台聚合。
+// 平台管理员看全量；普通租户仅保留命中本租户分机/通话的通道与坐席，防止跨租户数据泄漏。
+func (s *Server) FSMonitor(c *gin.Context) {
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	if agent.TenantID == 1 {
+		s.fsProxyGetAuthed(c, "/v1/cc-monitor")
+		return
+	}
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
+	}
+	exts, err := s.tenantExtensionSet(c.Request.Context(), agent.TenantID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant extensions failed")
+		return
+	}
+	callIDs, err := s.Store.ListTenantRecentCallIDs(c.Request.Context(), agent.TenantID, 200)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant calls failed")
+		return
+	}
+	out, err := s.FS.Get(c.Request.Context(), "/v1/cc-monitor")
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	if rawCh, ok := out["channels"].([]any); ok {
+		kept := make([]any, 0)
+		for _, item := range rawCh {
+			if m, ok := item.(map[string]any); ok {
+				if callIDs[strFrom(m["uuid"])] || exts[strFrom(m["cid_num"])] || exts[strFrom(m["dest"])] || exts[strFrom(m["callee_num"])] {
+					kept = append(kept, m)
+				}
+			}
+		}
+		out["channels"] = kept
+	}
+	if rawAgents, ok := out["agents"].([]any); ok {
+		kept := make([]any, 0)
+		for _, item := range rawAgents {
+			if m, ok := item.(map[string]any); ok {
+				ext := strFrom(m["ext"])
+				if ext == "" {
+					ext = strFrom(m["name"])
+				}
+				if exts[ext] {
+					kept = append(kept, m)
+				}
+			}
+		}
+		out["agents"] = kept
+	}
+	ok(c, out)
+}
 
 // ---- 质检 ----
 
@@ -249,15 +304,7 @@ func (s *Server) FSMOHFile(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid file name")
 		return
 	}
-	resp, err := s.FS.Stream(c.Request.Context(), "/v1/moh/"+file)
-	if err != nil {
-		fail(c, http.StatusBadGateway, err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	c.DataFromReader(resp.StatusCode, resp.ContentLength, resp.Header.Get("Content-Type"), resp.Body, map[string]string{
-		"Content-Disposition": resp.Header.Get("Content-Disposition"),
-	})
+	s.proxyAudioStream(c, "/v1/moh/"+file)
 }
 
 var fsMOHFileRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}\.(wav|mp3)$`)

@@ -242,6 +242,15 @@ const (
 	ActionAddSign         = "add_sign"
 	ActionDelegate        = "delegate"
 	ActionDelegateResolve = "delegate_resolve"
+	// Wave 3：催办 / 挂起恢复 / 任意节点退回 / 并行网关 / 自动化节点 / 节点字段编辑
+	ActionRemind       = "remind"
+	ActionResume       = "resume"
+	ActionReturnNode   = "return_node"
+	ActionParallelFork = "parallel_fork"
+	ActionParallelJoin = "parallel_join"
+	ActionWebhook      = "webhook"
+	ActionAIReview     = "ai_review"
+	ActionFormEdit     = "form_edit"
 )
 
 type ProcessLog struct {

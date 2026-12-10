@@ -72,8 +72,15 @@ func main() {
 			TTSURL: cfg.TTSURL, TTSKey: cfg.TTSKey, TTSModel: cfg.TTSModel, TTSVoice: cfg.TTSVoice,
 			ASRURL: cfg.ASRURL, ASRKey: cfg.ASRKey, ASRModel: cfg.ASRModel,
 		}),
-		InternalToken: cfg.InternalToken,
-		WSTickets:     wsticket.NewStore(),
+		InternalToken:  cfg.InternalToken,
+		SIPDomain:      cfg.SIPDomain,
+		SIPWSSURL:      cfg.SIPWSSURL,
+		ICEServersJSON: cfg.ICEServersJSON,
+		AutoQCEnabled:  cfg.AutoQCEnabled,
+		QCLLMURL:       cfg.QCLLMURL,
+		QCLLMKey:       cfg.QCLLMKey,
+		QCLLMModel:     cfg.QCLLMModel,
+		WSTickets:      wsticket.NewStore(),
 	}
 	log.Printf("cc-service fs_api=%q webhook_signed=%v", cfg.FSAPIBase, cfg.WebhookSecret != "")
 

@@ -46,6 +46,14 @@ type Server struct {
 	// InternalToken 给 notify-service 调语音通知内部端点（X-Internal-Token）。
 	// 空=内部端点 503，拒绝裸奔。
 	InternalToken string
+	// WebPhone 软电话配置与自动质检/LLM 质检选项
+	SIPDomain      string
+	SIPWSSURL      string
+	ICEServersJSON string
+	AutoQCEnabled  bool
+	QCLLMURL       string
+	QCLLMKey       string
+	QCLLMModel     string
 	// WSTickets 签发与单次消费 /api/v1/cc/ws 握手票据（避免长期 JWT 暴露在 URL Query 中）。
 	WSTickets     *wsticket.Store
 	wsTicketsOnce sync.Once

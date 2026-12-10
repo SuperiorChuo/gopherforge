@@ -307,24 +307,20 @@ func TestFSProxyDisabled(t *testing.T) {
 
 // ---- 越权收口 ----
 
-// 全平台运维端点（注册/通道/分机/录音清单、分机增删）：普通租户 403，平台租户放行。
+// 全局写端点仅平台管理员可调（普通租户 403）；只读清单端点对普通租户按本租户绑定分机/话单严格过滤（不泄漏他租户数据）。
 func TestFSAdminGatedEndpointsRejectNonPlatformTenant(t *testing.T) {
 	upstream := fakeControlAPI(t)
 	defer upstream.Close()
 	r := newFSTestRouter(t, upstream.URL)
 
-	targets := []struct {
+	// 全局写操作仍收口平台管理员（403）
+	writeTargets := []struct {
 		method, path, body string
 	}{
-		{http.MethodGet, "/api/v1/cc/fs/registrations", ""},
-		{http.MethodGet, "/api/v1/cc/fs/channels", ""},
-		{http.MethodGet, "/api/v1/cc/fs/extensions", ""},
 		{http.MethodPost, "/api/v1/cc/fs/extensions", `{"ext":"2000","password":"abcd1234"}`},
 		{http.MethodDelete, "/api/v1/cc/fs/extensions/2000", ""},
-		{http.MethodGet, "/api/v1/cc/fs/recordings", ""},
-		{http.MethodGet, "/api/v1/cc/fs/voicemails", ""}, // 不带 ext = 全平台清单
 	}
-	for _, tc := range targets {
+	for _, tc := range writeTargets {
 		var body io.Reader
 		if tc.body != "" {
 			body = strings.NewReader(tc.body)
@@ -337,6 +333,22 @@ func TestFSAdminGatedEndpointsRejectNonPlatformTenant(t *testing.T) {
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("%s %s: tenant-2 code=%d, want 403 (body=%s)", tc.method, tc.path, w.Code, w.Body.String())
+		}
+	}
+
+	// 只读列表对无绑定分机/话单的租户 2 放行 200 且过滤后为空（绝不暴露 1000/2000/abc.wav/2001）
+	readTargets := []string{
+		"/api/v1/cc/fs/registrations",
+		"/api/v1/cc/fs/channels",
+		"/api/v1/cc/fs/extensions",
+		"/api/v1/cc/fs/recordings",
+		"/api/v1/cc/fs/voicemails",
+	}
+	for _, path := range readTargets {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, asTenantAgent(httptest.NewRequest(http.MethodGet, path, nil), "2"))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"total":0`) {
+			t.Fatalf("GET %s: tenant-2 code=%d body=%s, want 200 with total:0", path, w.Code, w.Body.String())
 		}
 	}
 }

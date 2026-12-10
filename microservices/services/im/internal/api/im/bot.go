@@ -363,3 +363,112 @@ func (s *Server) generateSummary(ctx context.Context, conv *model.Conversation) 
 	defer cancel()
 	return s.Bot.Complete(ctx, "你是客服质检助手，只输出小结正文。", history)
 }
+
+// POST /api/v1/im/agent/conversations/:public_id/suggest-reply
+// AI 坐席辅助：基于最近对话上下文与知识库检索，为坐席生成 1~3 条可直接发送的建议回复草稿。
+func (s *Server) AgentSuggestReply(c *gin.Context) {
+	agent, ok := s.requireAgent(c)
+	if !ok {
+		return
+	}
+	conv, ok := s.requireAgentConversation(c, agent)
+	if !ok {
+		return
+	}
+	msgs, err := s.Store.ListMessages(conv.ID, 0, 20)
+	if err != nil {
+		Fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	lastVisitorMsg := ""
+	var dialog strings.Builder
+	for _, m := range msgs {
+		if m.MsgType == "event" {
+			continue
+		}
+		txt := strings.TrimSpace(bot.ExtractText(m.Content))
+		if txt == "" {
+			continue
+		}
+		if m.SenderType == "visitor" {
+			lastVisitorMsg = txt
+		}
+		dialog.WriteString(m.SenderType)
+		dialog.WriteString(": ")
+		dialog.WriteString(txt)
+		dialog.WriteString("\n")
+	}
+
+	var hits []store.KBHit
+	if lastVisitorMsg != "" {
+		if s.KBVector != nil && s.KBVector.Enabled() {
+			vctx, vcancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+			vhits, verr := s.KBVector.SearchVector(vctx, conv.TenantID, lastVisitorMsg, 3)
+			vcancel()
+			if verr == nil && len(vhits) > 0 {
+				hits = vhits
+			}
+		}
+		if len(hits) == 0 {
+			if found, kerr := s.Store.SearchKnowledge(conv.TenantID, lastVisitorMsg, 3); kerr == nil && len(found) > 0 {
+				hits = found
+			}
+		}
+	}
+
+	if s.Bot == nil {
+		OK(c, gin.H{"suggestions": fallbackSuggestions(lastVisitorMsg, hits), "kb_hits": hits})
+		return
+	}
+
+	system := "你是资深人工客服坐席助手。请根据下方对话与知识库资料，输出 3 条风格简洁、礼貌、可直接发送给客户的建议回复。每条独占一行，不要编号前缀，不要解释。"
+	if len(hits) > 0 {
+		system = store.BuildKBSystemPrompt(system, hits)
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 35*time.Second)
+	defer cancel()
+	raw, err := s.Bot.Complete(ctx, system, []bot.Message{{Role: "user", Content: dialog.String()}})
+	if err != nil {
+		OK(c, gin.H{"suggestions": fallbackSuggestions(lastVisitorMsg, hits), "kb_hits": hits})
+		return
+	}
+	suggestions := parseSuggestions(raw)
+	if len(suggestions) == 0 {
+		suggestions = fallbackSuggestions(lastVisitorMsg, hits)
+	}
+	OK(c, gin.H{"suggestions": suggestions, "kb_hits": hits})
+}
+
+func parseSuggestions(raw string) []string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	out := make([]string, 0, 3)
+	for _, line := range lines {
+		s := strings.TrimSpace(line)
+		s = strings.TrimLeft(s, "0123456789.-•、)） ")
+		s = strings.TrimSpace(s)
+		if s == "" || len([]rune(s)) < 2 {
+			continue
+		}
+		out = append(out, s)
+		if len(out) >= 3 {
+			break
+		}
+	}
+	return out
+}
+
+func fallbackSuggestions(lastVisitorMsg string, hits []store.KBHit) []string {
+	out := []string{}
+	if len(hits) > 0 && strings.TrimSpace(hits[0].Snippet) != "" {
+		snippet := []rune(strings.TrimSpace(hits[0].Snippet))
+		if len(snippet) > 160 {
+			snippet = append(snippet[:160], '…')
+		}
+		out = append(out, "您好，参考相关说明："+string(snippet))
+	}
+	out = append(out,
+		"您好，已收到您反馈的问题，我正在为您核实处理，请稍等片刻。",
+		"感谢您的耐心等待！为了更准确地帮您处理，方便提供一下相关的单号或截图吗？",
+	)
+	return out
+}

@@ -64,15 +64,32 @@ func (s *Server) GetTask(c *gin.Context) {
 		fail(c, http.StatusForbidden, "无权查看该任务")
 		return
 	}
-	// 表单字段权限（M1 hidden）：按该任务节点的 fieldPerms 过滤快照
-	// （服务端过滤，隐藏字段不出网）
+	// 表单字段权限（hidden / readonly / editable）：按该任务节点的 fieldPerms 过滤隐藏字段并透出可编辑元信息
+	var fieldPerms map[string]string
+	var returnableNodes any
 	if sc, err := s.Store.InstanceSchema(inst); err == nil {
 		if node := flow.NodeByID(sc, t.NodeID); node != nil && len(node.FieldPerms) > 0 {
+			fieldPerms = node.FieldPerms
 			inst.FormSnapshot = filterSnapshot(inst.FormSnapshot, node.FieldPerms)
+		}
+		returnableNodes = s.Store.ListReturnableNodes(inst.ID, inst.TenantID, t.NodeID, sc)
+	}
+	var formSchema json.RawMessage
+	var def model.ProcessDefinition
+	if err := s.Store.DB().Where("id = ?", inst.DefinitionID).First(&def).Error; err == nil {
+		if fs, err := form.Parse(def.FormSchema); err == nil && fs != nil {
+			formSchema = json.RawMessage(def.FormSchema)
 		}
 	}
 	actions := s.taskActions(t, inst, u.UserID)
-	ok(c, gin.H{"task": t, "instance": inst, "actions": actions})
+	ok(c, gin.H{
+		"task":             t,
+		"instance":         inst,
+		"actions":          actions,
+		"field_perms":      fieldPerms,
+		"form_schema":      formSchema,
+		"returnable_nodes": returnableNodes,
+	})
 }
 
 // filterSnapshot 删除 fieldPerms 标记为 hidden 的字段。
@@ -142,7 +159,8 @@ func (s *Server) taskActions(t *model.Task, inst *model.ProcessInstance, userID 
 }
 
 type actReq struct {
-	Comment string `json:"comment"`
+	Comment     string         `json:"comment"`
+	FormUpdates map[string]any `json:"form_updates,omitempty"`
 }
 
 func (s *Server) ApproveTask(c *gin.Context) {
@@ -159,7 +177,7 @@ func (s *Server) ApproveTask(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	eff, err := s.Engine.Approve(u.TenantID, id, u.UserID, req.Comment)
+	eff, err := s.Engine.ApproveWithForm(u.TenantID, id, u.UserID, req.Comment, req.FormUpdates)
 	if err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -328,8 +346,9 @@ func (s *Server) ResolveDelegateTask(c *gin.Context) {
 }
 
 type returnReq struct {
-	To      string `json:"to"` // start | prev
-	Comment string `json:"comment"`
+	To           string `json:"to"`             // start | prev | node
+	TargetNodeID string `json:"target_node_id"` // to=node 时必填
+	Comment      string `json:"comment"`
 }
 
 // ReturnTask handles POST /api/v1/bpm/tasks/:id/return
@@ -347,7 +366,7 @@ func (s *Server) ReturnTask(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	eff, err := s.Engine.Return(u.TenantID, id, u.UserID, req.To, req.Comment)
+	eff, err := s.Engine.ReturnToNode(u.TenantID, id, u.UserID, req.To, req.TargetNodeID, req.Comment)
 	if err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -356,6 +375,7 @@ func (s *Server) ReturnTask(c *gin.Context) {
 	ok(c, gin.H{
 		"task_id":         id,
 		"to":              req.To,
+		"target_node_id":  req.TargetNodeID,
 		"instance_id":     eff.Instance.ID,
 		"instance_status": eff.Instance.Status,
 	})

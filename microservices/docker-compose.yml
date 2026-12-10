@@ -607,6 +607,7 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000}
       TZ: ${TZ:-Asia/Shanghai}
       # WS 跨实例广播（单实例也安全；空值退回进程内直投）
+      NATS_URL: ${NATS_URL:-nats://go-admin-kit-nats:4222}
       # 关闭会话保留天数，超期硬删消息与附件（0=永久）
       IM_RETENTION_DAYS: ${IM_RETENTION_DAYS:-180}
       # 知识库向量检索（M1.5）：调 ai-service 内网接口，失败降级关键词

@@ -10,10 +10,37 @@ import (
 	"time"
 )
 
-// advanceFrom 从 done 节点（已完成）的执行后继继续推进游标（分支链尾
-// 自动汇合回 condition 之后，见 flow.Successor）。
+// advanceFrom 从 done 节点（已完成）的执行后继继续推进游标：
+//   - 条件分支链尾自动汇合回 condition 之后；
+//   - 并行分支链尾先登记本分支已完成，待所有并行分支汇合后再推进到 parallel 之后。
 func (e *Engine) advanceFrom(tx *gorm.DB, inst *model.ProcessInstance, sc *flow.Schema, done *flow.Node, eff *Effects) error {
-	return e.runFrom(tx, inst, sc, flow.Successor(sc, done.ID), eff)
+	next, joinedParallel, branchID := flow.BranchSuccessor(sc, done.ID)
+	if joinedParallel != nil {
+		vars := parseVars(inst.Variables)
+		if ps, ok := vars.Parallel[joinedParallel.ID]; ok {
+			remaining := make([]string, 0, len(ps.PendingBranches))
+			for _, bid := range ps.PendingBranches {
+				if bid != branchID {
+					remaining = append(remaining, bid)
+				}
+			}
+			if len(remaining) > 0 {
+				vars.Parallel[joinedParallel.ID] = parallelState{PendingBranches: remaining}
+				if err := saveVars(tx, inst, vars); err != nil {
+					return err
+				}
+				return nil
+			}
+			delete(vars.Parallel, joinedParallel.ID)
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
+			writeLog(tx, inst, joinedParallel.ID, 0, model.ActionParallelJoin, 0,
+				map[string]any{"last_branch_id": branchID})
+		}
+		return e.advanceFrom(tx, inst, sc, joinedParallel, eff)
+	}
+	return e.runFrom(tx, inst, sc, next, eff)
 }
 
 // runFrom 从 node 本身开始推进游标（退回上一节点时直接从目标节点进入），
@@ -45,7 +72,7 @@ func (e *Engine) runFrom(tx *gorm.DB, inst *model.ProcessInstance, sc *flow.Sche
 			}
 			writeLog(tx, inst, node.ID, 0, model.ActionCc, 0,
 				map[string]any{"user_ids": users})
-			node = flow.Successor(sc, node.ID)
+			return e.advanceFrom(tx, inst, sc, node, eff)
 
 		case flow.TypeApproval:
 			users, err := e.resolveRule(tx, inst, node.Assignee, node.ID)
@@ -58,8 +85,7 @@ func (e *Engine) runFrom(tx *gorm.DB, inst *model.ProcessInstance, sc *flow.Sche
 				case flow.FallbackAutoPass:
 					writeLog(tx, inst, node.ID, 0, model.ActionAutoPass, 0,
 						map[string]any{"reason": "审批人解析为空，按节点配置自动通过"})
-					node = flow.Successor(sc, node.ID)
-					continue
+					return e.advanceFrom(tx, inst, sc, node, eff)
 				case flow.FallbackToUsers:
 					users = dedupe(node.Assignee.FallbackUserIDs)
 				}
@@ -107,8 +133,66 @@ func (e *Engine) runFrom(tx *gorm.DB, inst *model.ProcessInstance, sc *flow.Sche
 			if br.Next != nil {
 				node = br.Next // 进入分支子链
 			} else {
-				node = flow.Successor(sc, node.ID) // 空分支直通汇合点
+				return e.advanceFrom(tx, inst, sc, node, eff) // 空分支直通汇合点
 			}
+		case flow.TypeParallel:
+			// 并行网关：同时展开所有分支；全部汇合后再推进到 parallel.Next
+			branchIDs := make([]string, 0, len(node.Branches))
+			for _, b := range node.Branches {
+				if b.Next != nil {
+					branchIDs = append(branchIDs, b.ID)
+				}
+			}
+			writeLog(tx, inst, node.ID, 0, model.ActionParallelFork, 0,
+				map[string]any{"branches": branchIDs})
+			if len(branchIDs) == 0 {
+				return e.advanceFrom(tx, inst, sc, node, eff)
+			}
+			vars := parseVars(inst.Variables)
+			if vars.Parallel == nil {
+				vars.Parallel = map[string]parallelState{}
+			}
+			vars.Parallel[node.ID] = parallelState{PendingBranches: branchIDs}
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
+			for i := range node.Branches {
+				b := &node.Branches[i]
+				if b.Next == nil {
+					continue
+				}
+				if err := e.runFrom(tx, inst, sc, b.Next, eff); err != nil {
+					return err
+				}
+				if inst.Status != model.InstRunning {
+					return nil
+				}
+			}
+			return nil
+
+		case flow.TypeWebhook:
+			if err := e.execWebhookNode(tx, inst, node); err != nil {
+				if node.Webhook != nil && node.Webhook.OnError == "continue" {
+					writeLog(tx, inst, node.ID, 0, model.ActionWebhook, 0,
+						map[string]any{"status": "error_continued", "error": err.Error()})
+					return e.advanceFrom(tx, inst, sc, node, eff)
+				}
+				return e.suspend(tx, inst, node.ID, "Webhook 自动化节点执行失败，实例挂起待处理",
+					map[string]any{"error": err.Error()})
+			}
+			return e.advanceFrom(tx, inst, sc, node, eff)
+
+		case flow.TypeAIReview:
+			if err := e.execAIReviewNode(tx, inst, node); err != nil {
+				if node.AIReview != nil && node.AIReview.OnError == "suspend" {
+					return e.suspend(tx, inst, node.ID, "AI 审查节点执行失败，实例挂起待处理",
+						map[string]any{"error": err.Error()})
+				}
+				writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0,
+					map[string]any{"status": "fallback_continued", "error": err.Error()})
+			}
+			return e.advanceFrom(tx, inst, sc, node, eff)
+
 		default:
 			return fmt.Errorf("未知节点类型: %s", node.Type)
 		}

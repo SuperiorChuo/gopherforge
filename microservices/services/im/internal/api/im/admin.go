@@ -41,6 +41,7 @@ type createSiteReq struct {
 	BotEnabled          *bool    `json:"bot_enabled"`
 	BotKBEnabled        *bool    `json:"bot_kb_enabled"`
 	BotSystemPrompt     string   `json:"bot_system_prompt"`
+	WidgetConfig        string   `json:"widget_config"`
 }
 
 // POST /api/v1/im/admin/sites（创建站点）
@@ -66,6 +67,7 @@ func (s *Server) AdminCreateSite(c *gin.Context) {
 		BotEnabled:          req.BotEnabled,
 		BotKBEnabled:        req.BotKBEnabled,
 		BotSystemPrompt:     req.BotSystemPrompt,
+		WidgetConfig:        req.WidgetConfig,
 	})
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
@@ -84,6 +86,7 @@ type updateSiteReq struct {
 	BotKBEnabled        *bool    `json:"bot_kb_enabled"`
 	BotSystemPrompt     *string  `json:"bot_system_prompt"`
 	BusinessHours       *string  `json:"business_hours"`
+	WidgetConfig        *string  `json:"widget_config"`
 }
 
 // PUT /api/v1/im/admin/sites/:id（更新站点）
@@ -111,6 +114,7 @@ func (s *Server) AdminUpdateSite(c *gin.Context) {
 		BotKBEnabled:        req.BotKBEnabled,
 		BotSystemPrompt:     req.BotSystemPrompt,
 		BusinessHours:       req.BusinessHours,
+		WidgetConfig:        req.WidgetConfig,
 	}
 	if req.AllowedOrigins != nil {
 		raw := store.JSONText(req.AllowedOrigins)

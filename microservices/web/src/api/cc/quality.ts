@@ -59,15 +59,38 @@ export type QcKeyword = {
   created_at: string
 }
 
-// 质检结果行（联 call 带主叫/被叫/坐席）
+export type SpeakerTurn = {
+  speaker: 'agent' | 'customer' | string
+  start: number
+  end: number
+  text: string
+}
+
+export type SpeakerAnalysis = {
+  sentiment?: 'positive' | 'neutral' | 'negative' | string
+  agent_ratio?: number
+  customer_ratio?: number
+  turn_count?: number
+  compliance_issues?: string[]
+  highlights?: string[]
+  turns?: SpeakerTurn[]
+}
+
+// 质检结果行（联 call 带主叫/被叫/坐席/录音 + 可选 LLM 语义质检）
 export type QcResult = {
   id: number
   call_id: string
   score: number
   hits: string // JSON 串，前端解析成 QcHit[]
+  qc_mode?: string
+  llm_score?: number
+  llm_summary?: string
+  speaker_analysis?: string // JSON 串，前端解析成 SpeakerAnalysis
   caller: string
   callee: string
   agent_ext: string
+  recording?: string
+  duration_sec?: number
   created_at: string
 }
 
@@ -93,10 +116,26 @@ export function getTranscript(callId: string) {
   return request.get('/api/v1/cc/qc/transcripts', { params: { call_id: callId } }) as Promise<QcTranscript>
 }
 
-// 质检结果列表（分页）
-export function listQcResults(params: { page: number; page_size: number }) {
+// 质检结果列表（分页 + 筛选）
+export function listQcResults(params: {
+  page: number
+  page_size: number
+  keyword?: string
+  min_score?: number
+  max_score?: number
+  qc_mode?: string
+}) {
   return request.get('/api/v1/cc/qc/results', { params }) as Promise<{
     list: QcResult[]; total: number; page: number; page_size: number
+  }>
+}
+
+// 基于已有转写重跑关键词 + LLM 语义质检
+export function reEvaluateQc(callId: string) {
+  return request.post(`/api/v1/cc/qc/results/${encodeURIComponent(callId)}/re-evaluate`) as Promise<{
+    score: number
+    hits: QcHit[]
+    result?: QcResult
   }>
 }
 

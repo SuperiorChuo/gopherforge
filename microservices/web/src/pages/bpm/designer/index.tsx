@@ -205,6 +205,30 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
         </span>
       )
     }
+    if (node.type === 'parallel') {
+      const names = (node.branches ?? []).map((b) => b.name || t('未命名'))
+      return (
+        <span>
+          <Text type="secondary">{t('并行分支（全部汇合后继续）：')}</Text>
+          {names.join(' + ')}
+        </span>
+      )
+    }
+    if (node.type === 'webhook') {
+      return (
+        <span className="cell-mono" style={{ fontSize: 12 }}>
+          {node.webhook?.method || 'POST'} {node.webhook?.url || t('未配置 URL')}
+        </span>
+      )
+    }
+    if (node.type === 'ai_review') {
+      return (
+        <span>
+          <Text type="secondary">{t('AI 初审：')}</Text>
+          {(node.aiReview?.prompt || t('未配置提示词')).slice(0, 48)}
+        </span>
+      )
+    }
     return <Text type="secondary">{t('未知节点类型，保存时原样保留')}</Text>
   }
 

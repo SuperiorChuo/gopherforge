@@ -179,6 +179,13 @@ const MIGRATED = [
   'src/pages/ai/agents/approvals-panel.tsx',
   'src/pages/ai/agents/sessions-panel.tsx',
   'src/pages/ai/agents/tools-panel.tsx',
+  // Wave 3 横向引擎闭环与桌面/移动端体验
+  'src/pages/ticket/TicketGovernanceModal.tsx',
+  'src/components/cc/GlobalWebPhoneBar.tsx',
+  'src/components/common/RouteTabsBar.tsx',
+  'src/pages/mobile/tickets/index.tsx',
+  'src/pages/mobile/bpm/start.tsx',
+  'src/pages/mobile/bpm/instances.tsx',
 ]
 
 const files = []

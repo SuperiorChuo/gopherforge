@@ -66,6 +66,18 @@ type Config struct {
 	// TranscribeConcurrency 录音转写并发上限（后台 worker），默认 1。转写走
 	// io.Pipe 流式转发不缓冲录音，但 ASR 配额与本进程 CPU 仍要收口。
 	TranscribeConcurrency int
+
+	// WebPhone 软电话下发配置（可选，未配则前端回落当前主机与默认 STUN）。
+	SIPDomain      string
+	SIPWSSURL      string
+	ICEServersJSON string
+
+	// AutoQCEnabled 挂机/录音就绪后自动对常规通话入队转写质检（需已配 ASR）。
+	AutoQCEnabled bool
+	// QC LLM 语义质检（可选；未配则尝试回落 system_settings ai.provider 或仅跑关键词质检）。
+	QCLLMURL   string
+	QCLLMKey   string
+	QCLLMModel string
 }
 
 func Load() Config {
@@ -116,6 +128,15 @@ func build() Config {
 		WebhookLogKeepDays:  int(getenvInt64("CC_WEBHOOK_LOG_KEEP_DAYS", 30)),
 
 		TranscribeConcurrency: int(getenvInt64("CC_TRANSCRIBE_CONCURRENCY", 1)),
+
+		SIPDomain:      strings.TrimSpace(getenv("CC_SIP_DOMAIN", "")),
+		SIPWSSURL:      strings.TrimSpace(getenv("CC_SIP_WSS_URL", "")),
+		ICEServersJSON: strings.TrimSpace(getenv("CC_ICE_SERVERS_JSON", "")),
+
+		AutoQCEnabled: strings.EqualFold(getenv("CC_AUTO_QC_ENABLED", "false"), "true") || getenv("CC_AUTO_QC_ENABLED", "") == "1",
+		QCLLMURL:      strings.TrimRight(getenv("CC_QC_LLM_URL", getenv("AI_API_BASE", "")), "/"),
+		QCLLMKey:      getSecret("CC_QC_LLM_KEY", getSecret("AI_INTERNAL_TOKEN", "")),
+		QCLLMModel:    getenv("CC_QC_LLM_MODEL", "gpt-4o-mini"),
 	}
 }
 

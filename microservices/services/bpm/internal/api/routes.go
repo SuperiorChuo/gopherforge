@@ -19,6 +19,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/v1/bpm/definitions/keys/:key/active", s.ActiveDefinitionByKey)
 	r.GET("/api/v1/bpm/definitions/:id", s.GetDefinition)
 	r.PUT("/api/v1/bpm/definitions/:id", s.UpdateDefinition)
+	r.DELETE("/api/v1/bpm/definitions/:id", s.DeleteDefinition)
 	r.POST("/api/v1/bpm/definitions/:id/publish", s.PublishDefinition)
 	r.POST("/api/v1/bpm/definitions/:id/new-version", s.NewDefinitionVersion)
 	r.POST("/api/v1/bpm/definitions/:id/suspend", s.SuspendDefinition)
@@ -32,6 +33,8 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/v1/bpm/instances/:id", s.GetInstance)
 	r.POST("/api/v1/bpm/instances/:id/cancel", s.CancelInstance)
 	r.POST("/api/v1/bpm/instances/:id/resubmit", s.ResubmitInstance)
+	r.POST("/api/v1/bpm/instances/:id/remind", s.RemindInstance)
+	r.POST("/api/v1/bpm/instances/:id/resume", s.ResumeInstance)
 	r.POST("/api/v1/bpm/instances/:id/terminate", s.TerminateInstance) // M3：仅平台管理员
 	r.GET("/api/v1/bpm/instances/:id/timeline", s.InstanceTimeline)
 	r.GET("/api/v1/bpm/instances/:id/diagram", s.InstanceDiagram)

@@ -19,6 +19,13 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 
 	r.GET("/api/v1/ticket/stats", s.Stats)
 	r.GET("/api/v1/ticket/sla", s.SLAPolicy)
+	r.GET("/api/v1/ticket/sla/policies", s.ListSLAPolicies)
+	r.PUT("/api/v1/ticket/sla/policies/:priority", s.UpsertSLAPolicy)
+
+	r.GET("/api/v1/ticket/routing-rules", s.ListRoutingRules)
+	r.POST("/api/v1/ticket/routing-rules", s.CreateRoutingRule)
+	r.PUT("/api/v1/ticket/routing-rules/:id", s.UpdateRoutingRule)
+	r.DELETE("/api/v1/ticket/routing-rules/:id", s.DeleteRoutingRule)
 
 	r.GET("/api/v1/ticket/tickets", s.ListTickets)
 	r.POST("/api/v1/ticket/tickets", s.CreateTicket)

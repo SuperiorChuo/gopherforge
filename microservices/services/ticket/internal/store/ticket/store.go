@@ -43,7 +43,13 @@ func Open(dsn string) (*Store, error) {
 // NewWithDB wraps an existing gorm.DB (tests inject sqlite in-memory).
 func NewWithDB(db *gorm.DB) (*Store, error) {
 	s := &Store{db: db}
-	if err := db.AutoMigrate(&model.Ticket{}, &model.TicketEvent{}, &model.NotificationJob{}); err != nil {
+	if err := db.AutoMigrate(
+		&model.Ticket{},
+		&model.TicketEvent{},
+		&model.NotificationJob{},
+		&model.TicketSLAPolicy{},
+		&model.TicketRoutingRule{},
+	); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -295,6 +301,7 @@ type CreateTicketInput struct {
 	Description          string
 	Status               string
 	Priority             string
+	Category             string
 	Source               string
 	CreatorUserID        uint64
 	AssigneeUserID       uint64
@@ -326,14 +333,20 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 	// 保留 0 表示未指派，使新建工单可进入「待认领」池由客服/运维主动认领或指派。
 	assignee := in.AssigneeUserID
 
-	// M1.5：未显式指定截止时间时，按优先级套默认 SLA
+	// Wave 3：优先读取租户 DB SLA 策略（含首次响应 FRT 与工作日历），未配置时回落 env 默认值。
+	now := time.Now()
+	slaPol := s.EffectiveSLAPolicy(tenantID, priority)
 	dueAt := in.DueAt
+	var frtDueAt *time.Time
 	slaApplied := false
-	if dueAt == nil {
-		if d := DefaultDueAt(priority, time.Now()); d != nil {
-			dueAt = d
-			slaApplied = true
-		}
+	if dueAt == nil && slaPol.Enabled && slaPol.ResolutionMinutes > 0 {
+		d := AddBusinessMinutes(now, slaPol.ResolutionMinutes, slaPol.BusinessHoursOnly)
+		dueAt = &d
+		slaApplied = true
+	}
+	if slaPol.Enabled && slaPol.FRTMinutes > 0 {
+		fd := AddBusinessMinutes(now, slaPol.FRTMinutes, slaPol.BusinessHoursOnly)
+		frtDueAt = &fd
 	}
 
 	t := &model.Ticket{
@@ -343,6 +356,7 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 		Description:          strings.TrimSpace(in.Description),
 		Status:               status,
 		Priority:             priority,
+		Category:             strings.TrimSpace(in.Category),
 		Source:               source,
 		CreatorUserID:        in.CreatorUserID,
 		AssigneeUserID:       assignee,
@@ -352,9 +366,20 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 		ContactName:          strings.TrimSpace(in.ContactName),
 		ContactPhone:         strings.TrimSpace(in.ContactPhone),
 		DueAt:                dueAt,
+		FirstResponseDueAt:   frtDueAt,
 	}
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var matchedRule *model.TicketRoutingRule
+		if t.AssigneeUserID == 0 {
+			if rule := matchRoutingRuleTx(tx, tenantID, t); rule != nil {
+				matchedRule = rule
+				t.AssigneeUserID = rule.AssignUserID
+				if t.Status == model.StatusOpen {
+					t.Status = model.StatusInProgress
+				}
+			}
+		}
 		if err := tx.Create(t).Error; err != nil {
 			return err
 		}
@@ -377,6 +402,18 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 		if err := tx.Create(&ev).Error; err != nil {
 			return err
 		}
+		if matchedRule != nil {
+			routeEv := model.TicketEvent{
+				TenantID: tenantID,
+				TicketID: t.ID,
+				Kind:     model.EventAssign,
+				Content:  fmt.Sprintf("命中自动分单规则「%s」，指派给用户 #%d", matchedRule.Name, matchedRule.AssignUserID),
+				ByUserID: 0,
+			}
+			if err := tx.Create(&routeEv).Error; err != nil {
+				return err
+			}
+		}
 		return enqueueTicketNotification(tx, t, &ev)
 	})
 	if err != nil {
@@ -389,6 +426,7 @@ type UpdateTicketInput struct {
 	Title        *string
 	Description  *string
 	Priority     *string
+	Category     *string
 	CustomerID   *uint64
 	ContactName  *string
 	ContactPhone *string
@@ -438,15 +476,28 @@ func (s *Store) UpdateTicket(ctx context.Context, id, tenantID uint64, in Update
 			if p != t.Priority {
 				t.Priority = p
 				changed = append(changed, "优先级→"+p)
-				// 优先级变更且调用方未显式覆写截止时间时，按新优先级重算默认 SLA。
+				// 优先级变更且调用方未显式覆写截止时间时，按租户 SLA 策略重算截止时间。
 				if in.DueAt == nil {
 					base := t.CreatedAt
 					if base.IsZero() {
 						base = time.Now()
 					}
-					t.DueAt = DefaultDueAt(p, base)
+					pol := s.EffectiveSLAPolicy(tenantID, p)
+					if pol.Enabled && pol.ResolutionMinutes > 0 {
+						d := AddBusinessMinutes(base, pol.ResolutionMinutes, pol.BusinessHoursOnly)
+						t.DueAt = &d
+					} else {
+						t.DueAt = nil
+					}
 					changed = append(changed, "SLA截止时间")
 				}
+			}
+		}
+		if in.Category != nil {
+			cat := strings.TrimSpace(*in.Category)
+			if cat != t.Category {
+				t.Category = cat
+				changed = append(changed, "分类")
 			}
 		}
 		if in.CustomerID != nil {
@@ -558,12 +609,56 @@ func (s *Store) Assign(ctx context.Context, id, tenantID, byUserID, assigneeUser
 }
 
 func (s *Store) AddComment(ctx context.Context, id, tenantID, byUserID uint64, content string) (*model.TicketEvent, error) {
+	return s.AddCommentWithOptions(ctx, id, tenantID, byUserID, content, false, nil)
+}
+
+// AddCommentWithOptions adds either a public reply (recording FirstResponseAt
+// on first public response) or an internal team note, with optional attachments.
+func (s *Store) AddCommentWithOptions(
+	ctx context.Context,
+	id, tenantID, byUserID uint64,
+	content string,
+	isInternal bool,
+	attachments []model.TicketAttachment,
+) (*model.TicketEvent, error) {
 	content = strings.TrimSpace(content)
-	if content == "" {
-		return nil, errors.New("评论不能为空")
+	if content == "" && len(attachments) == 0 {
+		return nil, errors.New("评论或附件不能同时为空")
 	}
-	ev := &model.TicketEvent{TenantID: tenantID, TicketID: id, Kind: model.EventComment, Content: content, ByUserID: byUserID}
+	cleaned := make([]model.TicketAttachment, 0, len(attachments))
+	for _, a := range attachments {
+		if strings.TrimSpace(a.URL) == "" {
+			continue
+		}
+		name := strings.TrimSpace(a.Name)
+		if name == "" {
+			name = "attachment"
+		}
+		cleaned = append(cleaned, model.TicketAttachment{
+			Name:        name,
+			URL:         strings.TrimSpace(a.URL),
+			Size:        a.Size,
+			ContentType: strings.TrimSpace(a.ContentType),
+		})
+	}
+	attBytes, _ := json.Marshal(cleaned)
+	ev := &model.TicketEvent{
+		TenantID:        tenantID,
+		TicketID:        id,
+		Kind:            model.EventComment,
+		Content:         content,
+		IsInternal:      isInternal,
+		AttachmentsJSON: string(attBytes),
+		ByUserID:        byUserID,
+	}
 	_, err := s.withLockedTicket(ctx, id, tenantID, func(tx *gorm.DB, t *model.Ticket) error {
+		if !isInternal && t.FirstResponseAt == nil {
+			now := time.Now()
+			t.FirstResponseAt = &now
+			if err := tx.Model(t).Update("first_response_at", now).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Create(ev).Error; err != nil {
 			return err
 		}

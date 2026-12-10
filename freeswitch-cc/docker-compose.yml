@@ -68,7 +68,9 @@ services:
       CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
       # 来显归属（mod_cidlookup）反查端点"基址"——只放基址，不要带 query 占位！
       # cidlookup.conf.xml 会自动追加 ?number=${caller_id_number}（占位由模块运行期展开）。
-      CC_CID_URL: ${CC_CID_URL:-}
+      CC_CID_URL: ${CC_CID_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/cid}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - fscc-net
 
@@ -106,7 +108,7 @@ services:
       CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
       # 来显归属（mod_cidlookup）反查端点"基址"——只放基址，不要带 query 占位！
       # cidlookup.conf.xml 会自动追加 ?number=${caller_id_number}（占位由模块运行期展开）。
-      CC_CID_URL: ${CC_CID_URL:-}
+      CC_CID_URL: ${CC_CID_URL:-${GAK_GATEWAY_URL:-http://127.0.0.1:18100}/api/v1/cc/cid}
 
   control-api:
     build:
@@ -121,10 +123,10 @@ services:
       CC_ESL_PORT: ${CC_ESL_PORT:-8021}
       CC_ESL_PASSWORD: ${CC_ESL_PASSWORD:-ClueCon}
       CC_DB_DSN: postgres://${POSTGRES_USER:-fscc}:${POSTGRES_PASSWORD:-fscc123}@postgres:5432/${POSTGRES_DB:-fs_cc}?sslmode=disable
-      CC_WEBHOOK_URL: ${CC_WEBHOOK_URL:-}
+      CC_WEBHOOK_URL: ${CC_WEBHOOK_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/webhook}
       CC_WEBHOOK_SECRET: ${CC_WEBHOOK_SECRET:-dev-webhook-secret-change-me}
-      CC_RISK_URL: ${CC_RISK_URL:-}
-      CC_EARLY_MEDIA_URL: ${CC_EARLY_MEDIA_URL:-}
+      CC_RISK_URL: ${CC_RISK_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/internal/risk-check}
+      CC_EARLY_MEDIA_URL: ${CC_EARLY_MEDIA_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/internal/early-media/classify}
       CC_EARLY_MEDIA_SECONDS: ${CC_EARLY_MEDIA_SECONDS:-4}
       CC_EARLY_MEDIA_DIR: /data/early-media
       CC_EXT_DIR: /data/extensions
@@ -132,11 +134,11 @@ services:
       CC_VM_DIR: /data/voicemail
       TZ: ${TZ:-Asia/Shanghai}
     ports:
-      # 宿主机端口独立可调，避免与其他服务的监听端口冲突。
+      # 宿主机端口独立可调，避免与其他服务的监听端口冲突
       - "${CC_API_HOST_PORT:-8090}:8090"
     volumes:
       - fscc_dynamic_ext:/data/extensions
-      - fscc_recordings:/data/recordings:ro
+      - fscc_recordings:/data/recordings
       - fscc_early_media:/data/early-media
       - fscc_gateways:/data/gateways
       - fscc_ivr:/data/ivr_menus

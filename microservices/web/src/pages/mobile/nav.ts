@@ -20,7 +20,10 @@ export const WORKBENCH_GROUPS: MobileWorkbenchGroup[] = [
     key: 'act',
     title: '处理',
     tiles: [
-      { key: 'tasks', label: '我的审批', hint: '通过 / 驳回', to: '/m/tasks', status: 'ready' },
+      { key: 'tasks', label: '我的审批', hint: '待办 / 已办 / 抄送', to: '/m/tasks', status: 'ready' },
+      { key: 'bpm-start', label: '发起审批', hint: '在线表单提交', to: '/m/bpm/start', status: 'ready' },
+      { key: 'bpm-instances', label: '我的申请', hint: '进度 / 催办 / 撤销', to: '/m/bpm/instances', status: 'ready' },
+      { key: 'tickets', label: '工单中心', hint: '建单 / 接单 / 回复', to: '/m/tickets', status: 'ready' },
       { key: 'inbox', label: '站内信', hint: '读信、标已读', to: '/m/inbox', status: 'ready' },
       { key: 'notices', label: '公告', hint: '只读查看', to: '/m/notices', status: 'ready', perm: 'system:notice:list' },
     ],
@@ -81,6 +84,8 @@ export function mobileBackPath(path: string): string | null {
     return null
   }
   if (normalized.startsWith('/m/tasks/')) return '/m/tasks'
+  if (normalized.startsWith('/m/tickets/')) return '/m/tickets'
+  if (normalized.startsWith('/m/bpm/')) return '/m/tasks'
   if (normalized.startsWith('/m/me/')) return '/m/me'
   return '/m/workbench'
 }
@@ -88,7 +93,11 @@ export function mobileBackPath(path: string): string | null {
 export function mobileTitleKey(path: string): string {
   if (path.startsWith('/m/inbox')) return '消息'
   if (path.startsWith('/m/tasks/')) return '审批详情'
-  if (path.startsWith('/m/tasks')) return '待办审批'
+  if (path.startsWith('/m/tasks')) return '审批中心'
+  if (path.startsWith('/m/bpm/start')) return '发起审批'
+  if (path.startsWith('/m/bpm/instances')) return '我的申请'
+  if (path.startsWith('/m/tickets/')) return '工单详情'
+  if (path.startsWith('/m/tickets')) return '工单中心'
   if (path.startsWith('/m/workbench')) return '工作台'
   if (path === '/m/me/password') return '修改密码'
   if (path === '/m/me/totp') return '二次验证'

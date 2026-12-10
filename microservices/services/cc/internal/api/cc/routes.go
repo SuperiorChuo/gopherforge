@@ -34,6 +34,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	// 号码识客聚合（坐席工作台来电弹屏）
 	admin.GET("/api/v1/cc/lookup", s.Lookup)
 	admin.GET("/api/v1/cc/agents", s.ListAgents)
+	admin.GET("/api/v1/cc/webphone/config", s.WebPhoneConfig)
 	admin.PUT("/api/v1/cc/agents/:user_id", s.BindAgent)
 	admin.DELETE("/api/v1/cc/agents/:user_id", s.UnbindAgent)
 	// 来显归属：联系人库维护（话单页"备注姓名"）
@@ -145,6 +146,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	admin.GET("/api/v1/cc/qc/transcribe/jobs/:id", s.QcTranscribeJob)
 	admin.GET("/api/v1/cc/qc/transcripts", s.QcTranscript)
 	admin.GET("/api/v1/cc/qc/results", s.QcResults)
+	admin.POST("/api/v1/cc/qc/results/:call_id/re-evaluate", s.QcReEvaluate)
 	admin.GET("/api/v1/cc/qc/keywords", s.QcKeywords)
 	admin.POST("/api/v1/cc/qc/keywords", s.QcCreateKeyword)
 	admin.DELETE("/api/v1/cc/qc/keywords/:id", s.QcDeleteKeyword)

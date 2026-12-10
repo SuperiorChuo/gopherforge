@@ -144,6 +144,21 @@ export default function BpmInstanceTimeline({
     const nodeName = log.node_name || (log.node_id ? nodeNames[log.node_id] : '')
     const comment =
       log.detail && typeof log.detail.comment === 'string' ? log.detail.comment : ''
+    const summaryText =
+      log.detail && typeof log.detail.summary === 'string' ? log.detail.summary : ''
+    const reasonText =
+      log.detail && typeof log.detail.reason === 'string' ? log.detail.reason : ''
+    const errorText =
+      log.detail && typeof log.detail.error === 'string' ? log.detail.error : ''
+    const targetNodeName =
+      log.detail && typeof log.detail.target_node_name === 'string' ? log.detail.target_node_name : ''
+    const webhookUrl =
+      log.detail && typeof log.detail.url === 'string' ? log.detail.url : ''
+    const webhookCode = detailNumber(log.detail, 'status_code')
+    const editedFields =
+      log.action === 'form_edit' && Array.isArray(log.detail?.fields)
+        ? (log.detail!.fields as unknown[]).map(String)
+        : []
     // 转办（M2）/ 委派 / 委派办结（M3+）：detail.target_user_id 为任务去向人，
     // operator 为动作发出人（办结时渲染「受托人 → 委派人」，语义正确）
     const transferTarget = ['transfer', 'delegate', 'delegate_resolve'].includes(log.action)
@@ -187,38 +202,75 @@ export default function BpmInstanceTimeline({
               <Text type="secondary">{t('意见：')}{comment}</Text>
             </div>
           ) : null}
+          {targetNodeName ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="secondary">{t('退回目标：')}{targetNodeName}</Text>
+            </div>
+          ) : null}
+          {summaryText ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="secondary">{t('AI 建议：')}{summaryText}</Text>
+            </div>
+          ) : null}
+          {webhookUrl ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="secondary" className="cell-mono" style={{ fontSize: 12 }}>
+                {webhookUrl}{webhookCode ? ` (HTTP ${webhookCode})` : ''}
+              </Text>
+            </div>
+          ) : null}
+          {editedFields.length > 0 ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="secondary">{t('修改字段：')}{editedFields.join('、')}</Text>
+            </div>
+          ) : null}
+          {reasonText ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="warning">{reasonText}</Text>
+            </div>
+          ) : null}
+          {errorText ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="danger" style={{ fontSize: 12 }}>{errorText}</Text>
+            </div>
+          ) : null}
         </div>
       ),
     }
   })
 
-  // 审批中：追加“当前进行节点”高亮项（数据来自 diagram 的 doing 标注）
+  // 审批中：追加所有“当前进行节点”高亮项（支持并行网关同时多个 doing 节点）
   if (instance.status === 'running') {
-    const doingEntry = Object.entries(diagram?.nodes ?? {}).find(([, rt]) => rt.state === 'doing')
-    const doingNodeId = doingEntry?.[0] ?? instance.current_node_id
-    const doingName =
-      (doingNodeId ? nodeNames[doingNodeId] : '') || instance.current_node_name || t('当前节点')
-    const pendingNames = (doingEntry?.[1].tasks ?? [])
-      .filter((t) => t.status === 'pending')
-      .map((t) => t.assignee_name || displayUserName(userMap, t.assignee_id))
-    timelineItems.push({
-      color: 'blue',
-      dot: <ClockCircleOutlined style={{ fontSize: 14 }} />,
-      children: (
-        <div className="bpm-timeline-doing">
-          <Space size={6} wrap>
-            <Text strong style={{ color: 'var(--c-primary)' }}>
-              {t('等待审批')}
-            </Text>
-            <Tag color="processing">{doingName}</Tag>
-            {pendingNames.length > 0 && (
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                {t('待 {{names}} 处理', { names: pendingNames.join('、') })}
+    const doingEntries = Object.entries(diagram?.nodes ?? {}).filter(([, rt]) => rt.state === 'doing')
+    const list: [string, { state: string; tasks?: { status: string; assignee_name?: string; assignee_id?: number }[] }][] =
+      doingEntries.length
+        ? doingEntries
+        : [[instance.current_node_id || '', { state: 'doing', tasks: [] }]]
+    list.forEach(([doingNodeId, rt]) => {
+      const doingName =
+        (doingNodeId ? nodeNames[doingNodeId] : '') || instance.current_node_name || t('当前节点')
+      const pendingNames = (rt.tasks ?? [])
+        .filter((t) => t.status === 'pending')
+        .map((t) => t.assignee_name || displayUserName(userMap, t.assignee_id))
+      timelineItems.push({
+        color: 'blue',
+        dot: <ClockCircleOutlined style={{ fontSize: 14 }} />,
+        children: (
+          <div className="bpm-timeline-doing">
+            <Space size={6} wrap>
+              <Text strong style={{ color: 'var(--c-primary)' }}>
+                {t('等待审批')}
               </Text>
-            )}
-          </Space>
-        </div>
-      ),
+              <Tag color="processing">{doingName}</Tag>
+              {pendingNames.length > 0 && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('待 {{names}} 处理', { names: pendingNames.join('、') })}
+                </Text>
+              )}
+            </Space>
+          </div>
+        ),
+      })
     })
   }
 

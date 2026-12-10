@@ -5,8 +5,14 @@ export const BPM_FORM_FIELD_TYPE_META: Record<string, string> = {
   amount: '金额（元录入，分存储）',
   select: '下拉选择',
   radio: '单选',
+  checkbox: '多选框',
   date: '日期',
+  datetime: '日期时间',
   switch: '开关',
+  file: '附件上传',
+  user: '人员选择',
+  dept: '部门选择',
+  subtable: '明细子表',
 }
 
 // ---------------------------------------------------------------------
@@ -63,6 +69,14 @@ export const BPM_ACTION_META: Record<string, { label: string; color: string }> =
   add_sign: { label: '加签', color: 'purple' },
   delegate: { label: '委派', color: 'geekblue' },
   delegate_resolve: { label: '委派办结', color: 'geekblue' },
+  remind: { label: '催办提醒', color: 'gold' },
+  resume: { label: '恢复挂起', color: 'cyan' },
+  return_node: { label: '退回指定节点', color: 'orange' },
+  parallel_fork: { label: '并行分支开始', color: 'purple' },
+  parallel_join: { label: '并行分支汇合', color: 'green' },
+  webhook: { label: 'Webhook 回调', color: 'cyan' },
+  ai_review: { label: 'AI 审查', color: 'geekblue' },
+  form_edit: { label: '编辑表单字段', color: 'blue' },
 }
 
 /** 条件表达式叶子操作符文案 */

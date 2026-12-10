@@ -32,11 +32,12 @@ func (s *Server) WidgetConfig(c *gin.Context) {
 		return
 	}
 	OK(c, gin.H{
-		"app_key":      site.AppKey,
-		"name":         site.Name,
-		"welcome_text": site.WelcomeText,
-		"bot_enabled":  site.BotEnabled,
-		"snippet":      embedSnippet(c, site.AppKey),
+		"app_key":       site.AppKey,
+		"name":          site.Name,
+		"welcome_text":  site.WelcomeText,
+		"bot_enabled":   site.BotEnabled,
+		"widget_config": site.WidgetConfig,
+		"snippet":       embedSnippet(c, site.AppKey),
 	})
 }
 

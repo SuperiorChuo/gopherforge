@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/ticket/internal/model"
 	"github.com/go-admin-kit/services/ticket/internal/store/ticket"
 	"gorm.io/gorm"
 )
@@ -54,6 +55,7 @@ type createReq struct {
 	Title                string  `json:"title"`
 	Description          string  `json:"description"`
 	Priority             string  `json:"priority"`
+	Category             string  `json:"category"`
 	Source               string  `json:"source"`
 	AssigneeUserID       uint64  `json:"assignee_user_id"`
 	CustomerID           uint64  `json:"customer_id"`
@@ -102,6 +104,7 @@ func (s *Server) CreateTicket(c *gin.Context) {
 		Title:                req.Title,
 		Description:          req.Description,
 		Priority:             req.Priority,
+		Category:             req.Category,
 		Source:               source,
 		CreatorUserID:        u.UserID,
 		AssigneeUserID:       req.AssigneeUserID,
@@ -145,6 +148,7 @@ type updateReq struct {
 	Title        *string `json:"title"`
 	Description  *string `json:"description"`
 	Priority     *string `json:"priority"`
+	Category     *string `json:"category"`
 	CustomerID   *uint64 `json:"customer_id"`
 	ContactName  *string `json:"contact_name"`
 	ContactPhone *string `json:"contact_phone"`
@@ -167,7 +171,7 @@ func (s *Server) UpdateTicket(c *gin.Context) {
 		return
 	}
 	in := store.UpdateTicketInput{
-		Title: req.Title, Description: req.Description, Priority: req.Priority,
+		Title: req.Title, Description: req.Description, Priority: req.Priority, Category: req.Category,
 		CustomerID: req.CustomerID, ContactName: req.ContactName, ContactPhone: req.ContactPhone,
 		ByUserID: u.UserID,
 	}
@@ -246,7 +250,9 @@ func (s *Server) Assign(c *gin.Context) {
 }
 
 type commentReq struct {
-	Content string `json:"content"`
+	Content     string                   `json:"content"`
+	IsInternal  bool                     `json:"is_internal"`
+	Attachments []model.TicketAttachment `json:"attachments"`
 }
 
 func (s *Server) AddComment(c *gin.Context) {
@@ -263,12 +269,126 @@ func (s *Server) AddComment(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	ev, err := s.Store.AddComment(c.Request.Context(), id, u.TenantID, u.UserID, req.Content)
+	ev, err := s.Store.AddCommentWithOptions(c.Request.Context(), id, u.TenantID, u.UserID, req.Content, req.IsInternal, req.Attachments)
 	if err != nil {
 		notFoundOr(c, err, "工单不存在")
 		return
 	}
 	ok(c, ev)
+}
+
+func (s *Server) ListSLAPolicies(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	list, err := s.Store.ListSLAPolicies(u.TenantID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"list": list})
+}
+
+func (s *Server) UpsertSLAPolicy(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	priority := strings.TrimSpace(c.Param("priority"))
+	var req struct {
+		FRTMinutes        int    `json:"frt_minutes"`
+		ResolutionMinutes int    `json:"resolution_minutes"`
+		BusinessHoursOnly bool   `json:"business_hours_only"`
+		EscalateToUserID  uint64 `json:"escalate_to_user_id"`
+		Enabled           bool   `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	pol, err := s.Store.UpsertSLAPolicy(u.TenantID, model.TicketSLAPolicy{
+		Priority:          priority,
+		FRTMinutes:        req.FRTMinutes,
+		ResolutionMinutes: req.ResolutionMinutes,
+		BusinessHoursOnly: req.BusinessHoursOnly,
+		EscalateToUserID:  req.EscalateToUserID,
+		Enabled:           req.Enabled,
+	})
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	ok(c, pol)
+}
+
+func (s *Server) ListRoutingRules(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	list, err := s.Store.ListRoutingRules(u.TenantID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, gin.H{"list": list})
+}
+
+func (s *Server) CreateRoutingRule(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	var req model.TicketRoutingRule
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	row, err := s.Store.CreateRoutingRule(u.TenantID, req)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	ok(c, row)
+}
+
+func (s *Server) UpdateRoutingRule(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	id, valid := pathID(c, "id")
+	if !valid {
+		return
+	}
+	var req model.TicketRoutingRule
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	row, err := s.Store.UpdateRoutingRule(u.TenantID, id, req)
+	if err != nil {
+		notFoundOr(c, err, "规则不存在")
+		return
+	}
+	ok(c, row)
+}
+
+func (s *Server) DeleteRoutingRule(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	id, valid := pathID(c, "id")
+	if !valid {
+		return
+	}
+	if err := s.Store.DeleteRoutingRule(u.TenantID, id); err != nil {
+		notFoundOr(c, err, "规则不存在")
+		return
+	}
+	ok(c, gin.H{"deleted": true})
 }
 
 func (s *Server) ListEvents(c *gin.Context) {

@@ -1,8 +1,8 @@
 {
   "id": "/m",
-  "name": "Go Admin Kit 移动控制台",
-  "short_name": "GAK",
-  "description": "管理员随身控制台",
+  "name": "GopherForge 移动控制台",
+  "short_name": "GopherForge",
+  "description": "GopherForge 管理员随身控制台（审批、工单、告警、安全）",
   "start_url": "/m",
   "scope": "/",
   "display": "standalone",
@@ -10,6 +10,23 @@
   "background_color": "#0a0b14",
   "theme_color": "#0a0b14",
   "lang": "zh-CN",
+  "shortcuts": [
+    {
+      "name": "待办审批",
+      "short_name": "审批",
+      "url": "/m/tasks"
+    },
+    {
+      "name": "工单中心",
+      "short_name": "工单",
+      "url": "/m/tickets"
+    },
+    {
+      "name": "站内信",
+      "short_name": "消息",
+      "url": "/m/inbox"
+    }
+  ],
   "icons": [
     {
       "src": "/icons/pwa-192.png",

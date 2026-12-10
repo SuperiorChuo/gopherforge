@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -71,16 +73,193 @@ func (s *Server) extensionInTenant(c *gin.Context, agent *authjwt.AgentClaims, e
 	return true
 }
 
-// FSRegistrations handles GET /api/v1/cc/fs/registrations — 分机注册在线状态
-// （全平台清单含各分机源 IP，仅平台管理员）。
-func (s *Server) FSRegistrations(c *gin.Context) {
-	s.fsAdminProxyGet(c, "/v1/registrations")
+// tenantExtensionSet 返回指定租户绑定在 cc_agents 里的分机号集合。
+func (s *Server) tenantExtensionSet(ctx context.Context, tenantID uint64) (map[string]bool, error) {
+	agents, err := s.Store.ListAgents(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	exts := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		if ext := strings.TrimSpace(a.Extension); ext != "" {
+			exts[ext] = true
+		}
+	}
+	return exts, nil
 }
 
-// FSChannels handles GET /api/v1/cc/fs/channels — 当前活动通话通道
-// （全平台主被叫号码，仅平台管理员）。
+// proxyAudioStream 转发音频流并透传 Range/If-Range 与 206 Partial Content 头，
+// 使浏览器 <audio> 进度条拖动、断点续传与缓存正常工作。
+func (s *Server) proxyAudioStream(c *gin.Context, path string) {
+	reqHeaders := map[string]string{}
+	for _, h := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+		if v := c.GetHeader(h); v != "" {
+			reqHeaders[h] = v
+		}
+	}
+	resp, err := s.FS.StreamWithHeaders(c.Request.Context(), path, reqHeaders)
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer resp.Body.Close()
+
+	extraHeaders := map[string]string{}
+	for _, h := range []string{"Accept-Ranges", "Content-Range", "Content-Disposition", "ETag", "Last-Modified", "Cache-Control"} {
+		if v := resp.Header.Get(h); v != "" {
+			extraHeaders[h] = v
+		}
+	}
+	if extraHeaders["Accept-Ranges"] == "" && resp.StatusCode == http.StatusOK {
+		extraHeaders["Accept-Ranges"] = "bytes"
+	}
+	c.DataFromReader(resp.StatusCode, resp.ContentLength, resp.Header.Get("Content-Type"), resp.Body, extraHeaders)
+}
+
+// WebPhoneConfig handles GET /api/v1/cc/webphone/config — 返回当前登录坐席的
+// 绑定分机、SIP 凭据（仅限本人绑定分机，绝不暴露他人分机）、WSS 入口与 ICE(STUN/TURN) 配置。
+func (s *Server) WebPhoneConfig(c *gin.Context) {
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	iceServers := []map[string]any{
+		{"urls": []string{"stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"}},
+	}
+	if strings.TrimSpace(s.ICEServersJSON) != "" {
+		var parsed []map[string]any
+		if err := json.Unmarshal([]byte(s.ICEServersJSON), &parsed); err == nil && len(parsed) > 0 {
+			iceServers = parsed
+		}
+	}
+	resp := gin.H{
+		"extension":    "",
+		"display_name": "",
+		"sip_password": "",
+		"sip_domain":   s.SIPDomain,
+		"wss_url":      s.SIPWSSURL,
+		"ice_servers":  iceServers,
+		"fs_enabled":   s.FS.Enabled(),
+	}
+	bound, err := s.Store.GetAgentByUser(c.Request.Context(), agent.TenantID, agent.UserID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load agent binding failed")
+		return
+	}
+	if bound != nil && bound.Extension != "" {
+		resp["extension"] = bound.Extension
+		resp["display_name"] = bound.DisplayName
+		if s.FS.Enabled() {
+			if out, fsErr := s.FS.Get(c.Request.Context(), "/v1/extensions"); fsErr == nil {
+				if rawList, ok := out["list"].([]any); ok {
+					for _, item := range rawList {
+						m, ok := item.(map[string]any)
+						if !ok {
+							continue
+						}
+						if strFrom(m["ext"]) == bound.Extension {
+							resp["sip_password"] = strFrom(m["password"])
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	ok(c, resp)
+}
+
+// FSRegistrations handles GET /api/v1/cc/fs/registrations — 分机注册在线状态。
+// 平台管理员看全量，普通租户仅看本租户已绑定分机的注册记录。
+func (s *Server) FSRegistrations(c *gin.Context) {
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	if agent.TenantID == 1 {
+		s.fsProxyGetAuthed(c, "/v1/registrations")
+		return
+	}
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
+	}
+	exts, err := s.tenantExtensionSet(c.Request.Context(), agent.TenantID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant extensions failed")
+		return
+	}
+	out, err := s.FS.Get(c.Request.Context(), "/v1/registrations")
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	filtered := make([]any, 0)
+	if rawList, ok := out["list"].([]any); ok {
+		for _, item := range rawList {
+			if m, ok := item.(map[string]any); ok {
+				u := strFrom(m["reg_user"])
+				if u == "" {
+					u = strFrom(m["ext"])
+				}
+				if exts[u] {
+					filtered = append(filtered, m)
+				}
+			}
+		}
+	}
+	out["list"] = filtered
+	out["total"] = len(filtered)
+	ok(c, out)
+}
+
+// FSChannels handles GET /api/v1/cc/fs/channels — 当前活动通话通道。
+// 平台管理员看全量，普通租户仅看命中本租户分机或本租户 call_id 的通道。
 func (s *Server) FSChannels(c *gin.Context) {
-	s.fsAdminProxyGet(c, "/v1/channels")
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	if agent.TenantID == 1 {
+		s.fsProxyGetAuthed(c, "/v1/channels")
+		return
+	}
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
+	}
+	exts, err := s.tenantExtensionSet(c.Request.Context(), agent.TenantID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant extensions failed")
+		return
+	}
+	callIDs, err := s.Store.ListTenantRecentCallIDs(c.Request.Context(), agent.TenantID, 200)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant calls failed")
+		return
+	}
+	out, err := s.FS.Get(c.Request.Context(), "/v1/channels")
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	filtered := make([]any, 0)
+	if rawList, ok := out["list"].([]any); ok {
+		for _, item := range rawList {
+			if m, ok := item.(map[string]any); ok {
+				uuid := strFrom(m["uuid"])
+				cidNum := strFrom(m["cid_num"])
+				dest := strFrom(m["dest"])
+				calleeNum := strFrom(m["callee_num"])
+				if callIDs[uuid] || exts[cidNum] || exts[dest] || exts[calleeNum] {
+					filtered = append(filtered, m)
+				}
+			}
+		}
+	}
+	out["list"] = filtered
+	out["total"] = len(filtered)
+	ok(c, out)
 }
 
 type fsOriginateReq struct {
@@ -178,10 +357,51 @@ var (
 	fsRecordFile = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}\.wav$`)
 )
 
-// FSExtensions handles GET /api/v1/cc/fs/extensions — 静态+动态分机清单
-// （全平台配置，FS 侧无租户概念，仅平台管理员）。
+// FSExtensions handles GET /api/v1/cc/fs/extensions — 静态+动态分机清单。
+// 平台管理员看全量；普通租户仅返回本租户已绑定分机并剥离 SIP 密码。
 func (s *Server) FSExtensions(c *gin.Context) {
-	s.fsAdminProxyGet(c, "/v1/extensions")
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	if agent.TenantID == 1 {
+		s.fsProxyGetAuthed(c, "/v1/extensions")
+		return
+	}
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
+	}
+	exts, err := s.tenantExtensionSet(c.Request.Context(), agent.TenantID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant extensions failed")
+		return
+	}
+	out, err := s.FS.Get(c.Request.Context(), "/v1/extensions")
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	filtered := make([]any, 0)
+	if rawList, ok := out["list"].([]any); ok {
+		for _, item := range rawList {
+			if m, ok := item.(map[string]any); ok {
+				if exts[strFrom(m["ext"])] {
+					cloned := make(map[string]any, len(m))
+					for k, v := range m {
+						if k == "password" || k == "vm_password" {
+							continue
+						}
+						cloned[k] = v
+					}
+					filtered = append(filtered, cloned)
+				}
+			}
+		}
+	}
+	out["list"] = filtered
+	out["total"] = len(filtered)
+	ok(c, out)
 }
 
 type fsCreateExtensionReq struct {
@@ -479,13 +699,47 @@ func (s *Server) FSDeleteIVR(c *gin.Context) {
 
 // ---- 录音 ----
 
-// FSRecordings handles GET /api/v1/cc/fs/recordings — 录音文件列表。FS 侧只有
-// 文件名/大小、无租户字段，无法按租户过滤，仅平台管理员。
+// FSRecordings handles GET /api/v1/cc/fs/recordings — 录音文件列表。
+// 平台管理员看全量；普通租户仅返回命中本租户 cc_calls.recording 的录音。
 func (s *Server) FSRecordings(c *gin.Context) {
-	s.fsAdminProxyGet(c, "/v1/recordings")
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	if agent.TenantID == 1 {
+		s.fsProxyGetAuthed(c, "/v1/recordings")
+		return
+	}
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
+	}
+	allowedFiles, err := s.Store.ListTenantRecordingFiles(c.Request.Context(), agent.TenantID, 1000)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load tenant recordings failed")
+		return
+	}
+	out, err := s.FS.Get(c.Request.Context(), "/v1/recordings")
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	filtered := make([]any, 0)
+	if rawList, ok := out["list"].([]any); ok {
+		for _, item := range rawList {
+			if m, ok := item.(map[string]any); ok {
+				if allowedFiles[strFrom(m["name"])] {
+					filtered = append(filtered, m)
+				}
+			}
+		}
+	}
+	out["list"] = filtered
+	out["total"] = len(filtered)
+	ok(c, out)
 }
 
-// FSRecordingFile handles GET /api/v1/cc/fs/recordings/:file — 流式透传 wav。
+// FSRecordingFile handles GET /api/v1/cc/fs/recordings/:file — 流式透传 wav（支持 Range/206）。
 // 归属校验：普通租户仅当该文件出现在本租户话单（cc_calls.recording）里才放行；
 // 平台管理员全放。
 func (s *Server) FSRecordingFile(c *gin.Context) {
@@ -512,15 +766,7 @@ func (s *Server) FSRecordingFile(c *gin.Context) {
 			return
 		}
 	}
-	resp, err := s.FS.Stream(c.Request.Context(), "/v1/recordings/"+file)
-	if err != nil {
-		fail(c, http.StatusBadGateway, err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	c.DataFromReader(resp.StatusCode, resp.ContentLength, resp.Header.Get("Content-Type"), resp.Body, map[string]string{
-		"Content-Disposition": resp.Header.Get("Content-Disposition"),
-	})
+	s.proxyAudioStream(c, "/v1/recordings/"+file)
 }
 
 // ---- 语音信箱留言 ----
@@ -528,8 +774,7 @@ func (s *Server) FSRecordingFile(c *gin.Context) {
 var fsVMExtRe = regexp.MustCompile(`^[0-9]{2,6}$`)
 
 // FSVoicemails handles GET /api/v1/cc/fs/voicemails?ext= — 留言文件列表。
-// 带 ext：校验该分机绑定在本租户（cc_agents）后放行；不带 ext（全平台清单）
-// 仅平台管理员。
+// 带 ext：校验该分机绑定在本租户后放行；不带 ext：平台看全量，普通租户仅过滤本租户分机。
 func (s *Server) FSVoicemails(c *gin.Context) {
 	agent, authorized := s.requireAgent(c)
 	if !authorized {
@@ -537,11 +782,37 @@ func (s *Server) FSVoicemails(c *gin.Context) {
 	}
 	ext := c.Query("ext")
 	if ext == "" {
-		if agent.TenantID != 1 {
-			fail(c, http.StatusForbidden, "platform admin only")
+		if agent.TenantID == 1 {
+			s.fsProxyGetAuthed(c, "/v1/voicemails")
 			return
 		}
-		s.fsProxyGetAuthed(c, "/v1/voicemails")
+		if !s.FS.Enabled() {
+			fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+			return
+		}
+		exts, err := s.tenantExtensionSet(c.Request.Context(), agent.TenantID)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "load tenant extensions failed")
+			return
+		}
+		out, err := s.FS.Get(c.Request.Context(), "/v1/voicemails")
+		if err != nil {
+			fail(c, http.StatusBadGateway, err.Error())
+			return
+		}
+		filtered := make([]any, 0)
+		if rawList, ok := out["list"].([]any); ok {
+			for _, item := range rawList {
+				if m, ok := item.(map[string]any); ok {
+					if exts[strFrom(m["ext"])] {
+						filtered = append(filtered, m)
+					}
+				}
+			}
+		}
+		out["list"] = filtered
+		out["total"] = len(filtered)
+		ok(c, out)
 		return
 	}
 	if !fsVMExtRe.MatchString(ext) {
@@ -587,15 +858,7 @@ func (s *Server) FSVoicemailFile(c *gin.Context) {
 	if !s.extensionInTenant(c, agent, ext) {
 		return
 	}
-	resp, err := s.FS.Stream(c.Request.Context(), "/v1/voicemails/"+ext+"/"+file)
-	if err != nil {
-		fail(c, http.StatusBadGateway, err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	c.DataFromReader(resp.StatusCode, resp.ContentLength, resp.Header.Get("Content-Type"), resp.Body, map[string]string{
-		"Content-Disposition": resp.Header.Get("Content-Disposition"),
-	})
+	s.proxyAudioStream(c, "/v1/voicemails/"+ext+"/"+file)
 }
 
 // FSVoicemailDelete handles DELETE /api/v1/cc/fs/voicemails/:ext/:file。

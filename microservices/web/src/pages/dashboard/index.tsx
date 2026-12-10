@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Row, Col, Skeleton, Tag, Tooltip, Space } from 'antd'
+import { Card, Row, Col, Skeleton, Tag, Tooltip, Space, Button, Modal, Progress, Typography } from 'antd'
 import {
   UserOutlined,
   TeamOutlined,
@@ -17,6 +17,12 @@ import {
   CustomerServiceOutlined,
   SettingOutlined,
   IdcardOutlined,
+  CheckCircleOutlined,
+  RocketOutlined,
+  CloseOutlined,
+  AuditOutlined,
+  AlertOutlined,
+  FileDoneOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useAppSelector } from '@/hooks/store'
@@ -30,6 +36,10 @@ import type { LoginLog } from '@/types'
 import { getOnlineUserCount } from '@/api/system/online-user'
 import { getActiveNotices, getSystemDashboardSummary } from '@/api/system/notice'
 import { getLiveWeather, type LiveWeather } from '@/api/system/weather'
+import { listTodoTasks } from '@/api/bpm'
+import { getTicketStats } from '@/api/ticket'
+import { getAlertSummary } from '@/api/monitor'
+import { getEnabledAIModels } from '@/api/ai/model'
 import type { Notice } from '@/types'
 import { usePermission } from '@/hooks/usePermission'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -475,6 +485,73 @@ export default function DashboardPage() {
     { label: '个人中心', icon: <IdcardOutlined />, path: '/profile', visible: true },
   ].filter((a) => a.visible)
 
+  const [activeNotice, setActiveNotice] = useState<Notice | null>(null)
+  const [opsStrip, setOpsStrip] = useState<{ bpmTodo: number; ticketMine: number; ticketOverdue: number; alertsFiring: number }>({
+    bpmTodo: 0,
+    ticketMine: 0,
+    ticketOverdue: 0,
+    alertsFiring: 0,
+  })
+  const [aiModelCount, setAiModelCount] = useState<number | null>(null)
+  const onboardingKey = `gf_onboarding_dismissed_${userInfo?.tenant_id ?? 1}`
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(
+    () => localStorage.getItem(onboardingKey) === '1',
+  )
+
+  useEffect(() => {
+    let alive = true
+    void Promise.allSettled([
+      listTodoTasks({ page: 1, page_size: 1 }, true),
+      getTicketStats(),
+      getAlertSummary(),
+      getEnabledAIModels(),
+    ]).then(([bpmRes, tkRes, alertRes, aiRes]) => {
+      if (!alive) return
+      setOpsStrip({
+        bpmTodo: bpmRes.status === 'fulfilled' ? Number(bpmRes.value?.total ?? 0) : 0,
+        ticketMine: tkRes.status === 'fulfilled' ? Number(tkRes.value?.mine_open ?? 0) : 0,
+        ticketOverdue: tkRes.status === 'fulfilled' ? Number(tkRes.value?.mine_overdue ?? 0) : 0,
+        alertsFiring: alertRes.status === 'fulfilled' ? Number(alertRes.value?.firing ?? 0) : 0,
+      })
+      if (aiRes.status === 'fulfilled') {
+        const list = Array.isArray(aiRes.value) ? aiRes.value : []
+        setAiModelCount(list.length)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [userInfo?.tenant_id])
+
+  const onboardingSteps = [
+    {
+      key: 'users',
+      label: t('创建团队成员账号与角色权限'),
+      done: (stats.users ?? 0) > 1 && (stats.roles ?? 0) > 0,
+      path: '/system/user',
+    },
+    {
+      key: 'ai',
+      label: t('配置至少一个 AI 大模型节点与 API Key'),
+      done: (aiModelCount ?? 0) > 0,
+      path: '/system/ai-models',
+    },
+    {
+      key: 'kb',
+      label: t('导入首份企业知识库文档开启 Hybrid RAG'),
+      done: false,
+      path: '/ai/knowledge',
+    },
+    {
+      key: 'bpm',
+      label: t('发布审批流程或开启工单 SLA 策略'),
+      done: opsStrip.bpmTodo > 0 || opsStrip.ticketMine > 0,
+      path: '/bpm/definitions',
+    },
+  ]
+  const onboardingDoneCount = onboardingSteps.filter((s) => s.done).length
+  const onboardingPct = Math.round((onboardingDoneCount / onboardingSteps.length) * 100)
+
   return (
     <div className="dash-page">
       <div className={`dash-hero liquid-dash is-alive${wKind ? ` has-weather weather-${wKind}` : ''}`}>
@@ -637,6 +714,115 @@ export default function DashboardPage() {
         ))}
       </Row>
 
+      {/* 个人运营工作台速览：我的审批待办 / 我的工单 / 触发中告警 */}
+      <Row gutter={[16, 16]}>
+        <Col xs={24} sm={8}>
+          <Card size="small" hoverable className="dash-panel" onClick={() => navigate('/bpm/tasks')}>
+            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+              <Space>
+                <AuditOutlined style={{ color: 'var(--c-primary)', fontSize: 18 }} />
+                <span>{t('我的审批待办')}</span>
+              </Space>
+              <Tag color={opsStrip.bpmTodo > 0 ? 'processing' : 'default'} variant="filled" style={{ margin: 0 }}>
+                {opsStrip.bpmTodo}
+              </Tag>
+            </Space>
+          </Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card size="small" hoverable className="dash-panel" onClick={() => navigate('/ticket?scope=mine')}>
+            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+              <Space>
+                <FileDoneOutlined style={{ color: '#7c3aed', fontSize: 18 }} />
+                <span>{t('我的未结工单')}</span>
+              </Space>
+              <Space size={4}>
+                <Tag color={opsStrip.ticketMine > 0 ? 'purple' : 'default'} variant="filled" style={{ margin: 0 }}>
+                  {opsStrip.ticketMine}
+                </Tag>
+                {opsStrip.ticketOverdue > 0 && (
+                  <Tag color="red" variant="filled" style={{ margin: 0 }}>
+                    {t('超时 {{n}}', { n: opsStrip.ticketOverdue })}
+                  </Tag>
+                )}
+              </Space>
+            </Space>
+          </Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card size="small" hoverable className="dash-panel" onClick={() => navigate('/monitor/alerts')}>
+            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+              <Space>
+                <AlertOutlined style={{ color: opsStrip.alertsFiring > 0 ? 'var(--c-error)' : 'var(--c-success)', fontSize: 18 }} />
+                <span>{t('告警规则触发')}</span>
+              </Space>
+              <Tag color={opsStrip.alertsFiring > 0 ? 'red' : 'green'} variant="filled" style={{ margin: 0 }}>
+                {opsStrip.alertsFiring > 0 ? t('{{n}} 条告警中', { n: opsStrip.alertsFiring }) : t('一切正常')}
+              </Tag>
+            </Space>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* 新租户初始化引导清单（可折叠/关闭） */}
+      {!onboardingDismissed && onboardingDoneCount < onboardingSteps.length && (
+        <Card
+          size="small"
+          className="dash-panel"
+          title={
+            <Space>
+              <RocketOutlined style={{ color: 'var(--c-primary)' }} />
+              <span>{t('新租户快速上手清单')}</span>
+              <Tag color="blue" variant="filled">{onboardingDoneCount}/{onboardingSteps.length}</Tag>
+            </Space>
+          }
+          extra={
+            <Button
+              type="text"
+              size="small"
+              icon={<CloseOutlined />}
+              onClick={() => {
+                localStorage.setItem(onboardingKey, '1')
+                setOnboardingDismissed(true)
+              }}
+            >
+              {t('不再提示')}
+            </Button>
+          }
+        >
+          <Progress percent={onboardingPct} size="small" style={{ marginBottom: 10 }} />
+          <Row gutter={[12, 8]}>
+            {onboardingSteps.map((step) => (
+              <Col xs={24} sm={12} key={step.key}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate(step.path)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') navigate(step.path) }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '8px 12px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    background: 'rgba(148,163,184,0.08)',
+                  }}
+                >
+                  <Space size={8}>
+                    <CheckCircleOutlined style={{ color: step.done ? 'var(--c-success)' : 'var(--text-muted)' }} />
+                    <span style={{ fontSize: 13, textDecoration: step.done ? 'line-through' : undefined, opacity: step.done ? 0.65 : 1 }}>
+                      {step.label}
+                    </span>
+                  </Space>
+                  <ArrowRightOutlined style={{ fontSize: 11, opacity: 0.55 }} />
+                </div>
+              </Col>
+            ))}
+          </Row>
+        </Card>
+      )}
+
       <Row gutter={[16, 16]}>
         {canTrend && (
         <Col xs={24} lg={16}>
@@ -786,7 +972,12 @@ export default function DashboardPage() {
                 <GlassEmpty text="暂无公告" compact />
               ) : (
                 notices.slice(0, 5).map((n) => (
-                  <div className="dash-notice-item" key={n.id}>
+                  <div
+                    className="dash-notice-item"
+                    key={n.id}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => setActiveNotice(n)}
+                  >
                     <Tag
                       color={n.type === 2 ? 'orange' : 'blue'}
                       variant="filled"
@@ -807,6 +998,34 @@ export default function DashboardPage() {
           </div>
         </Col>
       </Row>
+
+      <Modal
+        title={
+          activeNotice ? (
+            <Space>
+              <Tag color={activeNotice.type === 2 ? 'orange' : 'blue'} variant="filled">
+                {t(noticeTypeLabels[activeNotice.type] ?? '通知')}
+              </Tag>
+              <span>{activeNotice.title}</span>
+            </Space>
+          ) : null
+        }
+        open={!!activeNotice}
+        onCancel={() => setActiveNotice(null)}
+        footer={null}
+        destroyOnHidden
+      >
+        {activeNotice && (
+          <div>
+            <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>
+              {activeNotice.created_at ? dayjs(activeNotice.created_at).format('YYYY-MM-DD HH:mm') : ''}
+            </Typography.Text>
+            <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
+              {activeNotice.content || t('（无正文）')}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

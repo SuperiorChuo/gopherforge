@@ -169,6 +169,22 @@ func (s *Server) SuspendDefinition(c *gin.Context) {
 	ok(c, d)
 }
 
+func (s *Server) DeleteDefinition(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	id, valid := pathID(c, "id")
+	if !valid {
+		return
+	}
+	if err := s.Store.DeleteDraft(c.Request.Context(), id, u.TenantID); err != nil {
+		notFoundOr(c, err, "流程定义不存在")
+		return
+	}
+	ok(c, gin.H{"deleted": true, "id": id})
+}
+
 func (s *Server) ActiveDefinitionByKey(c *gin.Context) {
 	u, authed := s.requireUser(c)
 	if !authed {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button,
@@ -17,9 +17,10 @@ import {
 } from 'antd'
 import { FileAddOutlined, SearchOutlined } from '@ant-design/icons'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
 import { message } from '@/utils/feedback'
 import { formatDateTime } from '@/utils/format'
-import { createTicket } from '@/api/ticket'
+import { createTicket, listTickets, STATUS_META, type Ticket } from '@/api/ticket'
 import {
   searchImMessages,
   setVisitorBan,
@@ -155,6 +156,27 @@ function VisitorDrawerContent({
   const [noteDraft, setNoteDraft] = useState(visitorCard.visitor.note || '')
   const [contactSaving, setContactSaving] = useState(false)
   const [noteSaving, setNoteSaving] = useState(false)
+  const [linkedTickets, setLinkedTickets] = useState<Ticket[]>([])
+  const [ticketDetailId, setTicketDetailId] = useState<number | null>(null)
+
+  useEffect(() => {
+    const pid = active?.public_id
+    if (!pid) {
+      setLinkedTickets([])
+      return
+    }
+    let alive = true
+    listTickets({ conversation_public_id: pid, page: 1, page_size: 10 })
+      .then((res) => {
+        if (alive) setLinkedTickets(res.list || [])
+      })
+      .catch(() => {
+        if (alive) setLinkedTickets([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [active?.public_id])
 
   async function onSaveNote() {
     if (!active) return
@@ -404,6 +426,35 @@ function VisitorDrawerContent({
         </Button>
       </div>
 
+      <Card size="small" title={t('关联工单（{{n}}）', { n: linkedTickets.length })}>
+        <List
+          size="small"
+          dataSource={linkedTickets}
+          locale={{ emptyText: <GlassEmpty text="本会话暂无转出工单" compact /> }}
+          renderItem={(tk) => {
+            const sm = STATUS_META[tk.status] || { label: tk.status, color: 'default' }
+            return (
+              <List.Item
+                style={{ cursor: 'pointer', padding: '6px 2px' }}
+                onClick={() => setTicketDetailId(tk.id)}
+              >
+                <Space size={6} wrap>
+                  <span className="cell-mono" style={{ fontSize: 12 }}>
+                    {tk.ticket_no}
+                  </span>
+                  <Tag color={sm.color} variant="filled">
+                    {t(sm.label)}
+                  </Tag>
+                  <Text ellipsis style={{ maxWidth: 180 }}>
+                    {tk.title}
+                  </Text>
+                </Space>
+              </List.Item>
+            )
+          }}
+        />
+      </Card>
+
       <div>
         <Text type="secondary">{t('历史会话（近 {{n}} 次）', { n: visitorHistory.length })}</Text>
         <List
@@ -436,6 +487,18 @@ function VisitorDrawerContent({
           )}
         />
       </div>
+      <TicketDetailDrawer
+        open={ticketDetailId !== null}
+        ticketId={ticketDetailId}
+        onClose={() => setTicketDetailId(null)}
+        onChanged={() => {
+          if (active?.public_id) {
+            listTickets({ conversation_public_id: active.public_id, page: 1, page_size: 10 })
+              .then((res) => setLinkedTickets(res.list || []))
+              .catch(() => {})
+          }
+        }}
+      />
     </Space>
   )
 }

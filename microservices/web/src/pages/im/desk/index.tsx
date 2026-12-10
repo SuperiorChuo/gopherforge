@@ -605,6 +605,7 @@ export default function ImDeskPage() {
 
           <ComposerBar
             disabled={!active || active.status === 'closed'}
+            conversationPublicId={active?.public_id}
             onSendText={onSendText}
             onPickFile={onPickFile}
           />

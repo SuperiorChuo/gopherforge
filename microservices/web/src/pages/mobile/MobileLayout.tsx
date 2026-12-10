@@ -26,7 +26,8 @@ import { fetchCurrentUser, logout } from '@/store/slices/authSlice'
 import { getToken } from '@/utils/request'
 import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
 import { MOBILE_GLASS_SECONDARY, mobileBackPath, mobileTitleKey } from './nav'
-import { isNativeApp } from './native'
+import { attachNativeAppListeners, isNativeApp, syncNativeStatusBar } from './native'
+import { resolveMobileDeepLink } from './deeplink'
 import { listenForInstallPrompt, registerMobileServiceWorker } from './pwa'
 import './mobile.css'
 
@@ -51,6 +52,30 @@ export default function MobileLayout() {
     listenForInstallPrompt()
     registerMobileServiceWorker()
   }, [])
+
+  // 同步原生壳状态栏亮暗色
+  useEffect(() => {
+    void syncNativeStatusBar(mode)
+  }, [mode])
+
+  // 绑定 Capacitor Android 物理返回键与原生 Deep Link 跳转
+  useEffect(() => {
+    return attachNativeAppListeners({
+      onBackButton: () => {
+        const back = mobileBackPath(location.pathname)
+        if (back) navigate(back)
+        else if (window.history.length > 1) navigate(-1)
+      },
+      onDeepLink: (url) => {
+        try {
+          const parsed = new URL(url)
+          navigate(resolveMobileDeepLink(parsed.pathname + parsed.search))
+        } catch {
+          navigate(resolveMobileDeepLink(url))
+        }
+      },
+    })
+  }, [location.pathname, navigate])
 
   const loadCurrentUser = useCallback(() => {
     setBooting(true)
@@ -116,7 +141,7 @@ export default function MobileLayout() {
   const backTo = mobileBackPath(path)
   const tabs = [
     { key: 'home', to: '/m', label: t('态势'), icon: <HomeOutlined />, active: path === '/m' },
-    { key: 'workbench', to: '/m/workbench', label: t('工作台'), icon: <AppstoreOutlined />, active: path.startsWith('/m/workbench') || path.startsWith('/m/tasks') || path.startsWith('/m/ops') || path.startsWith('/m/security') || path.startsWith('/m/directory') || path.startsWith('/m/catalog') || path.startsWith('/m/notices') },
+    { key: 'workbench', to: '/m/workbench', label: t('工作台'), icon: <AppstoreOutlined />, active: path.startsWith('/m/workbench') || path.startsWith('/m/tasks') || path.startsWith('/m/tickets') || path.startsWith('/m/bpm') || path.startsWith('/m/ops') || path.startsWith('/m/security') || path.startsWith('/m/directory') || path.startsWith('/m/catalog') || path.startsWith('/m/notices') },
     { key: 'inbox', to: '/m/inbox', label: t('消息'), icon: <MailOutlined />, active: path.startsWith('/m/inbox') },
     { key: 'me', to: '/m/me', label: t('我的'), icon: <UserOutlined />, active: path.startsWith('/m/me') },
   ] as const

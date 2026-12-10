@@ -17,7 +17,7 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined, CheckCircleOutlined } from '@ant-design/icons'
+import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, UserSwitchOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { message } from '@/utils/feedback'
 import {
@@ -35,6 +35,7 @@ import {
   type TicketStats,
 } from '@/api/ticket'
 import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
+import TicketGovernanceModal from './TicketGovernanceModal'
 import { isTicketOverdue, notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { useUrlParams } from '@/hooks/useUrlParams'
@@ -102,6 +103,7 @@ export default function TicketPage() {
   const detailOpen = !!(detailId && detailId > 0)
 
   const [createOpen, setCreateOpen] = useState(false)
+  const [governanceOpen, setGovernanceOpen] = useState(false)
   const [createForm] = Form.useForm()
   const [searchForm] = Form.useForm()
   const userMap = useUserNameMap()
@@ -381,6 +383,9 @@ export default function TicketPage() {
                 </Popconfirm>
               </>
             )}
+            <Button icon={<SettingOutlined />} onClick={() => setGovernanceOpen(true)}>
+              {t('SLA 与分单')}
+            </Button>
             <Button icon={<DownloadOutlined />} disabled={list.length === 0} onClick={handleExportCsv}>
               {t('导出')}
             </Button>
@@ -592,6 +597,16 @@ export default function TicketPage() {
         onChanged={() => {
           void fetchList(params)
           void fetchStats()
+        }}
+      />
+
+      <TicketGovernanceModal
+        open={governanceOpen}
+        onClose={() => {
+          setGovernanceOpen(false)
+          getTicketSLAPolicy()
+            .then(setSla)
+            .catch(() => {})
         }}
       />
     </div>

@@ -51,6 +51,10 @@ export const newDefinitionVersion = (id: number) =>
 export const suspendDefinition = (id: number) =>
   request.post<unknown, BpmDefinition>(`/api/v1/bpm/definitions/${id}/suspend`)
 
+/** 删除草稿版本（仅 draft 可删除） */
+export const deleteDefinition = (id: number) =>
+  request.delete<unknown, { deleted: boolean; id: number }>(`/api/v1/bpm/definitions/${id}`)
+
 /** 按 key 取当前 active 版本（发起端/业务端用） */
 export const getActiveDefinitionByKey = (key: string) =>
   request.get<unknown, BpmDefinition>(`/api/v1/bpm/definitions/keys/${encodeURIComponent(key)}/active`)

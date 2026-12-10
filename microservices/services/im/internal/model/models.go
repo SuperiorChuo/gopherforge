@@ -26,9 +26,12 @@ type Site struct {
 	DefaultSkillGroupID *uint64 `json:"default_skill_group_id,omitempty"`
 	// BusinessHours JSON（M7）：{"enabled":bool,"days":[1..7],"start":"09:00",
 	// "end":"18:00","off_text":"..."}；空值 = 全天候。
-	BusinessHours string    `gorm:"type:text" json:"business_hours,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	BusinessHours string `gorm:"type:text" json:"business_hours,omitempty"`
+	// WidgetConfig JSON（Wave 3）：{"primary_color":"#4f46e5","position":"right",
+	// "launcher_text":"在线客服","pre_chat_enabled":false,"quick_questions":[...]}。
+	WidgetConfig string    `gorm:"type:text" json:"widget_config,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (Site) TableName() string { return "im_sites" }

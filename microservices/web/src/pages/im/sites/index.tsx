@@ -1,11 +1,12 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Checkbox, Form, Input, Space, Table, TimePicker, Typography, Grid } from 'antd'
+import { Button, Card, Checkbox, Divider, Form, Input, Radio, Select, Space, Table, TimePicker, Typography, Grid } from 'antd'
 import { ReloadOutlined, GlobalOutlined, EditOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import { message } from '@/utils/feedback'
 import { copyToClipboard } from '@/utils/clipboard'
 import request from '@/utils/request'
+import { listSkillGroups, type ImSkillGroup } from '@/api/im'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
@@ -20,12 +21,37 @@ type SiteRow = {
   name: string
   welcome_text: string
   allowed_origins: string
+  default_skill_group_id?: number
   status: number
   bot_enabled?: boolean
   bot_kb_enabled?: boolean
   bot_system_prompt?: string
   business_hours?: string
+  widget_config?: string
   snippet?: string
+}
+
+type WidgetCfg = {
+  primary_color: string
+  position: 'right' | 'left'
+  launcher_text: string
+  pre_chat_enabled: boolean
+  quick_questions: string[]
+}
+
+function parseWidgetCfg(raw?: string): WidgetCfg {
+  try {
+    const o = JSON.parse(raw || '{}')
+    return {
+      primary_color: typeof o.primary_color === 'string' && o.primary_color ? o.primary_color : '#2563eb',
+      position: o.position === 'left' ? 'left' : 'right',
+      launcher_text: typeof o.launcher_text === 'string' ? o.launcher_text : '',
+      pre_chat_enabled: !!o.pre_chat_enabled,
+      quick_questions: Array.isArray(o.quick_questions) ? o.quick_questions.filter((x: unknown) => typeof x === 'string') : [],
+    }
+  } catch {
+    return { primary_color: '#2563eb', position: 'right', launcher_text: '', pre_chat_enabled: false, quick_questions: [] }
+  }
 }
 
 type BizHours = {
@@ -89,7 +115,14 @@ export default function ImSitesPage() {
   // editing=行 → 编辑；creating → 新增；二者共用同一张表单卡
   const [editing, setEditing] = useState<SiteRow | null>(null)
   const [creating, setCreating] = useState(false)
+  const [skillGroups, setSkillGroups] = useState<ImSkillGroup[]>([])
   const [form] = Form.useForm()
+
+  useEffect(() => {
+    listSkillGroups()
+      .then((res) => setSkillGroups(res.list || []))
+      .catch(() => {})
+  }, [])
 
   const fetcher = useCallback(async () => {
     const data = (await request.get('/api/v1/im/admin/sites')) as { list: SiteRow[] }
@@ -105,13 +138,21 @@ export default function ImSitesPage() {
   function openEdit(row: SiteRow) {
     setCreating(false)
     setEditing(row)
+    const wcfg = parseWidgetCfg(row.widget_config)
     form.setFieldsValue({
       name: row.name,
       welcome_text: row.welcome_text,
       allowed_origins: parseOrigins(row.allowed_origins),
+      default_skill_group_id: row.default_skill_group_id || undefined,
+      enabled: row.status === 1,
       bot_enabled: row.bot_enabled !== false,
       bot_kb_enabled: row.bot_kb_enabled !== false,
       bot_system_prompt: row.bot_system_prompt || '',
+      wc_primary_color: wcfg.primary_color,
+      wc_position: wcfg.position,
+      wc_launcher_text: wcfg.launcher_text,
+      wc_pre_chat_enabled: wcfg.pre_chat_enabled,
+      wc_quick_questions: wcfg.quick_questions,
       ...bizHoursToForm(parseBizHours(row.business_hours)),
     })
   }
@@ -119,13 +160,21 @@ export default function ImSitesPage() {
   function openCreate() {
     setEditing(null)
     setCreating(true)
+    const wcfg = parseWidgetCfg()
     form.setFieldsValue({
       name: '',
       welcome_text: '',
       allowed_origins: '',
+      default_skill_group_id: undefined,
+      enabled: true,
       bot_enabled: true,
       bot_kb_enabled: true,
       bot_system_prompt: '',
+      wc_primary_color: wcfg.primary_color,
+      wc_position: wcfg.position,
+      wc_launcher_text: wcfg.launcher_text,
+      wc_pre_chat_enabled: wcfg.pre_chat_enabled,
+      wc_quick_questions: wcfg.quick_questions,
       ...bizHoursToForm(parseBizHours()),
     })
   }
@@ -145,14 +194,26 @@ export default function ImSitesPage() {
       end: values.bh_range?.[1] ? (values.bh_range[1] as Dayjs).format('HH:mm') : '18:00',
       off_text: values.bh_off_text || '',
     }
+    const widgetCfg: WidgetCfg = {
+      primary_color: (values.wc_primary_color || '#2563eb').trim(),
+      position: values.wc_position === 'left' ? 'left' : 'right',
+      launcher_text: (values.wc_launcher_text || '').trim(),
+      pre_chat_enabled: !!values.wc_pre_chat_enabled,
+      quick_questions: Array.isArray(values.wc_quick_questions)
+        ? values.wc_quick_questions.map((x: string) => x.trim()).filter(Boolean)
+        : [],
+    }
     const body = {
       name: values.name,
       welcome_text: values.welcome_text,
       allowed_origins: toOriginsJSON(values.allowed_origins || ''),
+      default_skill_group_id: values.default_skill_group_id || 0,
+      status: values.enabled === false ? 0 : 1,
       bot_enabled: !!values.bot_enabled,
       bot_kb_enabled: !!values.bot_kb_enabled,
       bot_system_prompt: values.bot_system_prompt || '',
       business_hours: bh.enabled ? JSON.stringify(bh) : '',
+      widget_config: JSON.stringify(widgetCfg),
     }
     try {
       if (creating) {
@@ -274,9 +335,51 @@ export default function ImSitesPage() {
             <Form.Item name="name" label={t('名称')} rules={[{ required: true }]}>
               <Input />
             </Form.Item>
+            <Space wrap size="large" style={{ width: '100%' }}>
+              <Form.Item name="default_skill_group_id" label={t('默认技能组')} style={{ minWidth: 240 }}>
+                <Select
+                  allowClear
+                  placeholder={t('使用租户默认技能组')}
+                  options={skillGroups.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))}
+                />
+              </Form.Item>
+              {editing ? (
+                <Form.Item name="enabled" label={t('站点状态')} valuePropName="checked">
+                  <FluidToggle size="md" ariaLabel={t('启用站点')} />
+                </Form.Item>
+              ) : null}
+            </Space>
             <Form.Item name="welcome_text" label={t('欢迎语')}>
               <Input.TextArea rows={3} />
             </Form.Item>
+            <Divider titlePlacement="left" plain>{t('悬浮组件外观与交互')}</Divider>
+            <Space wrap size="large" style={{ width: '100%' }}>
+              <Form.Item name="wc_primary_color" label={t('主题色')} style={{ width: 160 }}>
+                <Input type="color" style={{ width: 72, height: 34, padding: 2 }} />
+              </Form.Item>
+              <Form.Item name="wc_position" label={t('悬浮位置')}>
+                <Radio.Group
+                  optionType="button"
+                  options={[
+                    { value: 'right', label: t('右下角') },
+                    { value: 'left', label: t('左下角') },
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item name="wc_launcher_text" label={t('气泡按钮文案')} style={{ width: 200 }}>
+                <Input placeholder={t('例如：在线咨询')} maxLength={16} />
+              </Form.Item>
+              <Form.Item name="wc_pre_chat_enabled" label={t('会话前留资表单')} valuePropName="checked">
+                <FluidToggle size="md" ariaLabel={t('会话前留资表单')} />
+              </Form.Item>
+            </Space>
+            <Form.Item
+              name="wc_quick_questions"
+              label={t('访客快捷提问（输入后回车添加）')}
+            >
+              <Select mode="tags" tokenSeparators={[',']} placeholder={t('如：如何申请试用？ / 价格方案是什么？')} />
+            </Form.Item>
+            <Divider titlePlacement="left" plain>{t('机器人与来源配置')}</Divider>
             <Form.Item name="bot_enabled" label={t('启用机器人预答')} valuePropName="checked">
               <FluidToggle size="md" ariaLabel={t('启用机器人预答')} />
             </Form.Item>

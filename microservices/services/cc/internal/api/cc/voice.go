@@ -204,16 +204,26 @@ func (s *Server) maybeEnqueueVoiceQC(ctx context.Context, rec *store.Call) {
 	if s.Speech.Settings(ctx).ASRURL == "" {
 		return
 	}
-	job, err := s.Store.GetVoiceNotifyByCallID(ctx, rec.CallID)
-	if err != nil || job == nil {
-		return
-	}
 	recFile := filepath.Base(rec.Recording)
 	if !qcRecFileRe.MatchString(recFile) {
 		return
 	}
-	if _, _, err := s.enqueueTranscribe(ctx, job.TenantID, rec.CallID, recFile, job.OperatorID); err != nil {
-		log.Printf("cc voice qc: enqueue call=%s: %v", rec.CallID, err)
+	// 1. 语音通知外呼命中后自动质检
+	if job, err := s.Store.GetVoiceNotifyByCallID(ctx, rec.CallID); err == nil && job != nil {
+		if _, _, err := s.enqueueTranscribe(ctx, job.TenantID, rec.CallID, recFile, job.OperatorID); err != nil {
+			log.Printf("cc voice qc: enqueue call=%s: %v", rec.CallID, err)
+		}
+		return
+	}
+	// 2. 开启 CC_AUTO_QC_ENABLED 后，常规通话录音就绪/挂机即自动入队质检
+	if s.AutoQCEnabled {
+		var op uint64
+		if rec.AgentUserID != nil {
+			op = *rec.AgentUserID
+		}
+		if _, _, err := s.enqueueTranscribe(ctx, store.EnsureTenant(rec.TenantID), rec.CallID, recFile, op); err != nil {
+			log.Printf("cc auto qc: enqueue call=%s: %v", rec.CallID, err)
+		}
 	}
 }
 

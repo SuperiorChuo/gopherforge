@@ -26,7 +26,7 @@ export interface BaseNode {
   id: string
   /** 节点显示名，如“部门经理审批” */
   name: string
-  type: 'start' | 'approval' | 'cc' | 'condition'
+  type: 'start' | 'approval' | 'cc' | 'condition' | 'parallel' | 'webhook' | 'ai_review'
   /** 下一个节点；null/缺省表示到达结束 */
   next?: AnyNode | null
 }
@@ -53,13 +53,9 @@ export interface ApprovalNode extends BaseNode {
   timeoutAction?: 'remind' | 'auto_pass' | 'auto_reject'
   /** 依次(SEQ)时是否允许当前人退回上一审批人 */
   allowBackPrev?: boolean
-  /** 表单字段权限（M1 仅 hidden）：该节点任务详情按此过滤快照（表单构建器） */
-  fieldPerms?: Record<string, 'hidden'>
+  /** 表单字段权限：hidden（隐藏）/ readonly（只读）/ editable（审批可改） */
+  fieldPerms?: Record<string, 'hidden' | 'readonly' | 'editable'>
 }
-
-// ---------------------------------------------------------------------
-// 表单构建器（M1，流程表单模式；见 docs/design/bpm-form-builder.md）
-// ---------------------------------------------------------------------
 
 export type BpmFormFieldType =
   | 'input'
@@ -68,8 +64,20 @@ export type BpmFormFieldType =
   | 'amount'
   | 'select'
   | 'radio'
+  | 'checkbox'
   | 'date'
+  | 'datetime'
   | 'switch'
+  | 'file'
+  | 'user'
+  | 'dept'
+  | 'subtable'
+
+export interface BpmVisibleRule {
+  field: string
+  op: 'eq' | 'ne' | 'in' | 'gt' | 'lt' | 'empty' | 'not_empty'
+  value?: unknown
+}
 
 export interface BpmFormField {
   /** ^[a-z][a-z0-9_]{0,63}$，表单内唯一 */
@@ -78,11 +86,15 @@ export interface BpmFormField {
   type: BpmFormFieldType
   required?: boolean
   placeholder?: string
-  /** select / radio 必填 */
+  /** select / radio / checkbox 必填 */
   options?: string[]
   min?: number
   max?: number
   rows?: number
+  /** subtable 列定义 */
+  columns?: BpmFormField[]
+  /** 条件显隐联动 */
+  visibleWhen?: BpmVisibleRule
 }
 
 export interface BpmFormSchema {
@@ -142,7 +154,44 @@ export interface AssigneeRule {
   fallbackUserIds?: number[]
 }
 
-export type AnyNode = StartNode | ApprovalNode | CcNode | ConditionNode
+/** 并行网关节点：所有分支并发执行，全部汇合后再推进到 next */
+export interface ParallelNode extends BaseNode {
+  type: 'parallel'
+  branches: ConditionBranch[]
+}
+
+/** Webhook 自动化节点 */
+export interface WebhookNode extends BaseNode {
+  type: 'webhook'
+  webhook: {
+    url: string
+    method?: 'POST' | 'PUT' | 'GET'
+    headers?: Record<string, string>
+    bodyTemplate?: string
+    onError?: 'suspend' | 'continue'
+    timeoutSec?: number
+  }
+}
+
+/** AI 审查自动化节点 */
+export interface AIReviewNode extends BaseNode {
+  type: 'ai_review'
+  aiReview: {
+    prompt: string
+    model?: string
+    autoDecision?: 'suggest' | 'auto_approve_pass'
+    onError?: 'continue' | 'suspend'
+  }
+}
+
+export type AnyNode =
+  | StartNode
+  | ApprovalNode
+  | CcNode
+  | ConditionNode
+  | ParallelNode
+  | WebhookNode
+  | AIReviewNode
 
 // ---------------------------------------------------------------------
 // 实体类型（§2.3 DDL，snake_case）
@@ -249,12 +298,15 @@ export interface BpmTask {
   biz_id?: string
 }
 
-/** 任务详情：实例摘要 + form_snapshot + 我可用的动作列表（§4.3） */
+/** 任务详情：实例摘要 + form_snapshot + 我可用的动作列表 + 可编辑字段权限 + 可退回历史节点 */
 export interface BpmTaskDetail {
   task: BpmTask
   instance: BpmInstance
   /** 如 ["approve","reject","transfer","return_start","return_prev","resubmit"] */
   actions?: string[]
+  field_perms?: Record<string, 'hidden' | 'readonly' | 'editable'>
+  form_schema?: BpmFormSchema | null
+  returnable_nodes?: Array<{ node_id: string; node_name: string }>
 }
 
 /** 抄送记录（bpm_cc_record，M2；GET /cc/my 行结构按契约） */
@@ -289,6 +341,14 @@ export type BpmLogAction =
   | 'add_sign'
   | 'delegate'
   | 'delegate_resolve'
+  | 'remind'
+  | 'resume'
+  | 'return_node'
+  | 'parallel_fork'
+  | 'parallel_join'
+  | 'webhook'
+  | 'ai_review'
+  | 'form_edit'
 
 /** 流转日志（bpm_process_log），时间线数据源；操作人姓名由前端用现有用户接口映射（§4.4 M1 约定） */
 export interface BpmTimelineItem {

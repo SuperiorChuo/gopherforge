@@ -11,8 +11,11 @@ package engine
 
 import (
 	"errors"
+	"time"
+
 	"github.com/go-admin-kit/services/bpm/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/identityclient"
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 	"gorm.io/gorm"
 )
 
@@ -47,13 +50,29 @@ var (
 	ErrDelegateTarget   = errors.New("委派目标人不能为空")
 	ErrDelegateSelf     = errors.New("不能委派给自己")
 	ErrTaskDelegated    = errors.New("任务委派办理中，仅支持办理完成")
-	ErrNotDelegated     = errors.New("任务不在委派办理中")
-	ErrDelegateComment  = errors.New("办理完成必须填写意见")
+	ErrNotDelegated      = errors.New("任务不在委派办理中")
+	ErrDelegateComment   = errors.New("办理完成必须填写意见")
+	// Wave 3：任意节点退回 / 催办 / 挂起恢复
+	ErrReturnNodeInvalid = errors.New("目标退回节点无效或未在本实例执行过")
+	ErrRemindDenied      = errors.New("仅发起人或管理员可催办")
+	ErrRemindCooldown    = errors.New("催办过于频繁，请 5 分钟后再试")
+	ErrNotSuspended      = errors.New("仅挂起状态的实例可恢复")
 )
 
 type Engine struct {
-	db       *gorm.DB
-	idClient *identityclient.Client
+	db              *gorm.DB
+	idClient        *identityclient.Client
+	WebhookPolicy   webhookx.Policy
+	AIAPIBase       string
+	AIInternalToken string
+	AIModel         string
+}
+
+// SetAI 配置 AI 审查节点访问的 OpenAI 兼容服务端点。
+func (e *Engine) SetAI(apiBase, token, modelName string) {
+	e.AIAPIBase = apiBase
+	e.AIInternalToken = token
+	e.AIModel = modelName
 }
 
 // SetIdentity 设置 identity owner API 客户端（Phase 3：gRPC 优先 + HTTP 回退）。
@@ -83,7 +102,15 @@ type Effects struct {
 	DelegateResolvedTasks []model.Task
 }
 
-// instVars 实例运行期变量（M1：发起人自选的选人结果）。
+// parallelState 并行网关运行态：记录尚未汇合的分支 ID 列表。
+type parallelState struct {
+	PendingBranches []string `json:"pending_branches"`
+}
+
+// instVars 实例运行期变量（发起人自选、并行网关汇合状态、自动化节点输出、催办冷却）。
 type instVars struct {
-	SelectedAssignees map[string][]uint64 `json:"selected_assignees"`
+	SelectedAssignees map[string][]uint64      `json:"selected_assignees"`
+	Parallel          map[string]parallelState `json:"parallel,omitempty"`
+	AutoOutputs       map[string]any           `json:"auto_outputs,omitempty"`
+	LastRemindedAt    *time.Time               `json:"last_reminded_at,omitempty"`
 }

@@ -5137,6 +5137,45 @@ paths:
             tags:
                 - bpm
     /api/v1/bpm/definitions/{id}:
+        delete:
+            operationId: deleteApiV1BpmDefinitionsId
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    format: int64
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: DELETE /api/v1/bpm/definitions/{id}
+            tags:
+                - bpm
         get:
             operationId: getApiV1BpmDefinitionsId
             parameters:
@@ -5663,6 +5702,53 @@ paths:
             summary: GET /api/v1/bpm/instances/{id}/diagram
             tags:
                 - bpm
+    /api/v1/bpm/instances/{id}/remind:
+        post:
+            operationId: postApiV1BpmInstancesIdRemind
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    format: int64
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: POST /api/v1/bpm/instances/{id}/remind
+            tags:
+                - bpm
     /api/v1/bpm/instances/{id}/resubmit:
         post:
             operationId: postApiV1BpmInstancesIdResubmit
@@ -5708,6 +5794,53 @@ paths:
             security:
                 - BearerAuth: []
             summary: POST /api/v1/bpm/instances/{id}/resubmit
+            tags:
+                - bpm
+    /api/v1/bpm/instances/{id}/resume:
+        post:
+            operationId: postApiV1BpmInstancesIdResume
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    format: int64
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: POST /api/v1/bpm/instances/{id}/resume
             tags:
                 - bpm
     /api/v1/bpm/instances/{id}/terminate:
@@ -10142,6 +10275,52 @@ paths:
             summary: GET /api/v1/cc/qc/results
             tags:
                 - cc
+    /api/v1/cc/qc/results/{call_id}/re-evaluate:
+        post:
+            operationId: postApiV1CcQcResultsCallIdReEvaluate
+            parameters:
+                - in: path
+                  name: call_id
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: POST /api/v1/cc/qc/results/{call_id}/re-evaluate
+            tags:
+                - cc
     /api/v1/cc/qc/transcribe:
         post:
             operationId: postApiV1CcQcTranscribe
@@ -10613,6 +10792,39 @@ paths:
                                 $ref: '#/components/schemas/ApiResponse'
                     description: Internal server error
             summary: POST /api/v1/cc/webhook
+            tags:
+                - cc
+    /api/v1/cc/webphone/config:
+        get:
+            operationId: getApiV1CcWebphoneConfig
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: GET /api/v1/cc/webphone/config
             tags:
                 - cc
     /api/v1/cc/ws:
@@ -14843,6 +15055,52 @@ paths:
             security:
                 - BearerAuth: []
             summary: POST /api/v1/im/agent/conversations/{public_id}/read
+            tags:
+                - im
+    /api/v1/im/agent/conversations/{public_id}/suggest-reply:
+        post:
+            operationId: postApiV1ImAgentConversationsPublicIdSuggestReply
+            parameters:
+                - in: path
+                  name: public_id
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: POST /api/v1/im/agent/conversations/{public_id}/suggest-reply
             tags:
                 - im
     /api/v1/im/agent/conversations/{public_id}/summary:
@@ -24574,6 +24832,164 @@ paths:
             summary: GET /api/v1/ticket/health/ready
             tags:
                 - ticket
+    /api/v1/ticket/routing-rules:
+        get:
+            operationId: getApiV1TicketRoutingRules
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: GET /api/v1/ticket/routing-rules
+            tags:
+                - ticket
+        post:
+            operationId: postApiV1TicketRoutingRules
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: POST /api/v1/ticket/routing-rules
+            tags:
+                - ticket
+    /api/v1/ticket/routing-rules/{id}:
+        delete:
+            operationId: deleteApiV1TicketRoutingRulesId
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    format: int64
+                    type: integer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: DELETE /api/v1/ticket/routing-rules/{id}
+            tags:
+                - ticket
+        put:
+            operationId: putApiV1TicketRoutingRulesId
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                    format: int64
+                    type: integer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: PUT /api/v1/ticket/routing-rules/{id}
+            tags:
+                - ticket
     /api/v1/ticket/sla:
         get:
             operationId: getApiV1TicketSla
@@ -24605,6 +25021,85 @@ paths:
             security:
                 - BearerAuth: []
             summary: GET /api/v1/ticket/sla
+            tags:
+                - ticket
+    /api/v1/ticket/sla/policies:
+        get:
+            operationId: getApiV1TicketSlaPolicies
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: GET /api/v1/ticket/sla/policies
+            tags:
+                - ticket
+    /api/v1/ticket/sla/policies/{priority}:
+        put:
+            operationId: putApiV1TicketSlaPoliciesPriority
+            parameters:
+                - in: path
+                  name: priority
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            additionalProperties: true
+                            type: object
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Request succeeded
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Invalid request parameters
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Unauthenticated or session expired
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApiResponse'
+                    description: Internal server error
+            security:
+                - BearerAuth: []
+            summary: PUT /api/v1/ticket/sla/policies/{priority}
             tags:
                 - ticket
     /api/v1/ticket/stats:

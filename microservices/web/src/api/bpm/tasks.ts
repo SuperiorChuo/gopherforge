@@ -28,10 +28,11 @@ export interface BpmTaskActionResult {
   instance_status: BpmInstanceStatus | string
 }
 
-/** 同意（意见可选） */
-export const approveTask = (id: number, comment?: string) =>
+/** 同意（意见可选；节点含 editable 字段权限时可回写 form_updates） */
+export const approveTask = (id: number, comment?: string, formUpdates?: Record<string, unknown>) =>
   request.post<unknown, BpmTaskActionResult>(`/api/v1/bpm/tasks/${id}/approve`, {
     comment: comment || undefined,
+    form_updates: formUpdates && Object.keys(formUpdates).length > 0 ? formUpdates : undefined,
   })
 
 /** 拒绝（意见必填，前端强制 §3.3） */
@@ -65,6 +66,15 @@ export const resolveDelegateTask = (id: number, comment: string) =>
     comment,
   })
 
-/** 退回（M2）：to=start 退回发起人 / to=prev 退回上一节点（须动作列表含 return_prev）；意见必填 */
-export const returnTask = (id: number, to: 'start' | 'prev', comment: string) =>
-  request.post<unknown, BpmTaskActionResult>(`/api/v1/bpm/tasks/${id}/return`, { to, comment })
+/** 退回：to=start 退回发起人 / to=prev 退回上一节点 / to=node 退回任意历史节点；意见必填 */
+export const returnTask = (
+  id: number,
+  to: 'start' | 'prev' | 'node',
+  comment: string,
+  targetNodeId?: string,
+) =>
+  request.post<unknown, BpmTaskActionResult>(`/api/v1/bpm/tasks/${id}/return`, {
+    to,
+    target_node_id: targetNodeId || undefined,
+    comment,
+  })

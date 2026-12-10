@@ -396,6 +396,51 @@ func (s *Store) Suspend(ctx context.Context, id, tenantID uint64) (*model.Proces
 	return d, nil
 }
 
+// DeleteDraft 删除草稿版本（仅 draft 可删，已发布/归档/停用版本不可删除）。
+func (s *Store) DeleteDraft(ctx context.Context, id, tenantID uint64) error {
+	d, err := s.GetDefinition(ctx, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if d.Status != model.DefDraft {
+		return ErrNotDraft
+	}
+	return tenantQ(s.db.WithContext(ctx), tenantID).Where("id = ?", d.ID).Delete(&model.ProcessDefinition{}).Error
+}
+
+// ReturnableNode 可退回的历史审批节点摘要。
+type ReturnableNode struct {
+	NodeID   string `json:"node_id"`
+	NodeName string `json:"node_name"`
+}
+
+// ListReturnableNodes 返回实例已执行过的历史审批节点（去重、按最近执行倒序，排除当前节点与发起节点）。
+func (s *Store) ListReturnableNodes(instanceID, tenantID uint64, currentNodeID string, sc *flow.Schema) []ReturnableNode {
+	if sc == nil {
+		return nil
+	}
+	exclude := []string{currentNodeID}
+	if sc.Start != nil {
+		exclude = append(exclude, sc.Start.ID)
+	}
+	var nodeIDs []string
+	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+		Where("instance_id = ? AND node_id NOT IN ?", instanceID, exclude).
+		Order("id DESC").Limit(100).Pluck("node_id", &nodeIDs).Error
+	seen := map[string]bool{}
+	out := make([]ReturnableNode, 0, len(nodeIDs))
+	for _, id := range nodeIDs {
+		if seen[id] {
+			continue
+		}
+		if n := flow.NodeByID(sc, id); n != nil && n.Type == flow.TypeApproval {
+			seen[id] = true
+			out = append(out, ReturnableNode{NodeID: n.ID, NodeName: n.Name})
+		}
+	}
+	return out
+}
+
 // ListStartable 可发起流程（active 且携带 form_schema 的"流程表单"定义，
 // 通用发起页用；登录即可访问，不设权限码——发起权是普适权）。
 func (s *Store) ListStartable(tenantID uint64) ([]model.ProcessDefinition, error) {

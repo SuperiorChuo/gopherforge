@@ -14,6 +14,7 @@ import { message } from '@/utils/feedback'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { GlassButton } from '@/components/liquid-glass'
 import { MOBILE_GLASS_SECONDARY } from '../nav'
+import { resolveMobileDeepLink } from '../deeplink'
 
 const TYPE_LABEL: Record<string, string> = {
   notice: '通知',
@@ -105,7 +106,7 @@ export default function MobileInboxPage() {
       window.open(link, '_blank', 'noopener,noreferrer')
       return
     }
-    navigate(link.startsWith('/m') ? link : `/m`)
+    navigate(resolveMobileDeepLink(link))
   }
 
   return (

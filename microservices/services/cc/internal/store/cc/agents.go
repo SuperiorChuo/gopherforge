@@ -110,6 +110,21 @@ func (s *Store) GetAgentByExtension(ctx context.Context, tenantID uint64, ext st
 	return &a, nil
 }
 
+// GetAgentByUser 查某租户下指定用户绑定的分机（供 WebPhone 自动拉取凭据用）。
+func (s *Store) GetAgentByUser(ctx context.Context, tenantID, userID uint64) (*Agent, error) {
+	var a Agent
+	err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND user_id = ?", EnsureTenant(tenantID), userID).
+		First(&a).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 // GetAgentByExtensionAny 跨租户按分机号查绑定（CDR 租户归属用）。
 // 分机号在全局唯一时返回唯一行；未命中返回 (nil, nil)。
 func (s *Store) GetAgentByExtensionAny(ctx context.Context, ext string) (*Agent, error) {

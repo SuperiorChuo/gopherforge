@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/form"
 	"github.com/go-admin-kit/services/bpm/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
 )
 
 type startInstanceReq struct {
@@ -293,6 +295,78 @@ func (s *Server) TerminateInstance(c *gin.Context) {
 	ok(c, gin.H{"instance_id": id, "status": eff.Instance.Status})
 }
 
+// RemindInstance handles POST /api/v1/bpm/instances/:id/remind — 手动催办当前待办审批人（5 分钟冷却）。
+func (s *Server) RemindInstance(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	id, valid := pathID(c, "id")
+	if !valid {
+		return
+	}
+	var req struct {
+		Comment string `json:"comment"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	inst, tasks, err := s.Engine.Remind(u.TenantID, id, u.UserID, u.PlatformAdmin, req.Comment)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	notified := 0
+	if s.Notify != nil && s.Notify.Enabled() {
+		for _, t := range tasks {
+			tid := strconv.FormatUint(t.ID, 10)
+			s.sendNotify(notifyclient.SendInput{
+				TenantID:     inst.TenantID,
+				UserID:       t.AssigneeID,
+				TemplateCode: "bpm.task_remind",
+				Type:         "bpm",
+				RefType:      "bpm_task",
+				RefID:        tid,
+				Title:        "审批催办：" + inst.Title,
+				Content:      "流程「" + inst.Title + "」节点「" + t.NodeName + "」收到催办提醒，请尽快处理。",
+				Link:         "/bpm/tasks?taskId=" + tid,
+			}, "task-remind")
+			notified++
+		}
+	}
+	ok(c, gin.H{"instance_id": id, "pending_tasks": len(tasks), "notified": notified})
+}
+
+// ResumeInstance handles POST /api/v1/bpm/instances/:id/resume — 管理员恢复挂起实例。
+func (s *Server) ResumeInstance(c *gin.Context) {
+	u, authed := s.requireUser(c)
+	if !authed {
+		return
+	}
+	if !u.PlatformAdmin {
+		fail(c, http.StatusForbidden, "仅平台管理员可恢复挂起流程")
+		return
+	}
+	id, valid := pathID(c, "id")
+	if !valid {
+		return
+	}
+	var req struct {
+		FormPatch         map[string]any      `json:"form_patch"`
+		OverrideAssignees map[string][]uint64 `json:"override_assignees"`
+		Comment           string              `json:"comment"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil && c.Request.ContentLength > 0 {
+		fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	eff, err := s.Engine.Resume(u.TenantID, id, u.UserID, req.FormPatch, req.OverrideAssignees, req.Comment)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.applyEffects(eff)
+	ok(c, gin.H{"instance_id": id, "status": eff.Instance.Status, "new_tasks": len(eff.NewTasks)})
+}
+
 // loadVisibleInstance 详情类接口公共前置：取实例 + 可见性校验
 // （发起人 ∪ 参与者 ∪ 被抄送人 ∪ 平台管理员）。
 func (s *Server) loadVisibleInstance(c *gin.Context) (*model.ProcessInstance, bool) {
@@ -421,7 +495,9 @@ func (s *Server) InstanceDiagram(c *gin.Context) {
 		if lg.NodeID == "" {
 			continue
 		}
-		if lg.Action == model.ActionBranch || lg.Action == model.ActionAutoPass {
+		switch lg.Action {
+		case model.ActionBranch, model.ActionAutoPass, model.ActionParallelFork,
+			model.ActionParallelJoin, model.ActionWebhook, model.ActionAIReview:
 			activityByNode[lg.NodeID] = true
 		}
 	}
@@ -432,9 +508,16 @@ func (s *Server) InstanceDiagram(c *gin.Context) {
 		inst.Status == model.InstRejected || inst.Status == model.InstCanceled
 	for _, n := range flow.Nodes(sc) {
 		dn := diagramNode{Tasks: tasksByNode[n.ID]}
+		hasPending := false
+		for _, t := range dn.Tasks {
+			if t.Status == model.TaskPending {
+				hasPending = true
+				break
+			}
+		}
 		switch {
-		case n.ID == inst.CurrentNodeID && !finished:
-			// 优先于 start 判断：被退回待重提时游标在 start，应显示 doing（M2）
+		case (n.ID == inst.CurrentNodeID || hasPending) && !finished:
+			// 优先于 start 判断：被退回待重提或并行网关多节点同时待审，均显示 doing
 			dn.State = "doing"
 		case n.Type == flow.TypeStart:
 			dn.State = "done"

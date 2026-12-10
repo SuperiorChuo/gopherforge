@@ -16,12 +16,17 @@ import {
   addSignTask,
   approveTask,
   delegateTask,
+  getTask,
   rejectTask,
   resolveDelegateTask,
   returnTask,
   transferTask,
+  type BpmFormSchema,
   type BpmTask,
+  type BpmTaskDetail,
 } from '@/api/bpm'
+import BpmDynamicForm from '@/components/bpm/BpmDynamicForm'
+import { formValuesToSnapshot, snapshotToFormValues } from '@/components/bpm/bpmFormUtils'
 import BpmResubmitModal from '@/components/bpm/BpmResubmitModal'
 import { useUserNameMap } from '@/hooks/useUserNameMap'
 
@@ -68,11 +73,20 @@ export default function BpmTaskActions({
   const [resubmitOpen, setResubmitOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [form] = Form.useForm()
+  const [editForm] = Form.useForm()
+  const [taskMeta, setTaskMeta] = useState<Pick<BpmTaskDetail, 'field_perms' | 'form_schema' | 'returnable_nodes' | 'instance'> | null>(null)
   const userMap = useUserNameMap()
 
   const acts = actions ?? FALLBACK_ACTIONS
   const canReturnStart = acts.includes('return_start')
   const canReturnPrev = acts.includes('return_prev')
+  const returnableNodes = taskMeta?.returnable_nodes ?? []
+  const editableFields = useMemo(() => {
+    const perms = taskMeta?.field_perms ?? {}
+    const schema = taskMeta?.form_schema
+    if (!schema?.fields?.length) return []
+    return schema.fields.filter((f) => perms[f.key] === 'editable')
+  }, [taskMeta])
 
   const userOptions = useMemo(
     () =>
@@ -84,20 +98,41 @@ export default function BpmTaskActions({
 
   const openModal = (mode: ModalMode) => {
     form.resetFields()
+    editForm.resetFields()
     if (mode === 'return') {
       form.setFieldsValue({ to: canReturnStart ? 'start' : 'prev' })
     }
     setModal(mode)
+    if (mode === 'return' || mode === 'approve') {
+      void getTask(task.id, true)
+        .then((detail) => {
+          setTaskMeta(detail)
+          if (mode === 'approve' && detail.form_schema && detail.instance?.form_snapshot) {
+            editForm.setFieldsValue(snapshotToFormValues(detail.form_schema, detail.instance.form_snapshot))
+          }
+        })
+        .catch(() => {})
+    }
   }
 
   const onSubmit = async () => {
     if (!modal) return
     const values = await form.validateFields().catch(() => null)
     if (!values) return
+    let formUpdates: Record<string, unknown> | undefined
+    if (modal === 'approve' && editableFields.length > 0 && taskMeta?.form_schema) {
+      const editVals = await editForm.validateFields().catch(() => null)
+      if (!editVals) return
+      const editableSchema: BpmFormSchema = {
+        version: taskMeta.form_schema.version,
+        fields: editableFields,
+      }
+      formUpdates = formValuesToSnapshot(editableSchema, editVals)
+    }
     setSubmitting(true)
     try {
       if (modal === 'approve') {
-        const res = await approveTask(task.id, values.comment)
+        const res = await approveTask(task.id, values.comment, formUpdates)
         message.success(res?.instance_status === 'approved' ? t('已同意，流程审批通过') : t('已同意'))
       } else if (modal === 'reject') {
         const res = await rejectTask(task.id, values.comment)
@@ -115,8 +150,14 @@ export default function BpmTaskActions({
         await resolveDelegateTask(task.id, values.comment)
         message.success(t('已办结，任务已回到原处理人'))
       } else {
-        await returnTask(task.id, values.to, values.comment)
-        message.success(values.to === 'start' ? t('已退回发起人') : t('已退回上一节点'))
+        await returnTask(task.id, values.to, values.comment, values.target_node_id)
+        message.success(
+          values.to === 'start'
+            ? t('已退回发起人')
+            : values.to === 'node'
+              ? t('已退回指定历史节点')
+              : t('已退回上一节点'),
+        )
       }
       setModal(null)
       onDone()
@@ -248,17 +289,48 @@ export default function BpmTaskActions({
               />
             </Form.Item>
           )}
+          {modal === 'approve' && editableFields.length > 0 && taskMeta?.form_schema && (
+            <div style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: 'rgba(148,163,184,0.08)' }}>
+              <Form form={editForm} layout="vertical" component={false}>
+                <BpmDynamicForm schema={taskMeta.form_schema} fieldPerms={taskMeta.field_perms} onlyEditable />
+              </Form>
+            </div>
+          )}
           {modal === 'return' && (
-            <Form.Item name="to" label={t('退回到')} rules={[{ required: true, message: t('请选择退回目标') }]}>
-              <Radio.Group
-                options={[
-                  ...(canReturnStart
-                    ? [{ label: t('发起人（修改后可重新提交）'), value: 'start' }]
-                    : []),
-                  ...(canReturnPrev ? [{ label: t('上一节点（重新审批）'), value: 'prev' }] : []),
-                ]}
-              />
-            </Form.Item>
+            <>
+              <Form.Item name="to" label={t('退回到')} rules={[{ required: true, message: t('请选择退回目标') }]}>
+                <Radio.Group
+                  options={[
+                    ...(canReturnStart
+                      ? [{ label: t('发起人（修改后可重新提交）'), value: 'start' }]
+                      : []),
+                    ...(canReturnPrev ? [{ label: t('上一节点（重新审批）'), value: 'prev' }] : []),
+                    ...(returnableNodes.length > 0
+                      ? [{ label: t('任意历史审批节点'), value: 'node' }]
+                      : []),
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate={(p, c) => p.to !== c.to}>
+                {({ getFieldValue }) =>
+                  getFieldValue('to') === 'node' ? (
+                    <Form.Item
+                      name="target_node_id"
+                      label={t('选择目标历史节点')}
+                      rules={[{ required: true, message: t('请选择目标节点') }]}
+                    >
+                      <Select
+                        placeholder={t('请选择已执行过的历史审批节点')}
+                        options={returnableNodes.map((n) => ({
+                          value: n.node_id,
+                          label: `${n.node_name} (${n.node_id.slice(0, 8)})`,
+                        }))}
+                      />
+                    </Form.Item>
+                  ) : null
+                }
+              </Form.Item>
+            </>
           )}
           <Form.Item
             name="comment"

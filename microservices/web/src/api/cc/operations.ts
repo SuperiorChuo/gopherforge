@@ -140,3 +140,19 @@ export function deletePrompt(name: string) {
 export function generatePromptTTS(data: { name: string; text: string; voice?: string }) {
   return request.post('/api/v1/cc/fs/prompts/tts', data) as Promise<{ ok: boolean; name: string; path: string }>
 }
+
+// ---- WebPhone 软电话自动配置 ----
+
+export type WebPhoneConfig = {
+  extension: string
+  display_name?: string
+  sip_password: string
+  sip_domain: string
+  wss_url: string
+  ice_servers: RTCIceServer[]
+  fs_enabled: boolean
+}
+
+export function getWebPhoneConfig() {
+  return request.get('/api/v1/cc/webphone/config') as Promise<WebPhoneConfig>
+}

@@ -65,15 +65,7 @@ func (s *Server) FSPromptFile(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid file name")
 		return
 	}
-	resp, err := s.FS.Stream(c.Request.Context(), "/v1/prompts/"+file)
-	if err != nil {
-		fail(c, http.StatusBadGateway, err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	c.DataFromReader(resp.StatusCode, resp.ContentLength, resp.Header.Get("Content-Type"), resp.Body, map[string]string{
-		"Content-Disposition": resp.Header.Get("Content-Disposition"),
-	})
+	s.proxyAudioStream(c, "/v1/prompts/"+file)
 }
 
 // FSPromptDelete handles DELETE /api/v1/cc/fs/prompts/:file.

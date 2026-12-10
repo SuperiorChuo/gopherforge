@@ -9,34 +9,7 @@ import (
 
 // Approve 同意：任务置 approved → 节点计数收敛 → 通过则推进游标。
 func (e *Engine) Approve(tenantID, taskID, userID uint64, comment string) (*Effects, error) {
-	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
-		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
-		if err != nil {
-			return err
-		}
-		if task.DelegatedBy != 0 { // 委派办理中：受托人只能办理完成
-			return ErrTaskDelegated
-		}
-		sc, node, err := e.loadNode(tx, inst, task.NodeID)
-		if err != nil {
-			return err
-		}
-		if node.Type == flow.TypeStart { // 重提任务只能走 Resubmit / Cancel
-			return ErrReturnStartTask
-		}
-		if err := markTask(tx, task.ID, model.TaskApproved, comment); err != nil {
-			return err
-		}
-		eff.Instance = inst
-		writeLog(tx, inst, task.NodeID, task.ID, model.ActionApprove, userID,
-			map[string]any{"comment": comment})
-		return e.settleApproved(tx, inst, sc, node, task, eff)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return eff, nil
+	return e.ApproveWithForm(tenantID, taskID, userID, comment, nil)
 }
 
 // Reject 拒绝：任务置 rejected → 按计数规则判定节点是否拒绝 → 节点拒绝时按
@@ -290,70 +263,7 @@ func (e *Engine) ResolveDelegate(tenantID, taskID, userID uint64, comment string
 	return eff, nil
 }
 
-// Return 退回：to=start 退回发起人（生成重提任务）；to=prev 退回上一审批
-// 节点（round+1 重新展开；节点需 allowBackPrev；无上一审批节点时等价退回
-// 发起人）。当前节点所有 pending 任务置 returned。
+// Return 退回：to=start 退回发起人；to=prev 退回上一审批节点。
 func (e *Engine) Return(tenantID, taskID, userID uint64, to, comment string) (*Effects, error) {
-	if strings.TrimSpace(comment) == "" {
-		return nil, ErrReturnComment
-	}
-	if to != "start" && to != "prev" {
-		return nil, ErrReturnTarget
-	}
-	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
-		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
-		if err != nil {
-			return err
-		}
-		if task.DelegatedBy != 0 {
-			return ErrTaskDelegated
-		}
-		sc, node, err := e.loadNode(tx, inst, task.NodeID)
-		if err != nil {
-			return err
-		}
-		if node.Type == flow.TypeStart {
-			return ErrReturnStartTask
-		}
-		var prev *flow.Node
-		if to == "prev" {
-			if !node.AllowBackPrev {
-				return ErrBackPrevNotAllowed
-			}
-			// M3：按执行路径（任务创建序）回溯上一审批节点——任务只在实际
-			// 走过的节点上产生，条件分支下天然只回溯已执行的分支；auto_pass
-			// 的空审批节点无任务，也天然跳过。无 → 等价退回发起人。
-			prev, err = prevApprovalNode(tx, inst, sc, node.ID)
-			if err != nil {
-				return err
-			}
-		}
-		// 操作者任务带意见置 returned（记 acted_at），其余 pending 同置 returned
-		if err := markTask(tx, task.ID, model.TaskReturned, comment); err != nil {
-			return err
-		}
-		if err := returnPending(tx, inst.ID, task.NodeID, task.Round); err != nil {
-			return err
-		}
-		eff.Instance = inst
-		if to == "prev" && prev != nil {
-			writeLog(tx, inst, task.NodeID, task.ID, model.ActionReturnPrev, userID,
-				map[string]any{"to": "prev", "target_node_id": prev.ID, "comment": comment})
-			// 上一审批节点 round+1 重新展开（runFrom 从该节点本身进入）
-			return e.runFrom(tx, inst, sc, prev, eff)
-		}
-		action := model.ActionReturnStart
-		detail := map[string]any{"to": to, "comment": comment}
-		if to == "prev" { // 无上一审批节点 → 等价退回发起人
-			action = model.ActionReturnPrev
-			detail["effective"] = "start"
-		}
-		writeLog(tx, inst, task.NodeID, task.ID, action, userID, detail)
-		return e.createResubmitTask(tx, inst, sc, eff)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return eff, nil
+	return e.ReturnToNode(tenantID, taskID, userID, to, "", comment)
 }

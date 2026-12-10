@@ -136,9 +136,9 @@ function TicketMineBadge() {
     }
   }
 
-  const handleClickItem = () => {
+  const handleClickItem = (ticketId: number) => {
     setOpen(false)
-    navigate(`/ticket?scope=mine`)
+    navigate(`/ticket?scope=mine&id=${ticketId}`)
   }
 
   const content = (
@@ -169,7 +169,7 @@ function TicketMineBadge() {
               key={tk.id}
               role="button"
               style={{ cursor: 'pointer' }}
-              onClick={() => handleClickItem()}
+              onClick={() => handleClickItem(tk.id)}
             >
               <div className="notice-bell-item-head">
                 <Tag color={priority.color} variant="filled" style={{ marginInlineEnd: 0 }}>

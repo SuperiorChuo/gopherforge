@@ -44,8 +44,10 @@ import { ActingTenantBanner, TenantSwitcher } from '@/components/common/TenantSw
 import TicketMineBadge from '@/components/ticket/TicketMineBadge'
 import { subscribeTicketMineCounts, type TicketMineCounts } from '@/components/ticket/ticketMeta'
 const CcCallNotifier = lazy(() => import('@/components/cc/CcCallNotifier'))
+const GlobalWebPhoneBar = lazy(() => import('@/components/cc/GlobalWebPhoneBar'))
 import ErrorBoundary from '@/components/common/ErrorBoundary'
-import CommandPalette from '@/components/common/CommandPalette'
+import CommandPalette, { type PaletteAction } from '@/components/common/CommandPalette'
+import RouteTabsBar from '@/components/common/RouteTabsBar'
 import { useThemeMode } from '@/theme/ThemeContext'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useTranslation } from 'react-i18next'
@@ -368,6 +370,13 @@ export default function MainLayout() {
   const [density, setDensity] = useState<'comfortable' | 'compact'>(
     () => (localStorage.getItem('app_density') === 'compact' ? 'compact' : 'comfortable'),
   )
+  // 可选多标签页栏（持久化在 localStorage，可通过用户菜单或 Cmd+K 开关）
+  const [showTabs, setShowTabs] = useState<boolean>(
+    () => localStorage.getItem('app_show_tabs') === '1',
+  )
+  useEffect(() => {
+    localStorage.setItem('app_show_tabs', showTabs ? '1' : '0')
+  }, [showTabs])
 
   useEffect(() => {
     if (!isMobile || collapsed) return
@@ -577,6 +586,12 @@ export default function MainLayout() {
         label: fullscreen ? t('退出全屏') : t('全屏'),
         onClick: toggleFullscreen,
       },
+      {
+        key: 'tabs-toggle',
+        icon: <ColumnHeightOutlined />,
+        label: showTabs ? t('隐藏多标签页栏') : t('显示多标签页栏'),
+        onClick: () => setShowTabs((v) => !v),
+      },
       { type: 'divider' },
       {
         key: 'logout',
@@ -586,7 +601,55 @@ export default function MainLayout() {
         danger: true,
       },
     ],
-    [density, fullscreen, handleLogout, navigate, roleText, t, toggleFullscreen, userDisplayName, userEmailOrName],
+    [density, fullscreen, handleLogout, navigate, roleText, showTabs, t, toggleFullscreen, userDisplayName, userEmailOrName],
+  )
+
+  const paletteActions = useMemo<PaletteAction[]>(
+    () => [
+      {
+        id: 'toggle-theme',
+        label: mode === 'dark' ? t('切换为亮色主题') : t('切换为深色主题'),
+        keywords: 'theme dark light zhuti anse liangse',
+        icon: mode === 'dark' ? <SunOutlined /> : <MoonOutlined />,
+        run: () => toggleTheme(),
+      },
+      {
+        id: 'toggle-locale',
+        label: locale === 'zh' ? t('切换语言为 English') : t('切换语言为中文'),
+        keywords: 'lang language english chinese yuyan zhongwen',
+        icon: <GlobalOutlined />,
+        run: () => setLocale(locale === 'zh' ? 'en' : 'zh'),
+      },
+      {
+        id: 'toggle-tabs',
+        label: showTabs ? t('隐藏顶部多标签页栏') : t('开启顶部多标签页栏'),
+        keywords: 'tabs duobiaoqian',
+        icon: <ColumnHeightOutlined />,
+        run: () => setShowTabs((v) => !v),
+      },
+      {
+        id: 'toggle-density',
+        label: density === 'compact' ? t('表格切换为舒适密度') : t('表格切换为紧凑密度'),
+        keywords: 'density compact midu jincou',
+        icon: <ColumnHeightOutlined />,
+        run: () => setDensity((d) => (d === 'compact' ? 'comfortable' : 'compact')),
+      },
+      {
+        id: 'open-mobile',
+        label: t('打开移动端随身控制台 (/m)'),
+        keywords: 'mobile phone pwa yidongduan',
+        icon: <HomeOutlined />,
+        run: () => navigate('/m'),
+      },
+      {
+        id: 'open-shortcuts',
+        label: t('查看全局快捷键指南'),
+        keywords: 'shortcut key kuaijiejian',
+        icon: <SafetyOutlined />,
+        run: () => setShortcutsOpen(true),
+      },
+    ],
+    [density, locale, mode, navigate, setLocale, showTabs, t, toggleTheme],
   )
 
   const currentPath = location.pathname
@@ -793,6 +856,8 @@ export default function MainLayout() {
         <div className="app-content-glow" data-glass-skip="" />
         <ActingTenantBanner />
         <Suspense fallback={null}><CcCallNotifier /></Suspense>
+        <Suspense fallback={null}><GlobalWebPhoneBar /></Suspense>
+        {showTabs && !isMobile && <RouteTabsBar titleOf={(p) => pathBreadcrumbMap[p] || p} />}
         <Content
           className={isWorkspace ? 'app-content app-content--workspace' : 'app-content'}
           style={{ position: 'relative', zIndex: 1 }}
@@ -813,7 +878,7 @@ export default function MainLayout() {
 
       {userInfo.must_change_password && <RequiredPasswordChange />}
 
-      <CommandPalette items={paletteItems} />
+      <CommandPalette items={paletteItems} actions={paletteActions} />
 
       {/* 全局快捷键指南弹窗 */}
       <Modal

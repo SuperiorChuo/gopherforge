@@ -53,6 +53,7 @@ type SiteCreate struct {
 	BotEnabled          *bool // nil = 默认开启
 	BotKBEnabled        *bool // nil = 默认开启知识库
 	BotSystemPrompt     string
+	WidgetConfig        string
 }
 
 // CreateSite 用生成的 app_key/app_secret 创建租户站点。
@@ -89,6 +90,7 @@ func (s *Store) CreateSite(ctx context.Context, tenantID uint64, in SiteCreate) 
 		BotKBEnabled:        botKB,
 		BotSystemPrompt:     in.BotSystemPrompt,
 		DefaultSkillGroupID: in.DefaultSkillGroupID,
+		WidgetConfig:        in.WidgetConfig,
 	}
 	if err := s.db.WithContext(ctx).Create(&site).Error; err != nil {
 		return nil, err
@@ -117,6 +119,7 @@ type SiteUpdate struct {
 	BotKBEnabled        *bool
 	BotSystemPrompt     *string
 	BusinessHours       *string
+	WidgetConfig        *string
 }
 
 func (s *Store) UpdateSite(ctx context.Context, id, tenantID uint64, u SiteUpdate) (*model.Site, error) {
@@ -158,6 +161,9 @@ func (s *Store) UpdateSite(ctx context.Context, id, tenantID uint64, u SiteUpdat
 	}
 	if u.BusinessHours != nil {
 		site.BusinessHours = *u.BusinessHours
+	}
+	if u.WidgetConfig != nil {
+		site.WidgetConfig = *u.WidgetConfig
 	}
 	if err := s.db.WithContext(ctx).Save(site).Error; err != nil {
 		return nil, err

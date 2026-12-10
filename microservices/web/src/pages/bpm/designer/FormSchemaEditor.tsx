@@ -69,7 +69,7 @@ export default function FormSchemaEditor({
                 onChange={(v) => patch(i, { type: v as BpmFormField['type'] })}
               />
             </Space.Compact>
-            {(f.type === 'select' || f.type === 'radio') && (
+            {(f.type === 'select' || f.type === 'radio' || f.type === 'checkbox') && (
               <Select
                 mode="tags"
                 style={{ width: '100%' }}
@@ -80,6 +80,136 @@ export default function FormSchemaEditor({
                 tokenSeparators={[',', '，']}
                 onChange={(v: string[]) => patch(i, { options: v })}
               />
+            )}
+            {f.type === 'subtable' && (
+              <div style={{ padding: 8, borderRadius: 6, background: 'rgba(148,163,184,0.08)' }}>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                  {t('子表列定义')}
+                </Text>
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  {(f.columns ?? []).map((col, ci) => (
+                    <Space.Compact key={ci} block>
+                      <Input
+                        size="small"
+                        style={{ width: '36%' }}
+                        disabled={readOnly}
+                        placeholder={t('列 key')}
+                        value={col.key}
+                        onChange={(e) => {
+                          const cols = (f.columns ?? []).map((c, idx) => (idx === ci ? { ...c, key: e.target.value.trim() } : c))
+                          patch(i, { columns: cols })
+                        }}
+                      />
+                      <Input
+                        size="small"
+                        style={{ width: '34%' }}
+                        disabled={readOnly}
+                        placeholder={t('列名')}
+                        value={col.label}
+                        onChange={(e) => {
+                          const cols = (f.columns ?? []).map((c, idx) => (idx === ci ? { ...c, label: e.target.value } : c))
+                          patch(i, { columns: cols })
+                        }}
+                      />
+                      <Select
+                        size="small"
+                        style={{ width: '24%' }}
+                        disabled={readOnly}
+                        value={col.type}
+                        options={[
+                          { value: 'input', label: t('文本') },
+                          { value: 'number', label: t('数字') },
+                          { value: 'amount', label: t('金额') },
+                          { value: 'date', label: t('日期') },
+                        ]}
+                        onChange={(v) => {
+                          const cols = (f.columns ?? []).map((c, idx) => (idx === ci ? { ...c, type: v as BpmFormField['type'] } : c))
+                          patch(i, { columns: cols })
+                        }}
+                      />
+                      {!readOnly && (
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          onClick={() => patch(i, { columns: (f.columns ?? []).filter((_, idx) => idx !== ci) })}
+                        />
+                      )}
+                    </Space.Compact>
+                  ))}
+                  {!readOnly && (
+                    <Button
+                      size="small"
+                      type="dashed"
+                      icon={<PlusOutlined />}
+                      onClick={() =>
+                        patch(i, {
+                          columns: [...(f.columns ?? []), { key: `col_${(f.columns?.length ?? 0) + 1}`, label: t('明细项'), type: 'input' }],
+                        })
+                      }
+                    >
+                      {t('添加列')}
+                    </Button>
+                  )}
+                </Space>
+              </div>
+            )}
+            {fields.length > 1 && (
+              <Space.Compact block size="small">
+                <Select
+                  size="small"
+                  allowClear
+                  disabled={readOnly}
+                  style={{ width: '38%' }}
+                  placeholder={t('显隐联动：依赖字段（可选）')}
+                  value={f.visibleWhen?.field}
+                  options={fields
+                    .filter((other, idx) => idx !== i && other.key)
+                    .map((other) => ({ value: other.key, label: other.label || other.key }))}
+                  onChange={(fieldKey) =>
+                    patch(i, {
+                      visibleWhen: fieldKey
+                        ? { field: fieldKey, op: f.visibleWhen?.op ?? 'eq', value: f.visibleWhen?.value ?? '' }
+                        : undefined,
+                    })
+                  }
+                />
+                {f.visibleWhen?.field && (
+                  <>
+                    <Select
+                      size="small"
+                      disabled={readOnly}
+                      style={{ width: '26%' }}
+                      value={f.visibleWhen.op}
+                      options={[
+                        { value: 'eq', label: t('等于') },
+                        { value: 'ne', label: t('不等于') },
+                        { value: 'in', label: t('包含于') },
+                        { value: 'gt', label: t('大于') },
+                        { value: 'lt', label: t('小于') },
+                        { value: 'not_empty', label: t('非空') },
+                      ]}
+                      onChange={(op) =>
+                        patch(i, {
+                          visibleWhen: { ...f.visibleWhen!, op: op as NonNullable<BpmFormField['visibleWhen']>['op'] },
+                        })
+                      }
+                    />
+                    {f.visibleWhen.op !== 'not_empty' && (
+                      <Input
+                        size="small"
+                        disabled={readOnly}
+                        style={{ width: '36%' }}
+                        placeholder={t('匹配值')}
+                        value={String(f.visibleWhen.value ?? '')}
+                        onChange={(e) =>
+                          patch(i, { visibleWhen: { ...f.visibleWhen!, value: e.target.value } })
+                        }
+                      />
+                    )}
+                  </>
+                )}
+              </Space.Compact>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Space size={10}>

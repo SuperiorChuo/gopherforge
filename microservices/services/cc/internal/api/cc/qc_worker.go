@@ -137,7 +137,7 @@ func (s *Server) processTranscribeJob(ctx context.Context, job *store.CCTranscri
 	}); err != nil {
 		return s.failJob(ctx, job, fmt.Errorf("保存转写失败: %w", err))
 	}
-	score, _, err := s.runQc(ctx, job.TenantID, job.CallID, text)
+	score, _, err := s.runQcWithSegments(ctx, job.TenantID, job.CallID, text, segments)
 	if err != nil {
 		return s.failJob(ctx, job, fmt.Errorf("质检失败: %w", err))
 	}

@@ -2,28 +2,38 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Dropdown, Popconfirm, Space, Tag, Typography } from 'antd'
 import {
+  ApiOutlined,
   ArrowDownOutlined,
   ArrowUpOutlined,
   AuditOutlined,
+  BranchesOutlined,
   CaretDownOutlined,
   DeleteOutlined,
   ForkOutlined,
   MailOutlined,
   PlusOutlined,
+  RobotOutlined,
   UserOutlined,
 } from '@ant-design/icons'
 import {
+  createAIReviewNode,
   createConditionNode,
+  createParallelNode,
+  createWebhookNode,
   exprSummary,
   genNodeId,
+  validateAIReviewNode,
   validateApprovalNode,
   validateCcNode,
   validateConditionNode,
+  validateParallelNode,
+  validateWebhookNode,
   type AnyNode,
   type ApprovalNode,
   type CcNode,
   type ConditionNode,
   type DesignerBranch,
+  type ParallelNode,
 } from '@/api/bpm'
 
 const { Text } = Typography
@@ -35,6 +45,9 @@ const HEADER_GRADIENTS: Record<string, string> = {
   approval: 'linear-gradient(135deg, #d97706, #f59e0b)',
   cc: 'linear-gradient(135deg, #059669, #34d399)',
   condition: 'linear-gradient(135deg, #6366f1, #818cf8)',
+  parallel: 'linear-gradient(135deg, #7c3aed, #a855f7)',
+  webhook: 'linear-gradient(135deg, #0891b2, #22d3ee)',
+  ai_review: 'linear-gradient(135deg, #4f46e5, #06b6d4)',
 }
 
 const connectorLineStyle: CSSProperties = {
@@ -59,7 +72,9 @@ export type Selection =
 // 卡片间连接器：竖线 + 「+」按钮 + 箭头
 // ---------------------------------------------------------------------
 
-function Connector({ onAdd }: { onAdd?: (type: 'approval' | 'cc' | 'condition') => void }) {
+type AddableNodeType = 'approval' | 'cc' | 'condition' | 'parallel' | 'webhook' | 'ai_review'
+
+function Connector({ onAdd }: { onAdd?: (type: AddableNodeType) => void }) {
   const { t } = useTranslation()
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -72,8 +87,11 @@ function Connector({ onAdd }: { onAdd?: (type: 'approval' | 'cc' | 'condition') 
               { key: 'approval', icon: <AuditOutlined />, label: t('添加审批人') },
               { key: 'cc', icon: <MailOutlined />, label: t('添加抄送人') },
               { key: 'condition', icon: <ForkOutlined />, label: t('添加条件分支') },
+              { key: 'parallel', icon: <BranchesOutlined />, label: t('添加并行网关') },
+              { key: 'webhook', icon: <ApiOutlined />, label: t('添加 Webhook 节点') },
+              { key: 'ai_review', icon: <RobotOutlined />, label: t('添加 AI 审查节点') },
             ],
-            onClick: ({ key }) => onAdd(key as 'approval' | 'cc' | 'condition'),
+            onClick: ({ key }) => onAdd(key as AddableNodeType),
           }}
         >
           <Button shape="circle" size="small" icon={<PlusOutlined />} />
@@ -124,6 +142,12 @@ function NodeCard({
       <MailOutlined />
     ) : node.type === 'condition' ? (
       <ForkOutlined />
+    ) : node.type === 'parallel' ? (
+      <BranchesOutlined />
+    ) : node.type === 'webhook' ? (
+      <ApiOutlined />
+    ) : node.type === 'ai_review' ? (
+      <RobotOutlined />
     ) : (
       <AuditOutlined />
     )
@@ -132,7 +156,13 @@ function NodeCard({
       ? t('删除该抄送节点？')
       : node.type === 'condition'
         ? t('删除该条件分支（含分支内全部节点）？')
-        : t('删除该审批节点？')
+        : node.type === 'parallel'
+          ? t('删除该并行网关（含分支内全部节点）？')
+          : node.type === 'webhook'
+            ? t('删除该 Webhook 节点？')
+            : node.type === 'ai_review'
+              ? t('删除该 AI 审查节点？')
+              : t('删除该审批节点？')
   return (
     <div className={cardClassName(selected, !!invalidText)} style={{ width: CARD_WIDTH }} onClick={onClick}>
       <div
@@ -259,7 +289,7 @@ interface ChainViewProps {
   nodeSummary: (node: AnyNode) => ReactNode
 }
 
-function newNodeOf(type: 'approval' | 'cc' | 'condition'): AnyNode {
+function newNodeOf(type: AddableNodeType): AnyNode {
   if (type === 'approval') {
     return {
       id: genNodeId(),
@@ -280,6 +310,9 @@ function newNodeOf(type: 'approval' | 'cc' | 'condition'): AnyNode {
       next: null,
     } satisfies CcNode
   }
+  if (type === 'parallel') return createParallelNode()
+  if (type === 'webhook') return createWebhookNode()
+  if (type === 'ai_review') return createAIReviewNode()
   return createConditionNode()
 }
 
@@ -296,7 +329,7 @@ export default function ChainView({
   const { t } = useTranslation()
   const minIndex = isBranch ? 0 : 1 // 主链 0 号位是 start，不可移不可删
 
-  const insertAt = (index: number, type: 'approval' | 'cc' | 'condition') => {
+  const insertAt = (index: number, type: AddableNodeType) => {
     const node = newNodeOf(type)
     const next = [...chain]
     next.splice(index, 0, node)
@@ -320,6 +353,9 @@ export default function ChainView({
     if (readOnly) return ''
     if (node.type === 'approval') return validateApprovalNode(node, formFields)
     if (node.type === 'cc') return validateCcNode(node)
+    if (node.type === 'parallel') return validateParallelNode(node)
+    if (node.type === 'webhook') return validateWebhookNode(node)
+    if (node.type === 'ai_review') return validateAIReviewNode(node)
     if (node.type === 'condition') {
       // 卡片只标节点级问题；分支级问题标在分支卡片上
       if (!node.name?.trim()) return t('节点名称不能为空')
@@ -337,11 +373,95 @@ export default function ChainView({
     return ''
   }
 
-  const updateBranches = (condId: string, branches: DesignerBranch[]) => {
+  const updateBranches = (gatewayId: string, branches: DesignerBranch[]) => {
     onChange(
       chain.map((n) =>
-        n.id === condId && n.type === 'condition' ? ({ ...n, branches } as AnyNode) : n,
+        n.id === gatewayId && (n.type === 'condition' || n.type === 'parallel')
+          ? ({ ...n, branches } as AnyNode)
+          : n,
       ),
+    )
+  }
+
+  const renderParallel = (par: ParallelNode) => {
+    const branches = (par.branches ?? []) as DesignerBranch[]
+    return (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'stretch',
+          gap: 16,
+          padding: '4px 8px',
+          maxWidth: 'min(96vw, 1400px)',
+          overflowX: 'auto',
+        }}
+      >
+        {branches.map((b, bi) => (
+          <div
+            key={b.id}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              minWidth: CARD_WIDTH - 16,
+              padding: '12px 10px 16px',
+              borderRadius: 12,
+              background: 'rgba(124, 58, 237, 0.05)',
+              border: '1px dashed rgba(124, 58, 237, 0.35)',
+            }}
+          >
+            <div style={{ width: CARD_WIDTH - 40, display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Space size={6}>
+                <Tag color="purple" style={{ marginInlineEnd: 0 }}>{t('并行 #{{n}}', { n: bi + 1 })}</Tag>
+                <span style={{ fontWeight: 600, fontSize: 13 }}>{b.name}</span>
+              </Space>
+              {!readOnly && branches.length > 2 && (
+                <Popconfirm title={t('删除该并行分支？')} onConfirm={() => updateBranches(par.id, branches.filter((x) => x.id !== b.id))}>
+                  <Button type="text" size="small" icon={<DeleteOutlined />} />
+                </Popconfirm>
+              )}
+            </div>
+            <ChainView
+              chain={b.chain ?? []}
+              onChange={(sub) =>
+                updateBranches(
+                  par.id,
+                  branches.map((x) => (x.id === b.id ? { ...x, chain: sub } : x)),
+                )
+              }
+              readOnly={readOnly}
+              isBranch
+              formFields={formFields}
+              selection={selection}
+              onSelect={onSelect}
+              nodeSummary={nodeSummary}
+            />
+            <Text type="secondary" style={{ fontSize: 12, marginTop: 4 }}>
+              {t('↓ 等待全部并行分支汇合')}
+            </Text>
+          </div>
+        ))}
+        {!readOnly && (
+          <div style={{ display: 'flex', alignItems: 'flex-start', paddingTop: 12 }}>
+            <Button
+              icon={<PlusOutlined />}
+              size="small"
+              onClick={() => {
+                const nb: DesignerBranch = {
+                  id: genNodeId(),
+                  name: `并行分支 ${branches.length + 1}`,
+                  expr: null,
+                  next: null,
+                  chain: [],
+                }
+                updateBranches(par.id, [...branches, nb])
+              }}
+            >
+              {t('添加并行分支')}
+            </Button>
+          </div>
+        )}
+      </div>
     )
   }
 
@@ -455,6 +575,7 @@ export default function ChainView({
             onRemove={() => removeAt(index)}
           />
           {node.type === 'condition' && renderCondition(node)}
+          {node.type === 'parallel' && renderParallel(node)}
           <Connector onAdd={readOnly ? undefined : (type) => insertAt(index + 1, type)} />
         </Fragment>
       ))}

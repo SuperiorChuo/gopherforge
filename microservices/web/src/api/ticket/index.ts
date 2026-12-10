@@ -4,6 +4,13 @@ export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed' | stri
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent' | string
 export type TicketSource = 'manual' | 'im' | 'call' | 'other' | string
 
+export type TicketAttachment = {
+  name: string
+  url: string
+  size?: number
+  content_type?: string
+}
+
 export type Ticket = {
   id: number
   ticket_no: string
@@ -11,6 +18,7 @@ export type Ticket = {
   description?: string
   status: TicketStatus
   priority: TicketPriority
+  category?: string
   source: TicketSource
   creator_user_id: number
   assignee_user_id: number
@@ -20,6 +28,10 @@ export type Ticket = {
   contact_name?: string
   contact_phone?: string
   due_at?: string
+  first_response_due_at?: string
+  first_response_at?: string
+  escalated_at?: string
+  escalated_to_user_id?: number
   resolved_at?: string
   closed_at?: string
   resolve_note?: string
@@ -30,12 +42,38 @@ export type Ticket = {
 export type TicketEvent = {
   id: number
   ticket_id: number
-  kind: 'created' | 'comment' | 'status_change' | 'assign' | 'update' | string
+  kind: 'created' | 'comment' | 'status_change' | 'assign' | 'update' | 'escalated' | string
   content?: string
+  is_internal?: boolean
+  attachments_json?: string
   from_status?: string
   to_status?: string
   by_user_id: number
   created_at: string
+}
+
+export type TicketSLAPolicyItem = {
+  id?: number
+  priority: TicketPriority
+  frt_minutes: number
+  resolution_minutes: number
+  business_hours_only: boolean
+  escalate_to_user_id: number
+  enabled: boolean
+  updated_at?: string
+}
+
+export type TicketRoutingRule = {
+  id: number
+  name: string
+  priority_filter: string
+  category_filter: string
+  source_filter: string
+  keyword_contains: string
+  assign_user_id: number
+  sort: number
+  enabled: boolean
+  created_at?: string
 }
 
 export type TicketStats = {
@@ -90,6 +128,7 @@ export function createTicket(body: {
   title: string
   description?: string
   priority?: string
+  category?: string
   source?: string
   assignee_user_id?: number
   customer_id?: number
@@ -108,6 +147,7 @@ export function updateTicket(
     title?: string
     description?: string
     priority?: string
+    category?: string
     customer_id?: number
     contact_name?: string
     contact_phone?: string
@@ -125,8 +165,16 @@ export function assignTicket(id: number, assignee_user_id: number) {
   return request.post(`/api/v1/ticket/tickets/${id}/assign`, { assignee_user_id }) as Promise<Ticket>
 }
 
-export function addTicketComment(id: number, content: string) {
-  return request.post(`/api/v1/ticket/tickets/${id}/comments`, { content }) as Promise<TicketEvent>
+export function addTicketComment(
+  id: number,
+  content: string,
+  options?: { is_internal?: boolean; attachments?: TicketAttachment[] },
+) {
+  return request.post(`/api/v1/ticket/tickets/${id}/comments`, {
+    content,
+    is_internal: options?.is_internal ?? false,
+    attachments: options?.attachments ?? [],
+  }) as Promise<TicketEvent>
 }
 
 export function listTicketEvents(id: number) {
@@ -139,4 +187,28 @@ export function getTicketStats() {
 
 export function getTicketSLAPolicy() {
   return request.get('/api/v1/ticket/sla') as Promise<TicketSLAPolicy>
+}
+
+export function listTicketSLAPolicies() {
+  return request.get('/api/v1/ticket/sla/policies') as Promise<{ list: TicketSLAPolicyItem[] }>
+}
+
+export function upsertTicketSLAPolicy(priority: string, body: Omit<TicketSLAPolicyItem, 'id' | 'priority' | 'updated_at'>) {
+  return request.put(`/api/v1/ticket/sla/policies/${priority}`, body) as Promise<TicketSLAPolicyItem>
+}
+
+export function listTicketRoutingRules() {
+  return request.get('/api/v1/ticket/routing-rules') as Promise<{ list: TicketRoutingRule[] }>
+}
+
+export function createTicketRoutingRule(body: Omit<TicketRoutingRule, 'id' | 'created_at'>) {
+  return request.post('/api/v1/ticket/routing-rules', body) as Promise<TicketRoutingRule>
+}
+
+export function updateTicketRoutingRule(id: number, body: Partial<Omit<TicketRoutingRule, 'id' | 'created_at'>>) {
+  return request.put(`/api/v1/ticket/routing-rules/${id}`, body) as Promise<TicketRoutingRule>
+}
+
+export function deleteTicketRoutingRule(id: number) {
+  return request.delete(`/api/v1/ticket/routing-rules/${id}`) as Promise<{ deleted: boolean }>
 }

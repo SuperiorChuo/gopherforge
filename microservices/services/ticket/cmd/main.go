@@ -129,6 +129,9 @@ func runTicketNotifyLoop(ctx context.Context, st *store.Store, notify *notifycli
 		start := time.Now()
 		scanOverdueOnce(st, notify)
 		scanDueSoonOnce(st, notify, 4) // 4h window before due
+		if _, escErr := st.EscalateOverdueTickets(ctx, 50); escErr != nil {
+			log.Printf("ticket sla escalate: %v", escErr)
+		}
 		jobbeat.Report(st.DB(), jobbeat.Run{
 			Key: "ticket.sla_notify", Service: "ticket-service",
 			Description: "工单超时/SLA 预警扫描", IntervalSec: 120, StartedAt: start,

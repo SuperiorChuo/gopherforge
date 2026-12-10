@@ -7,7 +7,6 @@ import {
   Radio,
   Select,
   Space,
-  Switch,
   Tag,
   Typography,
 } from 'antd'
@@ -87,6 +86,158 @@ export default function NodeConfigPanel({
               <Text type="secondary">{t('无')}</Text>
             )}
           </div>
+        </div>
+      </Space>
+    )
+  }
+
+  if (node.type === 'parallel') {
+    return (
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+        <Alert
+          type="info"
+          showIcon
+          title={t('并行网关节点（Fork / Join）')}
+          description={t('所有分支会同时展开并发审批，全部并行分支完成后自动汇合进入后续节点。')}
+        />
+        <div>
+          <Text type="secondary">{t('节点名称')}</Text>
+          <Input
+            style={{ marginTop: 4 }}
+            value={node.name}
+            disabled={readOnly}
+            maxLength={128}
+            placeholder={t('如：财务与法务并行会签')}
+            onChange={(e) => onChange({ name: e.target.value })}
+          />
+        </div>
+      </Space>
+    )
+  }
+
+  if (node.type === 'webhook') {
+    const wh = node.webhook ?? { url: '', method: 'POST', onError: 'suspend', timeoutSec: 10 }
+    return (
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+        <Alert
+          type="info"
+          showIcon
+          title={t('Webhook 自动化节点')}
+          description={t('流转到此处时自动发起 SSRF 安全校验的 HTTP 回调（支持 {{instance_id}} / {{title}} / {{biz_id}} 占位符）。')}
+        />
+        <div>
+          <Text type="secondary">{t('节点名称')}</Text>
+          <Input
+            style={{ marginTop: 4 }}
+            value={node.name}
+            disabled={readOnly}
+            onChange={(e) => onChange({ name: e.target.value })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('回调 URL（生产环境要求 HTTPS 公网地址）')}</Text>
+          <Input
+            style={{ marginTop: 4 }}
+            value={wh.url}
+            disabled={readOnly}
+            placeholder="https://api.example.com/hooks/bpm"
+            onChange={(e) => onChange({ webhook: { ...wh, url: e.target.value } })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('请求方法')}</Text>
+          <Select
+            style={{ width: '100%', marginTop: 4 }}
+            disabled={readOnly}
+            value={wh.method || 'POST'}
+            options={[
+              { value: 'POST', label: 'POST' },
+              { value: 'PUT', label: 'PUT' },
+              { value: 'GET', label: 'GET' },
+            ]}
+            onChange={(v) => onChange({ webhook: { ...wh, method: v as 'POST' | 'PUT' | 'GET' } })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('失败策略')}</Text>
+          <Select
+            style={{ width: '100%', marginTop: 4 }}
+            disabled={readOnly}
+            value={wh.onError || 'suspend'}
+            options={[
+              { value: 'suspend', label: t('挂起等待管理员处理') },
+              { value: 'continue', label: t('记录错误并继续流转') },
+            ]}
+            onChange={(v) => onChange({ webhook: { ...wh, onError: v as 'suspend' | 'continue' } })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('请求体模板（可选，留空自动发送实例与表单 JSON）')}</Text>
+          <Input.TextArea
+            rows={4}
+            style={{ marginTop: 4 }}
+            disabled={readOnly}
+            value={wh.bodyTemplate ?? ''}
+            placeholder='{"instance_id":"{{instance_id}}","title":"{{title}}"}'
+            onChange={(e) => onChange({ webhook: { ...wh, bodyTemplate: e.target.value || undefined } })}
+          />
+        </div>
+      </Space>
+    )
+  }
+
+  if (node.type === 'ai_review') {
+    const ai = node.aiReview ?? { prompt: '', autoDecision: 'suggest', onError: 'continue' }
+    return (
+      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+        <Alert
+          type="info"
+          showIcon
+          title={t('AI 智能审查节点')}
+          description={t('自动调用大模型对表单快照进行合规/金额风险预审，并将 AI 建议写入流转时间线供后续审批人参考。')}
+        />
+        <div>
+          <Text type="secondary">{t('节点名称')}</Text>
+          <Input
+            style={{ marginTop: 4 }}
+            value={node.name}
+            disabled={readOnly}
+            onChange={(e) => onChange({ name: e.target.value })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('AI 审查提示词')}</Text>
+          <Input.TextArea
+            rows={4}
+            style={{ marginTop: 4 }}
+            disabled={readOnly}
+            value={ai.prompt}
+            placeholder={t('例如：检查采购金额是否超过预算、供应商信息是否完整，输出风险提示与审批建议')}
+            onChange={(e) => onChange({ aiReview: { ...ai, prompt: e.target.value } })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('模型名称（可选，留空用系统默认模型）')}</Text>
+          <Input
+            style={{ marginTop: 4 }}
+            disabled={readOnly}
+            value={ai.model ?? ''}
+            placeholder="gpt-4o-mini"
+            onChange={(e) => onChange({ aiReview: { ...ai, model: e.target.value || undefined } })}
+          />
+        </div>
+        <div>
+          <Text type="secondary">{t('调用异常策略')}</Text>
+          <Select
+            style={{ width: '100%', marginTop: 4 }}
+            disabled={readOnly}
+            value={ai.onError || 'continue'}
+            options={[
+              { value: 'continue', label: t('降级放行（不阻断审批）') },
+              { value: 'suspend', label: t('挂起等待人工恢复') },
+            ]}
+            onChange={(v) => onChange({ aiReview: { ...ai, onError: v as 'continue' | 'suspend' } })}
+          />
         </div>
       </Space>
     )
@@ -574,14 +725,14 @@ export default function NodeConfigPanel({
 
       {(schemaFields?.length ?? 0) > 0 && (
         <div>
-          <Text type="secondary">{t('表单字段可见性（对此节点隐藏的字段不出现在其任务详情）')}</Text>
+          <Text type="secondary">{t('表单字段权限（只读 / 可编辑回写 / 隐藏）')}</Text>
           <Space orientation="vertical" size={6} style={{ width: '100%', marginTop: 6 }}>
             {schemaFields!.map((f) => {
-              const hidden = approval.fieldPerms?.[f.key] === 'hidden'
+              const cur = approval.fieldPerms?.[f.key] ?? 'readonly'
               return (
                 <div
                   key={f.key}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
                 >
                   <span>
                     {f.label}{' '}
@@ -589,15 +740,20 @@ export default function NodeConfigPanel({
                       {f.key}
                     </Text>
                   </span>
-                  <Switch
+                  <Select
                     size="small"
-                    checkedChildren={t('隐藏')}
-                    unCheckedChildren={t('可见')}
-                    checked={hidden}
-                    onChange={(checked) => {
+                    style={{ width: 112 }}
+                    disabled={readOnly}
+                    value={cur}
+                    options={[
+                      { value: 'readonly', label: t('可见只读') },
+                      { value: 'editable', label: t('可编辑') },
+                      { value: 'hidden', label: t('隐藏') },
+                    ]}
+                    onChange={(v) => {
                       const perms = { ...(approval.fieldPerms ?? {}) }
-                      if (checked) perms[f.key] = 'hidden'
-                      else delete perms[f.key]
+                      if (v === 'readonly') delete perms[f.key]
+                      else perms[f.key] = v as 'hidden' | 'editable'
                       onChange({ fieldPerms: Object.keys(perms).length ? perms : undefined })
                     }}
                   />

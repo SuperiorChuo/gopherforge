@@ -124,6 +124,31 @@
     });
     document.body.appendChild(btn);
 
+    // Fetch site widget theme/position config asynchronously (non-blocking).
+    try {
+      fetch((BASE || '') + '/api/v1/im/widget/config?app_key=' + encodeURIComponent(APP_KEY) + '&parent_origin=' + encodeURIComponent(location.origin))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (payload) {
+          var raw = payload && payload.data && payload.data.widget_config;
+          if (!raw) return;
+          var cfg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (cfg.primary_color && /^#[0-9a-fA-F]{3,8}$/.test(cfg.primary_color)) {
+            btn.style.background = cfg.primary_color;
+          }
+          if (cfg.position === 'left') {
+            btn.style.right = 'auto';
+            btn.style.left = '20px';
+            var fr = document.getElementById(FRAME_ID);
+            if (fr) { fr.style.right = 'auto'; fr.style.left = '20px'; }
+          }
+          if (cfg.launcher_text) {
+            btn.setAttribute('title', cfg.launcher_text);
+            btn.setAttribute('aria-label', cfg.launcher_text);
+          }
+        })
+        .catch(function () { /* ignore */ });
+    } catch (e) { /* ignore */ }
+
     window.addEventListener('message', function (ev) {
       var data = ev.data || {};
       if (data.type === 'goadmin-im-close') setOpen(false);

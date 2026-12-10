@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -132,6 +133,9 @@ func ensureIndexStatements() []string {
 		`DROP INDEX IF EXISTS idx_cc_account_txns_tenant_id`,
 		`DROP INDEX IF EXISTS idx_cc_qc_results_tenant_id`,
 		`DROP INDEX IF EXISTS idx_cc_transcribe_jobs_status`,
+		// 旧版单列 word 唯一索引升级为 (tenant_id, word) 复合唯一索引
+		`DROP INDEX IF EXISTS idx_cc_qc_keywords_word`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uk_cc_qc_keyword_tenant_word ON cc_qc_keywords (tenant_id, word)`,
 	}
 }
 
@@ -322,11 +326,11 @@ type CCTranscript struct {
 func (CCTranscript) TableName() string { return "cc_transcripts" }
 
 // CCQcKeyword 质检关键词库。Type "forbidden"（违禁词，命中扣分）或
-// "required"（必说话术，缺失扣分）。Word 唯一。
+// "required"（必说话术，缺失扣分）。(tenant_id, word) 租户内唯一。
 type CCQcKeyword struct {
 	ID        uint64    `gorm:"primaryKey" json:"id"`
-	TenantID  uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
-	Word      string    `gorm:"size:128;uniqueIndex" json:"word"`
+	TenantID  uint64    `gorm:"not null;default:1;index;uniqueIndex:uk_cc_qc_keyword_tenant_word" json:"tenant_id"`
+	Word      string    `gorm:"size:128;uniqueIndex:uk_cc_qc_keyword_tenant_word" json:"word"`
 	Type      string    `gorm:"size:16" json:"type"`
 	Remark    string    `gorm:"size:256" json:"remark"`
 	CreatedAt time.Time `json:"created_at"`
@@ -335,14 +339,18 @@ type CCQcKeyword struct {
 func (CCQcKeyword) TableName() string { return "cc_qc_keywords" }
 
 // CCQcResult 一通电话的质检结论（按 call_id 唯一）。Hits 存命中明细 JSON
-// 数组 [{word,type,count}]。
+// 数组 [{word,type,count}]；支持可选 LLM 语义质检与话者分离分析。
 type CCQcResult struct {
-	ID        uint64    `gorm:"primaryKey" json:"id"`
-	TenantID  uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
-	CallID    string    `gorm:"size:64;uniqueIndex" json:"call_id"`
-	Score     int       `json:"score"`
-	Hits      string    `gorm:"type:jsonb" json:"hits"`
-	CreatedAt time.Time `json:"created_at"`
+	ID                  uint64    `gorm:"primaryKey" json:"id"`
+	TenantID            uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	CallID              string    `gorm:"size:64;uniqueIndex" json:"call_id"`
+	Score               int       `json:"score"`
+	Hits                string    `gorm:"type:jsonb" json:"hits"`
+	QcMode              string    `gorm:"size:32;default:'keyword'" json:"qc_mode"`
+	LLMScore            *int      `json:"llm_score,omitempty"`
+	LLMSummary          string    `gorm:"type:text" json:"llm_summary,omitempty"`
+	SpeakerAnalysisJSON string    `gorm:"type:jsonb" json:"speaker_analysis,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 func (CCQcResult) TableName() string { return "cc_qc_results" }
@@ -420,35 +428,114 @@ func (s *Store) GetQcResult(ctx context.Context, tenantID uint64, callID string)
 	return &r, nil
 }
 
-// QcResultRow 联表带出对应通话的基本字段，供质检结果列表展示。
+// QcResultRow 联表带出对应通话的基本字段，供质检结果列表展示与录音试听。
 type QcResultRow struct {
 	CCQcResult
-	Caller   string `json:"caller"`
-	Callee   string `json:"callee"`
-	AgentExt string `json:"agent_ext"`
+	Caller      string `json:"caller"`
+	Callee      string `json:"callee"`
+	AgentExt    string `json:"agent_ext"`
+	Recording   string `json:"recording"`
+	DurationSec int    `json:"duration_sec"`
+}
+
+// QcResultFilter 质检结果列表筛选条件。
+type QcResultFilter struct {
+	Keyword  string
+	MinScore *int
+	MaxScore *int
+	QcMode   string
+	Page     int
+	PageSize int
 }
 
 // ListQcResults 分页列质检结果，联 cc_calls 带主叫/被叫/坐席。
 func (s *Store) ListQcResults(ctx context.Context, tenantID uint64, page, pageSize int) ([]QcResultRow, int64, error) {
-	if page <= 0 {
-		page = 1
+	return s.ListQcResultsFiltered(ctx, tenantID, QcResultFilter{Page: page, PageSize: pageSize})
+}
+
+// ListQcResultsFiltered 支持按关键词、评分区间与模式筛选质检结果。
+func (s *Store) ListQcResultsFiltered(ctx context.Context, tenantID uint64, f QcResultFilter) ([]QcResultRow, int64, error) {
+	if f.Page <= 0 {
+		f.Page = 1
 	}
-	if pageSize <= 0 || pageSize > 200 {
-		pageSize = 20
+	if f.PageSize <= 0 || f.PageSize > 200 {
+		f.PageSize = 20
 	}
-	base := s.db.WithContext(ctx).Model(&CCQcResult{}).Where("cc_qc_results.tenant_id = ?", tenantID)
+	q := s.db.WithContext(ctx).
+		Table("cc_qc_results").
+		Joins("LEFT JOIN cc_calls ON cc_calls.call_id = cc_qc_results.call_id").
+		Where("cc_qc_results.tenant_id = ?", EnsureTenant(tenantID))
+	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		like := "%" + kw + "%"
+		q = q.Where("(cc_qc_results.call_id LIKE ? OR cc_calls.caller LIKE ? OR cc_calls.callee LIKE ? OR cc_calls.agent_ext LIKE ? OR cc_qc_results.llm_summary LIKE ?)",
+			like, like, like, like, like)
+	}
+	if f.MinScore != nil {
+		q = q.Where("cc_qc_results.score >= ?", *f.MinScore)
+	}
+	if f.MaxScore != nil {
+		q = q.Where("cc_qc_results.score <= ?", *f.MaxScore)
+	}
+	if mode := strings.TrimSpace(f.QcMode); mode != "" {
+		q = q.Where("cc_qc_results.qc_mode = ?", mode)
+	}
 	var total int64
-	if err := base.Count(&total).Error; err != nil {
+	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var rows []QcResultRow
-	err := s.db.WithContext(ctx).
-		Table("cc_qc_results").
-		Select("cc_qc_results.*, cc_calls.caller AS caller, cc_calls.callee AS callee, cc_calls.agent_ext AS agent_ext").
-		Joins("LEFT JOIN cc_calls ON cc_calls.call_id = cc_qc_results.call_id").
-		Where("cc_qc_results.tenant_id = ?", tenantID).
+	err := q.
+		Select("cc_qc_results.*, cc_calls.caller AS caller, cc_calls.callee AS callee, cc_calls.agent_ext AS agent_ext, cc_calls.recording AS recording, cc_calls.duration_sec AS duration_sec").
 		Order("cc_qc_results.id DESC").
-		Offset((page - 1) * pageSize).Limit(pageSize).
+		Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).
 		Scan(&rows).Error
 	return rows, total, err
+}
+
+// ListTenantRecordingFiles 返回指定租户话单中出现过的录音文件 basename 集合（用于租户级录音列表隔离）。
+func (s *Store) ListTenantRecordingFiles(ctx context.Context, tenantID uint64, limit int) (map[string]bool, error) {
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	var recs []string
+	err := s.db.WithContext(ctx).
+		Model(&Call{}).
+		Where("tenant_id = ? AND recording <> ''", EnsureTenant(tenantID)).
+		Order("id DESC").
+		Limit(limit).
+		Pluck("recording", &recs).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(recs))
+	for _, r := range recs {
+		if base := filepath.Base(strings.TrimSpace(r)); base != "" && base != "." {
+			out[base] = true
+		}
+	}
+	return out, nil
+}
+
+// ListTenantRecentCallIDs 返回指定租户最近通话的 call_id 集合（用于租户级实时通道过滤）。
+func (s *Store) ListTenantRecentCallIDs(ctx context.Context, tenantID uint64, limit int) (map[string]bool, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	var ids []string
+	err := s.db.WithContext(ctx).
+		Model(&Call{}).
+		Where("tenant_id = ?", EnsureTenant(tenantID)).
+		Order("id DESC").
+		Limit(limit).
+		Pluck("call_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			out[id] = true
+		}
+	}
+	return out, nil
 }

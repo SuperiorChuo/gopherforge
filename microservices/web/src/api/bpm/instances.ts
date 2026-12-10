@@ -47,6 +47,23 @@ export const cancelInstance = (id: number) =>
 export const terminateInstance = (id: number, comment: string) =>
   request.post<unknown, void>(`/api/v1/bpm/instances/${id}/terminate`, { comment })
 
+/** 手动催办当前待办审批人（5 分钟冷却） */
+export const remindInstance = (id: number, comment?: string) =>
+  request.post<unknown, { instance_id: number; pending_tasks: number; notified: number }>(
+    `/api/v1/bpm/instances/${id}/remind`,
+    { comment: comment || undefined },
+  )
+
+/** 管理员恢复挂起实例（可补充表单补丁或指定节点处理人） */
+export const resumeInstance = (
+  id: number,
+  body: { form_patch?: Record<string, unknown>; override_assignees?: Record<string, number[]>; comment?: string },
+) =>
+  request.post<unknown, { instance_id: number; status: string; new_tasks: number }>(
+    `/api/v1/bpm/instances/${id}/resume`,
+    body,
+  )
+
 // ---------------------------------------------------------------------
 // 审批统计（收官项，仅平台管理员）
 // ---------------------------------------------------------------------

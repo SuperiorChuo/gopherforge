@@ -1,4 +1,5 @@
 import type {
+  AIReviewNode,
   ApprovalNode,
   AnyNode,
   BpmFormSchema,
@@ -7,7 +8,9 @@ import type {
   ConditionExpr,
   ConditionNode,
   FlowSchema,
+  ParallelNode,
   StartNode,
+  WebhookNode,
 } from './types'
 import {
   BPM_BIZ_TYPE_PRESETS,
@@ -29,8 +32,11 @@ export function validateFormSchema(schema?: BpmFormSchema | null): string[] {
     if (f.key && seen.has(f.key)) errors.push(`${where}：key「${f.key}」重复`)
     if (f.key) seen.add(f.key)
     if (!f.label?.trim()) errors.push(`${where}：缺少显示名`)
-    if ((f.type === 'select' || f.type === 'radio') && !(f.options && f.options.length > 0)) {
+    if ((f.type === 'select' || f.type === 'radio' || f.type === 'checkbox') && !(f.options && f.options.length > 0)) {
       errors.push(`字段「${f.label || f.key}」需要至少一个选项`)
+    }
+    if (f.type === 'subtable' && !(f.columns && f.columns.length > 0)) {
+      errors.push(`子表「${f.label || f.key}」至少需要一列`)
     }
   })
   return errors
@@ -81,7 +87,7 @@ export function chainFromHead(head?: AnyNode | null): AnyNode[] {
   let cur: AnyNode | null | undefined = head
   let guard = 0
   while (cur && guard < 200) {
-    if (cur.type === 'condition') {
+    if (cur.type === 'condition' || cur.type === 'parallel') {
       const branches = (cur.branches ?? []).map((b) => ({
         ...b,
         chain: chainFromHead(b.next),
@@ -106,7 +112,7 @@ function chainToHead(chain: AnyNode[]): AnyNode | null {
   const cloned = chain.map((n) => ({ ...n }))
   for (let i = 0; i < cloned.length; i += 1) {
     const n = cloned[i]
-    if (n.type === 'condition') {
+    if (n.type === 'condition' || n.type === 'parallel') {
       n.branches = (n.branches ?? []).map((b) => {
         const { chain: sub, ...rest } = b as DesignerBranch
         return { ...rest, next: sub ? chainToHead(sub) : (b.next ?? null) }
@@ -130,7 +136,7 @@ export function chainToFlow(chain: AnyNode[], schemaVersion = 1): FlowSchema {
 export function findNodeById(chain: AnyNode[], id: string): AnyNode | null {
   for (const n of chain) {
     if (n.id === id) return n
-    if (n.type === 'condition') {
+    if (n.type === 'condition' || n.type === 'parallel') {
       for (const b of n.branches ?? []) {
         const hit = findNodeById((b as DesignerBranch).chain ?? [], id)
         if (hit) return hit
@@ -144,7 +150,7 @@ export function findNodeById(chain: AnyNode[], id: string): AnyNode | null {
 export function updateNodeById(chain: AnyNode[], id: string, patch: Partial<AnyNode>): AnyNode[] {
   return chain.map((n) => {
     if (n.id === id) return { ...n, ...patch } as AnyNode
-    if (n.type === 'condition') {
+    if (n.type === 'condition' || n.type === 'parallel') {
       const branches = (n.branches ?? []).map((b) => {
         const db = b as DesignerBranch
         return db.chain ? { ...b, chain: updateNodeById(db.chain, id, patch) } : b
@@ -167,6 +173,63 @@ export function createConditionNode(): ConditionNode {
     ],
     next: null,
   }
+}
+
+/** 新建并行网关节点（默认 2 条并行分支） */
+export function createParallelNode(): ParallelNode {
+  return {
+    id: genNodeId(),
+    name: '并行网关',
+    type: 'parallel',
+    branches: [
+      { id: genNodeId(), name: '并行分支 1', expr: null, next: null },
+      { id: genNodeId(), name: '并行分支 2', expr: null, next: null },
+    ],
+    next: null,
+  }
+}
+
+/** 新建 Webhook 自动化节点 */
+export function createWebhookNode(): WebhookNode {
+  return {
+    id: genNodeId(),
+    name: 'Webhook 回调',
+    type: 'webhook',
+    webhook: { url: '', method: 'POST', onError: 'suspend', timeoutSec: 10 },
+    next: null,
+  }
+}
+
+/** 新建 AI 审查节点 */
+export function createAIReviewNode(): AIReviewNode {
+  return {
+    id: genNodeId(),
+    name: 'AI 智能初审',
+    type: 'ai_review',
+    aiReview: { prompt: '请核对申请表单内容与金额是否存在明显风险并给出审批建议', autoDecision: 'suggest', onError: 'continue' },
+    next: null,
+  }
+}
+
+export function validateParallelNode(node: ParallelNode): string {
+  if (!node.name?.trim()) return '节点名称不能为空'
+  if ((node.branches ?? []).length < 2) return '并行网关至少需要 2 条分支'
+  for (const b of node.branches ?? []) {
+    if (!b.name?.trim()) return '存在未命名的并行分支'
+  }
+  return ''
+}
+
+export function validateWebhookNode(node: WebhookNode): string {
+  if (!node.name?.trim()) return '节点名称不能为空'
+  if (!node.webhook?.url?.trim()) return '请填写 Webhook URL'
+  return ''
+}
+
+export function validateAIReviewNode(node: AIReviewNode): string {
+  if (!node.name?.trim()) return '节点名称不能为空'
+  if (!node.aiReview?.prompt?.trim()) return '请填写 AI 审查提示词'
+  return ''
 }
 
 // ---------------------------------------------------------------------
@@ -347,6 +410,24 @@ export function validateChain(chain: AnyNode[]): string[] {
         for (const b of node.branches ?? []) {
           walkChain((b as DesignerBranch).chain ?? [], false)
         }
+        return
+      }
+      if (node.type === 'parallel') {
+        const err = validateParallelNode(node)
+        if (err) errors.push(`节点「${node.name || '未命名'}」：${err}`)
+        for (const b of node.branches ?? []) {
+          walkChain((b as DesignerBranch).chain ?? [], false)
+        }
+        return
+      }
+      if (node.type === 'webhook') {
+        const err = validateWebhookNode(node)
+        if (err) errors.push(`节点「${node.name || '未命名'}」：${err}`)
+        return
+      }
+      if (node.type === 'ai_review') {
+        const err = validateAIReviewNode(node)
+        if (err) errors.push(`节点「${node.name || '未命名'}」：${err}`)
       }
     })
   }
@@ -355,13 +436,13 @@ export function validateChain(chain: AnyNode[]): string[] {
   return errors
 }
 
-/** 收集整树 node_id → 节点名映射（含条件分支子链），时间线渲染用 */
+/** 收集整树 node_id → 节点名映射（含条件/并行分支子链），时间线渲染用 */
 export function collectNodeNames(schema?: FlowSchema | null): Record<string, string> {
   const map: Record<string, string> = {}
   const walk = (node?: AnyNode | null, guard = 0) => {
     if (!node || guard > 200) return
     map[node.id] = node.name
-    if (node.type === 'condition') {
+    if (node.type === 'condition' || node.type === 'parallel') {
       node.branches?.forEach((b) => walk(b.next, guard + 1))
     }
     walk(node.next ?? null, guard + 1)

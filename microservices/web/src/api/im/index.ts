@@ -146,6 +146,13 @@ export function summarizeConversation(publicId: string) {
   }>
 }
 
+export function suggestAgentReply(publicId: string) {
+  return request.post(`/api/v1/im/agent/conversations/${publicId}/suggest-reply`) as Promise<{
+    suggestions: string[]
+    source: string
+  }>
+}
+
 export function transferHuman(publicId: string, reason?: string) {
   return request.post(`/api/v1/im/conversations/${publicId}/transfer_human`, {
     reason: reason || 'visitor',
@@ -240,6 +247,10 @@ export function listQuickReplies() {
 
 export function createQuickReply(body: { title: string; content: string }) {
   return request.post('/api/v1/im/agent/quick-replies', body) as Promise<ImQuickReply>
+}
+
+export function updateQuickReply(id: number, body: { title?: string; content?: string; sort?: number }) {
+  return request.put(`/api/v1/im/agent/quick-replies/${id}`, body) as Promise<ImQuickReply>
 }
 
 export function deleteQuickReply(id: number) {

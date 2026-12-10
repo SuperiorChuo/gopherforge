@@ -15,9 +15,11 @@ import {
   Typography,
 } from 'antd'
 import {
+  BellOutlined,
   DownloadOutlined,
   EditOutlined,
   EyeOutlined,
+  PlayCircleOutlined,
   ReloadOutlined,
   RollbackOutlined,
   SolutionOutlined,
@@ -33,6 +35,8 @@ import {
   listAllInstances,
   listMyInstances,
   listTodoTasks,
+  remindInstance,
+  resumeInstance,
   terminateInstance,
   type BpmInstance,
 } from '@/api/bpm'
@@ -73,6 +77,10 @@ export default function BpmInstancesPage() {
   const [terminateFor, setTerminateFor] = useState<BpmInstance | null>(null)
   const [terminateReason, setTerminateReason] = useState('')
   const [terminating, setTerminating] = useState(false)
+  const [resumeFor, setResumeFor] = useState<BpmInstance | null>(null)
+  const [resumeAssignees, setResumeAssignees] = useState<number[]>([])
+  const [resumeComment, setResumeComment] = useState('')
+  const [resuming, setResuming] = useState(false)
   // 被退回的实例（有 pending 重提任务的）：instance_id → 可重提。
   // 识别手法：我的待办里落在这些实例上的任务，其详情动作列表含 resubmit（契约唯一权威信号）。
   const [resubmitable, setResubmitable] = useState<Record<number, boolean>>({})
@@ -182,6 +190,40 @@ export default function BpmInstancesPage() {
     }
   }
 
+  const onRemind = async (row: BpmInstance) => {
+    try {
+      const res = await remindInstance(row.id)
+      message.success(t('已发送催办提醒（覆盖 {{n}} 条待办）', { n: res.pending_tasks }))
+    } catch {
+      // 5 分钟冷却或权限错误由拦截器提示
+    }
+  }
+
+  const onResume = async () => {
+    if (!resumeFor) return
+    setResuming(true)
+    try {
+      const override =
+        resumeAssignees.length > 0 && resumeFor.current_node_id
+          ? { [resumeFor.current_node_id]: resumeAssignees }
+          : undefined
+      await resumeInstance(resumeFor.id, {
+        override_assignees: override,
+        comment: resumeComment.trim() || undefined,
+      })
+      message.success(t('挂起实例已恢复推进'))
+      setResumeFor(null)
+      setResumeAssignees([])
+      setResumeComment('')
+      setDetail(null)
+      void reload()
+    } catch {
+      // 拦截器提示
+    } finally {
+      setResuming(false)
+    }
+  }
+
   const columns: ColumnsType<BpmInstance> = [
     {
       title: t('审批事项'),
@@ -258,6 +300,24 @@ export default function BpmInstancesPage() {
               icon: <EditOutlined />,
               show: scope === 'my' && row.status === 'running' && Boolean(resubmitable[row.id]),
               onClick: () => setResubmitFor(row.id),
+            },
+            {
+              key: 'remind',
+              label: t('催办'),
+              icon: <BellOutlined />,
+              show: row.status === 'running',
+              onClick: () => { void onRemind(row) },
+            },
+            {
+              key: 'resume',
+              label: t('恢复'),
+              icon: <PlayCircleOutlined />,
+              show: isPlatform && row.status === 'suspended',
+              onClick: () => {
+                setResumeAssignees([])
+                setResumeComment('')
+                setResumeFor(row)
+              },
             },
             {
               key: 'cancel',
@@ -402,6 +462,25 @@ export default function BpmInstancesPage() {
                   </Button>
                 </Popconfirm>
               )}
+              {detail.status === 'running' && (
+                <Button size="small" icon={<BellOutlined />} onClick={() => void onRemind(detail)}>
+                  {t('催办')}
+                </Button>
+              )}
+              {isPlatform && detail.status === 'suspended' && (
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<PlayCircleOutlined />}
+                  onClick={() => {
+                    setResumeAssignees([])
+                    setResumeComment('')
+                    setResumeFor(detail)
+                  }}
+                >
+                  {t('恢复')}
+                </Button>
+              )}
               {isPlatform && (
                 <Button
                   danger
@@ -431,6 +510,38 @@ export default function BpmInstancesPage() {
           void reload()
         }}
       />
+
+      <Modal
+        title={t('恢复挂起实例：{{title}}', { title: resumeFor?.title ?? '' })}
+        open={!!resumeFor}
+        okText={t('确认恢复')}
+        confirmLoading={resuming}
+        onOk={() => void onResume()}
+        onCancel={() => setResumeFor(null)}
+        destroyOnHidden
+      >
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+          <Typography.Text type="secondary">
+            {t('当审批人解析为空、Webhook 失败或条件求值异常挂起时，可指定当前挂起节点的兜底审批人并恢复推进。')}
+          </Typography.Text>
+          <Select
+            mode="multiple"
+            showSearch
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            placeholder={t('可选：为当前挂起节点显式指派审批人')}
+            value={resumeAssignees}
+            onChange={setResumeAssignees}
+            options={Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name }))}
+          />
+          <Input.TextArea
+            rows={2}
+            placeholder={t('恢复说明（选填，将记入流转时间线）')}
+            value={resumeComment}
+            onChange={(e) => setResumeComment(e.target.value)}
+          />
+        </Space>
+      </Modal>
 
       <Modal
         title={t('终止审批：{{title}}', { title: terminateFor?.title ?? '' })}
