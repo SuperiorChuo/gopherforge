@@ -10,6 +10,7 @@ import {
   Input,
   Select,
   InputNumber,
+  Tabs,
 } from 'antd';
 import { message } from '@/utils/feedback';
 import { FluidToggle } from '@/components/dinggao';
@@ -19,6 +20,7 @@ import {
   DeleteOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
+  ApiOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import GlassEmpty from '@/components/common/GlassEmpty';
@@ -30,8 +32,10 @@ import {
   createAIModel,
   updateAIModel,
   deleteAIModel,
+  testAIModel,
   type AIModel,
 } from '@/api/ai/model';
+import AIGatewayKeysPanel from './AIGatewayKeysPanel';
 
 const AIModelManagement: React.FC = () => {
   const { t } = useTranslation();
@@ -42,8 +46,11 @@ const AIModelManagement: React.FC = () => {
   const [pageSize, setPageSize] = useState(20);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingModel, setEditingModel] = useState<AIModel | null>(null);
+  const [testingId, setTestingId] = useState<number | null>(null);
   const [showApiKey, setShowApiKey] = useState<Record<number, boolean>>({});
+  const [activeTab, setActiveTab] = useState<'models' | 'gateway'>('models');
   const [form] = Form.useForm();
+  const watchedProvider = Form.useWatch('provider', form);
 
   // 加载数据
   const loadData = useCallback(async () => {
@@ -73,17 +80,23 @@ const AIModelManagement: React.FC = () => {
   const handleOpenModal = (record?: AIModel) => {
     setEditingModel(record || null);
     if (record) {
+      const cfg = (record.model_config || {}) as Record<string, unknown>;
       form.setFieldsValue({
         ...record,
         status: record.status === 1,
         api_key: record.api_key === '********' ? '' : record.api_key,
+        cfg_temperature: typeof cfg.temperature === 'number' ? cfg.temperature : undefined,
+        cfg_max_tokens: typeof cfg.max_tokens === 'number' ? cfg.max_tokens : undefined,
+        cfg_fallback_model_id: typeof cfg.fallback_model_id === 'number' ? cfg.fallback_model_id : undefined,
+        cfg_api_version: typeof cfg.api_version === 'string' ? cfg.api_version : undefined,
+        cfg_deployment: typeof cfg.deployment === 'string' ? cfg.deployment : undefined,
       });
     } else {
       form.resetFields();
       form.setFieldsValue({
         status: true,
         sort: 0,
-        capabilities: [],
+        capabilities: ['chat'],
         cost_per_1k_input: 0,
         cost_per_1k_output: 0,
       });
@@ -95,9 +108,47 @@ const AIModelManagement: React.FC = () => {
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields();
+      const {
+        cfg_temperature,
+        cfg_max_tokens,
+        cfg_fallback_model_id,
+        cfg_api_version,
+        cfg_deployment,
+        ...rest
+      } = values;
+      const modelConfig: Record<string, unknown> = {
+        ...((editingModel?.model_config || {}) as Record<string, unknown>),
+      };
+      if (cfg_temperature !== undefined && cfg_temperature !== null && cfg_temperature !== '') {
+        modelConfig.temperature = cfg_temperature;
+      } else {
+        delete modelConfig.temperature;
+      }
+      if (cfg_max_tokens !== undefined && cfg_max_tokens !== null && cfg_max_tokens !== '') {
+        modelConfig.max_tokens = cfg_max_tokens;
+      } else {
+        delete modelConfig.max_tokens;
+      }
+      if (cfg_fallback_model_id) {
+        modelConfig.fallback_model_id = cfg_fallback_model_id;
+      } else {
+        delete modelConfig.fallback_model_id;
+      }
+      if (cfg_api_version) {
+        modelConfig.api_version = String(cfg_api_version).trim();
+      } else {
+        delete modelConfig.api_version;
+      }
+      if (cfg_deployment) {
+        modelConfig.deployment = String(cfg_deployment).trim();
+      } else {
+        delete modelConfig.deployment;
+      }
+
       const payload = {
-        ...values,
-        status: values.status ? 1 : 0,
+        ...rest,
+        status: rest.status ? 1 : 0,
+        model_config: modelConfig,
       };
 
       // 如果 API Key 为空且是编辑，则不提交该字段
@@ -120,6 +171,26 @@ const AIModelManagement: React.FC = () => {
         return; // 表单验证错误
       }
       message.error(error instanceof Error ? error.message : t('操作失败'));
+    }
+  };
+
+  // 实时连通性探针
+  const handleTestModel = async (record: AIModel) => {
+    setTestingId(record.id);
+    try {
+      const res = await testAIModel(record.id);
+      if (res.ok) {
+        const detail = res.capability === 'embed'
+          ? t('向量维度 {{dim}}', { dim: res.vector_dim ?? 0 })
+          : (res.reply_preview || 'OK');
+        message.success(t('连通正常（{{ms}}ms）：{{detail}}', { ms: res.latency_ms, detail }));
+      } else {
+        message.error(t('连通失败（{{ms}}ms）：{{err}}', { ms: res.latency_ms, err: res.error || t('未知错误') }));
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : t('测试失败'));
+    } finally {
+      setTestingId(null);
     }
   };
 
@@ -255,12 +326,19 @@ const AIModelManagement: React.FC = () => {
       title: t('操作'),
       key: 'action',
       fixed: 'right',
-      width: 80,
+      width: 112,
       align: 'center' as const,
       render: (_, record) => (
         <TableRowActions
-          maxInline={2}
+          maxInline={3}
           actions={[
+            {
+              key: 'test',
+              label: t('测试连通'),
+              icon: <ApiOutlined />,
+              loading: testingId === record.id,
+              onClick: () => { void handleTestModel(record) },
+            },
             {
               key: 'edit',
               label: t('编辑'),
@@ -288,35 +366,55 @@ const AIModelManagement: React.FC = () => {
         toolbar={(
           <TableToolbar
             title="AI 模型配置"
-            total={total}
+            total={activeTab === 'models' ? total : undefined}
             extra={
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
-                {t('新增模型')}
-              </Button>
+              activeTab === 'models' ? (
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
+                  {t('新增模型')}
+                </Button>
+              ) : null
             }
           />
         )}
       >
-        <Table
-          loading={loading}
-          className="list-table"
-          dataSource={dataSource}
-          columns={columns}
-          rowKey="id"
-          locale={{ emptyText: <GlassEmpty text={t('暂无模型，点右上角新增')} compact /> }}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-            showQuickJumper: true,
-            showTotal: (n) => t('共 {{n}} 条', { n }),
-            onChange: (page, pageSize) => {
-              setPage(page);
-              setPageSize(pageSize);
+        <Tabs
+          activeKey={activeTab}
+          onChange={(k) => setActiveTab(k as 'models' | 'gateway')}
+          style={{ marginBottom: 8 }}
+          items={[
+            {
+              key: 'models',
+              label: t('模型目录与路由'),
+              children: (
+                <Table
+                  loading={loading}
+                  className="list-table"
+                  dataSource={dataSource}
+                  columns={columns}
+                  rowKey="id"
+                  locale={{ emptyText: <GlassEmpty text={t('暂无模型，点右上角新增')} compact /> }}
+                  pagination={{
+                    current: page,
+                    pageSize,
+                    total,
+                    showSizeChanger: true,
+                    showQuickJumper: true,
+                    showTotal: (n) => t('共 {{n}} 条', { n }),
+                    onChange: (page, pageSize) => {
+                      setPage(page);
+                      setPageSize(pageSize);
+                    },
+                  }}
+                  scroll={{ x: 'max-content' }}
+                />
+              ),
             },
-          }}
-          scroll={{ x: 'max-content' }}
+            {
+              key: 'gateway',
+              label: t('AI Gateway 密钥 (sk-gf-*)'),
+              children: <AIGatewayKeysPanel models={dataSource} />,
+            },
+          ]}
         />
       </ListPageShell>
 
@@ -390,6 +488,7 @@ const AIModelManagement: React.FC = () => {
             <Select mode="multiple">
               <Select.Option value="chat">{t('Chat（对话）')}</Select.Option>
               <Select.Option value="embed">{t('Embed（向量）')}</Select.Option>
+              <Select.Option value="rerank">{t('Rerank（重排）')}</Select.Option>
               <Select.Option value="image">{t('Image（图片生成）')}</Select.Option>
             </Select>
           </Form.Item>
@@ -418,6 +517,52 @@ const AIModelManagement: React.FC = () => {
                   precision={6}
                   placeholder={t('输出 token')}
                   style={{ width: 150 }}
+                />
+              </Form.Item>
+            </Space>
+          </Form.Item>
+
+          {watchedProvider === 'azure' && (
+            <Space style={{ width: '100%' }} size={12} align="start">
+              <Form.Item
+                label={t('Azure 部署名 (Deployment)')}
+                name="cfg_deployment"
+                tooltip={t('留空默认使用模型标识')}
+                style={{ flex: 1 }}
+              >
+                <Input placeholder="gpt-4o-prod" />
+              </Form.Item>
+              <Form.Item
+                label={t('Azure API 版本')}
+                name="cfg_api_version"
+                tooltip={t('默认 2024-06-01')}
+                style={{ flex: 1 }}
+              >
+                <Input placeholder="2024-06-01" />
+              </Form.Item>
+            </Space>
+          )}
+
+          <Form.Item label={t('生成参数与容错路由')} style={{ marginBottom: 0 }}>
+            <Space wrap size={12}>
+              <Form.Item name="cfg_temperature" label={t('温度 (Temperature)')}>
+                <InputNumber min={0} max={2} step={0.1} precision={2} placeholder="0.7" style={{ width: 130 }} />
+              </Form.Item>
+              <Form.Item name="cfg_max_tokens" label={t('最大输出 Tokens')}>
+                <InputNumber min={1} max={128000} step={256} placeholder="4096" style={{ width: 150 }} />
+              </Form.Item>
+              <Form.Item
+                name="cfg_fallback_model_id"
+                label={t('熔断备选模型')}
+                tooltip={t('主模型 429/5xx 或熔断时自动切换')}
+              >
+                <Select
+                  allowClear
+                  placeholder={t('无（不自动切换）')}
+                  style={{ width: 220 }}
+                  options={dataSource
+                    .filter((m) => !editingModel || m.id !== editingModel.id)
+                    .map((m) => ({ value: m.id, label: `${m.display_name} (${m.name})` }))}
                 />
               </Form.Item>
             </Space>

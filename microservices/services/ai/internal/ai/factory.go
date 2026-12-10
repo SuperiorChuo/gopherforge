@@ -14,6 +14,7 @@ type Options struct {
 	EmbedProvider string
 	EmbedBaseURL  string
 	EmbedAPIKey   string
+	ChatOptions   ChatOptions
 }
 
 // Providers bundles the chat and embedding backends selected by Options.
@@ -28,7 +29,7 @@ type Providers struct {
 // base URL / API key) overrides it. Callers must gate on APIKey being
 // non-empty before invoking the returned providers.
 func NewProviders(opts Options) Providers {
-	chat := newProvider(opts.Provider, opts.BaseURL, opts.APIKey, opts.ChatModel, opts.EmbedModel, opts.ImageModel)
+	chat := newProvider(opts.Provider, opts.BaseURL, opts.APIKey, opts.ChatModel, opts.EmbedModel, opts.ImageModel, opts.ChatOptions)
 
 	embedProvider := strings.TrimSpace(opts.EmbedProvider)
 	embedBaseURL := strings.TrimSpace(opts.EmbedBaseURL)
@@ -46,17 +47,19 @@ func NewProviders(opts Options) Providers {
 	if embedAPIKey == "" {
 		embedAPIKey = opts.APIKey
 	}
-	embed := newProvider(embedProvider, embedBaseURL, embedAPIKey, opts.ChatModel, opts.EmbedModel, opts.ImageModel)
+	embed := newProvider(embedProvider, embedBaseURL, embedAPIKey, opts.ChatModel, opts.EmbedModel, opts.ImageModel, opts.ChatOptions)
 	return Providers{Chat: chat, Embed: embed}
 }
 
 // newProvider maps a provider name onto an implementation, defaulting to the
 // OpenAI-compatible client for unknown or empty names.
-func newProvider(name, baseURL, apiKey, chatModel, embedModel, imageModel string) Provider {
+func newProvider(name, baseURL, apiKey, chatModel, embedModel, imageModel string, chatOpts ChatOptions) Provider {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "anthropic":
-		return NewAnthropicProvider(baseURL, apiKey, chatModel)
+		return NewAnthropicProvider(baseURL, apiKey, chatModel).WithDefaultChatOptions(chatOpts)
+	case "azure":
+		return NewAzureOpenAIProvider(baseURL, apiKey, chatModel, embedModel, imageModel, chatOpts)
 	default:
-		return NewOpenAICompatProvider(baseURL, apiKey, chatModel, embedModel, imageModel)
+		return NewOpenAICompatProvider(baseURL, apiKey, chatModel, embedModel, imageModel).WithDefaultChatOptions(chatOpts)
 	}
 }

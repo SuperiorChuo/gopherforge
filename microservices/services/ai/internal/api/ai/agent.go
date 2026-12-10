@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -265,7 +266,7 @@ func (h *Handler) ListAgentTools(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
-	response.Success(c, h.agents.ToolDefinitions())
+	response.Success(c, h.agents.ToolDefinitionsContext(c.Request.Context()))
 }
 
 func (h *Handler) CreateAgentRun(c *gin.Context) {
@@ -431,6 +432,12 @@ func (h *Handler) decideAgentRunApproval(c *gin.Context, approve bool) {
 	if err := bindOptionalAgentJSON(c, &input); err != nil {
 		writeAgentError(c, agentcore.ErrValidation)
 		return
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("AGENT_FORBID_SELF_APPROVAL")), "true") {
+		if details, detErr := h.agents.GetRunDetails(c.Request.Context(), runID); detErr == nil && details != nil && details.Run.RequestedBy == uint64(userID) {
+			response.Forbidden(c, "发起人不可审批自己触发的 Agent 工具调用")
+			return
+		}
 	}
 	var (
 		run      *agentcore.AgentRun

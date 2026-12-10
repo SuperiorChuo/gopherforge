@@ -34,6 +34,9 @@ type Handler struct {
 	insight   aisvc.InsightService
 	usage     *aisvc.AIUsageService
 	models    *aisvc.AIModelService
+	router    *aisvc.ModelRouter
+	gateway   *aisvc.GatewayService
+	tools     *aisvc.ToolsService
 	agents    *agentcore.Service
 }
 
@@ -59,6 +62,26 @@ func (h *Handler) SetModelService(svc *aisvc.AIModelService) {
 	h.models = svc
 }
 
+// SetModelRouter injects the unified ai_models router into handler and its
+// chat/knowledge/insight services.
+func (h *Handler) SetModelRouter(r *aisvc.ModelRouter) {
+	h.router = r
+	h.chat.SetModelRouter(r)
+	h.knowledge.SetModelRouter(r)
+	h.insight.SetModelRouter(r)
+	h.chat.SetKnowledgeService(&h.knowledge)
+}
+
+// SetGatewayService injects the OpenAI-compatible AI Gateway key & rate-limit service.
+func (h *Handler) SetGatewayService(svc *aisvc.GatewayService) {
+	h.gateway = svc
+}
+
+// SetToolsService injects the MCP server and custom HTTP tool registry service.
+func (h *Handler) SetToolsService(svc *aisvc.ToolsService) {
+	h.tools = svc
+}
+
 // SetAgentService injects the runtime-neutral Agent Kernel application API.
 func (h *Handler) SetAgentService(svc *agentcore.Service) {
 	h.agents = svc
@@ -67,14 +90,15 @@ func (h *Handler) SetAgentService(svc *agentcore.Service) {
 // GetStatus reports provider configuration and knowledge-base size.
 func (h *Handler) GetStatus(c *gin.Context) {
 	status := h.status(c.Request.Context())
+	configured := status.Configured || (h.router != nil && h.router.HasConfiguredModel(c.Request.Context(), ""))
 	var documents int64
-	if status.Configured {
+	if configured {
 		if count, err := h.knowledge.CountDocuments(c.Request.Context()); err == nil {
 			documents = count
 		}
 	}
 	response.Success(c, gin.H{
-		"configured":   status.Configured,
+		"configured":   configured,
 		"provider":     status.Provider,
 		"chat_model":   status.ChatModel,
 		"embed_model":  status.EmbedModel,
@@ -83,14 +107,16 @@ func (h *Handler) GetStatus(c *gin.Context) {
 }
 
 // requireConfigured writes 503 AI_NOT_CONFIGURED and returns false when no
-// provider credentials are present. Health checks are unaffected: only the
-// AI endpoints call this guard.
+// provider credentials are present in either legacy settings or ai_models.
 func (h *Handler) requireConfigured(c *gin.Context) bool {
 	if h.status(c.Request.Context()).Configured {
 		return true
 	}
+	if h.router != nil && h.router.HasConfiguredModel(c.Request.Context(), "") {
+		return true
+	}
 	response.ErrorWithCode(c, http.StatusServiceUnavailable, response.ErrorCodeAINotConfigured,
-		"AI provider is not configured; set an API key in system settings or AI_API_KEY")
+		"AI provider is not configured; configure an enabled model in AI Models or set AI_API_KEY")
 	return false
 }
 

@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"reflect"
 	"sync"
 )
 
@@ -36,7 +37,7 @@ func (d *dynamicState) resolve(ctx context.Context) Providers {
 	opts := d.source(ctx)
 
 	d.mu.RLock()
-	if d.built && d.opts == opts {
+	if d.built && reflect.DeepEqual(d.opts, opts) {
 		providers := d.providers
 		d.mu.RUnlock()
 		return providers
@@ -45,7 +46,7 @@ func (d *dynamicState) resolve(ctx context.Context) Providers {
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.built || d.opts != opts {
+	if !d.built || !reflect.DeepEqual(d.opts, opts) {
 		d.providers = NewProviders(opts)
 		d.opts = opts
 		d.built = true

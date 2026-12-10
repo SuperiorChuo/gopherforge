@@ -2,7 +2,9 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -12,18 +14,24 @@ import (
 	"github.com/gin-gonic/gin"
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
+	aidao "github.com/go-admin-kit/services/ai/internal/dao/ai"
 	"github.com/go-admin-kit/services/ai/internal/middleware"
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/response"
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 )
 
-// documentRequest is the POST /ai/kb/documents body.
+// documentRequest is the POST/PUT /ai/kb/documents body.
 type documentRequest struct {
-	Title   string `json:"title" binding:"required"`
-	Content string `json:"content" binding:"required"`
+	Title        string   `json:"title" binding:"required"`
+	Content      string   `json:"content" binding:"required"`
+	CollectionID *uint    `json:"collection_id"`
+	Tags         []string `json:"tags"`
+	ChunkSize    int      `json:"chunk_size"`
+	ChunkOverlap int      `json:"chunk_overlap"`
 }
 
 // CreateDocument ingests a knowledge-base document: chunk, embed, persist.
@@ -43,7 +51,16 @@ func (h *Handler) CreateDocument(c *gin.Context) {
 	}
 
 	startedAt := time.Now()
-	result, err := h.knowledge.CreateDocument(c.Request.Context(), req.Title, req.Content, userID)
+	result, err := h.knowledge.CreateDocumentWithOptions(c.Request.Context(), aisvc.CreateDocumentOptions{
+		Title:        req.Title,
+		Content:      req.Content,
+		UploaderID:   userID,
+		CollectionID: req.CollectionID,
+		SourceType:   localmodel.AIDocSourceText,
+		Tags:         req.Tags,
+		ChunkSize:    req.ChunkSize,
+		ChunkOverlap: req.ChunkOverlap,
+	})
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
 	if err != nil {
@@ -53,15 +70,289 @@ func (h *Handler) CreateDocument(c *gin.Context) {
 	response.Success(c, result)
 }
 
-// ListDocuments returns one page of knowledge-base documents.
+// UploadDocumentFile ingests an uploaded PDF, DOCX, Markdown, TXT, CSV, or HTML file.
+func (h *Handler) UploadDocumentFile(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil || fileHeader == nil {
+		response.BadRequest(c, "file is required")
+		return
+	}
+	if fileHeader.Size > aisvc.MaxUploadedDocumentBytes {
+		response.BadRequest(c, "file exceeds 10 MiB limit")
+		return
+	}
+	f, err := fileHeader.Open()
+	if err != nil {
+		response.BadRequest(c, "failed to open uploaded file")
+		return
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, aisvc.MaxUploadedDocumentBytes+1))
+	if err != nil {
+		response.BadRequest(c, "failed to read uploaded file")
+		return
+	}
+	parsed, err := aisvc.ParseDocumentFile(fileHeader.Filename, data)
+	if err != nil {
+		writeAIServiceError(c, "parse uploaded file failed", err)
+		return
+	}
+
+	title := strings.TrimSpace(c.PostForm("title"))
+	if title == "" {
+		title = parsed.Title
+	}
+	var collectionID *uint
+	if rawCol := strings.TrimSpace(c.PostForm("collection_id")); rawCol != "" {
+		if parsedID, err := strconv.ParseUint(rawCol, 10, 32); err == nil && parsedID > 0 {
+			v := uint(parsedID)
+			collectionID = &v
+		}
+	}
+	chunkSize, _ := strconv.Atoi(strings.TrimSpace(c.PostForm("chunk_size")))
+	chunkOverlap, _ := strconv.Atoi(strings.TrimSpace(c.PostForm("chunk_overlap")))
+	var tags []string
+	if rawTags := strings.TrimSpace(c.PostForm("tags")); rawTags != "" {
+		for _, t := range strings.Split(rawTags, ",") {
+			if s := strings.TrimSpace(t); s != "" {
+				tags = append(tags, s)
+			}
+		}
+	}
+
+	startedAt := time.Now()
+	result, err := h.knowledge.CreateDocumentWithOptions(c.Request.Context(), aisvc.CreateDocumentOptions{
+		Title:        title,
+		Content:      parsed.Content,
+		UploaderID:   userID,
+		CollectionID: collectionID,
+		SourceType:   localmodel.AIDocSourceFile,
+		SourceURI:    fileHeader.Filename,
+		Tags:         tags,
+		ChunkSize:    chunkSize,
+		ChunkOverlap: chunkOverlap,
+	})
+	latencyMs := int(time.Since(startedAt).Milliseconds())
+	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
+	if err != nil {
+		writeAIServiceError(c, "upload document failed", err)
+		return
+	}
+	response.Success(c, result)
+}
+
+type importURLRequest struct {
+	URL          string   `json:"url" binding:"required"`
+	Title        string   `json:"title"`
+	CollectionID *uint    `json:"collection_id"`
+	Tags         []string `json:"tags"`
+	ChunkSize    int      `json:"chunk_size"`
+	ChunkOverlap int      `json:"chunk_overlap"`
+}
+
+// ImportDocumentURL fetches a public web page with SSRF guards and ingests it.
+func (h *Handler) ImportDocumentURL(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	var req importURLRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "url is required")
+		return
+	}
+
+	policy := webhookx.Policy{AllowHTTP: true, AllowPrivate: false}
+	parsed, err := aisvc.FetchURLDocument(c.Request.Context(), req.URL, policy)
+	if err != nil {
+		writeAIServiceError(c, "fetch url document failed", err)
+		return
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = parsed.Title
+	}
+
+	startedAt := time.Now()
+	result, err := h.knowledge.CreateDocumentWithOptions(c.Request.Context(), aisvc.CreateDocumentOptions{
+		Title:        title,
+		Content:      parsed.Content,
+		UploaderID:   userID,
+		CollectionID: req.CollectionID,
+		SourceType:   localmodel.AIDocSourceURL,
+		SourceURI:    strings.TrimSpace(req.URL),
+		Tags:         req.Tags,
+		ChunkSize:    req.ChunkSize,
+		ChunkOverlap: req.ChunkOverlap,
+	})
+	latencyMs := int(time.Since(startedAt).Milliseconds())
+	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
+	if err != nil {
+		writeAIServiceError(c, "import url document failed", err)
+		return
+	}
+	response.Success(c, result)
+}
+
+type reindexDocumentRequest struct {
+	ChunkSize    int   `json:"chunk_size"`
+	ChunkOverlap int   `json:"chunk_overlap"`
+	CollectionID *uint `json:"collection_id"`
+}
+
+// ReindexDocument re-chunks and re-embeds an existing knowledge-base document.
+func (h *Handler) ReindexDocument(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	documentID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+
+	var req reindexDocumentRequest
+	_ = c.ShouldBindJSON(&req)
+	startedAt := time.Now()
+	result, err := h.knowledge.ReindexDocument(
+		c.Request.Context(),
+		documentID,
+		req.ChunkSize,
+		req.ChunkOverlap,
+		req.CollectionID,
+		req.CollectionID != nil,
+	)
+	latencyMs := int(time.Since(startedAt).Milliseconds())
+	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
+	if err != nil {
+		writeAIServiceError(c, "reindex document failed", err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ListDocuments returns one page of knowledge-base documents with optional filters.
 func (h *Handler) ListDocuments(c *gin.Context) {
 	req := paginationFromQuery(c)
-	documents, total, err := h.knowledge.ListDocuments(c.Request.Context(), req)
+	filter := aidao.DocumentFilter{
+		Status:     c.Query("status"),
+		SourceType: c.Query("source_type"),
+		Keyword:    c.Query("keyword"),
+	}
+	if rawCol := strings.TrimSpace(c.Query("collection_id")); rawCol != "" {
+		if rawCol == "0" || rawCol == "none" {
+			filter.Unassigned = true
+		} else if parsedID, err := strconv.ParseUint(rawCol, 10, 32); err == nil && parsedID > 0 {
+			v := uint(parsedID)
+			filter.CollectionID = &v
+		} else {
+			response.BadRequest(c, "invalid collection_id")
+			return
+		}
+	}
+	documents, total, err := h.knowledge.ListDocumentsFiltered(c.Request.Context(), req, filter)
 	if err != nil {
 		writeAIServiceError(c, "list documents failed", err)
 		return
 	}
 	response.PageSuccess(c, documents, total, req.Page, req.PageSize)
+}
+
+type collectionRequest struct {
+	Name          string `json:"name" binding:"required"`
+	Description   string `json:"description"`
+	ChunkSize     int    `json:"chunk_size"`
+	ChunkOverlap  int    `json:"chunk_overlap"`
+	RerankEnabled bool   `json:"rerank_enabled"`
+}
+
+// ListCollections lists tenant knowledge-base collections.
+func (h *Handler) ListCollections(c *gin.Context) {
+	cols, err := h.knowledge.ListCollections(c.Request.Context())
+	if err != nil {
+		writeAIServiceError(c, "list collections failed", err)
+		return
+	}
+	response.Success(c, gin.H{"list": cols})
+}
+
+// CreateCollection creates a tenant knowledge-base collection.
+func (h *Handler) CreateCollection(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	var req collectionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "name is required")
+		return
+	}
+	col, err := h.knowledge.CreateCollection(c.Request.Context(), aisvc.CollectionInput{
+		Name:          req.Name,
+		Description:   req.Description,
+		ChunkSize:     req.ChunkSize,
+		ChunkOverlap:  req.ChunkOverlap,
+		RerankEnabled: req.RerankEnabled,
+		UserID:        userID,
+	})
+	if err != nil {
+		writeAIServiceError(c, "create collection failed", err)
+		return
+	}
+	response.Success(c, col)
+}
+
+// UpdateCollection updates a tenant knowledge-base collection.
+func (h *Handler) UpdateCollection(c *gin.Context) {
+	colID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	var req collectionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "name is required")
+		return
+	}
+	col, err := h.knowledge.UpdateCollection(c.Request.Context(), colID, aisvc.CollectionInput{
+		Name:          req.Name,
+		Description:   req.Description,
+		ChunkSize:     req.ChunkSize,
+		ChunkOverlap:  req.ChunkOverlap,
+		RerankEnabled: req.RerankEnabled,
+	})
+	if err != nil {
+		writeAIServiceError(c, "update collection failed", err)
+		return
+	}
+	response.Success(c, col)
+}
+
+// DeleteCollection removes a tenant knowledge-base collection.
+func (h *Handler) DeleteCollection(c *gin.Context) {
+	colID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	if err := h.knowledge.DeleteCollection(c.Request.Context(), colID); err != nil {
+		writeAIServiceError(c, "delete collection failed", err)
+		return
+	}
+	response.Success(c, nil)
 }
 
 // DeleteDocument removes a knowledge-base document and its chunks.
@@ -98,7 +389,15 @@ func (h *Handler) UpdateDocument(c *gin.Context) {
 	}
 
 	startedAt := time.Now()
-	result, err := h.knowledge.UpdateDocument(c.Request.Context(), documentID, req.Title, req.Content, userID)
+	result, err := h.knowledge.UpdateDocumentWithOptions(c.Request.Context(), documentID, aisvc.CreateDocumentOptions{
+		Title:        req.Title,
+		Content:      req.Content,
+		UploaderID:   userID,
+		CollectionID: req.CollectionID,
+		Tags:         req.Tags,
+		ChunkSize:    req.ChunkSize,
+		ChunkOverlap: req.ChunkOverlap,
+	}, true)
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
 	if err != nil {
@@ -138,9 +437,11 @@ func (h *Handler) ListDocumentChunks(c *gin.Context) {
 
 // searchRequest is the POST /ai/kb/search body.
 type searchRequest struct {
-	Query string `json:"query" binding:"required"`
-	TopK  int    `json:"top_k"`
-	Mode  string `json:"mode"`
+	Query        string `json:"query" binding:"required"`
+	TopK         int    `json:"top_k"`
+	Mode         string `json:"mode"`
+	CollectionID *uint  `json:"collection_id"`
+	UseReranker  *bool  `json:"use_reranker"`
 }
 
 // SearchDocuments runs hybrid (pgvector + keyword RRF), vector, or keyword
@@ -166,10 +467,12 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 
 	startedAt := time.Now()
 	res, err := h.knowledge.SearchWithOptions(c.Request.Context(), aisvc.HybridSearchRequest{
-		Query:      req.Query,
-		TopK:       req.TopK,
-		Mode:       req.Mode,
-		SkipVector: skipVector,
+		Query:        req.Query,
+		TopK:         req.TopK,
+		Mode:         req.Mode,
+		SkipVector:   skipVector,
+		CollectionID: req.CollectionID,
+		UseReranker:  req.UseReranker,
 	})
 	if !skipVector && mode != "keyword" {
 		uid := optionalUserID(c)
@@ -244,7 +547,9 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 
 // insightRequest is the POST /ai/logs/insight body.
 type insightRequest struct {
-	Days int `json:"days"`
+	Days    int    `json:"days"`
+	ModelID uint64 `json:"model_id"`
+	Model   string `json:"model"`
 }
 
 // GenerateLogInsight produces an AI-written security report over recent
@@ -260,21 +565,26 @@ func (h *Handler) GenerateLogInsight(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 
 	startedAt := time.Now()
-	report, usage, err := h.insight.GenerateLogInsightWithUsage(c.Request.Context(), req.Days)
-	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationChat, "", usage, 0, int(time.Since(startedAt).Milliseconds()), err)
+	report, usage, modelName, err := h.insight.GenerateLogInsightWithModel(c.Request.Context(), req.Days, req.ModelID, req.Model)
+	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationChat, modelName, usage, 0, int(time.Since(startedAt).Milliseconds()), err)
 	if err != nil {
 		writeAIServiceError(c, "log insight generation failed", err)
 		return
 	}
-	response.Success(c, gin.H{"report": report})
+	response.Success(c, gin.H{"report": report, "model": modelName})
 }
 
 // composeRequest is the POST /ai/compose body.
 type composeRequest struct {
-	Kind     string `json:"kind" binding:"required"`
-	Prompt   string `json:"prompt" binding:"required"`
-	Draft    string `json:"draft"`
-	Platform string `json:"platform"` // social_post kind：目标平台风格
+	Kind           string          `json:"kind" binding:"required"`
+	Prompt         string          `json:"prompt" binding:"required"`
+	Draft          string          `json:"draft"`
+	Platform       string          `json:"platform"` // social_post kind：目标平台风格
+	ModelID        uint64          `json:"model_id"`
+	Model          string          `json:"model"`
+	Temperature    *float64        `json:"temperature"`
+	MaxTokens      *int            `json:"max_tokens"`
+	ResponseFormat json.RawMessage `json:"response_format"`
 }
 
 // Compose drafts operator-facing content such as notices.
@@ -290,25 +600,34 @@ func (h *Handler) Compose(c *gin.Context) {
 	}
 
 	startedAt := time.Now()
-	content, usage, err := h.insight.ComposeWithUsage(c.Request.Context(), aisvc.ComposeRequest{
+	content, usage, modelName, err := h.insight.ComposeWithModel(c.Request.Context(), aisvc.ComposeRequest{
 		Kind:     req.Kind,
 		Prompt:   req.Prompt,
 		Draft:    req.Draft,
 		Platform: req.Platform,
+		ModelID:  req.ModelID,
+		Model:    req.Model,
+		Options: aiclient.ChatOptions{
+			Temperature:    req.Temperature,
+			MaxTokens:      req.MaxTokens,
+			ResponseFormat: req.ResponseFormat,
+		},
 	})
-	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationChat, "", usage, 0, int(time.Since(startedAt).Milliseconds()), err)
+	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationChat, modelName, usage, 0, int(time.Since(startedAt).Milliseconds()), err)
 	if err != nil {
 		writeAIServiceError(c, "compose failed", err)
 		return
 	}
-	response.Success(c, gin.H{"content": content})
+	response.Success(c, gin.H{"content": content, "model": modelName})
 }
 
 // imageRequest is the POST /ai/image body. size is optional and falls back
 // to the provider default (1024x1024) when omitted.
 type imageRequest struct {
-	Prompt string `json:"prompt" binding:"required"`
-	Size   string `json:"size"`
+	Prompt  string `json:"prompt" binding:"required"`
+	Size    string `json:"size"`
+	ModelID uint64 `json:"model_id"`
+	Model   string `json:"model"`
 }
 
 // Image generates AI images from a text prompt.
@@ -324,19 +643,19 @@ func (h *Handler) Image(c *gin.Context) {
 	}
 
 	startedAt := time.Now()
-	result, err := h.insight.GenerateImage(c.Request.Context(), req.Prompt, aiclient.ImageOptions{
+	result, modelName, err := h.insight.GenerateImageWithModel(c.Request.Context(), req.Prompt, aiclient.ImageOptions{
 		Size: req.Size,
-	})
+	}, req.ModelID, req.Model)
 	imgCount := len(result.URLs) + len(result.B64)
 	if err == nil && imgCount == 0 {
 		imgCount = 1
 	}
-	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationImage, "", nil, imgCount, int(time.Since(startedAt).Milliseconds()), err)
+	h.recordUsageOp(c, optionalUserID(c), localmodel.AIOperationImage, modelName, nil, imgCount, int(time.Since(startedAt).Milliseconds()), err)
 	if err != nil {
 		writeAIServiceError(c, "image generation failed", err)
 		return
 	}
-	response.Success(c, gin.H{"urls": result.URLs, "b64": result.B64})
+	response.Success(c, gin.H{"urls": result.URLs, "b64": result.B64, "model": modelName})
 }
 
 func optionalUserID(c *gin.Context) uint {
@@ -358,12 +677,20 @@ func paginationFromQuery(c *gin.Context) pagination.PageRequest {
 // writeAIServiceError maps service errors onto the shared response envelope.
 func writeAIServiceError(c *gin.Context, operation string, err error) {
 	switch {
-	case errors.Is(err, aisvc.ErrInvalidSearchMode):
+	case errors.Is(err, aisvc.ErrInvalidSearchMode),
+		errors.Is(err, aisvc.ErrModelNotFound),
+		errors.Is(err, aisvc.ErrModelUnavailable),
+		errors.Is(err, aisvc.ErrUnsupportedFileType),
+		errors.Is(err, aisvc.ErrEmptyExtractedText),
+		errors.Is(err, webhookx.ErrInvalidEndpoint),
+		errors.Is(err, webhookx.ErrUnsafeEndpoint):
 		response.BadRequest(c, err.Error())
 	case errors.Is(err, aisvc.ErrConversationNotFound):
 		response.NotFoundWithCode(c, response.ErrorCodeAIConversationNotFound, aisvc.ErrConversationNotFound.Error())
 	case errors.Is(err, aisvc.ErrDocumentNotFound):
 		response.NotFoundWithCode(c, response.ErrorCodeAIDocumentNotFound, aisvc.ErrDocumentNotFound.Error())
+	case errors.Is(err, aisvc.ErrCollectionNotFound):
+		response.NotFound(c, aisvc.ErrCollectionNotFound.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		internalServerError(c, operation, err)
 	default:

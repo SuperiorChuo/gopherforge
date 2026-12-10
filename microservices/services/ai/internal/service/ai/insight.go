@@ -11,6 +11,7 @@ import (
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
 	aidao "github.com/go-admin-kit/services/ai/internal/dao/ai"
+	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 )
 
 // defaultInsightDays is the report window when the caller omits days.
@@ -21,6 +22,14 @@ const defaultInsightDays = 7
 type InsightService struct {
 	insights  *aidao.InsightDAO
 	providers aiclient.Providers
+	router    *ModelRouter
+}
+
+// SetModelRouter injects the unified ai_models router + resilience layer.
+func (s *InsightService) SetModelRouter(r *ModelRouter) {
+	if s != nil {
+		s.router = r
+	}
 }
 
 // NewInsightServiceWithDB builds an InsightService backed by an injected
@@ -41,6 +50,12 @@ func (s *InsightService) GenerateLogInsight(ctx context.Context, days int) (stri
 
 // GenerateLogInsightWithUsage returns the report together with provider token usage.
 func (s *InsightService) GenerateLogInsightWithUsage(ctx context.Context, days int) (string, *aiclient.Usage, error) {
+	report, usage, _, err := s.GenerateLogInsightWithModel(ctx, days, 0, "")
+	return report, usage, err
+}
+
+// GenerateLogInsightWithModel allows selecting a specific model from ai_models.
+func (s *InsightService) GenerateLogInsightWithModel(ctx context.Context, days int, modelID uint64, modelName string) (string, *aiclient.Usage, string, error) {
 	if days <= 0 {
 		days = defaultInsightDays
 	}
@@ -48,11 +63,11 @@ func (s *InsightService) GenerateLogInsightWithUsage(ctx context.Context, days i
 
 	loginStats, err := s.insights.LoginStatsSinceContext(ctx, since)
 	if err != nil {
-		return "", nil, fmt.Errorf("aggregate login logs: %w", err)
+		return "", nil, "", fmt.Errorf("aggregate login logs: %w", err)
 	}
 	operationStats, err := s.insights.OperationStatsSinceContext(ctx, since)
 	if err != nil {
-		return "", nil, fmt.Errorf("aggregate operation logs: %w", err)
+		return "", nil, "", fmt.Errorf("aggregate operation logs: %w", err)
 	}
 
 	payload, err := json.Marshal(map[string]any{
@@ -61,7 +76,7 @@ func (s *InsightService) GenerateLogInsightWithUsage(ctx context.Context, days i
 		"operation_logs": operationStats,
 	})
 	if err != nil {
-		return "", nil, fmt.Errorf("encode insight payload: %w", err)
+		return "", nil, "", fmt.Errorf("encode insight payload: %w", err)
 	}
 
 	msgs := []aiclient.ChatMessage{
@@ -77,7 +92,7 @@ func (s *InsightService) GenerateLogInsightWithUsage(ctx context.Context, days i
 		},
 	}
 
-	return s.completeWithUsage(ctx, msgs)
+	return s.completeWithModel(ctx, msgs, modelID, modelName, aiclient.ChatOptions{})
 }
 
 // ComposeRequest describes a content-drafting request.
@@ -88,6 +103,9 @@ type ComposeRequest struct {
 	// Platform 目标社媒平台（wechat/xiaohongshu/zhihu/weibo/douyin），仅当
 	// Kind=social_post 时生效，决定文案风格。空=通用图文。
 	Platform string
+	ModelID  uint64
+	Model    string
+	Options  aiclient.ChatOptions
 }
 
 // platformSystemPrompt 按目标社媒平台返回定制的 system prompt。所有平台都要求
@@ -124,6 +142,12 @@ func (s *InsightService) Compose(ctx context.Context, req ComposeRequest) (strin
 
 // ComposeWithUsage drafts content and returns provider token usage when reported.
 func (s *InsightService) ComposeWithUsage(ctx context.Context, req ComposeRequest) (string, *aiclient.Usage, error) {
+	content, usage, _, err := s.ComposeWithModel(ctx, req)
+	return content, usage, err
+}
+
+// ComposeWithModel drafts content using an optional model from ai_models.
+func (s *InsightService) ComposeWithModel(ctx context.Context, req ComposeRequest) (string, *aiclient.Usage, string, error) {
 	var system string
 	switch strings.ToLower(strings.TrimSpace(req.Kind)) {
 	case "notice":
@@ -152,20 +176,51 @@ func (s *InsightService) ComposeWithUsage(ctx context.Context, req ComposeReques
 		{Role: aiclient.RoleSystem, Content: system},
 		{Role: aiclient.RoleUser, Content: userPrompt},
 	}
-	return s.completeWithUsage(ctx, msgs)
+	return s.completeWithModel(ctx, msgs, req.ModelID, req.Model, req.Options)
 }
 
 // GenerateImage produces AI images for prompt via the configured chat
 // provider's image endpoint (OpenAI-compatible /v1/images/generations).
 func (s *InsightService) GenerateImage(ctx context.Context, prompt string, opts aiclient.ImageOptions) (aiclient.ImageResult, error) {
-	return s.providers.Chat.GenerateImage(ctx, prompt, opts)
+	res, _, err := s.GenerateImageWithModel(ctx, prompt, opts, 0, "")
+	return res, err
 }
 
-// completeWithUsage runs a streaming chat call and collects both the full reply and token usage.
-func (s *InsightService) completeWithUsage(ctx context.Context, msgs []aiclient.ChatMessage) (string, *aiclient.Usage, error) {
+// GenerateImageWithModel produces AI images using an optional model from ai_models.
+func (s *InsightService) GenerateImageWithModel(ctx context.Context, prompt string, opts aiclient.ImageOptions, modelID uint64, modelName string) (aiclient.ImageResult, string, error) {
+	provider := s.providers.Chat
+	resolvedName := ""
+	if s.router != nil {
+		resolved, meta, err := s.router.ResolveProvider(ctx, modelID, modelName, localmodel.AIOperationImage)
+		if err != nil {
+			return aiclient.ImageResult{}, "", err
+		}
+		provider = resolved
+		if meta != nil {
+			resolvedName = meta.Name
+		}
+	}
+	res, err := provider.GenerateImage(ctx, prompt, opts)
+	return res, resolvedName, err
+}
+
+func (s *InsightService) completeWithModel(ctx context.Context, msgs []aiclient.ChatMessage, modelID uint64, modelName string, opts aiclient.ChatOptions) (string, *aiclient.Usage, string, error) {
+	provider := s.providers.Chat
+	resolvedName := ""
+	if s.router != nil {
+		resolved, meta, err := s.router.ResolveProvider(ctx, modelID, modelName, localmodel.AIOperationChat)
+		if err != nil {
+			return "", nil, "", err
+		}
+		provider = resolved
+		if meta != nil {
+			resolvedName = meta.Name
+		}
+	}
+	callCtx := aiclient.WithChatOptions(ctx, opts)
 	var reply strings.Builder
 	var usage *aiclient.Usage
-	err := s.providers.Chat.Chat(ctx, msgs, func(delta aiclient.ChatDelta) error {
+	err := provider.Chat(callCtx, msgs, func(delta aiclient.ChatDelta) error {
 		if delta.Usage != nil {
 			u := *delta.Usage
 			usage = &u
@@ -176,7 +231,7 @@ func (s *InsightService) completeWithUsage(ctx context.Context, msgs []aiclient.
 		return nil
 	})
 	if err != nil {
-		return "", usage, err
+		return "", usage, resolvedName, err
 	}
-	return reply.String(), usage, nil
+	return reply.String(), usage, resolvedName, nil
 }

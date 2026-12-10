@@ -122,6 +122,8 @@ export interface MenuItem {
   children?: MenuItem[]
 }
 
+export type EmploymentStatus = 'active' | 'probation' | 'onboarding' | 'leaving'
+
 export interface SystemUser {
   id: number
   username: string
@@ -131,6 +133,9 @@ export interface SystemUser {
   status: number
   must_change_password?: boolean
   department_id?: number
+  job_level?: string
+  employment_status?: EmploymentStatus
+  org_tags?: string[]
   roles?: RoleInfo[]
   created_at?: string
 }
@@ -173,11 +178,20 @@ export interface Menu {
   permissions?: Permission[]
 }
 
+export type DepartmentNodeType =
+  | 'company'
+  | 'executive'
+  | 'dept'
+  | 'team'
+  | 'function'
+  | 'virtual_group'
+
 export interface Department {
   id: number
   name: string
   code: string
   parent_id: number
+  node_type?: DepartmentNodeType
   sort: number
   status: number
   leader?: string
@@ -187,6 +201,83 @@ export interface Department {
   email?: string
   created_at?: string
   children?: Department[]
+}
+
+export type UserDeptRelationType = 'primary' | 'dotted' | 'part_time'
+export type HeadcountStatus = 'open' | 'offered' | 'filled' | 'closed'
+
+export interface OrgChartMember {
+  user_id: number
+  username: string
+  nickname?: string
+  avatar?: string
+  email?: string
+  phone?: string
+  job_level?: string
+  employment_status: EmploymentStatus
+  org_tags: string[]
+  status: number
+  primary_post_id: number
+  primary_post_name?: string
+  post_names?: string[]
+  relation_type: UserDeptRelationType
+  role_title?: string
+  primary_department_id: number
+  primary_department_name?: string
+  is_leader: boolean
+  sort: number
+}
+
+export interface OrgChartHeadcount {
+  id: number
+  department_id: number
+  post_id: number
+  post_name?: string
+  title: string
+  job_level?: string
+  status: HeadcountStatus
+  candidate_name?: string
+  remark?: string
+  sort: number
+}
+
+export interface OrgChartNode {
+  id: number
+  name: string
+  code: string
+  parent_id: number
+  node_type: DepartmentNodeType
+  leader?: string
+  leader_user_id?: number
+  phone?: string
+  email?: string
+  sort: number
+  status: number
+  leader_member?: OrgChartMember | null
+  members: OrgChartMember[]
+  headcounts: OrgChartHeadcount[]
+  direct_count: number
+  total_count: number
+  dotted_count: number
+  open_hc_count: number
+  offered_hc_count: number
+  children: OrgChartNode[]
+}
+
+export interface OrgChartSummary {
+  departments: number
+  solid_members: number
+  dotted_members: number
+  probation_members: number
+  open_headcounts: number
+  offered_headcounts: number
+}
+
+export interface OrgChartResponse {
+  tree: OrgChartNode[]
+  unassigned_members: OrgChartMember[]
+  summary: OrgChartSummary
+  truncated: boolean
 }
 
 export interface DictType {
@@ -326,12 +417,33 @@ export interface AiChatMessage {
   created_at?: string
 }
 
+export interface AiKbCollection {
+  id: number
+  name: string
+  description?: string
+  chunk_size: number
+  chunk_overlap: number
+  rerank_enabled: boolean
+  document_count?: number
+  created_at?: string
+  updated_at?: string
+}
+
 export interface AiKbDocument {
   id: number
+  collection_id?: number | null
   title: string
   content?: string
+  source_type?: 'text' | 'file' | 'url' | string
+  source_uri?: string
+  tags?: string[]
+  status?: 'ready' | 'indexing' | 'failed' | string
+  error_msg?: string
+  chunk_size?: number
+  chunk_overlap?: number
   chunk_count: number
   created_at?: string
+  updated_at?: string
 }
 
 export interface AiKbDocumentChunk {
@@ -374,6 +486,8 @@ export interface AiKbSearchResponse {
   list: AiKbSearchResult[]
   mode?: AiKbSearchMode
   effective_mode?: AiKbSearchMode
+  reranked?: boolean
+  rerank_model?: string
   degraded?: boolean
   degraded_reason?: string
   terms?: string[]

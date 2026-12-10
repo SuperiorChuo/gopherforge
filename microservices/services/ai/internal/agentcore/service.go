@@ -109,7 +109,7 @@ func (s *Service) PublishVersion(ctx context.Context, definitionID, actorID uint
 	toolNames := make([]string, len(input.Tools))
 	copy(toolNames, input.Tools)
 	sort.Strings(toolNames)
-	definitions, err := s.tools.Resolve(toolNames)
+	definitions, err := s.tools.ResolveContext(ctx, toolNames)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (s *Service) PublishVersion(ctx context.Context, definitionID, actorID uint
 	}
 	toolHashes := make(map[string]string, len(toolNames))
 	for _, name := range toolNames {
-		hash, hashErr := s.tools.SpecHash(name)
+		hash, hashErr := s.tools.SpecHashContext(ctx, name)
 		if hashErr != nil {
 			return nil, hashErr
 		}
@@ -293,6 +293,10 @@ func (s *Service) ListEventsAfter(ctx context.Context, runID, afterID uint64, li
 }
 
 func (s *Service) ToolDefinitions() []ToolDefinition { return s.tools.Definitions() }
+
+func (s *Service) ToolDefinitionsContext(ctx context.Context) []ToolDefinition {
+	return s.tools.DefinitionsContext(ctx)
+}
 
 func (s *Service) ListApprovals(ctx context.Context, status string, page, pageSize int) ([]ApprovalListItem, int64, error) {
 	if status != "" && status != ApprovalPending && status != ApprovalApproved && status != ApprovalRejected && status != ApprovalCancelled {

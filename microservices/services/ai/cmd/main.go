@@ -221,15 +221,17 @@ func run(ctx context.Context) error {
 		}
 	}
 	providers := aiclient.NewDynamicProviders(resolveAIOptions)
+	modelRouter := aisvc.NewModelRouter(modelService, providers)
 	configuredFunc := func(ctx context.Context) bool {
-		return aiSettingsReader.AIProviderSettings(ctx).Configured()
+		return aiSettingsReader.AIProviderSettings(ctx).Configured() || modelRouter.HasConfiguredModel(ctx, "")
 	}
 	knowledgeSvc := aisvc.NewKnowledgeServiceWithDB(database.DB, providers)
+	knowledgeSvc.SetModelRouter(modelRouter)
 	handler := aihandler.NewHandler(
 		func(ctx context.Context) aihandler.StatusInfo {
 			s := aiSettingsReader.AIProviderSettings(ctx)
 			providerName := s.Provider
-			if providerName != "anthropic" {
+			if providerName != "anthropic" && providerName != "azure" {
 				providerName = "openai" // factory 对未知/空名回落 OpenAI 兼容客户端
 			}
 			return aihandler.StatusInfo{
@@ -244,6 +246,7 @@ func run(ctx context.Context) error {
 		knowledgeSvc,
 		aisvc.NewInsightServiceWithDB(database.DB, providers),
 	)
+	handler.SetModelRouter(modelRouter)
 	// Phase 3：ai 知识库检索 gRPC server（Consul 发现，供 im 机器人 RAG 调）。
 	go startAiGRPC(knowledgeSvc, configuredFunc)
 	if !aiSettingsReader.AIProviderSettings(ctx).Configured() {
@@ -253,6 +256,9 @@ func run(ctx context.Context) error {
 	// 注入 usage service 到 handler（用于自动记录 AI 调用）
 	handler.SetUsageService(usageService)
 	handler.SetModelService(modelService)
+	handler.SetGatewayService(aisvc.NewGatewayService(database.DB, redis.Client))
+	toolsService := aisvc.NewToolsService(database.DB, encryptor)
+	handler.SetToolsService(toolsService)
 
 	modelHandler := aihandler.NewAIModelHandler(modelService)
 	usageHandler := aihandler.NewAIUsageHandler(usageService)
@@ -342,6 +348,16 @@ func run(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("agent kb_save_document tool registration failed: %w", err)
 	}
+	if err := agentadapter.RegisterMonitorServicesHealth(agentTools, nil); err != nil {
+		return fmt.Errorf("agent monitor_services_health tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterNotifySendInbox(agentTools, os.Getenv("NOTIFY_API_BASE"), os.Getenv("NOTIFY_INTERNAL_TOKEN")); err != nil {
+		return fmt.Errorf("agent notify_send_inbox tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterBPMStartProcess(agentTools, os.Getenv("BPM_API_BASE"), os.Getenv("BPM_INTERNAL_TOKEN")); err != nil {
+		return fmt.Errorf("agent bpm_start_process tool registration failed: %w", err)
+	}
+	agentTools.SetDynamicProvider(toolsService)
 	agentModels := agentadapter.NewModelPort(
 		func(ctx context.Context, modelID uint64) (*agentadapter.ModelConfig, error) {
 			configuredModel, err := modelService.GetModel(ctx, modelID)
@@ -352,6 +368,7 @@ func run(ctx context.Context) error {
 				ID: configuredModel.ID, Name: configuredModel.Name, Provider: configuredModel.Provider,
 				BaseURL: configuredModel.BaseURL, APIKey: configuredModel.APIKey,
 				Enabled:        configuredModel.Status == localmodel.AIModelStatusEnabled,
+				ModelConfig:    configuredModel.ModelConfig,
 				CostPer1KInput: configuredModel.CostPer1KInput, CostPer1KOutput: configuredModel.CostPer1KOutput,
 			}, nil
 		},
@@ -370,7 +387,7 @@ func run(ctx context.Context) error {
 		},
 		func(err error) { logger.Warn("agent usage record failed", logger.Err(err)) },
 	)
-	agentStreamHub := agentcore.NewRunStreamHub()
+	agentStreamHub := agentcore.NewRunStreamHubWithRedis(lifecycleCtx, redis.Client)
 	agentRepository := agentcore.NewRepository(database.DB)
 	agentService := agentcore.NewService(agentRepository, agentModels, agentTools)
 	agentService.SetStreamHub(agentStreamHub)

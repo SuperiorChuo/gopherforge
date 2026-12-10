@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Card, Input, Popconfirm, Spin, Tooltip } from 'antd'
+import { Alert, Button, Card, Input, Popconfirm, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd'
 import {
   DeleteOutlined,
   DatabaseOutlined,
@@ -12,7 +12,8 @@ import {
 } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import * as AiAPI from '@/api/ai'
-import type { AiConversation, AiStatus } from '@/types'
+import { getEnabledAIModels, type AIModel } from '@/api/ai/model'
+import type { AiConversation, AiKbCitation, AiKbCollection, AiStatus } from '@/types'
 import AiMarkdown from '@/components/common/AiMarkdown'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { GlassButton } from '@/components/liquid-glass'
@@ -23,6 +24,8 @@ interface LocalMessage {
   key: string
   role: 'user' | 'assistant'
   content: string
+  model?: string
+  citations?: AiKbCitation[]
   error?: boolean
 }
 
@@ -44,6 +47,10 @@ export default function AiAssistantPage() {
   const prependingRef = useRef(false)
   const [input, setInput] = useState('')
   const [useKb, setUseKb] = useState(false)
+  const [models, setModels] = useState<AIModel[]>([])
+  const [selectedModelId, setSelectedModelId] = useState<number | undefined>(undefined)
+  const [collections, setCollections] = useState<AiKbCollection[]>([])
+  const [selectedCollectionId, setSelectedCollectionId] = useState<number | undefined>(undefined)
   const [streaming, setStreaming] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -53,6 +60,12 @@ export default function AiAssistantPage() {
 
   useEffect(() => {
     AiAPI.getAiStatus().then(setStatus).catch(() => setStatus(null))
+    getEnabledAIModels()
+      .then((list) => setModels((list || []).filter((m) => !m.capabilities?.length || m.capabilities.includes('chat'))))
+      .catch(() => setModels([]))
+    AiAPI.getKbCollections()
+      .then((res) => setCollections(res.list || []))
+      .catch(() => setCollections([]))
   }, [])
 
   const fetchConversations = useCallback(async () => {
@@ -208,6 +221,8 @@ export default function AiAssistantPage() {
         {
           message: text,
           use_knowledge_base: useKb,
+          ...(useKb && selectedCollectionId ? { collection_id: selectedCollectionId } : {}),
+          ...(selectedModelId ? { model_id: selectedModelId } : {}),
           ...(conversationBeforeSend ? { conversation_id: conversationBeforeSend } : {}),
         },
         (event) => {
@@ -219,6 +234,13 @@ export default function AiAssistantPage() {
             }
           } else if (event.type === 'done') {
             flushPendingDelta()
+            if (event.citations?.length || event.model) {
+              appendToAssistant((m) => ({
+                ...m,
+                model: event.model || m.model,
+                citations: event.citations && event.citations.length > 0 ? event.citations : m.citations,
+              }))
+            }
             if (!conversationBeforeSend) {
               activeIdRef.current = event.conversation_id
               setActiveId(event.conversation_id)
@@ -357,7 +379,34 @@ export default function AiAssistantPage() {
                         m.content === '' && streaming ? (
                           <AiThinkingPill label={t('思考中…')} />
                         ) : (
-                          <AiMarkdown content={m.content} />
+                          <>
+                            <AiMarkdown content={m.content} />
+                            {m.citations && m.citations.length > 0 && (
+                              <div
+                                style={{
+                                  marginTop: 10,
+                                  paddingTop: 8,
+                                  borderTop: '1px solid var(--border-subtle, rgba(148,163,184,0.2))',
+                                }}
+                              >
+                                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                                  {t('引用知识库来源 ({{n}})', { n: m.citations.length })}
+                                </Typography.Text>
+                                <Space size={[6, 6]} wrap>
+                                  {m.citations.map((c, idx) => (
+                                    <Tooltip
+                                      key={`${c.document_id}-${c.chunk_index}-${idx}`}
+                                      title={c.snippet}
+                                    >
+                                      <Tag color="blue" style={{ cursor: 'help', marginInlineEnd: 0 }}>
+                                        [{idx + 1}] {c.title} #{c.chunk_index} ({Math.round(c.score * 100)}%)
+                                      </Tag>
+                                    </Tooltip>
+                                  ))}
+                                </Space>
+                              </div>
+                            )}
+                          </>
                         )
                       ) : (
                         <div className="ai-msg-user-text">{m.content}</div>
@@ -372,18 +421,45 @@ export default function AiAssistantPage() {
           <div className="ai-input-bar">
             <div className="ai-input-inner">
               <div className="ai-input-tools">
-                <Tooltip title={t('开启后，回答会先检索知识库文档作为上下文')}>
-                  <span className="ai-kb-switch">
-                    <DatabaseOutlined />
-                    <span>{t('知识库增强')}</span>
-                    <FluidToggle
-                      checked={useKb}
-                      onChange={setUseKb}
-                      size="sm"
-                      ariaLabel={t('知识库增强')}
+                <Space wrap size={12} align="center">
+                  <Tooltip title={t('开启后，回答会先检索知识库文档作为上下文')}>
+                    <span className="ai-kb-switch">
+                      <DatabaseOutlined />
+                      <span>{t('知识库增强')}</span>
+                      <FluidToggle
+                        checked={useKb}
+                        onChange={setUseKb}
+                        size="sm"
+                        ariaLabel={t('知识库增强')}
+                      />
+                    </span>
+                  </Tooltip>
+                  {useKb && collections.length > 0 && (
+                    <Select
+                      size="small"
+                      allowClear
+                      placeholder={t('全部知识集')}
+                      style={{ minWidth: 140 }}
+                      value={selectedCollectionId}
+                      onChange={setSelectedCollectionId}
+                      options={collections.map((c) => ({ value: c.id, label: c.name }))}
                     />
-                  </span>
-                </Tooltip>
+                  )}
+                  {models.length > 0 && (
+                    <Select
+                      size="small"
+                      allowClear
+                      placeholder={t('默认对话模型')}
+                      style={{ minWidth: 170 }}
+                      value={selectedModelId}
+                      onChange={setSelectedModelId}
+                      options={models.map((m) => ({
+                        value: m.id,
+                        label: m.display_name || m.name,
+                      }))}
+                    />
+                  )}
+                </Space>
               </div>
               <div className="ai-input-row">
                 <div className="dinggao-prompt-shell">

@@ -169,6 +169,31 @@ func (h *AIModelHandler) ListEnabledModels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"code": 200, "message": "success", "data": models})
 }
 
+// TestModel 执行模型实时连通性探针（Chat 或 Embed）
+// POST /api/v1/ai/models/:id/test
+func (h *AIModelHandler) TestModel(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "invalid id"})
+		return
+	}
+	var req struct {
+		Prompt string `json:"prompt"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	result, err := h.service.TestModelConnection(c.Request.Context(), id, req.Prompt)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"code": 404, "message": "model not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"code": 200, "message": "success", "data": result})
+}
+
 // AIUsageHandler 调用记录与统计接口
 type AIUsageHandler struct {
 	service *aisvc.AIUsageService

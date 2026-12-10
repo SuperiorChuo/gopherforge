@@ -22,6 +22,7 @@ type ModelConfig struct {
 	BaseURL         string
 	APIKey          string
 	Enabled         bool
+	ModelConfig     map[string]any
 	CostPer1KInput  float64
 	CostPer1KOutput float64
 }
@@ -320,13 +321,70 @@ func (p *ModelPort) resolve(ctx context.Context, modelID uint64) (*ModelConfig, 
 	if config.APIKey == "" && config.BaseURL == "" {
 		return nil, nil, fmt.Errorf("agent model has no configured endpoint or credential")
 	}
+	chatOpts := aiclient.ChatOptionsFromModelConfig(config.ModelConfig)
 	providers := aiclient.NewProviders(aiclient.Options{
-		Provider: config.Provider, BaseURL: config.BaseURL, APIKey: config.APIKey, ChatModel: config.Name,
+		Provider: config.Provider, BaseURL: config.BaseURL, APIKey: config.APIKey, ChatModel: config.Name, ChatOptions: chatOpts,
 	})
 	if providers.Chat == nil {
 		return nil, nil, fmt.Errorf("agent model provider is unavailable")
 	}
-	return config, providers.Chat, nil
+	candidates := []aiclient.RouteCandidate{
+		{Key: fmt.Sprintf("agent-model:%d", config.ID), Provider: providers.Chat},
+	}
+	if len(config.ModelConfig) > 0 {
+		for _, fbID := range extractFallbackModelIDs(config.ModelConfig) {
+			if fbID == config.ID {
+				continue
+			}
+			fbCfg, fbErr := p.load(ctx, fbID)
+			if fbErr != nil || fbCfg == nil || !fbCfg.Enabled || (fbCfg.APIKey == "" && fbCfg.BaseURL == "") {
+				continue
+			}
+			fbOpts := aiclient.ChatOptionsFromModelConfig(fbCfg.ModelConfig)
+			fbProv := aiclient.NewProviders(aiclient.Options{
+				Provider: fbCfg.Provider, BaseURL: fbCfg.BaseURL, APIKey: fbCfg.APIKey, ChatModel: fbCfg.Name, ChatOptions: fbOpts,
+			}).Chat
+			if fbProv != nil {
+				candidates = append(candidates, aiclient.RouteCandidate{
+					Key: fmt.Sprintf("agent-model:%d", fbCfg.ID), Provider: fbProv,
+				})
+			}
+		}
+	}
+	resilient := aiclient.NewResilientProvider(candidates, aiclient.ResilientConfig{
+		MaxRetries: 1,
+		BaseDelay:  200 * time.Millisecond,
+	})
+	return config, resilient, nil
+}
+
+func extractFallbackModelIDs(cfg map[string]any) []uint64 {
+	var ids []uint64
+	add := func(v any) {
+		switch n := v.(type) {
+		case uint64:
+			if n > 0 {
+				ids = append(ids, n)
+			}
+		case int:
+			if n > 0 {
+				ids = append(ids, uint64(n))
+			}
+		case float64:
+			if n > 0 {
+				ids = append(ids, uint64(n))
+			}
+		}
+	}
+	if raw, ok := cfg["fallback_model_id"]; ok && raw != nil {
+		add(raw)
+	}
+	if list, ok := cfg["fallback_model_ids"].([]any); ok {
+		for _, item := range list {
+			add(item)
+		}
+	}
+	return ids
 }
 
 func (p *ModelPort) recordUsage(

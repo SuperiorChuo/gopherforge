@@ -12,11 +12,15 @@ import (
 )
 
 type openAIToolRequest struct {
-	Model         string                 `json:"model"`
-	Messages      []openAIToolMessage    `json:"messages"`
-	Tools         []openAIToolDefinition `json:"tools,omitempty"`
-	Stream        bool                   `json:"stream"`
-	StreamOptions *openAIStreamOptions   `json:"stream_options,omitempty"`
+	Model          string                 `json:"model,omitempty"`
+	Messages       []openAIToolMessage    `json:"messages"`
+	Tools          []openAIToolDefinition `json:"tools,omitempty"`
+	Stream         bool                   `json:"stream"`
+	StreamOptions  *openAIStreamOptions   `json:"stream_options,omitempty"`
+	Temperature    *float64               `json:"temperature,omitempty"`
+	TopP           *float64               `json:"top_p,omitempty"`
+	MaxTokens      *int                   `json:"max_tokens,omitempty"`
+	ResponseFormat json.RawMessage        `json:"response_format,omitempty"`
 }
 
 type openAIToolMessage struct {
@@ -86,8 +90,15 @@ type openAIStreamToolChunk struct {
 	} `json:"usage,omitempty"`
 }
 
-func buildOpenAIToolRequest(model string, request ToolChatRequest, stream bool) (openAIToolRequest, error) {
-	payload := openAIToolRequest{Model: model, Stream: stream}
+func buildOpenAIToolRequest(model string, request ToolChatRequest, opts ChatOptions, stream bool) (openAIToolRequest, error) {
+	payload := openAIToolRequest{
+		Model:          model,
+		Stream:         stream,
+		Temperature:    opts.Temperature,
+		TopP:           opts.TopP,
+		MaxTokens:      opts.MaxTokens,
+		ResponseFormat: opts.ResponseFormat,
+	}
 	if stream {
 		payload.StreamOptions = &openAIStreamOptions{IncludeUsage: true}
 	}
@@ -119,27 +130,28 @@ func buildOpenAIToolRequest(model string, request ToolChatRequest, stream bool) 
 // CompleteTools performs a non-streaming OpenAI-compatible structured tool
 // completion. Tool arguments stay as JSON and are never parsed from prose.
 func (p *OpenAICompatProvider) CompleteTools(ctx context.Context, request ToolChatRequest) (ToolChatResponse, error) {
-	payload, err := buildOpenAIToolRequest(p.chatModel, request, false)
+	opts := MergeChatOptions(p.defaultOpts, MergeChatOptions(ChatOptionsFromContext(ctx), request.Options))
+	payload, err := buildOpenAIToolRequest(p.chatModel, request, opts, false)
 	if err != nil {
 		return ToolChatResponse{}, err
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return ToolChatResponse{}, fmt.Errorf("openai tool request encode: %w", err)
+		return ToolChatResponse{}, fmt.Errorf("%s tool request encode: %w", p.Name(), err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/v1/chat/completions", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpointURL("chat/completions", p.deployment), bytes.NewReader(body))
 	if err != nil {
-		return ToolChatResponse{}, fmt.Errorf("openai tool request build: %w", err)
+		return ToolChatResponse{}, fmt.Errorf("%s tool request build: %w", p.Name(), err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	p.setAuthHeaders(req)
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return ToolChatResponse{}, fmt.Errorf("openai tool request: %w", err)
+		return ToolChatResponse{}, fmt.Errorf("%s tool request: %w", p.Name(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return ToolChatResponse{}, apiError("openai", resp)
+		return ToolChatResponse{}, apiError(p.Name(), resp)
 	}
 	var decoded openAIToolResponse
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024))
@@ -172,28 +184,29 @@ func (p *OpenAICompatProvider) StreamTools(
 	request ToolChatRequest,
 	onDelta func(ToolChatDelta) error,
 ) (ToolChatResponse, error) {
-	payload, err := buildOpenAIToolRequest(p.chatModel, request, true)
+	opts := MergeChatOptions(p.defaultOpts, MergeChatOptions(ChatOptionsFromContext(ctx), request.Options))
+	payload, err := buildOpenAIToolRequest(p.chatModel, request, opts, true)
 	if err != nil {
 		return ToolChatResponse{}, err
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return ToolChatResponse{}, fmt.Errorf("openai tool request encode: %w", err)
+		return ToolChatResponse{}, fmt.Errorf("%s tool request encode: %w", p.Name(), err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/v1/chat/completions", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpointURL("chat/completions", p.deployment), bytes.NewReader(body))
 	if err != nil {
-		return ToolChatResponse{}, fmt.Errorf("openai tool request build: %w", err)
+		return ToolChatResponse{}, fmt.Errorf("%s tool request build: %w", p.Name(), err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	p.setAuthHeaders(req)
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return ToolChatResponse{}, fmt.Errorf("openai tool request: %w", err)
+		return ToolChatResponse{}, fmt.Errorf("%s tool request: %w", p.Name(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return ToolChatResponse{}, apiError("openai", resp)
+		return ToolChatResponse{}, apiError(p.Name(), resp)
 	}
 
 	type toolCallAcc struct {

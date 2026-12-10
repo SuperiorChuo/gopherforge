@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
 
 const defaultOpenAIBaseURL = "https://api.openai.com"
+const defaultAzureAPIVersion = "2024-06-01"
 
 // defaultOpenAIImageModel is used when no image model is configured.
 const defaultOpenAIImageModel = "dall-e-3"
@@ -21,12 +23,16 @@ const defaultOpenAIImageModel = "dall-e-3"
 // /v1/images/generations). Pointing BaseURL at DeepSeek, Qwen, Ollama, or
 // another compatible vendor works without code changes.
 type OpenAICompatProvider struct {
-	baseURL    string
-	apiKey     string
-	chatModel  string
-	embedModel string
-	imageModel string
-	httpClient *http.Client
+	baseURL      string
+	apiKey       string
+	chatModel    string
+	embedModel   string
+	imageModel   string
+	azureMode    bool
+	apiVersion   string
+	deployment   string
+	defaultOpts  ChatOptions
+	httpClient   *http.Client
 }
 
 // NewOpenAICompatProvider builds an OpenAI-compatible provider. An empty
@@ -53,8 +59,86 @@ func NewOpenAICompatProvider(baseURL, apiKey, chatModel, embedModel, imageModel 
 	}
 }
 
+// NewAzureOpenAIProvider builds a native Azure OpenAI provider using api-key
+// authentication and /openai/deployments/{deployment}/{op}?api-version=... URLs.
+func NewAzureOpenAIProvider(baseURL, apiKey, chatModel, embedModel, imageModel string, opts ChatOptions) *OpenAICompatProvider {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	apiVersion := strings.TrimSpace(opts.APIVersion)
+	if apiVersion == "" {
+		apiVersion = defaultAzureAPIVersion
+	}
+	deployment := strings.TrimSpace(opts.Deployment)
+	if deployment == "" {
+		deployment = strings.TrimSpace(chatModel)
+	}
+	if strings.TrimSpace(imageModel) == "" {
+		imageModel = defaultOpenAIImageModel
+	}
+	return &OpenAICompatProvider{
+		baseURL:     baseURL,
+		apiKey:      apiKey,
+		chatModel:   chatModel,
+		embedModel:  embedModel,
+		imageModel:  imageModel,
+		azureMode:   true,
+		apiVersion:  apiVersion,
+		deployment:  deployment,
+		defaultOpts: opts,
+		httpClient:  &http.Client{Timeout: 5 * time.Minute},
+	}
+}
+
+// WithDefaultChatOptions attaches model-level generation defaults (temperature,
+// max_tokens, response_format) to the provider.
+func (p *OpenAICompatProvider) WithDefaultChatOptions(opts ChatOptions) *OpenAICompatProvider {
+	if p == nil {
+		return nil
+	}
+	p.defaultOpts = MergeChatOptions(p.defaultOpts, opts)
+	return p
+}
+
 // Name identifies the provider implementation.
-func (p *OpenAICompatProvider) Name() string { return "openai" }
+func (p *OpenAICompatProvider) Name() string {
+	if p.azureMode {
+		return "azure"
+	}
+	return "openai"
+}
+
+func (p *OpenAICompatProvider) setAuthHeaders(req *http.Request) {
+	if p.azureMode {
+		req.Header.Set("api-key", p.apiKey)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+}
+
+func (p *OpenAICompatProvider) endpointURL(op, modelOrDeployment string) string {
+	if !p.azureMode {
+		return p.baseURL + "/v1/" + op
+	}
+	dep := strings.TrimSpace(modelOrDeployment)
+	if dep == "" {
+		dep = p.deployment
+	}
+	ver := p.apiVersion
+	if ver == "" {
+		ver = defaultAzureAPIVersion
+	}
+	if strings.Contains(p.baseURL, "/openai/deployments/") {
+		sep := "?"
+		if strings.Contains(p.baseURL, "?") {
+			sep = "&"
+		}
+		if strings.Contains(p.baseURL, "api-version=") {
+			return p.baseURL
+		}
+		return p.baseURL + "/" + op + sep + "api-version=" + url.QueryEscape(ver)
+	}
+	return fmt.Sprintf("%s/openai/deployments/%s/%s?api-version=%s",
+		p.baseURL, url.PathEscape(dep), op, url.QueryEscape(ver))
+}
 
 // openAIStreamOptions 请求流式响应时附带用量。
 //
@@ -66,10 +150,14 @@ type openAIStreamOptions struct {
 }
 
 type openAIChatRequest struct {
-	Model         string               `json:"model"`
-	Messages      []openAIChatMessage  `json:"messages"`
-	Stream        bool                 `json:"stream"`
-	StreamOptions *openAIStreamOptions `json:"stream_options,omitempty"`
+	Model          string               `json:"model,omitempty"`
+	Messages       []openAIChatMessage  `json:"messages"`
+	Stream         bool                 `json:"stream"`
+	StreamOptions  *openAIStreamOptions `json:"stream_options,omitempty"`
+	Temperature    *float64             `json:"temperature,omitempty"`
+	TopP           *float64             `json:"top_p,omitempty"`
+	MaxTokens      *int                 `json:"max_tokens,omitempty"`
+	ResponseFormat json.RawMessage      `json:"response_format,omitempty"`
 }
 
 type openAIChatMessage struct {
@@ -112,12 +200,17 @@ func streamErrorText(value string, fallback string) string {
 
 // Chat streams a completion through /v1/chat/completions with stream=true.
 func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelta func(ChatDelta) error) error {
+	opts := MergeChatOptions(p.defaultOpts, ChatOptionsFromContext(ctx))
 	payload := openAIChatRequest{
 		Model:    p.chatModel,
 		Messages: make([]openAIChatMessage, 0, len(msgs)),
 		Stream:   true,
 		// 不带这个字段，官方端点与部分网关都不会推 usage 帧，用量与成本会静默记成 0。
-		StreamOptions: &openAIStreamOptions{IncludeUsage: true},
+		StreamOptions:  &openAIStreamOptions{IncludeUsage: true},
+		Temperature:    opts.Temperature,
+		TopP:           opts.TopP,
+		MaxTokens:      opts.MaxTokens,
+		ResponseFormat: opts.ResponseFormat,
 	}
 	for _, m := range msgs {
 		payload.Messages = append(payload.Messages, openAIChatMessage(m))
@@ -125,25 +218,26 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("openai chat request encode: %w", err)
+		return fmt.Errorf("%s chat request encode: %w", p.Name(), err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/v1/chat/completions", bytes.NewReader(body))
+	endpoint := p.endpointURL("chat/completions", p.deployment)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("openai chat request build: %w", err)
+		return fmt.Errorf("%s chat request build: %w", p.Name(), err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	p.setAuthHeaders(req)
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("openai chat request: %w", err)
+		return fmt.Errorf("%s chat request: %w", p.Name(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return apiError("openai", resp)
+		return apiError(p.Name(), resp)
 	}
 
 	done := false
@@ -235,21 +329,25 @@ func (p *OpenAICompatProvider) Embed(ctx context.Context, texts []string) ([][]f
 		return nil, fmt.Errorf("openai embed request encode: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/v1/embeddings", bytes.NewReader(body))
+	embedDeployment := p.embedModel
+	if embedDeployment == "" {
+		embedDeployment = p.deployment
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpointURL("embeddings", embedDeployment), bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("openai embed request build: %w", err)
+		return nil, fmt.Errorf("%s embed request build: %w", p.Name(), err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	p.setAuthHeaders(req)
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("openai embed request: %w", err)
+		return nil, fmt.Errorf("%s embed request: %w", p.Name(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, apiError("openai", resp)
+		return nil, apiError(p.Name(), resp)
 	}
 
 	var decoded openAIEmbedResponse
@@ -323,21 +421,25 @@ func (p *OpenAICompatProvider) GenerateImage(ctx context.Context, prompt string,
 		return ImageResult{}, fmt.Errorf("openai image request encode: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/v1/images/generations", bytes.NewReader(body))
+	imageDeployment := p.imageModel
+	if imageDeployment == "" {
+		imageDeployment = p.deployment
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpointURL("images/generations", imageDeployment), bytes.NewReader(body))
 	if err != nil {
-		return ImageResult{}, fmt.Errorf("openai image request build: %w", err)
+		return ImageResult{}, fmt.Errorf("%s image request build: %w", p.Name(), err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	p.setAuthHeaders(req)
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return ImageResult{}, fmt.Errorf("openai image request: %w", err)
+		return ImageResult{}, fmt.Errorf("%s image request: %w", p.Name(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return ImageResult{}, apiError("openai", resp)
+		return ImageResult{}, apiError(p.Name(), resp)
 	}
 
 	var decoded openAIImageResponse
@@ -364,5 +466,5 @@ func apiError(provider string, resp *http.Response) error {
 	if message == "" {
 		message = resp.Status
 	}
-	return newUpstreamError("%s api status %d: %s", provider, resp.StatusCode, message)
+	return newUpstreamStatusError(resp.StatusCode, "%s api status %d: %s", provider, resp.StatusCode, message)
 }

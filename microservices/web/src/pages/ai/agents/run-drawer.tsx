@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Collapse, Descriptions, Drawer, Input, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
-import { CheckOutlined, CloseOutlined, MessageOutlined, ReloadOutlined, SendOutlined, StopOutlined, ToolOutlined } from '@ant-design/icons'
+import { Alert, Button, Collapse, Descriptions, Drawer, Dropdown, Input, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
+import { CheckOutlined, CloseOutlined, DownloadOutlined, MessageOutlined, ReloadOutlined, SendOutlined, StopOutlined, ToolOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
   approveAgentRun,
@@ -16,6 +16,7 @@ import {
   type AgentToolApproval,
   type AgentToolCall,
 } from '@/api/ai/agent'
+import AiMarkdown from '@/components/common/AiMarkdown'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
 import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
@@ -82,6 +83,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
   const { t } = useTranslation()
   const { hasPerm } = usePermission()
   const canRun = hasPerm('ai:agent:run')
+  const canApprove = hasPerm('ai:agent:approve')
 
   const [overrideRunId, setOverrideRunId] = useState<number | null>(null)
   const effectiveRunId = overrideRunId ?? runId
@@ -325,6 +327,49 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
     }
   }
 
+  const exportRun = (format: 'markdown' | 'json') => {
+    if (!details) return
+    let content = ''
+    let mime = 'text/plain;charset=utf-8'
+    let ext = 'md'
+    if (format === 'json') {
+      content = JSON.stringify(details, null, 2)
+      mime = 'application/json;charset=utf-8'
+      ext = 'json'
+    } else {
+      const lines: string[] = [
+        `# Agent Run #${details.run.id} — ${details.definition.name}`,
+        '',
+        `- **Status**: ${details.run.status}`,
+        `- **Version**: v${details.version.version}`,
+        `- **Created**: ${formatDateTime(details.run.created_at)}`,
+        details.run.finished_at ? `- **Finished**: ${formatDateTime(details.run.finished_at)}` : '',
+        '',
+        '## Input',
+        '',
+        details.run.input,
+        '',
+        '## Output',
+        '',
+        details.run.output || details.run.error_message || '(none)',
+      ]
+      if (details.tool_calls?.length) {
+        lines.push('', '## Tool Calls', '')
+        for (const tc of details.tool_calls) {
+          lines.push(`### ${tc.tool_name} (${tc.status})`, '', '```json', formatJSONBlock(tc.arguments), '```', '', '```json', formatJSONBlock(tc.result), '```', '')
+        }
+      }
+      content = lines.filter((l) => l !== undefined).join('\n')
+    }
+    const blob = new Blob([content], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `agent-run-${details.run.id}.${ext}`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   const stepColumns: ColumnsType<AgentStep> = [
     { title: '#', dataIndex: 'ordinal', width: 48 },
     {
@@ -342,6 +387,11 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
         const meta = stepStatusMeta[status]
         return meta ? <StatusPill tone={meta.tone} label={meta.label} /> : status
       },
+    },
+    {
+      title: t('耗时'),
+      width: 82,
+      render: (_, record) => <span className="cell-mono cell-muted">{durationLabel(record.started_at, record.finished_at) ?? '—'}</span>,
     },
     {
       title: 'Tokens',
@@ -387,6 +437,18 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
             <span className="cell-muted">{live ? t('实时跟踪中…') : t('未连接实时流')}</span>
           )}
           <Button icon={<ReloadOutlined />} onClick={() => effectiveRunId !== null && void refresh(effectiveRunId)} loading={loading} />
+          {details && (
+            <Dropdown
+              menu={{
+                items: [
+                  { key: 'md', label: t('导出 Markdown 报告'), onClick: () => exportRun('markdown') },
+                  { key: 'json', label: t('导出 JSON 轨迹'), onClick: () => exportRun('json') },
+                ],
+              }}
+            >
+              <Button icon={<DownloadOutlined />}>{t('导出')}</Button>
+            </Dropdown>
+          )}
           {run && canCancelRun(run.status) && canRun && (
             <Tooltip title={t('请求取消该 Run')}>
               <Button danger icon={<StopOutlined />} loading={cancelling} onClick={() => void handleCancel()}>
@@ -491,7 +553,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
                   >
                     {formatJSONBlock(pendingApproval.arguments)}
                   </pre>
-                  {canRun && (
+                  {canApprove && (
                     <Space orientation="vertical" style={{ width: '100%' }} size={8}>
                       <Input
                         value={approvalReason}
@@ -559,7 +621,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
               type="info"
               showIcon
               title={t('实时生成中…')}
-              description={<div style={{ whiteSpace: 'pre-wrap' }}>{streamText}</div>}
+              description={<AiMarkdown content={streamText} />}
               style={{ marginBottom: 16 }}
             />
           )}
@@ -568,7 +630,11 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
               type={run.status === 'failed' ? 'error' : 'success'}
               showIcon
               title={run.status === 'failed' ? t('失败') : t('输出')}
-              description={<div style={{ whiteSpace: 'pre-wrap' }}>{run.output || run.error_message}</div>}
+              description={
+                run.status === 'failed'
+                  ? <div style={{ whiteSpace: 'pre-wrap' }}>{run.output || run.error_message}</div>
+                  : <AiMarkdown content={run.output || run.error_message} />
+              }
               style={{ marginBottom: 16 }}
             />
           )}
@@ -663,6 +729,28 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
             dataSource={details.steps}
             pagination={false}
             scroll={{ x: 'max-content' }}
+            expandable={{
+              expandedRowRender: (step) => (
+                <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+                  {step.request !== undefined && step.request !== null && (
+                    <div>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('步骤入参 (Request)')}</Typography.Text>
+                      <pre style={{ margin: '4px 0 0', padding: 8, borderRadius: 6, maxHeight: 180, overflow: 'auto', fontSize: 11, background: 'var(--surface-subtle, rgba(148,163,184,0.08))' }}>
+                        {formatJSONBlock(step.request)}
+                      </pre>
+                    </div>
+                  )}
+                  {step.response !== undefined && step.response !== null && (
+                    <div>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('步骤响应 (Response)')}</Typography.Text>
+                      <pre style={{ margin: '4px 0 0', padding: 8, borderRadius: 6, maxHeight: 200, overflow: 'auto', fontSize: 11, background: 'var(--surface-subtle, rgba(148,163,184,0.08))' }}>
+                        {formatJSONBlock(step.response)}
+                      </pre>
+                    </div>
+                  )}
+                </Space>
+              ),
+            }}
             locale={{ emptyText: <GlassEmpty text={t('尚无步骤')} compact /> }}
             style={{ marginBottom: 16 }}
           />

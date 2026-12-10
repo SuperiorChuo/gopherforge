@@ -1,12 +1,24 @@
 package agentcore
 
-import "sync"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
+)
 
 const (
 	// StreamFrameDelta carries an ephemeral text delta from an in-flight model step.
 	StreamFrameDelta = "delta"
 	// StreamFrameNotify wakes subscribed SSE handlers to poll newly committed DB events.
 	StreamFrameNotify = "notify"
+
+	redisStreamChannelPrefix = "ai:agent:stream:"
+	redisStreamPattern       = "ai:agent:stream:*"
 )
 
 // RunStreamFrame is one ephemeral notification delivered by RunStreamHub.
@@ -15,6 +27,15 @@ type RunStreamFrame struct {
 	RunID       uint64
 	StepOrdinal int
 	Delta       string
+}
+
+type redisStreamEnvelope struct {
+	Origin      string `json:"o"`
+	TenantID    uint   `json:"t"`
+	RunID       uint64 `json:"r"`
+	Kind        string `json:"k"`
+	StepOrdinal int    `json:"s,omitempty"`
+	Delta       string `json:"d,omitempty"`
 }
 
 type runStreamKey struct {
@@ -30,15 +51,114 @@ type runStreamSub struct {
 // signals from the Worker to connected SSE clients without writing per-token
 // rows to PostgreSQL. Sends are strictly non-blocking so slow clients can
 // never stall worker progress.
+//
+// When configured with a Redis client via NewRunStreamHubWithRedis, frames are
+// also relayed across replicas over Redis Pub/Sub so an SSE client on replica B
+// receives live tokens and wakeups produced by a worker on replica A.
 type RunStreamHub struct {
-	mu   sync.RWMutex
-	subs map[runStreamKey]map[*runStreamSub]struct{}
+	mu         sync.RWMutex
+	subs       map[runStreamKey]map[*runStreamSub]struct{}
+	rdb        *goredis.Client
+	instanceID string
+	pubCh      chan redisStreamEnvelope
 }
 
 func NewRunStreamHub() *RunStreamHub {
 	return &RunStreamHub{
-		subs: make(map[runStreamKey]map[*runStreamSub]struct{}),
+		subs:       make(map[runStreamKey]map[*runStreamSub]struct{}),
+		instanceID: uuid.NewString(),
 	}
+}
+
+// NewRunStreamHubWithRedis creates a RunStreamHub that fans out locally AND
+// relays frames across replicas using Redis Pub/Sub until ctx is cancelled.
+// If rdb is nil, it behaves identically to NewRunStreamHub.
+func NewRunStreamHubWithRedis(ctx context.Context, rdb *goredis.Client) *RunStreamHub {
+	h := NewRunStreamHub()
+	if rdb == nil {
+		return h
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h.rdb = rdb
+	h.pubCh = make(chan redisStreamEnvelope, 2048)
+	go h.runRedisPublisher(ctx)
+	go h.runRedisSubscriber(ctx)
+	return h
+}
+
+func (h *RunStreamHub) runRedisPublisher(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case env := <-h.pubCh:
+			raw, err := json.Marshal(env)
+			if err != nil {
+				continue
+			}
+			pubCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			channel := fmt.Sprintf("%s%d:%d", redisStreamChannelPrefix, env.TenantID, env.RunID)
+			_ = h.rdb.Publish(pubCtx, channel, raw).Err()
+			cancel()
+		}
+	}
+}
+
+func (h *RunStreamHub) runRedisSubscriber(ctx context.Context) {
+	backoff := 200 * time.Millisecond
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		ps := h.rdb.PSubscribe(ctx, redisStreamPattern)
+		if _, err := ps.Receive(ctx); err != nil {
+			_ = ps.Close()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 5*time.Second {
+				backoff *= 2
+			}
+			continue
+		}
+		backoff = 200 * time.Millisecond
+		msgCh := ps.Channel(goredis.WithChannelSize(256))
+		closed := false
+		for !closed {
+			select {
+			case <-ctx.Done():
+				_ = ps.Close()
+				return
+			case msg, ok := <-msgCh:
+				if !ok {
+					closed = true
+					break
+				}
+				h.handleRedisPayload(msg.Payload)
+			}
+		}
+		_ = ps.Close()
+	}
+}
+
+func (h *RunStreamHub) handleRedisPayload(payload string) {
+	var env redisStreamEnvelope
+	if err := json.Unmarshal([]byte(payload), &env); err != nil {
+		return
+	}
+	if env.Origin == h.instanceID || env.TenantID == 0 || env.RunID == 0 {
+		return
+	}
+	h.broadcastLocal(runStreamKey{tenantID: env.TenantID, runID: env.RunID}, RunStreamFrame{
+		Kind:        env.Kind,
+		RunID:       env.RunID,
+		StepOrdinal: env.StepOrdinal,
+		Delta:       env.Delta,
+	})
 }
 
 func (h *RunStreamHub) Subscribe(tenantID uint, runID uint64) (<-chan RunStreamFrame, func()) {
@@ -76,25 +196,46 @@ func (h *RunStreamHub) PublishDelta(tenantID uint, runID uint64, stepOrdinal int
 	if h == nil || delta == "" || tenantID == 0 || runID == 0 {
 		return
 	}
-	h.broadcast(runStreamKey{tenantID: tenantID, runID: runID}, RunStreamFrame{
+	frame := RunStreamFrame{
 		Kind:        StreamFrameDelta,
 		RunID:       runID,
 		StepOrdinal: stepOrdinal,
 		Delta:       delta,
-	})
+	}
+	h.broadcast(runStreamKey{tenantID: tenantID, runID: runID}, frame)
 }
 
 func (h *RunStreamHub) Notify(tenantID uint, runID uint64) {
 	if h == nil || tenantID == 0 || runID == 0 {
 		return
 	}
-	h.broadcast(runStreamKey{tenantID: tenantID, runID: runID}, RunStreamFrame{
+	frame := RunStreamFrame{
 		Kind:  StreamFrameNotify,
 		RunID: runID,
-	})
+	}
+	h.broadcast(runStreamKey{tenantID: tenantID, runID: runID}, frame)
 }
 
 func (h *RunStreamHub) broadcast(key runStreamKey, frame RunStreamFrame) {
+	h.broadcastLocal(key, frame)
+	if h.pubCh != nil {
+		env := redisStreamEnvelope{
+			Origin:      h.instanceID,
+			TenantID:    key.tenantID,
+			RunID:       key.runID,
+			Kind:        frame.Kind,
+			StepOrdinal: frame.StepOrdinal,
+			Delta:       frame.Delta,
+		}
+		select {
+		case h.pubCh <- env:
+		default:
+			// Drop if Redis relay buffer is saturated; durable DB events guarantee correctness.
+		}
+	}
+}
+
+func (h *RunStreamHub) broadcastLocal(key runStreamKey, frame RunStreamFrame) {
 	h.mu.RLock()
 	group := h.subs[key]
 	if len(group) == 0 {

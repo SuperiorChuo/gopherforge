@@ -6,8 +6,10 @@ import type {
   AiStatus,
   AiConversation,
   AiChatMessage,
+  AiKbCollection,
   AiKbDocument,
   AiKbDocumentChunk,
+  AiKbCitation,
   AiKbSearchMode,
   AiKbSearchResponse,
 } from '@/types'
@@ -23,11 +25,14 @@ export interface ChatRequest {
   conversation_id?: number
   message: string
   use_knowledge_base?: boolean
+  collection_id?: number
+  model_id?: number
+  model?: string
 }
 
 export type ChatStreamEvent =
   | { type: 'delta'; content: string }
-  | { type: 'done'; conversation_id: number; message_id: number }
+  | { type: 'done'; conversation_id: number; message_id: number; model?: string; citations?: AiKbCitation[] }
   | { type: 'error'; message: string }
 
 export const chatStream = (
@@ -60,12 +65,91 @@ export const getConversationMessages = (
 export const deleteConversation = (id: number) =>
   request.delete<unknown, void>(`/api/v1/ai/conversations/${id}`)
 
-// ===== 知识库 =====
+// ===== 知识库数据集 (Collections) =====
 
-export const createKbDocument = (data: { title: string; content: string }) =>
-  request.post<unknown, { id: number; chunk_count: number }>('/api/v1/ai/kb/documents', data)
+export const getKbCollections = () =>
+  request.get<unknown, { list: AiKbCollection[] }>('/api/v1/ai/kb/collections')
 
-export const getKbDocuments = (params: PageRequest) =>
+export const createKbCollection = (data: {
+  name: string
+  description?: string
+  chunk_size?: number
+  chunk_overlap?: number
+  rerank_enabled?: boolean
+}) => request.post<unknown, AiKbCollection>('/api/v1/ai/kb/collections', data)
+
+export const updateKbCollection = (
+  id: number,
+  data: {
+    name: string
+    description?: string
+    chunk_size?: number
+    chunk_overlap?: number
+    rerank_enabled?: boolean
+  },
+) => request.put<unknown, AiKbCollection>(`/api/v1/ai/kb/collections/${id}`, data)
+
+export const deleteKbCollection = (id: number) =>
+  request.delete<unknown, void>(`/api/v1/ai/kb/collections/${id}`)
+
+// ===== 知识库文档 =====
+
+export interface CreateKbDocumentPayload {
+  title: string
+  content: string
+  collection_id?: number
+  tags?: string[]
+  chunk_size?: number
+  chunk_overlap?: number
+}
+
+export interface KbDocumentListParams extends PageRequest {
+  collection_id?: number | string
+  status?: string
+  source_type?: string
+  keyword?: string
+}
+
+export const createKbDocument = (data: CreateKbDocumentPayload) =>
+  request.post<unknown, { id: number; chunk_count: number }>('/api/v1/ai/kb/documents', data, {
+    timeout: 120000,
+  })
+
+export const uploadKbDocumentFile = (formData: FormData) =>
+  request.post<unknown, { id: number; title?: string; chunk_count: number }>(
+    '/api/v1/ai/kb/documents/upload',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    },
+  )
+
+export const importKbDocumentUrl = (data: {
+  url: string
+  title?: string
+  collection_id?: number
+  tags?: string[]
+  chunk_size?: number
+  chunk_overlap?: number
+}) =>
+  request.post<unknown, { id: number; title?: string; chunk_count: number }>(
+    '/api/v1/ai/kb/documents/import-url',
+    data,
+    { timeout: 120000 },
+  )
+
+export const reindexKbDocument = (
+  id: number,
+  data?: { chunk_size?: number; chunk_overlap?: number; collection_id?: number },
+) =>
+  request.post<unknown, { id: number; chunk_count: number }>(
+    `/api/v1/ai/kb/documents/${id}/reindex`,
+    data ?? {},
+    { timeout: 120000 },
+  )
+
+export const getKbDocuments = (params: KbDocumentListParams) =>
   request.get<unknown, PageResponse<AiKbDocument>>('/api/v1/ai/kb/documents', { params })
 
 export const deleteKbDocument = (id: number) =>
@@ -74,14 +158,21 @@ export const deleteKbDocument = (id: number) =>
 export const getKbDocument = (id: number) =>
   request.get<unknown, AiKbDocument>(`/api/v1/ai/kb/documents/${id}`)
 
-export const updateKbDocument = (id: number, data: { title: string; content: string }) =>
-  request.put<unknown, { id: number; chunk_count: number }>(`/api/v1/ai/kb/documents/${id}`, data)
+export const updateKbDocument = (id: number, data: CreateKbDocumentPayload) =>
+  request.put<unknown, { id: number; chunk_count: number }>(`/api/v1/ai/kb/documents/${id}`, data, {
+    timeout: 120000,
+  })
 
 export const getKbDocumentChunks = (id: number) =>
   request.get<unknown, AiKbDocumentChunk[]>(`/api/v1/ai/kb/documents/${id}/chunks`)
 
-export const searchKb = (data: { query: string; top_k?: number; mode?: AiKbSearchMode }) =>
-  request.post<unknown, AiKbSearchResponse>('/api/v1/ai/kb/search', data)
+export const searchKb = (data: {
+  query: string
+  top_k?: number
+  mode?: AiKbSearchMode
+  collection_id?: number
+  use_reranker?: boolean
+}) => request.post<unknown, AiKbSearchResponse>('/api/v1/ai/kb/search', data)
 
 // ===== 日志洞察 / 文案生成 =====
 

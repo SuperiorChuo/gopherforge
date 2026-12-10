@@ -172,6 +172,13 @@ const MIGRATED = [
   'src/pages/system/edge-certs/useEdgeCerts.ts',
   'src/pages/system/api-docs/index.tsx',
   'src/pages/profile/SecurityCenterCards.tsx',
+  // Wave 2 AI Agent Infra
+  'src/pages/system/ai-models/AIGatewayKeysPanel.tsx',
+  'src/pages/ai/agents/index.tsx',
+  'src/pages/ai/agents/run-drawer.tsx',
+  'src/pages/ai/agents/approvals-panel.tsx',
+  'src/pages/ai/agents/sessions-panel.tsx',
+  'src/pages/ai/agents/tools-panel.tsx',
 ]
 
 const files = []

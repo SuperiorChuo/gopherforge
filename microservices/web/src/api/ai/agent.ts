@@ -285,3 +285,92 @@ export const watchAgentRunEvents = (
   signal,
   onEvent,
 })
+
+// ===== MCP Servers & Custom HTTP/Webhook Tools =====
+
+export interface MCPToolCacheItem {
+  name: string
+  tool_key: string
+  description: string
+  input_schema?: Record<string, unknown>
+}
+
+export interface AIMCPServer {
+  id: number
+  tenant_id: number
+  name: string
+  transport: 'streamable_http' | 'sse' | string
+  endpoint: string
+  headers_json: string
+  auth_token?: string
+  enabled: boolean
+  cached_tools: MCPToolCacheItem[]
+  last_synced_at?: string
+  last_error?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface MCPServerPayload {
+  name: string
+  transport?: string
+  endpoint: string
+  headers_json?: string
+  auth_token?: string
+  enabled?: boolean
+}
+
+export interface AICustomTool {
+  id: number
+  tenant_id: number
+  name: string
+  description: string
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | string
+  endpoint: string
+  headers_json: string
+  input_schema: Record<string, unknown>
+  timeout_sec: number
+  requires_approval: boolean
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface CustomToolPayload {
+  name: string
+  description: string
+  method?: string
+  endpoint: string
+  headers_json?: string
+  input_schema?: Record<string, unknown>
+  timeout_sec?: number
+  requires_approval?: boolean
+  enabled?: boolean
+}
+
+export const listMCPServers = () =>
+  request.get<unknown, { list: AIMCPServer[] }>('/api/v1/ai/mcp-servers')
+
+export const createMCPServer = (data: MCPServerPayload) =>
+  request.post<unknown, AIMCPServer>('/api/v1/ai/mcp-servers', data)
+
+export const updateMCPServer = (id: number, data: MCPServerPayload) =>
+  request.put<unknown, AIMCPServer>(`/api/v1/ai/mcp-servers/${id}`, data)
+
+export const deleteMCPServer = (id: number) =>
+  request.delete<unknown, void>(`/api/v1/ai/mcp-servers/${id}`)
+
+export const syncMCPServer = (id: number) =>
+  request.post<unknown, AIMCPServer>(`/api/v1/ai/mcp-servers/${id}/sync`)
+
+export const listCustomTools = () =>
+  request.get<unknown, { list: AICustomTool[] }>('/api/v1/ai/custom-tools')
+
+export const createCustomTool = (data: CustomToolPayload) =>
+  request.post<unknown, AICustomTool>('/api/v1/ai/custom-tools', data)
+
+export const updateCustomTool = (id: number, data: CustomToolPayload) =>
+  request.put<unknown, AICustomTool>(`/api/v1/ai/custom-tools/${id}`, data)
+
+export const deleteCustomTool = (id: number) =>
+  request.delete<unknown, void>(`/api/v1/ai/custom-tools/${id}`)

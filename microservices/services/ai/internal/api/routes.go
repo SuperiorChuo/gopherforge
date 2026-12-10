@@ -38,6 +38,17 @@ func SetupRoutesWithDeps(
 
 	common.RegisterPublicRoutesWithDeps(api, deps)
 
+	// External OpenAI-compatible AI Gateway (authenticated by tenant sk-gf-* API keys).
+	// Mounted both at standard /v1/* (OpenAI SDK baseURL) and /api/v1/ai/gateway/v1/*.
+	for _, prefix := range []string{"/v1", "/api/v1/ai/gateway/v1"} {
+		gw := router.Group(prefix)
+		gw.GET("/models", handler.GatewayListModels)
+		gw.POST("/chat/completions", handler.GatewayChatCompletions)
+		gw.POST("/embeddings", handler.GatewayEmbeddings)
+		gw.POST("/agents/:id/runs", handler.GatewayCreateAgentRun)
+		gw.GET("/agents/runs/:run_id", handler.GatewayGetAgentRun)
+	}
+
 	// Service-to-service (im-service → ai-service over docker network, no JWT).
 	// Secured by X-Internal-Token == AI_INTERNAL_TOKEN.
 	internal := api.Group("/ai/internal")
@@ -58,10 +69,18 @@ func SetupRoutesWithDeps(
 		protected.GET("/conversations/:id/messages", handler.ListConversationMessages)
 		protected.DELETE("/conversations/:id", handler.DeleteConversation)
 
+		protected.GET("/kb/collections", handler.ListCollections)
+		protected.POST("/kb/collections", middleware.PermissionMiddleware("ai:kb:write"), handler.CreateCollection)
+		protected.PUT("/kb/collections/:id", middleware.PermissionMiddleware("ai:kb:write"), handler.UpdateCollection)
+		protected.DELETE("/kb/collections/:id", middleware.PermissionMiddleware("ai:kb:write"), handler.DeleteCollection)
+
 		protected.POST("/kb/documents", middleware.PermissionMiddleware("ai:kb:write"), handler.CreateDocument)
+		protected.POST("/kb/documents/upload", middleware.PermissionMiddleware("ai:kb:write"), handler.UploadDocumentFile)
+		protected.POST("/kb/documents/import-url", middleware.PermissionMiddleware("ai:kb:write"), handler.ImportDocumentURL)
 		protected.GET("/kb/documents", handler.ListDocuments)
 		protected.GET("/kb/documents/:id", handler.GetDocument)
 		protected.PUT("/kb/documents/:id", middleware.PermissionMiddleware("ai:kb:write"), handler.UpdateDocument)
+		protected.POST("/kb/documents/:id/reindex", middleware.PermissionMiddleware("ai:kb:write"), handler.ReindexDocument)
 		protected.GET("/kb/documents/:id/chunks", handler.ListDocumentChunks)
 		protected.DELETE("/kb/documents/:id", middleware.PermissionMiddleware("ai:kb:write"), handler.DeleteDocument)
 		protected.POST("/kb/search", handler.SearchDocuments)
@@ -74,6 +93,7 @@ func SetupRoutesWithDeps(
 		protected.GET("/models/enabled", modelHandler.ListEnabledModels)
 		protected.GET("/models", middleware.PermissionMiddleware("ai:model:list"), modelHandler.ListModels)
 		protected.GET("/models/:id", middleware.PermissionMiddleware("ai:model:list"), modelHandler.GetModel)
+		protected.POST("/models/:id/test", middleware.PermissionMiddleware("ai:model:list"), modelHandler.TestModel)
 		protected.POST("/models", middleware.PermissionMiddleware("ai:model:create"), modelHandler.CreateModel)
 		protected.PUT("/models/:id", middleware.PermissionMiddleware("ai:model:update"), modelHandler.UpdateModel)
 		protected.DELETE("/models/:id", middleware.PermissionMiddleware("ai:model:delete"), modelHandler.DeleteModel)
@@ -88,6 +108,24 @@ func SetupRoutesWithDeps(
 		protected.GET("/quotas", middleware.PermissionMiddleware("ai:quota:list"), quotaHandler.ListQuotas)
 		protected.POST("/quotas", middleware.PermissionMiddleware("ai:quota:update"), quotaHandler.UpsertQuota)
 		protected.DELETE("/quotas/:id", middleware.PermissionMiddleware("ai:quota:delete"), quotaHandler.DeleteQuota)
+
+		// AI Gateway 外部访问密钥（sk-gf-*）管理
+		protected.GET("/api-keys", middleware.PermissionMiddleware("ai:model:list"), handler.ListAPIKeys)
+		protected.POST("/api-keys", middleware.PermissionMiddleware("ai:model:create"), handler.CreateAPIKey)
+		protected.POST("/api-keys/:id/revoke", middleware.PermissionMiddleware("ai:model:update"), handler.RevokeAPIKey)
+		protected.DELETE("/api-keys/:id", middleware.PermissionMiddleware("ai:model:delete"), handler.DeleteAPIKey)
+
+		// MCP Server 与租户自定义 HTTP/Webhook 工具管理
+		protected.GET("/mcp-servers", middleware.PermissionMiddleware("ai:agent:list"), handler.ListMCPServers)
+		protected.POST("/mcp-servers", middleware.PermissionMiddleware("ai:agent:write"), handler.CreateMCPServer)
+		protected.PUT("/mcp-servers/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.UpdateMCPServer)
+		protected.DELETE("/mcp-servers/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.DeleteMCPServer)
+		protected.POST("/mcp-servers/:id/sync", middleware.PermissionMiddleware("ai:agent:write"), handler.SyncMCPServer)
+
+		protected.GET("/custom-tools", middleware.PermissionMiddleware("ai:agent:list"), handler.ListCustomTools)
+		protected.POST("/custom-tools", middleware.PermissionMiddleware("ai:agent:write"), handler.CreateCustomTool)
+		protected.PUT("/custom-tools/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.UpdateCustomTool)
+		protected.DELETE("/custom-tools/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.DeleteCustomTool)
 
 		// Agent Kernel：运行时中立的定义版本、可靠 Run 与事件流。
 		protected.GET("/agent-kernel/tools", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentTools)
@@ -104,8 +142,8 @@ func SetupRoutesWithDeps(
 		protected.GET("/agent-kernel/runs", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentRuns)
 		protected.GET("/agent-kernel/runs/:id", middleware.PermissionMiddleware("ai:agent:list"), handler.GetAgentRun)
 		protected.POST("/agent-kernel/runs/:id/cancel", middleware.PermissionMiddleware("ai:agent:run"), handler.CancelAgentRun)
-		protected.POST("/agent-kernel/runs/:id/approve", middleware.PermissionMiddleware("ai:agent:run"), handler.ApproveAgentRun)
-		protected.POST("/agent-kernel/runs/:id/reject", middleware.PermissionMiddleware("ai:agent:run"), handler.RejectAgentRun)
+		protected.POST("/agent-kernel/runs/:id/approve", middleware.PermissionMiddleware("ai:agent:approve"), handler.ApproveAgentRun)
+		protected.POST("/agent-kernel/runs/:id/reject", middleware.PermissionMiddleware("ai:agent:approve"), handler.RejectAgentRun)
 		// 事件流是长连接且按 run 状态周期轮询：限的是**新建连接**频率，
 		// 防疯狂重连/并发建连打爆事件表；正常开关抽屉远低于该阈值。
 		// 配置提成变量是为了让测试针对**同一份**阈值断言，而不是另写一遍字面量。

@@ -56,3 +56,19 @@ export const updateAIModel = (id: number, data: Partial<AIModel>) =>
 // 删除模型
 export const deleteAIModel = (id: number) =>
   request.delete<unknown, void>(`/api/v1/ai/models/${id}`)
+
+export interface AIModelTestResult {
+  ok: boolean
+  model_id: number
+  model: string
+  provider: string
+  capability: string
+  latency_ms: number
+  reply_preview?: string
+  vector_dim?: number
+  error?: string
+}
+
+// 实时连通性探针
+export const testAIModel = (id: number, prompt?: string) =>
+  request.post<unknown, AIModelTestResult>(`/api/v1/ai/models/${id}/test`, prompt ? { prompt } : {})

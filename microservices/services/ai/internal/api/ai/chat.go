@@ -21,9 +21,15 @@ const usageRecordTimeout = 5 * time.Second
 
 // chatRequest is the POST /ai/chat body.
 type chatRequest struct {
-	ConversationID   uint   `json:"conversation_id"`
-	Message          string `json:"message" binding:"required"`
-	UseKnowledgeBase bool   `json:"use_knowledge_base"`
+	ConversationID   uint            `json:"conversation_id"`
+	Message          string          `json:"message" binding:"required"`
+	UseKnowledgeBase bool            `json:"use_knowledge_base"`
+	CollectionID     *uint           `json:"collection_id"`
+	ModelID          uint64          `json:"model_id"`
+	Model            string          `json:"model"`
+	Temperature      *float64        `json:"temperature"`
+	MaxTokens        *int            `json:"max_tokens"`
+	ResponseFormat   json.RawMessage `json:"response_format"`
 }
 
 // Chat streams one chat turn as Server-Sent Events. The stream carries
@@ -75,6 +81,14 @@ func (h *Handler) Chat(c *gin.Context) {
 		UserID:           userID,
 		Message:          req.Message,
 		UseKnowledgeBase: req.UseKnowledgeBase,
+		CollectionID:     req.CollectionID,
+		ModelID:          req.ModelID,
+		Model:            req.Model,
+		Options: aiclient.ChatOptions{
+			Temperature:    req.Temperature,
+			MaxTokens:      req.MaxTokens,
+			ResponseFormat: req.ResponseFormat,
+		},
 	}, func(delta aiclient.ChatDelta) error {
 		if delta.Done || delta.Content == "" {
 			return nil
@@ -84,22 +98,24 @@ func (h *Handler) Chat(c *gin.Context) {
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	if err != nil {
 		message := "chat completion failed"
-		if errors.Is(err, aisvc.ErrConversationNotFound) {
-			message = aisvc.ErrConversationNotFound.Error()
+		if errors.Is(err, aisvc.ErrConversationNotFound) || errors.Is(err, aisvc.ErrModelNotFound) || errors.Is(err, aisvc.ErrModelUnavailable) {
+			message = err.Error()
 		}
 		// 记录失败的调用
-		h.recordUsageOp(c, userID, localmodel.AIOperationChat, "", nil, 0, latencyMs, err)
+		h.recordUsageOp(c, userID, localmodel.AIOperationChat, req.Model, nil, 0, latencyMs, err)
 		_ = writeEvent(gin.H{"type": "error", "message": message})
 		return
 	}
 
 	// 记录成功的调用
-	h.recordUsageOp(c, userID, localmodel.AIOperationChat, "", result.Usage, 0, latencyMs, nil)
+	h.recordUsageOp(c, userID, localmodel.AIOperationChat, result.ModelName, result.Usage, 0, latencyMs, nil)
 
 	_ = writeEvent(gin.H{
 		"type":            "done",
 		"conversation_id": result.ConversationID,
 		"message_id":      result.MessageID,
+		"model":           result.ModelName,
+		"citations":       result.Citations,
 	})
 }
 

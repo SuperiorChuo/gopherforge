@@ -28,10 +28,13 @@ type KBCitation struct {
 
 // HybridSearchRequest parameterizes a KB retrieval call.
 type HybridSearchRequest struct {
-	Query      string
-	TopK       int
-	Mode       string // "", "hybrid", "vector", "keyword"
-	SkipVector bool   // set when provider credentials are known absent
+	Query        string
+	TopK         int
+	Mode         string // "", "hybrid", "vector", "keyword"
+	SkipVector   bool   // set when provider credentials are known absent
+	CollectionID *uint
+	Tags         []string
+	UseReranker  *bool
 }
 
 // HybridSearchResponse contains ranked chunk hits, fusion metadata, and structured citations.
@@ -39,6 +42,8 @@ type HybridSearchResponse struct {
 	Matches        []aidao.ChunkMatch `json:"list"`
 	Mode           string             `json:"mode"`
 	EffectiveMode  string             `json:"effective_mode"`
+	Reranked       bool               `json:"reranked,omitempty"`
+	RerankModel    string             `json:"rerank_model,omitempty"`
 	Degraded       bool               `json:"degraded,omitempty"`
 	DegradedReason string             `json:"degraded_reason,omitempty"`
 	Terms          []string           `json:"terms,omitempty"`
@@ -76,8 +81,8 @@ func BuildCitations(matches []aidao.ChunkMatch) []KBCitation {
 }
 
 // SearchWithOptions executes hybrid (pgvector + keyword RRF), vector-only, or
-// keyword-only retrieval for the current tenant, degrading hybrid searches to
-// keyword-only when embeddings are unconfigured or unavailable.
+// keyword-only retrieval for the current tenant, optionally restricted to a
+// collection and post-processed through an external Reranker when configured.
 func (s *KnowledgeService) SearchWithOptions(ctx context.Context, req HybridSearchRequest) (*HybridSearchResponse, error) {
 	mode, err := aidao.NormalizeSearchMode(req.Mode)
 	if err != nil {
@@ -97,6 +102,33 @@ func (s *KnowledgeService) SearchWithOptions(ctx context.Context, req HybridSear
 		return nil, fmt.Errorf("knowledge base repository is not configured")
 	}
 
+	// Determine whether reranking should run when a rerank model/URL is configured.
+	wantRerank := true
+	if req.UseReranker != nil {
+		wantRerank = *req.UseReranker
+	} else if req.CollectionID != nil && s.collections != nil {
+		if col, colErr := s.collections.GetContext(ctx, *req.CollectionID); colErr == nil && col != nil {
+			wantRerank = col.RerankEnabled
+		}
+	}
+	var rerankCfg *RerankConfig
+	if wantRerank && s.router != nil {
+		rerankCfg = s.router.ResolveRerankConfig(ctx)
+	} else if wantRerank {
+		rerankCfg = (&ModelRouter{}).ResolveRerankConfig(ctx)
+	}
+
+	fetchTopK := topK
+	if rerankCfg != nil {
+		fetchTopK = topK * 3
+		if fetchTopK < 12 {
+			fetchTopK = 12
+		}
+		if fetchTopK > 20 {
+			fetchTopK = 20
+		}
+	}
+
 	terms := aidao.ExtractSearchTerms(query)
 	resp := &HybridSearchResponse{
 		Matches:       []aidao.ChunkMatch{},
@@ -106,39 +138,37 @@ func (s *KnowledgeService) SearchWithOptions(ctx context.Context, req HybridSear
 		Citations:     []KBCitation{},
 	}
 
+	var candidates []aidao.ChunkMatch
 	switch mode {
 	case aidao.SearchModeKeyword:
-		kwMatches, err := s.documents.KeywordSearchChunksContext(ctx, query, topK)
+		kwMatches, err := s.documents.KeywordSearchChunksFilteredContext(ctx, query, fetchTopK, req.CollectionID)
 		if err != nil {
 			return nil, fmt.Errorf("keyword search chunks: %w", err)
 		}
-		resp.Matches = nonNilMatches(kwMatches)
+		candidates = nonNilMatches(kwMatches)
 		resp.EffectiveMode = aidao.SearchModeKeyword
-		resp.Citations = BuildCitations(resp.Matches)
-		return resp, nil
 
 	case aidao.SearchModeVector:
-		if s.providers.Embed == nil {
+		embedder := s.resolveEmbedProvider(ctx)
+		if embedder == nil {
 			return nil, fmt.Errorf("embedding provider is not configured")
 		}
-		vectors, err := s.providers.Embed.Embed(ctx, []string{query})
+		vectors, err := embedder.Embed(ctx, []string{query})
 		if err != nil {
 			return nil, fmt.Errorf("embed query: %w", err)
 		}
 		if len(vectors) == 0 || len(vectors[0]) == 0 {
 			return resp, nil
 		}
-		vecMatches, err := s.documents.SearchChunksContext(ctx, vectors[0], topK)
+		vecMatches, err := s.documents.SearchChunksFilteredContext(ctx, vectors[0], fetchTopK, req.CollectionID)
 		if err != nil {
 			return nil, fmt.Errorf("vector search chunks: %w", err)
 		}
-		resp.Matches = nonNilMatches(aidao.FuseHybridMatches(vecMatches, nil, query, terms, topK))
+		candidates = nonNilMatches(aidao.FuseHybridMatches(vecMatches, nil, query, terms, fetchTopK))
 		resp.EffectiveMode = aidao.SearchModeVector
-		resp.Citations = BuildCitations(resp.Matches)
-		return resp, nil
 
 	default: // hybrid
-		candidateTopK := topK * 2
+		candidateTopK := fetchTopK * 2
 		if candidateTopK < 10 {
 			candidateTopK = 10
 		}
@@ -146,18 +176,19 @@ func (s *KnowledgeService) SearchWithOptions(ctx context.Context, req HybridSear
 			candidateTopK = 20
 		}
 
-		kwMatches, err := s.documents.KeywordSearchChunksContext(ctx, query, candidateTopK)
+		kwMatches, err := s.documents.KeywordSearchChunksFilteredContext(ctx, query, candidateTopK, req.CollectionID)
 		if err != nil {
 			return nil, fmt.Errorf("keyword search chunks: %w", err)
 		}
 
 		var vecMatches []aidao.ChunkMatch
-		if req.SkipVector || s.providers.Embed == nil {
+		embedder := s.resolveEmbedProvider(ctx)
+		if req.SkipVector || embedder == nil {
 			resp.Degraded = true
 			resp.DegradedReason = "embed_unconfigured"
 			resp.EffectiveMode = aidao.SearchModeKeyword
 		} else {
-			vectors, embedErr := s.providers.Embed.Embed(ctx, []string{query})
+			vectors, embedErr := embedder.Embed(ctx, []string{query})
 			if embedErr != nil {
 				if err := ctx.Err(); err != nil {
 					return nil, err
@@ -166,7 +197,7 @@ func (s *KnowledgeService) SearchWithOptions(ctx context.Context, req HybridSear
 				resp.DegradedReason = classifyEmbedDegradation(embedErr)
 				resp.EffectiveMode = aidao.SearchModeKeyword
 			} else if len(vectors) > 0 && len(vectors[0]) > 0 {
-				vMatches, vecErr := s.documents.SearchChunksContext(ctx, vectors[0], candidateTopK)
+				vMatches, vecErr := s.documents.SearchChunksFilteredContext(ctx, vectors[0], candidateTopK, req.CollectionID)
 				if vecErr != nil {
 					if err := ctx.Err(); err != nil {
 						return nil, err
@@ -184,11 +215,23 @@ func (s *KnowledgeService) SearchWithOptions(ctx context.Context, req HybridSear
 			}
 		}
 
-		fused := aidao.FuseHybridMatches(vecMatches, kwMatches, query, terms, topK)
-		resp.Matches = nonNilMatches(fused)
-		resp.Citations = BuildCitations(resp.Matches)
-		return resp, nil
+		candidates = nonNilMatches(aidao.FuseHybridMatches(vecMatches, kwMatches, query, terms, fetchTopK))
 	}
+
+	if rerankCfg != nil && len(candidates) > 1 {
+		if reranked, rErr := RerankMatches(ctx, *rerankCfg, query, candidates, topK); rErr == nil && len(reranked) > 0 {
+			candidates = reranked
+			resp.Reranked = true
+			resp.RerankModel = rerankCfg.Model
+		}
+	}
+	if len(candidates) > topK {
+		candidates = candidates[:topK]
+	}
+
+	resp.Matches = nonNilMatches(candidates)
+	resp.Citations = BuildCitations(resp.Matches)
+	return resp, nil
 }
 
 func nonNilMatches(in []aidao.ChunkMatch) []aidao.ChunkMatch {

@@ -560,6 +560,10 @@ services:
       traefik.http.routers.ai.entrypoints: web,websecure
       traefik.http.routers.ai.priority: "100"
       traefik.http.routers.ai.middlewares: auth-chain
+      traefik.http.routers.ai-gateway.rule: "PathPrefix(`/v1/chat/completions`) || PathPrefix(`/v1/embeddings`) || PathPrefix(`/v1/models`) || PathPrefix(`/v1/agents/`) || PathPrefix(`/api/v1/ai/gateway/`)"
+      traefik.http.routers.ai-gateway.entrypoints: web,websecure
+      traefik.http.routers.ai-gateway.priority: "120"
+      traefik.http.routers.ai-gateway.service: ai
       traefik.http.services.ai.loadbalancer.server.port: "8087"
     depends_on:
       migrate:

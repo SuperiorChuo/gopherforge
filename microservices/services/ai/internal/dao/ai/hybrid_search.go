@@ -202,6 +202,12 @@ func escapeLikePattern(term string) string {
 // KeywordSearchChunksContext searches the current tenant's KB chunks via
 // full-text / substring matching, scoring candidates deterministically in Go.
 func (d *DocumentDAO) KeywordSearchChunksContext(ctx context.Context, query string, topK int) ([]ChunkMatch, error) {
+	return d.KeywordSearchChunksFilteredContext(ctx, query, topK, nil)
+}
+
+// KeywordSearchChunksFilteredContext runs lexical chunk search optionally
+// restricted to a single knowledge-base collection.
+func (d *DocumentDAO) KeywordSearchChunksFilteredContext(ctx context.Context, query string, topK int, collectionID *uint) ([]ChunkMatch, error) {
 	topK = ClampTopK(topK)
 	terms := ExtractSearchTerms(query)
 	if len(terms) == 0 {
@@ -225,9 +231,9 @@ func (d *DocumentDAO) KeywordSearchChunksContext(ctx context.Context, query stri
 	var rows []ChunkMatch
 	var err error
 	if dialect == "postgres" {
-		rows, err = d.keywordCandidatesPostgres(ctx, tenantID, terms, candLimit)
+		rows, err = d.keywordCandidatesPostgres(ctx, tenantID, collectionID, terms, candLimit)
 	} else {
-		rows, err = d.keywordCandidatesGeneric(ctx, tenantID, terms, candLimit)
+		rows, err = d.keywordCandidatesGeneric(ctx, tenantID, collectionID, terms, candLimit)
 	}
 	if err != nil {
 		return nil, err
@@ -236,15 +242,21 @@ func (d *DocumentDAO) KeywordSearchChunksContext(ctx context.Context, query stri
 	return rankKeywordMatches(rows, query, terms, topK), nil
 }
 
-func (d *DocumentDAO) keywordCandidatesPostgres(ctx context.Context, tenantID uint, terms []string, limit int) ([]ChunkMatch, error) {
+func (d *DocumentDAO) keywordCandidatesPostgres(ctx context.Context, tenantID uint, collectionID *uint, terms []string, limit int) ([]ChunkMatch, error) {
 	tsQueryInput := strings.Join(terms, " ")
 	likeOp := "ILIKE"
 	conds := make([]string, 0, 1+len(terms)*2)
-	args := make([]any, 0, 3+len(terms)*2)
+	args := make([]any, 0, 4+len(terms)*2)
 
 	args = append(args, tsQueryInput, tenantID)
 	conds = append(conds, "c.tsv @@ plainto_tsquery('simple', $1)")
 	idx := 3
+	collectionClause := ""
+	if collectionID != nil {
+		collectionClause = fmt.Sprintf(" AND d.collection_id = $%d", idx)
+		args = append(args, *collectionID)
+		idx++
+	}
 	for _, term := range terms {
 		pat := "%" + escapeLikePattern(term) + "%"
 		conds = append(conds, fmt.Sprintf("c.content %s $%d ESCAPE '\\'", likeOp, idx))
@@ -261,20 +273,25 @@ func (d *DocumentDAO) keywordCandidatesPostgres(ctx context.Context, tenantID ui
 		        COALESCE(ts_rank_cd(to_tsvector('simple', coalesce(d.title, '') || ' ' || coalesce(c.content, '')), plainto_tsquery('simple', $1)), 0) AS score
 		 FROM ai_document_chunks c
 		 JOIN ai_documents d ON d.id = c.document_id
-		 WHERE d.tenant_id = $2 AND (%s)
+		 WHERE d.tenant_id = $2%s AND (%s)
 		 ORDER BY score DESC, c.id ASC
 		 LIMIT $%d`,
-		strings.Join(conds, " OR "), idx,
+		collectionClause, strings.Join(conds, " OR "), idx,
 	)
 	var rows []ChunkMatch
 	err := d.dbWithContext(ctx).Raw(sqlStr, args...).Scan(&rows).Error
 	return rows, err
 }
 
-func (d *DocumentDAO) keywordCandidatesGeneric(ctx context.Context, tenantID uint, terms []string, limit int) ([]ChunkMatch, error) {
+func (d *DocumentDAO) keywordCandidatesGeneric(ctx context.Context, tenantID uint, collectionID *uint, terms []string, limit int) ([]ChunkMatch, error) {
 	conds := make([]string, 0, len(terms)*2)
-	args := make([]any, 0, 2+len(terms)*2)
+	args := make([]any, 0, 3+len(terms)*2)
 	args = append(args, tenantID)
+	collectionClause := ""
+	if collectionID != nil {
+		collectionClause = " AND d.collection_id = ?"
+		args = append(args, *collectionID)
+	}
 	for _, term := range terms {
 		pat := "%" + escapeLikePattern(term) + "%"
 		conds = append(conds, `LOWER(c.content) LIKE ? ESCAPE '\'`)
@@ -288,10 +305,10 @@ func (d *DocumentDAO) keywordCandidatesGeneric(ctx context.Context, tenantID uin
 		`SELECT c.id AS chunk_id, c.document_id, d.title, c.chunk_index, c.content, 0 AS score
 		 FROM ai_document_chunks c
 		 JOIN ai_documents d ON d.id = c.document_id
-		 WHERE d.tenant_id = ? AND (%s)
+		 WHERE d.tenant_id = ?%s AND (%s)
 		 ORDER BY c.document_id ASC, c.chunk_index ASC
 		 LIMIT ?`,
-		strings.Join(conds, " OR "),
+		collectionClause, strings.Join(conds, " OR "),
 	)
 	var rows []ChunkMatch
 	err := d.dbWithContext(ctx).Raw(sqlStr, args...).Scan(&rows).Error

@@ -55,12 +55,87 @@ func (d *DocumentDAO) UpdateChunkCountContext(ctx context.Context, documentID ui
 		Update("chunk_count", chunkCount).Error
 }
 
-// documentListColumns are the metadata columns returned by the list endpoint.
+// documentListColumns are the metadata columns returned by the legacy list endpoint.
 // AIDocument.Content holds the whole uploaded document (type:text), so
 // selecting it for a list page pulls every document body into memory for
 // nothing — the detail endpoint (GetContext) still returns all columns.
 var documentListColumns = []string{
 	"id", "tenant_id", "title", "uploader_id", "chunk_count", "created_at", "updated_at",
+}
+
+// documentExtendedListColumns includes Wave 2 collection/source/status metadata
+// while still omitting the full content body.
+var documentExtendedListColumns = []string{
+	"id", "tenant_id", "collection_id", "title", "source_type", "source_uri",
+	"tags", "status", "error_msg", "chunk_size", "chunk_overlap",
+	"uploader_id", "chunk_count", "created_at", "updated_at",
+}
+
+// DocumentFilter narrows knowledge-base document listings.
+type DocumentFilter struct {
+	CollectionID *uint
+	Unassigned   bool
+	Status       string
+	SourceType   string
+	Keyword      string
+}
+
+// ListFilteredContext returns one page of documents with extended metadata and
+// optional collection/status/source/keyword filtering (still excluding content).
+func (d *DocumentDAO) ListFilteredContext(ctx context.Context, req pagination.PageRequest, filter DocumentFilter) ([]localmodel.AIDocument, int64, error) {
+	var documents []localmodel.AIDocument
+	var total int64
+
+	query := d.dbWithContext(ctx).Model(&localmodel.AIDocument{}).
+		Where("tenant_id = ?", tenant.FromContextOrDefault(ctx))
+
+	if filter.CollectionID != nil {
+		query = query.Where("collection_id = ?", *filter.CollectionID)
+	} else if filter.Unassigned {
+		query = query.Where("collection_id IS NULL")
+	}
+	if status := strings.TrimSpace(filter.Status); status != "" {
+		query = query.Where("status = ?", status)
+	}
+	if src := strings.TrimSpace(filter.SourceType); src != "" {
+		query = query.Where("source_type = ?", src)
+	}
+	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
+		pat := "%" + escapeLikePattern(strings.ToLower(kw)) + "%"
+		query = query.Where(`LOWER(title) LIKE ? ESCAPE '\' OR LOWER(source_uri) LIKE ? ESCAPE '\'`, pat, pat)
+	}
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	result := query.
+		Select(documentExtendedListColumns).
+		Scopes(pagination.Paginate(req)).
+		Order("created_at DESC").
+		Find(&documents)
+	return documents, total, result.Error
+}
+
+// UpdateStatusAndChunkCountContext updates indexing status, error_msg, and chunk_count.
+func (d *DocumentDAO) UpdateStatusAndChunkCountContext(ctx context.Context, documentID uint, status, errorMsg string, chunkCount int) error {
+	return d.dbWithContext(ctx).
+		Model(&localmodel.AIDocument{}).
+		Where("id = ? AND tenant_id = ?", documentID, tenant.FromContextOrDefault(ctx)).
+		Updates(map[string]any{
+			"status":      status,
+			"error_msg":   errorMsg,
+			"chunk_count": chunkCount,
+		}).Error
+}
+
+// UpdateExtendedContext updates editable metadata + content + chunking parameters.
+func (d *DocumentDAO) UpdateExtendedContext(ctx context.Context, document *localmodel.AIDocument) error {
+	return d.dbWithContext(ctx).
+		Model(&localmodel.AIDocument{}).
+		Where("id = ? AND tenant_id = ?", document.ID, document.TenantID).
+		Select("title", "content", "collection_id", "tags", "chunk_size", "chunk_overlap", "status", "error_msg", "uploader_id", "updated_at").
+		Updates(document).Error
 }
 
 // ListContext returns one page of documents for the tenant, newest first.
@@ -196,6 +271,29 @@ func (d *DocumentDAO) SearchChunksContext(ctx context.Context, embedding []float
 		 ORDER BY c.embedding <=> $1::vector
 		 LIMIT $3`,
 		EncodeVector(embedding), tenant.FromContextOrDefault(ctx), topK,
+	).Scan(&matches).Error
+	return matches, err
+}
+
+// SearchChunksFilteredContext narrows vector similarity search to one collection
+// when collectionID is non-nil, otherwise delegating directly to SearchChunksContext.
+func (d *DocumentDAO) SearchChunksFilteredContext(ctx context.Context, embedding []float32, topK int, collectionID *uint) ([]ChunkMatch, error) {
+	if collectionID == nil {
+		return d.SearchChunksContext(ctx, embedding, topK)
+	}
+	if topK <= 0 {
+		topK = 5
+	}
+	var matches []ChunkMatch
+	err := d.dbWithContext(ctx).Raw(
+		`SELECT c.document_id, d.title, c.chunk_index, c.content,
+		        1 - (c.embedding <=> $1::vector) AS score
+		 FROM ai_document_chunks c
+		 JOIN ai_documents d ON d.id = c.document_id
+		 WHERE c.embedding IS NOT NULL AND d.tenant_id = $2 AND d.collection_id = $3
+		 ORDER BY c.embedding <=> $1::vector
+		 LIMIT $4`,
+		EncodeVector(embedding), tenant.FromContextOrDefault(ctx), *collectionID, topK,
 	).Scan(&matches).Error
 	return matches, err
 }

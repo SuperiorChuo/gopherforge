@@ -356,6 +356,10 @@ services:
         traefik.http.routers.ai.entrypoints: web,websecure
         traefik.http.routers.ai.priority: '100'
         traefik.http.routers.ai.middlewares: auth-chain@docker
+        traefik.http.routers.ai-gateway.rule: PathPrefix(`/v1/chat/completions`) || PathPrefix(`/v1/embeddings`) || PathPrefix(`/v1/models`) || PathPrefix(`/v1/agents/`) || PathPrefix(`/api/v1/ai/gateway/`)
+        traefik.http.routers.ai-gateway.entrypoints: web,websecure
+        traefik.http.routers.ai-gateway.priority: '120'
+        traefik.http.routers.ai-gateway.service: ai
         traefik.http.services.ai.loadbalancer.server.port: '8087'
   notify-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-notify-service:${IMAGE_TAG:-latest}
@@ -379,6 +383,9 @@ services:
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: notify_svc,public
+      REDIS_HOST: go-admin-kit-redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083

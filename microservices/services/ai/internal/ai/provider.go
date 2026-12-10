@@ -5,7 +5,9 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // UpstreamError 标记"错误里含上游响应正文"——目前只有两处产生点：HTTP 非 200 时
@@ -15,15 +17,155 @@ import (
 // 对持 ai:agent:list 的用户可见，含正文的错误必须脱敏；但 provider 层还有大量
 // **本地**错误（decode 失败、choices 数不符、请求编码失败等），它们不含上游正文，
 // 一律收敛会把可诊断的原因抹平成一句"provider call failed"。类型标记让调用方能精确区分。
-type UpstreamError struct{ err error }
+type UpstreamError struct {
+	StatusCode int
+	err        error
+}
 
 func newUpstreamError(format string, args ...any) *UpstreamError {
 	return &UpstreamError{err: fmt.Errorf(format, args...)}
 }
 
+func newUpstreamStatusError(statusCode int, format string, args ...any) *UpstreamError {
+	return &UpstreamError{StatusCode: statusCode, err: fmt.Errorf(format, args...)}
+}
+
 func (e *UpstreamError) Error() string { return e.err.Error() }
 
 func (e *UpstreamError) Unwrap() error { return e.err }
+
+// ChatOptions carries optional generation parameters and vendor-specific
+// routing overrides (Azure api-version / deployment, JSON Schema response_format).
+type ChatOptions struct {
+	Temperature    *float64        `json:"temperature,omitempty"`
+	TopP           *float64        `json:"top_p,omitempty"`
+	MaxTokens      *int            `json:"max_tokens,omitempty"`
+	ResponseFormat json.RawMessage `json:"response_format,omitempty"`
+	APIVersion     string          `json:"api_version,omitempty"`
+	Deployment     string          `json:"deployment,omitempty"`
+}
+
+// MergeChatOptions returns a copy of base with any non-empty/non-nil fields
+// from override applied on top.
+func MergeChatOptions(base, override ChatOptions) ChatOptions {
+	out := base
+	if override.Temperature != nil {
+		v := *override.Temperature
+		out.Temperature = &v
+	}
+	if override.TopP != nil {
+		v := *override.TopP
+		out.TopP = &v
+	}
+	if override.MaxTokens != nil && *override.MaxTokens > 0 {
+		v := *override.MaxTokens
+		out.MaxTokens = &v
+	}
+	if len(override.ResponseFormat) > 0 && json.Valid(override.ResponseFormat) {
+		out.ResponseFormat = append(json.RawMessage(nil), override.ResponseFormat...)
+	}
+	if strings.TrimSpace(override.APIVersion) != "" {
+		out.APIVersion = strings.TrimSpace(override.APIVersion)
+	}
+	if strings.TrimSpace(override.Deployment) != "" {
+		out.Deployment = strings.TrimSpace(override.Deployment)
+	}
+	return out
+}
+
+// ChatOptionsFromModelConfig extracts structured generation parameters and
+// vendor settings from an AIModel.ModelConfig JSON map.
+func ChatOptionsFromModelConfig(cfg map[string]any) ChatOptions {
+	if len(cfg) == 0 {
+		return ChatOptions{}
+	}
+	var opts ChatOptions
+	if v, ok := float64FromAny(cfg["temperature"]); ok {
+		opts.Temperature = &v
+	}
+	if v, ok := float64FromAny(cfg["top_p"]); ok {
+		opts.TopP = &v
+	}
+	if v, ok := intFromAny(cfg["max_tokens"]); ok && v > 0 {
+		opts.MaxTokens = &v
+	}
+	if rawRF, ok := cfg["response_format"]; ok && rawRF != nil {
+		switch rf := rawRF.(type) {
+		case string:
+			trimmed := strings.TrimSpace(rf)
+			if trimmed == "json_object" {
+				opts.ResponseFormat = json.RawMessage(`{"type":"json_object"}`)
+			} else if json.Valid([]byte(trimmed)) {
+				opts.ResponseFormat = json.RawMessage(trimmed)
+			}
+		default:
+			if encoded, err := json.Marshal(rf); err == nil && json.Valid(encoded) {
+				opts.ResponseFormat = encoded
+			}
+		}
+	}
+	if s, ok := cfg["api_version"].(string); ok {
+		opts.APIVersion = strings.TrimSpace(s)
+	}
+	if s, ok := cfg["deployment"].(string); ok {
+		opts.Deployment = strings.TrimSpace(s)
+	}
+	return opts
+}
+
+func float64FromAny(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func intFromAny(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case float64:
+		return int(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return int(i), err == nil
+	default:
+		return 0, false
+	}
+}
+
+type chatOptionsContextKey struct{}
+
+// WithChatOptions attaches per-request generation parameters to ctx.
+func WithChatOptions(ctx context.Context, opts ChatOptions) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	existing := ChatOptionsFromContext(ctx)
+	return context.WithValue(ctx, chatOptionsContextKey{}, MergeChatOptions(existing, opts))
+}
+
+// ChatOptionsFromContext returns per-request generation parameters from ctx.
+func ChatOptionsFromContext(ctx context.Context) ChatOptions {
+	if ctx == nil {
+		return ChatOptions{}
+	}
+	opts, _ := ctx.Value(chatOptionsContextKey{}).(ChatOptions)
+	return opts
+}
 
 // ChatMessage is one turn of a chat conversation.
 type ChatMessage struct {

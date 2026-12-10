@@ -12,12 +12,14 @@ import (
 )
 
 type anthropicToolRequest struct {
-	Model     string                 `json:"model"`
-	MaxTokens int                    `json:"max_tokens"`
-	System    string                 `json:"system,omitempty"`
-	Messages  []anthropicToolMessage `json:"messages"`
-	Tools     []anthropicToolSpec    `json:"tools,omitempty"`
-	Stream    bool                   `json:"stream,omitempty"`
+	Model       string                 `json:"model"`
+	MaxTokens   int                    `json:"max_tokens"`
+	Temperature *float64               `json:"temperature,omitempty"`
+	TopP        *float64               `json:"top_p,omitempty"`
+	System      string                 `json:"system,omitempty"`
+	Messages    []anthropicToolMessage `json:"messages"`
+	Tools       []anthropicToolSpec    `json:"tools,omitempty"`
+	Stream      bool                   `json:"stream,omitempty"`
 }
 
 type anthropicToolMessage struct {
@@ -82,8 +84,18 @@ type anthropicToolStreamEvent struct {
 	} `json:"error,omitempty"`
 }
 
-func buildAnthropicToolRequest(model string, request ToolChatRequest, stream bool) (anthropicToolRequest, error) {
-	payload := anthropicToolRequest{Model: model, MaxTokens: anthropicMaxTokens, Stream: stream}
+func buildAnthropicToolRequest(model string, request ToolChatRequest, opts ChatOptions, stream bool) (anthropicToolRequest, error) {
+	maxTokens := anthropicMaxTokens
+	if opts.MaxTokens != nil && *opts.MaxTokens > 0 {
+		maxTokens = *opts.MaxTokens
+	}
+	payload := anthropicToolRequest{
+		Model:       model,
+		MaxTokens:   maxTokens,
+		Temperature: opts.Temperature,
+		TopP:        opts.TopP,
+		Stream:      stream,
+	}
 	var systemParts []string
 	appendMessage := func(role string, blocks []anthropicContentBlock) {
 		last := len(payload.Messages) - 1
@@ -119,6 +131,9 @@ func buildAnthropicToolRequest(model string, request ToolChatRequest, stream boo
 			return anthropicToolRequest{}, fmt.Errorf("anthropic unsupported message role %q", message.Role)
 		}
 	}
+	if len(opts.ResponseFormat) > 0 {
+		systemParts = append(systemParts, "Respond strictly with valid JSON matching this schema specification: "+string(opts.ResponseFormat))
+	}
 	payload.System = strings.Join(systemParts, "\n\n")
 	for _, tool := range request.Tools {
 		if !json.Valid(tool.InputSchema) {
@@ -132,7 +147,8 @@ func buildAnthropicToolRequest(model string, request ToolChatRequest, stream boo
 // CompleteTools maps the provider-neutral transcript onto Anthropic content
 // blocks, including tool_use and tool_result blocks.
 func (p *AnthropicProvider) CompleteTools(ctx context.Context, request ToolChatRequest) (ToolChatResponse, error) {
-	payload, err := buildAnthropicToolRequest(p.chatModel, request, false)
+	opts := MergeChatOptions(p.defaultOpts, MergeChatOptions(ChatOptionsFromContext(ctx), request.Options))
+	payload, err := buildAnthropicToolRequest(p.chatModel, request, opts, false)
 	if err != nil {
 		return ToolChatResponse{}, err
 	}
@@ -188,7 +204,8 @@ func (p *AnthropicProvider) StreamTools(
 	request ToolChatRequest,
 	onDelta func(ToolChatDelta) error,
 ) (ToolChatResponse, error) {
-	payload, err := buildAnthropicToolRequest(p.chatModel, request, true)
+	opts := MergeChatOptions(p.defaultOpts, MergeChatOptions(ChatOptionsFromContext(ctx), request.Options))
+	payload, err := buildAnthropicToolRequest(p.chatModel, request, opts, true)
 	if err != nil {
 		return ToolChatResponse{}, err
 	}

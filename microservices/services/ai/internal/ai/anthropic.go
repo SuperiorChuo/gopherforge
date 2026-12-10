@@ -31,10 +31,20 @@ var ErrAnthropicImageUnsupported = errors.New(
 // stream=true). Embeddings are not supported by Anthropic; configure a
 // separate embedding provider via AI_EMBED_PROVIDER.
 type AnthropicProvider struct {
-	baseURL    string
-	apiKey     string
-	chatModel  string
-	httpClient *http.Client
+	baseURL     string
+	apiKey      string
+	chatModel   string
+	defaultOpts ChatOptions
+	httpClient  *http.Client
+}
+
+// WithDefaultChatOptions attaches model-level generation defaults.
+func (p *AnthropicProvider) WithDefaultChatOptions(opts ChatOptions) *AnthropicProvider {
+	if p == nil {
+		return nil
+	}
+	p.defaultOpts = MergeChatOptions(p.defaultOpts, opts)
+	return p
 }
 
 // NewAnthropicProvider builds an Anthropic Messages API provider. An empty
@@ -56,11 +66,13 @@ func NewAnthropicProvider(baseURL, apiKey, chatModel string) *AnthropicProvider 
 func (p *AnthropicProvider) Name() string { return "anthropic" }
 
 type anthropicChatRequest struct {
-	Model     string                 `json:"model"`
-	MaxTokens int                    `json:"max_tokens"`
-	System    string                 `json:"system,omitempty"`
-	Messages  []anthropicChatMessage `json:"messages"`
-	Stream    bool                   `json:"stream"`
+	Model       string                 `json:"model"`
+	MaxTokens   int                    `json:"max_tokens"`
+	Temperature *float64               `json:"temperature,omitempty"`
+	TopP        *float64               `json:"top_p,omitempty"`
+	System      string                 `json:"system,omitempty"`
+	Messages    []anthropicChatMessage `json:"messages"`
+	Stream      bool                   `json:"stream"`
 }
 
 type anthropicChatMessage struct {
@@ -94,10 +106,17 @@ type anthropicStreamEvent struct {
 // messages are folded into the top-level system field as the Messages API
 // requires; only user/assistant turns go into the messages array.
 func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelta func(ChatDelta) error) error {
+	opts := MergeChatOptions(p.defaultOpts, ChatOptionsFromContext(ctx))
+	maxTokens := anthropicMaxTokens
+	if opts.MaxTokens != nil && *opts.MaxTokens > 0 {
+		maxTokens = *opts.MaxTokens
+	}
 	payload := anthropicChatRequest{
-		Model:     p.chatModel,
-		MaxTokens: anthropicMaxTokens,
-		Stream:    true,
+		Model:       p.chatModel,
+		MaxTokens:   maxTokens,
+		Temperature: opts.Temperature,
+		TopP:        opts.TopP,
+		Stream:      true,
 	}
 	var systemParts []string
 	for _, m := range msgs {
@@ -106,6 +125,9 @@ func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelt
 			continue
 		}
 		payload.Messages = append(payload.Messages, anthropicChatMessage(m))
+	}
+	if len(opts.ResponseFormat) > 0 {
+		systemParts = append(systemParts, "Respond strictly with valid JSON matching this schema specification: "+string(opts.ResponseFormat))
 	}
 	payload.System = strings.Join(systemParts, "\n\n")
 

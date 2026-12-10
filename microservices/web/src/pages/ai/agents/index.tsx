@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Drawer, Form, Input, Modal, Select, Space, Spin, Table, Tag } from 'antd'
+import { Alert, Badge, Button, Drawer, Form, Input, Modal, Select, Space, Spin, Table, Tabs, Tag } from 'antd'
 import { PlusOutlined, ReloadOutlined, RobotOutlined, EyeOutlined, StopOutlined, ThunderboltOutlined, EditOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -8,6 +8,7 @@ import {
   createAgentDefinition,
   createAgentRun,
   getAgentDefinition,
+  listAgentApprovals,
   listAgentDefinitions,
   listAgentRuns,
   listAgentTools,
@@ -32,6 +33,9 @@ import { formatDateTime } from '@/utils/format'
 import { message } from '@/utils/feedback'
 import RunDrawer from './run-drawer'
 import DefinitionEditor from './definition-editor'
+import AgentApprovalsPanel from './approvals-panel'
+import AgentSessionsPanel from './sessions-panel'
+import AgentToolsPanel from './tools-panel'
 import { canRunDefinition } from './definition-form'
 import { canCancelRun, defStatusMeta, runStatusMeta } from './_shared'
 
@@ -47,6 +51,22 @@ export default function AgentKernelPage() {
   const { hasPerm } = usePermission()
   const canWrite = hasPerm('ai:agent:write')
   const canRun = hasPerm('ai:agent:run')
+  const canApprove = hasPerm('ai:agent:approve')
+  const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'sessions' | 'tools'>('agents')
+  const [pendingApprovals, setPendingApprovals] = useState(0)
+
+  const refreshPendingCount = useCallback(async () => {
+    try {
+      const res = await listAgentApprovals({ status: 'pending', page: 1, page_size: 1 })
+      setPendingApprovals(res.total ?? 0)
+    } catch {
+      // silent
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshPendingCount()
+  }, [refreshPendingCount])
 
   const [createOpen, setCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<AgentDefinition | null>(null)
@@ -340,7 +360,7 @@ export default function AgentKernelPage() {
     <ListPageShell
       toolbar={
         <TableToolbar
-          title="Agent 管理"
+          title={t('Agent 管理')}
           total={total}
           icon={<RobotOutlined />}
           gradient="linear-gradient(135deg, #38bdf8, #2563eb)"
@@ -363,67 +383,111 @@ export default function AgentKernelPage() {
         />
       }
     >
-      {(agentsError || runsError) && (
-        <Alert
-          type="error"
-          showIcon
-          title={t('列表加载失败')}
-          action={<Button size="small" onClick={() => { void reload(); void reloadRuns() }}>{t('重试')}</Button>}
-          style={{ marginBottom: 16 }}
+      <Tabs
+        activeKey={activeTab}
+        onChange={(k) => setActiveTab(k as typeof activeTab)}
+        style={{ marginBottom: 16 }}
+        items={[
+          { key: 'agents', label: t('Agent 定义与运行') },
+          {
+            key: 'approvals',
+            label: (
+              <Space size={6}>
+                <span>{t('审批收件箱')}</span>
+                {pendingApprovals > 0 && <Badge count={pendingApprovals} size="small" />}
+              </Space>
+            ),
+          },
+          { key: 'sessions', label: t('多轮会话') },
+          { key: 'tools', label: t('MCP 与自定义工具') },
+        ]}
+      />
+
+      {activeTab === 'approvals' && (
+        <AgentApprovalsPanel
+          canApprove={canApprove}
+          onSelectRun={openRunDrawer}
+          onChanged={() => { void reloadRuns(); void refreshPendingCount() }}
+          onPendingCountChange={setPendingApprovals}
         />
       )}
 
-      <Table
-        rowKey="id"
-        size="middle"
-        loading={loading}
-        columns={columns}
-        dataSource={agents}
-        scroll={{ x: 900 }}
-        locale={{ emptyText: <GlassEmpty text={t('暂无 Agent，点工具栏说明开始创建')} compact /> }}
-        pagination={{
-          total,
-          current: pagination.page,
-          pageSize: pagination.page_size,
-          showSizeChanger: true,
-          showQuickJumper: true,
-          showTotal: (n) => t('共 {{n}} 条', { n }),
-          onChange: (page, page_size) => pagination.setPage(page, page_size),
-        }}
-        style={{ marginBottom: 24 }}
-      />
+      {activeTab === 'sessions' && (
+        <AgentSessionsPanel onSelectRun={openRunDrawer} />
+      )}
 
-      <TableToolbar
-        title={t('最近运行')}
-        total={runs.length}
-        icon={<ThunderboltOutlined />}
-        extra={
-          <Select<RunsFilterStatus>
-            size="small"
-            style={{ width: 132 }}
-            aria-label={t('运行状态筛选')}
-            value={runStatusFilter}
-            onChange={(value) => setRunStatusFilter(value)}
-            options={[
-              { value: '', label: t('全部状态') },
-              { value: 'waiting_approval', label: t('待审批') },
-              { value: 'running', label: t('运行中') },
-              { value: 'succeeded', label: t('已成功') },
-              { value: 'failed', label: t('已失败') },
-            ]}
+      {activeTab === 'tools' && (
+        <AgentToolsPanel
+          canWrite={canWrite}
+          onToolsChanged={() => { void loadRuntimeOptions() }}
+        />
+      )}
+
+      {activeTab === 'agents' && (
+        <>
+          {(agentsError || runsError) && (
+            <Alert
+              type="error"
+              showIcon
+              title={t('列表加载失败')}
+              action={<Button size="small" onClick={() => { void reload(); void reloadRuns() }}>{t('重试')}</Button>}
+              style={{ marginBottom: 16 }}
+            />
+          )}
+
+          <Table
+            rowKey="id"
+            size="middle"
+            loading={loading}
+            columns={columns}
+            dataSource={agents}
+            scroll={{ x: 900 }}
+            locale={{ emptyText: <GlassEmpty text={t('暂无 Agent，点工具栏说明开始创建')} compact /> }}
+            pagination={{
+              total,
+              current: pagination.page,
+              pageSize: pagination.page_size,
+              showSizeChanger: true,
+              showQuickJumper: true,
+              showTotal: (n) => t('共 {{n}} 条', { n }),
+              onChange: (page, page_size) => pagination.setPage(page, page_size),
+            }}
+            style={{ marginBottom: 24 }}
           />
-        }
-      />
-      <Table
-        rowKey="id"
-        size="middle"
-        loading={runsLoading}
-        columns={runColumns}
-        dataSource={runs}
-        scroll={{ x: 900 }}
-        locale={{ emptyText: <GlassEmpty text={t('暂无运行记录')} compact /> }}
-        pagination={false}
-      />
+
+          <TableToolbar
+            title={t('最近运行')}
+            total={runs.length}
+            icon={<ThunderboltOutlined />}
+            extra={
+              <Select<RunsFilterStatus>
+                size="small"
+                style={{ width: 132 }}
+                aria-label={t('运行状态筛选')}
+                value={runStatusFilter}
+                onChange={(value) => setRunStatusFilter(value)}
+                options={[
+                  { value: '', label: t('全部状态') },
+                  { value: 'waiting_approval', label: t('待审批') },
+                  { value: 'running', label: t('运行中') },
+                  { value: 'succeeded', label: t('已成功') },
+                  { value: 'failed', label: t('已失败') },
+                ]}
+              />
+            }
+          />
+          <Table
+            rowKey="id"
+            size="middle"
+            loading={runsLoading}
+            columns={runColumns}
+            dataSource={runs}
+            scroll={{ x: 900 }}
+            locale={{ emptyText: <GlassEmpty text={t('暂无运行记录')} compact /> }}
+            pagination={false}
+          />
+        </>
+      )}
 
       {/* 编辑按定义挂载独立弹窗，关闭/切换时卸载，隔离迟到响应和表单草稿。 */}
       {editTarget && (
@@ -507,8 +571,8 @@ export default function AgentKernelPage() {
           </Form.Item>
           <Form.Item
             name="tools"
-            label={t('工具（只读）')}
-            extra={t('仅服务端登记工具可选；标注【需审批】的工具在运行前会暂停并等待人工批准。')}
+            label={t('授权工具（内置 / MCP / 自定义）')}
+            extra={t('仅服务端登记或已同步的租户 MCP/自定义工具可选；标注【需审批】的工具在运行前会暂停并等待人工批准。')}
           >
             <Select
               mode="multiple"
@@ -609,7 +673,7 @@ export default function AgentKernelPage() {
         runId={drawerRunId}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        onChanged={() => void reloadRuns()}
+        onChanged={() => { void reloadRuns(); void refreshPendingCount() }}
         onSelectRun={(nextId) => setDrawerRunId(nextId)}
       />
     </ListPageShell>

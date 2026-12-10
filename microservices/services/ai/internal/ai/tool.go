@@ -30,6 +30,7 @@ type ToolChatMessage struct {
 type ToolChatRequest struct {
 	Messages []ToolChatMessage
 	Tools    []ToolDefinition
+	Options  ChatOptions
 }
 
 type ToolChatResponse struct {

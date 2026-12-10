@@ -31,16 +31,55 @@ func (AIMessage) TableName() string {
 	return "ai_messages"
 }
 
+// AIKBCollection groups knowledge-base documents into isolated datasets with
+// per-collection chunking and reranking defaults.
+type AIKBCollection struct {
+	ID            uint      `gorm:"primaryKey" json:"id"`
+	TenantID      uint      `gorm:"not null;default:1;index" json:"tenant_id"`
+	Name          string    `gorm:"size:120;not null" json:"name"`
+	Description   string    `gorm:"type:text;default:''" json:"description"`
+	ChunkSize     int       `gorm:"default:500" json:"chunk_size"`
+	ChunkOverlap  int       `gorm:"default:50" json:"chunk_overlap"`
+	RerankEnabled bool      `gorm:"default:false" json:"rerank_enabled"`
+	CreatedBy     uint      `gorm:"default:0" json:"created_by"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	DocumentCount int64     `gorm:"-" json:"document_count"`
+}
+
+// TableName maps AIKBCollection onto ai_kb_collections.
+func (AIKBCollection) TableName() string {
+	return "ai_kb_collections"
+}
+
+const (
+	AIDocSourceText = "text"
+	AIDocSourceFile = "file"
+	AIDocSourceURL  = "url"
+
+	AIDocStatusReady    = "ready"
+	AIDocStatusIndexing = "indexing"
+	AIDocStatusFailed   = "failed"
+)
+
 // AIDocument is one knowledge-base document.
 type AIDocument struct {
-	ID         uint      `gorm:"primaryKey" json:"id"`
-	TenantID   uint      `gorm:"not null;default:1;index" json:"tenant_id"`
-	Title      string    `gorm:"size:200" json:"title"`
-	Content    string    `gorm:"type:text" json:"content"`
-	UploaderID uint      `json:"uploader_id"`
-	ChunkCount int       `gorm:"default:0" json:"chunk_count"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	TenantID     uint      `gorm:"not null;default:1;index" json:"tenant_id"`
+	CollectionID *uint     `gorm:"index" json:"collection_id,omitempty"`
+	Title        string    `gorm:"size:200" json:"title"`
+	Content      string    `gorm:"type:text" json:"content"`
+	SourceType   string    `gorm:"size:32;default:'text'" json:"source_type"`
+	SourceURI    string    `gorm:"type:text;default:''" json:"source_uri,omitempty"`
+	Tags         []string  `gorm:"type:json;serializer:json" json:"tags,omitempty"`
+	Status       string    `gorm:"size:20;default:'ready'" json:"status"`
+	ErrorMsg     string    `gorm:"type:text;default:''" json:"error_msg,omitempty"`
+	ChunkSize    int       `gorm:"default:500" json:"chunk_size"`
+	ChunkOverlap int       `gorm:"default:50" json:"chunk_overlap"`
+	UploaderID   uint      `json:"uploader_id"`
+	ChunkCount   int       `gorm:"default:0" json:"chunk_count"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // TableName maps AIDocument onto ai_documents.

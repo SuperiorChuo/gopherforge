@@ -342,6 +342,28 @@ func (s *AIModelService) ListEnabledModels(ctx context.Context) ([]*localmodel.A
 	return models, nil
 }
 
+// ListEnabledDecryptedModels returns enabled models with decrypted API keys
+// for internal routing and failover selection.
+func (s *AIModelService) ListEnabledDecryptedModels(ctx context.Context) ([]*localmodel.AIModel, error) {
+	models, err := s.dao.ListEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*localmodel.AIModel, 0, len(models))
+	for _, m := range models {
+		copyModel := *m
+		if copyModel.APIKey != "" && copyModel.APIKeyIV != "" && s.encryptor != nil {
+			decrypted, decErr := s.encryptor.Decrypt(copyModel.APIKey, copyModel.APIKeyIV)
+			if decErr != nil {
+				continue
+			}
+			copyModel.APIKey = decrypted
+		}
+		out = append(out, &copyModel)
+	}
+	return out, nil
+}
+
 // AIUsageService 调用记录与统计服务。
 type AIUsageService struct {
 	dao *dao.AIUsageLogDAO

@@ -269,7 +269,8 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	if err != nil {
 		return w.failOwnedRun(parent, run, "invalid_version", "published version is invalid", nil)
 	}
-	toolDefinitions, err := w.tools.Resolve(toolNames)
+	tenantParentCtx := tenant.WithContext(parent, run.TenantID)
+	toolDefinitions, err := w.tools.ResolveContext(tenantParentCtx, toolNames)
 	if err != nil {
 		return w.failOwnedRun(parent, run, "tool_unavailable", "published tool is unavailable", nil)
 	}
@@ -278,7 +279,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 		return w.failOwnedRun(parent, run, "invalid_version", "published tool grants are invalid", nil)
 	}
 	for _, definition := range toolDefinitions {
-		actualHash, hashErr := w.tools.SpecHash(definition.Name)
+		actualHash, hashErr := w.tools.SpecHashContext(tenantParentCtx, definition.Name)
 		if hashErr != nil || expectedToolHashes[definition.Name] != actualHash {
 			return w.failOwnedRun(parent, run, "tool_spec_changed", "published tool specification changed", nil)
 		}
@@ -362,7 +363,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			result := persistedCall.Result.Clone()
 			recoveredCode, recoveredMsg := "", ""
 			if !cached {
-				if w.tools.RequiresApproval(call.Name) {
+				if w.tools.RequiresApprovalContext(runCtx, call.Name) {
 					approval, appErr := w.repository.LookupToolApproval(runCtx, run.TenantID, persistedCall.ID)
 					if appErr != nil {
 						return fail("approval_lookup_failed", "approval lookup failed", step)
