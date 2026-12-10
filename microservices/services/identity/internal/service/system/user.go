@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	systemdao "github.com/go-admin-kit/services/identity/internal/dao/system"
@@ -46,12 +47,15 @@ type UserListRequest struct {
 
 type UpdateUserRequest struct {
 	Nickname string  `json:"nickname"`
-	Email    string  `json:"email" binding:"email"`
+	Email    string  `json:"email" binding:"omitempty,email"`
 	Phone    string  `json:"phone"`
 	Avatar   string  `json:"avatar"`
 	PostIDs  *[]uint `json:"post_ids"`
 	// 指针语义：nil = 不改；0 = 移出部门；>0 = 换部门（校验租户归属）
-	DepartmentID *uint `json:"department_id"`
+	DepartmentID     *uint                  `json:"department_id"`
+	JobLevel         *string                `json:"job_level"`
+	EmploymentStatus *string                `json:"employment_status"`
+	OrgTags          *localmodel.StringList `json:"org_tags"`
 }
 
 type ResetPasswordRequest struct {
@@ -68,14 +72,17 @@ type AssignRolesRequest struct {
 }
 
 type CreateUserRequest struct {
-	Username     string `json:"username" binding:"required"`
-	Password     string `json:"password" binding:"required,min=8"`
-	Nickname     string `json:"nickname"`
-	Email        string `json:"email"`
-	Phone        string `json:"phone"`
-	DepartmentID uint   `json:"department_id"`
-	Status       int8   `json:"status"`
-	PostIDs      []uint `json:"post_ids"`
+	Username         string                `json:"username" binding:"required"`
+	Password         string                `json:"password" binding:"required,min=8"`
+	Nickname         string                `json:"nickname"`
+	Email            string                `json:"email"`
+	Phone            string                `json:"phone"`
+	DepartmentID     uint                  `json:"department_id"`
+	JobLevel         string                `json:"job_level"`
+	EmploymentStatus string                `json:"employment_status"`
+	OrgTags          localmodel.StringList `json:"org_tags"`
+	Status           int8                  `json:"status"`
+	PostIDs          []uint                `json:"post_ids"`
 	// MustChange 管理员代建账号的临时密码默认强制改密；显式 false 可关闭。
 	MustChange *bool `json:"must_change"`
 }
@@ -190,6 +197,18 @@ func (s *UserService) CreateUserContext(ctx context.Context, req CreateUserReque
 			return nil, err
 		}
 	}
+	empStatus := strings.TrimSpace(req.EmploymentStatus)
+	if empStatus == "" {
+		empStatus = localmodel.EmploymentStatusActive
+	}
+	if !localmodel.IsValidEmploymentStatus(empStatus) {
+		return nil, ErrInvalidEmploymentStatus
+	}
+	orgTags := req.OrgTags
+	if orgTags == nil {
+		orgTags = localmodel.StringList{}
+	}
+
 	now := time.Now()
 	// 管理员代建默认强制首次改密（临时凭据）；显式 MustChange=false 可关。
 	mustChange := req.MustChange == nil || *req.MustChange
@@ -201,6 +220,9 @@ func (s *UserService) CreateUserContext(ctx context.Context, req CreateUserReque
 		Email:              req.Email,
 		Phone:              req.Phone,
 		DepartmentID:       req.DepartmentID,
+		JobLevel:           strings.TrimSpace(req.JobLevel),
+		EmploymentStatus:   empStatus,
+		OrgTags:            orgTags,
 		Status:             req.Status,
 		MustChangePassword: mustChange,
 		PasswordChangedAt:  &now,
@@ -263,6 +285,26 @@ func (s *UserService) UpdateUserContext(ctx context.Context, id uint, req Update
 			}
 		}
 		user.DepartmentID = *req.DepartmentID
+	}
+	if req.JobLevel != nil {
+		user.JobLevel = strings.TrimSpace(*req.JobLevel)
+	}
+	if req.EmploymentStatus != nil {
+		empStatus := strings.TrimSpace(*req.EmploymentStatus)
+		if empStatus == "" {
+			empStatus = localmodel.EmploymentStatusActive
+		}
+		if !localmodel.IsValidEmploymentStatus(empStatus) {
+			return nil, ErrInvalidEmploymentStatus
+		}
+		user.EmploymentStatus = empStatus
+	}
+	if req.OrgTags != nil {
+		tags := *req.OrgTags
+		if tags == nil {
+			tags = localmodel.StringList{}
+		}
+		user.OrgTags = tags
 	}
 
 	if err := s.userDAO.UpdateUserContext(ctx, user); err != nil {

@@ -225,11 +225,18 @@
    与重制后的 Dropdown 同一标准:薄底 + 深透镜 + 受光 + 顶线
    ============================================================ */
 
+/* 仅内层内容容器需要 relative；.ant-select-dropdown / .ant-cascader-dropdown 本身是
+ * Portal 绝对定位根节点，严禁覆写为 position: relative（否则会覆盖 AntD v6 @layer 的
+ * position: absolute，导致 popupMatchSelectWidth={false} 下拉框撑满 100vw 并文字偏出屏外）。 */
+.ant-popover .ant-popover-inner,
+.ant-picker-dropdown .ant-picker-panel-container {
+  position: relative;
+}
+
 .ant-popover .ant-popover-inner,
 .ant-select-dropdown,
 .ant-picker-dropdown .ant-picker-panel-container,
 .ant-cascader-dropdown {
-  position: relative;
   overflow: hidden;
   border-radius: 14px !important;
   background: rgba(12, 14, 24, 0.94) !important;

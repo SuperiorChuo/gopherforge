@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom'
 import AlertRulesPage from '../alerts'
 import AlertsPanel from './AlertsPanel'
 import GatewayDashboard from './Dashboard'
+import GatewayTopology from './GatewayTopology'
 import AlertReplay from './AlertReplay'
 import { replayMetric } from './dashboard-data'
 import { gatewayAlertClient } from '@/api/monitor/gateway'
@@ -180,6 +181,15 @@ function GatewayConsole() {
         <Table rowKey="router" dataSource={routes} columns={routeColumns} loading={loading && !data} scroll={{ x: 1040 }} pagination={{ pageSize: 10, showSizeChanger: true }} expandable={{ expandedRowRender: (r) => <Descriptions column={1} size="small" items={[{ key: 'rule', label: t('匹配规则'), children: <Text code className="gateway-rule">{r.rule}</Text> }, { key: 'middlewares', label: t('中间件链'), children: r.middlewares?.join(' → ') || '—' }, { key: 'priority', label: t('优先级'), children: r.priority }]} /> }} />
         <Text type="secondary">{t('登录、鉴权、系统管理与监管入口受保护。网关后端数不等同于业务健康副本数。')}</Text>
       </Card> },
+      { key: 'topology', label: t('路由拓扑'), children: <GatewayTopology
+        overview={data}
+        routes={routes}
+        health={health}
+        healthFailed={healthFailed}
+        loading={loading && !data}
+        canConfigure={canPublish}
+        onConfigureRoute={(route) => data && setEdit({ route, snapshot: data })}
+      /> },
       { key: 'diagnose', label: t('路由诊断'), children: <Card className="list-main-card" variant="borderless">
         <Form layout="vertical" initialValues={{ method: 'GET' }} onFinish={(v) => void diagnose(v)}><div className="gateway-diagnostic-form"><Form.Item name="method" label={t('请求方法')}><Select options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((v) => ({ value: v }))} /></Form.Item><Form.Item name="url" label={t('请求地址')} rules={[{ required: true, type: 'url' }]}><Input placeholder="https://example.com/api/v1/files" /></Form.Item><Button type="primary" htmlType="submit" loading={diagnosing}>{t('分析路由')}</Button></div></Form>
         <Text type="secondary">{t('根据当前路由规则分析，不发送业务请求；未支持的匹配条件会明确标记。')}</Text>

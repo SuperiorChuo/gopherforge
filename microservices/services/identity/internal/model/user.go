@@ -6,6 +6,27 @@ import (
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 )
 
+// Valid HR employment statuses for org chart visualization.
+const (
+	EmploymentStatusActive     = "active"
+	EmploymentStatusProbation  = "probation"
+	EmploymentStatusOnboarding = "onboarding"
+	EmploymentStatusLeaving    = "leaving"
+)
+
+// IsValidEmploymentStatus reports whether status is a supported employment status.
+func IsValidEmploymentStatus(status string) bool {
+	switch status {
+	case EmploymentStatusActive,
+		EmploymentStatusProbation,
+		EmploymentStatusOnboarding,
+		EmploymentStatusLeaving:
+		return true
+	default:
+		return false
+	}
+}
+
 // User stores account identity and profile fields.
 type User struct {
 	ID                 uint         `gorm:"primaryKey" json:"id"`
@@ -18,6 +39,9 @@ type User struct {
 	Phone              string       `gorm:"size:20" json:"phone"`
 	Avatar             string       `gorm:"size:255" json:"avatar"`
 	DepartmentID       uint         `gorm:"default:0;index" json:"department_id"`
+	JobLevel           string       `gorm:"size:24;not null;default:''" json:"job_level"`
+	EmploymentStatus   string       `gorm:"size:24;not null;default:'active'" json:"employment_status"`
+	OrgTags            StringList   `gorm:"type:jsonb;not null;default:'[]'" json:"org_tags"`
 	MustChangePassword bool         `gorm:"default:false" json:"must_change_password"`
 	PasswordChangedAt  *time.Time   `json:"password_changed_at,omitempty"`
 	TOTPSecret         string       `gorm:"size:255" json:"-"`

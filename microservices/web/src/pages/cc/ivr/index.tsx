@@ -19,7 +19,9 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useTableQuery } from '@/hooks/useTableQuery'
+import IvrFlowGraph from './IvrFlowGraph'
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'] as const
 
@@ -77,6 +79,7 @@ export default function CcIVRPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<FsIVR | null>(null)
+  const [overviewMode, setOverviewMode] = useState<'graph' | 'tree'>('graph')
   const [form] = Form.useForm<{ name: string; access_number: string; greeting?: string; timeout_ms?: number }>()
   // 拨号盘键位配置（可视化编辑核心状态）
   const [keymap, setKeymap] = useState<KeyMap>({})
@@ -340,8 +343,25 @@ export default function CcIVRPage() {
           borderTop: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.14))',
         }}
       >
-        <TableToolbar title="导航层级总览" total={list.length} />
-        {list.length ? (
+        <TableToolbar
+          title="导航层级总览"
+          total={list.length}
+          extra={
+            <GlassSegmented
+              size="sm"
+              aria-label={t('导航层级总览')}
+              value={overviewMode}
+              onChange={(v) => setOverviewMode(v as 'graph' | 'tree')}
+              options={[
+                { label: t('路由图'), value: 'graph' },
+                { label: t('树形'), value: 'tree' },
+              ]}
+            />
+          }
+        />
+        {overviewMode === 'graph' ? (
+          <IvrFlowGraph list={list} loading={loading} onSelectIvr={openEdit} />
+        ) : list.length ? (
           <Tree treeData={treeData} defaultExpandAll selectable={false} showLine style={{ padding: '8px 4px' }} />
         ) : (
           <GlassEmpty text="暂无导航" compact />

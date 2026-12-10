@@ -1,0 +1,598 @@
+/* HR 组织架构图定稿样式（高阶实体卡片 + 3px 精准语义条 + 头像双行排版 + 悬浮 HUD） */
+
+.org-chart-page-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.org-hud-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+}
+
+.org-hud-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--canvas-node-muted);
+}
+
+.org-hud-metric strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--canvas-node-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.org-hud-metric.is-open strong { color: #eab308; }
+.org-hud-metric.is-offered strong { color: #10b981; }
+
+.org-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--canvas-node-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.org-legend-pill:hover {
+  background: var(--surface-hover);
+  color: var(--canvas-node-text);
+}
+
+.org-legend-pill.is-active {
+  border-color: var(--canvas-focus-ring);
+  background: var(--surface-hover);
+  color: var(--canvas-node-text);
+  font-weight: 600;
+}
+
+.org-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.org-legend-dot.is-dept { background: #0ea5e9; }
+.org-legend-dot.is-function { background: #d946ef; }
+.org-legend-dot.is-probation { background: #f97316; }
+.org-legend-dot.is-open { background: #eab308; }
+.org-legend-dot.is-offered { background: #10b981; }
+.org-legend-dot.is-dotted {
+  background: transparent;
+  border: 1.5px dashed #818cf8;
+  width: 8px;
+  height: 8px;
+}
+
+/* ── 节点基础容器 ── */
+.org-node {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--canvas-card-border);
+  background: var(--canvas-card-bg);
+  box-shadow: var(--canvas-card-top-specular);
+  color: var(--canvas-node-text);
+  box-sizing: border-box;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.org-node:hover {
+  transform: translateY(-1px);
+  border-color: var(--canvas-focus-ring);
+}
+
+.org-node.is-selected {
+  border-color: var(--canvas-focus-ring);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.32);
+}
+
+/* ── 1. 部门 / 公司 / 小组 / 虚拟组卡片 ── */
+.org-dept-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 11px 12px 9px;
+  background: var(--canvas-card-bg-elevated);
+}
+
+.org-dept-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  border-radius: 10px 10px 0 0;
+  background: #0ea5e9;
+}
+
+.org-dept-card.is-company::before {
+  height: 3.5px;
+  background: linear-gradient(90deg, #2563eb, #6366f1, #0ea5e9);
+}
+
+.org-dept-card.is-virtual {
+  border-style: dashed;
+}
+
+.org-dept-card.is-virtual::before {
+  background: #8b5cf6;
+}
+
+.org-dept-card.is-disabled {
+  opacity: 0.48;
+  filter: grayscale(0.5);
+}
+
+.org-dept-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.org-dept-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.org-dept-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-dept-icon {
+  font-size: 13px;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.graph-canvas-shell.is-light .org-dept-icon {
+  color: #2563eb;
+}
+
+.org-count-pill {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(14, 165, 233, 0.14);
+  color: #38bdf8;
+}
+
+.org-count-pill.is-virtual {
+  background: rgba(139, 92, 246, 0.16);
+  color: #c4b5fd;
+}
+
+.graph-canvas-shell.is-light .org-count-pill {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.graph-canvas-shell.is-light .org-count-pill.is-virtual {
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.org-dept-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.org-dept-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.org-mini-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.org-dept-leader-text {
+  font-size: 11.5px;
+  color: var(--canvas-node-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-dept-code {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--canvas-node-muted);
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-dept-meta-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.org-mini-dot {
+  padding: 0 5px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.org-mini-dot.is-open {
+  background: rgba(234, 179, 8, 0.18);
+  color: #facc15;
+}
+
+.org-mini-dot.is-offered {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+.graph-canvas-shell.is-light .org-mini-dot.is-open {
+  background: #fef9c3;
+  color: #a16207;
+}
+
+.graph-canvas-shell.is-light .org-mini-dot.is-offered {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* ── 2. 职能分组条（克制柔玫点标） ── */
+.org-function-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: rgba(217, 70, 239, 0.08);
+  border-color: rgba(217, 70, 239, 0.28);
+}
+
+.graph-canvas-shell.is-light .org-function-card {
+  background: #fdf4ff;
+  border-color: #f0abfc;
+  color: #701a75;
+}
+
+.org-function-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e879f9;
+  flex-shrink: 0;
+}
+
+.graph-canvas-shell.is-light .org-function-dot {
+  background: #c026d3;
+}
+
+.org-function-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-function-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(217, 70, 239, 0.16);
+  color: var(--canvas-node-text);
+}
+
+/* ── 3. 成员 / 主管 / 高管卡片（左头像 + 右双行精排） ── */
+.org-person-card,
+.org-hc-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px 8px 11px;
+}
+
+.org-person-card.is-executive,
+.org-person-card.is-leader {
+  background: var(--canvas-card-bg-elevated);
+  border-color: rgba(129, 140, 248, 0.34);
+}
+
+.org-person-card.is-probation::before,
+.org-person-card.is-onboarding::before,
+.org-person-card.is-leaving::before,
+.org-hc-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 10px 0 0 10px;
+}
+
+.org-person-card.is-probation::before { background: #f97316; }
+.org-person-card.is-onboarding::before { background: #10b981; }
+.org-person-card.is-leaving::before { background: #ef4444; }
+.org-hc-card.is-open::before { background: #eab308; }
+.org-hc-card.is-offered::before { background: #10b981; }
+
+.org-person-card.is-dotted {
+  border-style: dashed;
+  border-color: rgba(129, 140, 248, 0.56);
+}
+
+.org-person-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.org-person-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.org-person-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.org-person-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-person-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.org-level-pill {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--canvas-node-muted);
+}
+
+.graph-canvas-shell.is-light .org-level-pill {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.org-dotted-pill {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+}
+
+.graph-canvas-shell.is-light .org-dotted-pill {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.org-person-sub {
+  font-size: 11px;
+  color: var(--canvas-node-muted);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-star-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #ffffff;
+  background: #10b981;
+  border: 1.5px solid var(--canvas-card-bg);
+}
+
+/* ── 4. 编制坑位卡片（待招聘 / 待入职） ── */
+.org-hc-card.is-open {
+  border-style: dashed;
+  border-color: rgba(234, 179, 8, 0.45);
+}
+
+.org-hc-card.is-offered {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.org-hc-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.org-hc-avatar.is-open {
+  border: 1.5px dashed #eab308;
+  color: #facc15;
+  background: rgba(234, 179, 8, 0.1);
+}
+
+.org-hc-avatar.is-offered {
+  border: 1.5px solid #10b981;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.graph-canvas-shell.is-light .org-hc-avatar.is-open {
+  color: #ca8a04;
+  background: #fefce8;
+}
+
+.graph-canvas-shell.is-light .org-hc-avatar.is-offered {
+  color: #059669;
+  background: #ecfdf5;
+}
+
+.org-hc-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.org-hc-status-tag {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.org-hc-status-tag.is-open { color: #eab308; }
+.org-hc-status-tag.is-offered { color: #10b981; }
+
+.graph-canvas-shell.is-light .org-hc-status-tag.is-open { color: #a16207; }
+.graph-canvas-shell.is-light .org-hc-status-tag.is-offered { color: #047857; }
+
+.org-hc-role {
+  font-size: 11px;
+  color: var(--canvas-node-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 快捷新增角标 ── */
+.org-quick-add-btn {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 19px;
+  height: 19px;
+  border-radius: 9999px;
+  border: 1px solid var(--canvas-focus-ring);
+  background: var(--canvas-card-bg-elevated);
+  color: var(--canvas-focus-ring);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+  z-index: 4;
+}
+
+.org-dept-card:hover .org-quick-add-btn {
+  opacity: 1;
+}
+
+.org-quick-add-btn:hover {
+  background: var(--canvas-focus-ring);
+  color: #ffffff;
+}
+
+/* ── 右侧抽屉内部分段 ── */
+.org-drawer-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.org-drawer-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.org-drawer-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  margin-bottom: 8px;
+}

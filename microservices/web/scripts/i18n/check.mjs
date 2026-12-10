@@ -186,6 +186,16 @@ const MIGRATED = [
   'src/pages/mobile/tickets/index.tsx',
   'src/pages/mobile/bpm/start.tsx',
   'src/pages/mobile/bpm/instances.tsx',
+  // HR 组织架构图与全站可视化画布
+  'src/components/canvas/GraphCanvas.tsx',
+  'src/pages/cc/ivr/IvrFlowGraph.tsx',
+  'src/pages/monitor/gateway/GatewayTopology.tsx',
+  'src/pages/system/department/org-chart/OrgChartView.tsx',
+  'src/pages/system/department/org-chart/OrgDetailDrawer.tsx',
+  'src/pages/system/department/org-chart/OrgNodes.tsx',
+  'src/pages/system/department/org-chart/OrgSubModals.tsx',
+  'src/pages/system/menu/MenuSiteMapGraph.tsx',
+  'src/pages/system/permission-diagnostics/PermissionTraceGraph.tsx',
 ]
 
 const files = []

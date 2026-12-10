@@ -28,12 +28,16 @@ type departmentDAO interface {
 
 type DepartmentService struct {
 	deptDAO departmentDAO
+	orgDAO  orgChartDAO
 }
 
 // NewDepartmentServiceWithDB builds a DepartmentService backed by an injected
 // database handle.
 func NewDepartmentServiceWithDB(db *gorm.DB) DepartmentService {
-	return DepartmentService{deptDAO: systemdao.NewDepartmentDAO(db)}
+	return DepartmentService{
+		deptDAO: systemdao.NewDepartmentDAO(db),
+		orgDAO:  systemdao.NewOrgChartDAO(db),
+	}
 }
 
 const departmentTreeInvalidationTimeout = 2 * time.Second
@@ -70,6 +74,7 @@ type CreateDepartmentRequest struct {
 	Name     string `json:"name" binding:"required"`
 	Code     string `json:"code" binding:"required"`
 	ParentID uint   `json:"parent_id"`
+	NodeType string `json:"node_type"`
 	Leader   string `json:"leader"`
 	// LeaderUserID 部门主管用户 id（0=未设；不做存在性级联校验）
 	LeaderUserID uint64 `json:"leader_user_id"`
@@ -82,6 +87,7 @@ type CreateDepartmentRequest struct {
 type UpdateDepartmentRequest struct {
 	Name     string `json:"name"`
 	ParentID *uint  `json:"parent_id"`
+	NodeType string `json:"node_type"`
 	Leader   string `json:"leader"`
 	// LeaderUserID 指针区分"未传"与"清空为 0"
 	LeaderUserID *uint64 `json:"leader_user_id"`
@@ -140,11 +146,20 @@ func (s *DepartmentService) CreateContext(ctx context.Context, req CreateDepartm
 		}
 	}
 
+	nodeType := req.NodeType
+	if nodeType == "" {
+		nodeType = localmodel.DeptNodeTypeDept
+	}
+	if !localmodel.IsValidDepartmentNodeType(nodeType) {
+		return nil, ErrInvalidDepartmentNodeType
+	}
+
 	dept := &localmodel.Department{
 		TenantID:     tenant.Normalize(tenant.FromContext(ctx)),
 		Name:         req.Name,
 		Code:         req.Code,
 		ParentID:     req.ParentID,
+		NodeType:     nodeType,
 		Leader:       req.Leader,
 		LeaderUserID: req.LeaderUserID,
 		Phone:        req.Phone,
@@ -186,8 +201,25 @@ func (s *DepartmentService) UpdateContext(ctx context.Context, id uint, req Upda
 				}
 				return nil, err
 			}
+			// Guard against ancestor-descendant cycles.
+			childIDs, err := dao.GetChildrenIDsContext(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			for _, cid := range childIDs {
+				if cid == *req.ParentID {
+					return nil, ErrDepartmentParentIsDescendant
+				}
+			}
 		}
 		dept.ParentID = *req.ParentID
+	}
+
+	if req.NodeType != "" {
+		if !localmodel.IsValidDepartmentNodeType(req.NodeType) {
+			return nil, ErrInvalidDepartmentNodeType
+		}
+		dept.NodeType = req.NodeType
 	}
 
 	if req.Name != "" {
@@ -222,8 +254,23 @@ func (s *DepartmentService) UpdateContext(ctx context.Context, id uint, req Upda
 }
 
 func (s *DepartmentService) DeleteContext(ctx context.Context, id uint) error {
+	if s.orgDAO != nil {
+		dotted, openHC, err := s.orgDAO.CountActiveRefsForDeptDeleteContext(ctx, id)
+		if err != nil {
+			return err
+		}
+		if dotted > 0 {
+			return ErrDepartmentHasDottedMembers
+		}
+		if openHC > 0 {
+			return ErrDepartmentHasActiveHeadcounts
+		}
+	}
 	if err := s.dao().DeleteContext(ctx, id); err != nil {
 		return err
+	}
+	if s.orgDAO != nil {
+		_ = s.orgDAO.CleanupClosedHeadcountsForDeptContext(ctx, id)
 	}
 	invalidateCtx, cancel := departmentTreeInvalidationContext(ctx)
 	defer cancel()

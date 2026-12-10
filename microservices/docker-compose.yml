@@ -695,6 +695,7 @@ services:
       # mod_json_cdr 话单直投 Basic 凭据（user:pass，与 FS 侧 CC_CDR_CRED 一致）
       CC_CDR_AUTH: ${CC_CDR_AUTH:-}
       CC_INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
       # 提示音库 TTS 预生成（OpenAI 兼容 /v1/audio/speech）；CC_TTS_URL 为空=禁用 TTS
       CC_TTS_URL: ${CC_TTS_URL:-}
       CC_TTS_KEY: ${CC_TTS_KEY:-}
@@ -828,6 +829,8 @@ services:
       # 新待办/抄送/终态结果/超时提醒 → notify-service 站内信
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
+      AI_API_BASE: ${AI_API_BASE:-http://ai-service:8087}
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
       # 超时提醒扫描周期（M2 ticker，time.ParseDuration 语法）
       BPM_TIMEOUT_SCAN_INTERVAL: ${BPM_TIMEOUT_SCAN_INTERVAL:-5m}
       TZ: ${TZ:-Asia/Shanghai}

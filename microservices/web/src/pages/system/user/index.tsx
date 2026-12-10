@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Table, Button, Space, Tag, Modal, Form, Input, Select, Alert,
-  Row, Col, Avatar, Tooltip, Grid, Popconfirm,
+  Row, Col, Avatar, Tooltip, Grid, Popconfirm, AutoComplete, Switch,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
@@ -30,6 +30,7 @@ import { formatDateTime } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
 import { EnableStatusPill } from '@/components/common/StatusPill'
 import { FluidToggle } from '@/components/dinggao'
+import { DEFAULT_JOB_LEVELS, EMPLOYMENT_STATUS_META } from '@/pages/system/department/org-chart/orgChartMeta'
 import './styles.css'
 
 const avatarPalette = [
@@ -262,6 +263,9 @@ export default function UserPage() {
       phone: record.phone,
       status: record.status,
       department_id: record.department_id,
+      job_level: record.job_level || '',
+      employment_status: record.employment_status || 'active',
+      is_star: record.org_tags?.includes('star') ?? false,
       role_ids: record.roles?.map((r) => r.id) ?? [],
       post_ids: record.post_ids ?? record.posts?.map((p) => p.id) ?? [],
     })
@@ -307,10 +311,18 @@ export default function UserPage() {
     if (!values) return
     setSubmitting(true)
     try {
-      const { role_ids, ...rest } = values
+      const { role_ids, is_star, ...rest } = values
+      const existingTags = (editRecord?.org_tags ?? []).filter((tag) => tag !== 'star')
+      const org_tags = is_star ? [...existingTags, 'star'] : existingTags
       if (editRecord) {
         // 部门被清空时显式传 0（移出部门）；不传后端按"不修改"处理
-        await UserAPI.updateUser(editRecord.id, { ...rest, department_id: rest.department_id ?? 0 })
+        await UserAPI.updateUser(editRecord.id, {
+          ...rest,
+          department_id: rest.department_id ?? 0,
+          job_level: rest.job_level ?? '',
+          employment_status: rest.employment_status || 'active',
+          org_tags,
+        })
         if (typeof rest.status === 'number' && rest.status !== editRecord.status) {
           await UserAPI.updateUserStatus(editRecord.id, rest.status)
         }
@@ -319,7 +331,12 @@ export default function UserPage() {
         }
         message.success(t('更新成功'))
       } else {
-        const created = await UserAPI.createUser(rest)
+        const created = await UserAPI.createUser({
+          ...rest,
+          job_level: rest.job_level ?? '',
+          employment_status: rest.employment_status || 'active',
+          org_tags,
+        })
         if (role_ids?.length) {
           await UserAPI.assignUserRoles(created.id, role_ids)
         }
@@ -351,7 +368,14 @@ export default function UserPage() {
             {(record.nickname || record.username)?.slice(0, 1).toUpperCase()}
           </Avatar>
           <div className="user-cell-text">
-            <div className="user-cell-name">{record.username}</div>
+            <div className="user-cell-name">
+              {record.username}
+              {record.job_level && (
+                <Tag style={{ marginLeft: 6, fontSize: 11, lineHeight: '16px', padding: '0 5px' }}>
+                  {record.job_level}
+                </Tag>
+              )}
+            </div>
             <div className="user-cell-sub">
               {record.nickname || <span className="cell-muted">{t('未设置昵称')}</span>}
             </div>
@@ -676,6 +700,32 @@ export default function UserPage() {
                   optionFilterProp="label"
                   options={depts.map((d) => ({ label: d.name, value: d.id }))}
                 />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} sm={8}>
+              <Form.Item name="job_level" label={t('职级')}>
+                <AutoComplete
+                  allowClear
+                  placeholder={t('如 P3 / M1')}
+                  options={DEFAULT_JOB_LEVELS.map((lv) => ({ value: lv }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={10}>
+              <Form.Item name="employment_status" label={t('在职状态')} initialValue="active">
+                <Select
+                  options={Object.entries(EMPLOYMENT_STATUS_META).map(([value, meta]) => ({
+                    value,
+                    label: t(meta.label),
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={6}>
+              <Form.Item name="is_star" label={t('星标骨干')} valuePropName="checked" initialValue={false}>
+                <Switch />
               </Form.Item>
             </Col>
           </Row>

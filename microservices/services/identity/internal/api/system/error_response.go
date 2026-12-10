@@ -29,7 +29,10 @@ func writeSystemUserServiceError(c *gin.Context, operation string, err error) {
 		response.BadRequestWithCode(c, response.ErrorCodeEmailAlreadyExists, systemsvc.ErrEmailAlreadyExists.Error())
 	case errors.Is(err, systemsvc.ErrUserNotFound):
 		response.NotFoundWithCode(c, response.ErrorCodeUserNotFound, systemsvc.ErrUserNotFound.Error())
-	case errors.Is(err, systemsvc.ErrRoleNotInTenant), errors.Is(err, systemsvc.ErrDepartmentNotInTenant):
+	case errors.Is(err, systemsvc.ErrRoleNotInTenant),
+		errors.Is(err, systemsvc.ErrDepartmentNotInTenant),
+		errors.Is(err, systemsvc.ErrPostNotInTenant),
+		errors.Is(err, systemsvc.ErrInvalidEmploymentStatus):
 		response.BadRequest(c, err.Error())
 	case errors.Is(err, systemsvc.ErrTenantUserQuota):
 		response.BadRequest(c, err.Error())
@@ -86,12 +89,26 @@ func writeSystemDepartmentServiceError(c *gin.Context, operation string, err err
 		response.BadRequestWithCode(c, response.ErrorCodeDepartmentParentNotFound, systemsvc.ErrParentDepartmentNotFound.Error())
 	case errors.Is(err, systemsvc.ErrDepartmentSelfParent):
 		response.BadRequestWithCode(c, response.ErrorCodeDepartmentSelfParent, systemsvc.ErrDepartmentSelfParent.Error())
+	case errors.Is(err, systemsvc.ErrDepartmentParentIsDescendant),
+		errors.Is(err, systemsvc.ErrInvalidDepartmentNodeType),
+		errors.Is(err, systemsvc.ErrInvalidUserDeptRelation),
+		errors.Is(err, systemsvc.ErrDottedMemberAlreadyPrimary),
+		errors.Is(err, systemsvc.ErrInvalidHeadcountStatus),
+		errors.Is(err, systemsvc.ErrPostNotInTenant),
+		errors.Is(err, systemsvc.ErrDepartmentHasDottedMembers),
+		errors.Is(err, systemsvc.ErrDepartmentHasActiveHeadcounts):
+		response.BadRequest(c, err.Error())
 	case errors.Is(err, systemsvc.ErrDepartmentHasChildren):
 		response.BadRequestWithCode(c, response.ErrorCodeDepartmentHasChildren, systemsvc.ErrDepartmentHasChildren.Error())
 	case errors.Is(err, systemsvc.ErrDepartmentHasUsers):
 		response.BadRequestWithCode(c, response.ErrorCodeDepartmentHasUsers, systemsvc.ErrDepartmentHasUsers.Error())
 	case errors.Is(err, systemsvc.ErrDepartmentNotFound):
 		response.NotFoundWithCode(c, response.ErrorCodeDepartmentNotFound, systemsvc.ErrDepartmentNotFound.Error())
+	case errors.Is(err, systemsvc.ErrUserNotFound):
+		response.NotFoundWithCode(c, response.ErrorCodeUserNotFound, systemsvc.ErrUserNotFound.Error())
+	case errors.Is(err, systemsvc.ErrDottedMemberNotFound),
+		errors.Is(err, systemsvc.ErrHeadcountNotFound):
+		response.NotFound(c, err.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		internalServerError(c, operation, err)
 	default:

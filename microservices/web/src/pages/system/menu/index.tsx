@@ -27,6 +27,7 @@ import { useTableQuery } from '@/hooks/useTableQuery'
 import { useTreeQuery } from '@/hooks/useTreeQuery'
 import StatusPill, { EnableStatusPill } from '@/components/common/StatusPill'
 import { FluidToggle } from '@/components/dinggao'
+import MenuSiteMapGraph from './MenuSiteMapGraph'
 
 interface SearchParams {
   keyword?: string
@@ -62,7 +63,7 @@ function collectExpandableKeys(nodes: Menu[]): number[] {
 }
 
 export default function MenuPage() {
-  const [view, setView] = useState<'tree' | 'list'>('tree')
+  const [view, setView] = useState<'chart' | 'tree' | 'list'>('tree')
   const [params, setParams] = useUrlParams<SearchParams>({ page: 1, page_size: 10 })
   const editModal = useCrudModal<Menu>()
   const [submitting, setSubmitting] = useState(false)
@@ -253,70 +254,81 @@ export default function MenuPage() {
   ]
 
   const isTree = view === 'tree'
+  const isChart = view === 'chart'
 
   return (
     <>
       <ListPageShell
         className="menu-page"
-        filter={(
-          <ListFilterForm
-            form={searchForm}
-            onFinish={handleSearch}
-            initialValues={params}
-          >
-          <Form.Item name="keyword">
-            <Input placeholder={t('搜索名称 / 路径')} prefix={<SearchOutlined />} allowClear style={{ width: 260 }} />
-          </Form.Item>
-          <Form.Item name="status">
-            <Select placeholder={t('状态')} style={{ width: 100 }} allowClear>
-              <Select.Option value={1}>{t('启用')}</Select.Option>
-              <Select.Option value={0}>{t('禁用')}</Select.Option>
-            </Select>
-          </Form.Item>
-          <Form.Item className="list-filter-actions">
-            <Space>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
-              <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
-            </Space>
-          </Form.Item>
-          <Form.Item className="menu-view-switch">
-            <GlassSegmented
-              size="sm"
-              aria-label={t('菜单结构')}
-              value={view}
-              onChange={(v) => setView(v as 'tree' | 'list')}
-              options={[
-                { label: t('树形'), value: 'tree' },
-                { label: t('列表'), value: 'list' },
-              ]}
-            />
-          </Form.Item>
-          </ListFilterForm>
-        )}
+        filter={
+          isChart ? undefined : (
+            <ListFilterForm
+              form={searchForm}
+              onFinish={handleSearch}
+              initialValues={params}
+            >
+              <Form.Item name="keyword">
+                <Input placeholder={t('搜索名称 / 路径')} prefix={<SearchOutlined />} allowClear style={{ width: 260 }} />
+              </Form.Item>
+              <Form.Item name="status">
+                <Select placeholder={t('状态')} style={{ width: 100 }} allowClear>
+                  <Select.Option value={1}>{t('启用')}</Select.Option>
+                  <Select.Option value={0}>{t('禁用')}</Select.Option>
+                </Select>
+              </Form.Item>
+              <Form.Item className="list-filter-actions">
+                <Space>
+                  <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
+                  <Button icon={<ReloadOutlined />} onClick={handleReset}>{t('重置')}</Button>
+                </Space>
+              </Form.Item>
+            </ListFilterForm>
+          )
+        }
         toolbar={(
           <TableToolbar
-          title="菜单结构"
-          total={isTree ? countTree(tree) : total}
-          extra={
-            <Space wrap>
-              {isTree && (
-                <>
-                  <Tooltip title={t('全部展开')}>
-                    <Button aria-label={t('全部展开菜单')} icon={<ArrowsAltOutlined />} onClick={() => setExpandedKeys(collectExpandableKeys(tree))} />
-                  </Tooltip>
-                  <Tooltip title={t('全部收起')}>
-                    <Button aria-label={t('全部收起菜单')} icon={<ShrinkOutlined />} onClick={() => setExpandedKeys([])} />
-                  </Tooltip>
-                </>
-              )}
-              <Button icon={<ReloadOutlined />} onClick={refresh}>{t('刷新')}</Button>              {hasPerm('system:menu:create') && (
-                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增菜单')}</Button>
-              )}
-            </Space>
-          }
+            title="菜单结构"
+            total={isTree || isChart ? countTree(tree) : total}
+            extra={
+              <Space wrap>
+                <GlassSegmented
+                  size="sm"
+                  aria-label={t('菜单结构')}
+                  value={view}
+                  onChange={(v) => setView(v as 'chart' | 'tree' | 'list')}
+                  options={[
+                    { label: t('架构图'), value: 'chart' },
+                    { label: t('树形'), value: 'tree' },
+                    { label: t('列表'), value: 'list' },
+                  ]}
+                />
+                {isTree && (
+                  <>
+                    <Tooltip title={t('全部展开')}>
+                      <Button aria-label={t('全部展开菜单')} icon={<ArrowsAltOutlined />} onClick={() => setExpandedKeys(collectExpandableKeys(tree))} />
+                    </Tooltip>
+                    <Tooltip title={t('全部收起')}>
+                      <Button aria-label={t('全部收起菜单')} icon={<ShrinkOutlined />} onClick={() => setExpandedKeys([])} />
+                    </Tooltip>
+                  </>
+                )}
+                <Button icon={<ReloadOutlined />} onClick={refresh}>{t('刷新')}</Button>
+                {hasPerm('system:menu:create') && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新增菜单')}</Button>
+                )}
+              </Space>
+            }
           />
         )}
       >
+        {isChart ? (
+          <MenuSiteMapGraph
+            tree={tree}
+            loading={treeLoading}
+            canEdit={hasPerm('system:menu:update')}
+            onSelectMenu={openEdit}
+          />
+        ) : (
         <Table
           rowKey="id"
           className="list-table"
@@ -341,6 +353,7 @@ export default function MenuPage() {
                 }
           }
         />
+        )}
       </ListPageShell>
 
       <EntityFormModal

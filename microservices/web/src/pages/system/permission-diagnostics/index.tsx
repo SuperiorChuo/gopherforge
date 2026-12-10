@@ -16,6 +16,7 @@ import {
 } from '@/api/system/permission-diagnostic'
 import { getUserList } from '@/api/system/user'
 import type { SystemUser } from '@/types'
+import PermissionTraceGraph from './PermissionTraceGraph'
 import './styles.css'
 
 const translateScope = (t: (key: string) => string, scope: string) => {
@@ -187,6 +188,13 @@ export default function PermissionDiagnosticsPage() {
                 type={result.allowed ? 'success' : 'error'}
                 title={result.allowed ? t('允许访问') : t('拒绝访问')}
                 description={result.reason}
+              />
+
+              <PermissionTraceGraph
+                result={result}
+                menus={menus}
+                menusUnavailable={menusUnavailable}
+                translateScope={(scope) => translateScope(t, scope)}
               />
 
               <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>

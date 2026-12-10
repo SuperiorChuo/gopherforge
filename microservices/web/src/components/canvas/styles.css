@@ -1,0 +1,608 @@
+/* 通用可视化图画布样式（DESIGN.md 蓝紫双强调 + Dinggao 定稿克制光学工艺） */
+
+.graph-canvas-shell {
+  --canvas-bg: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.06), transparent 55%), #0b0d18;
+  --canvas-hud-bg: rgba(16, 18, 34, 0.84);
+  --canvas-hud-border: rgba(148, 163, 184, 0.16);
+  --canvas-edge-stroke: rgba(148, 163, 184, 0.44);
+  --canvas-edge-dashed: rgba(148, 163, 184, 0.56);
+  --canvas-edge-success: #34d399;
+  --canvas-edge-danger: #f87171;
+  --canvas-edge-warning: #fbbf24;
+  --canvas-edge-muted: rgba(148, 163, 184, 0.24);
+  --canvas-card-bg: #131629;
+  --canvas-card-bg-elevated: #181c33;
+  --canvas-card-border: rgba(148, 163, 184, 0.18);
+  --canvas-card-top-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --canvas-node-text: #edf1fa;
+  --canvas-node-muted: #94a3b8;
+  --canvas-label-bg: rgba(16, 18, 34, 0.96);
+  --canvas-label-border: rgba(148, 163, 184, 0.26);
+  --canvas-focus-ring: #38bdf8;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background: var(--canvas-bg);
+  overflow: hidden;
+}
+
+.graph-canvas-shell.is-light {
+  --canvas-bg: radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.04), transparent 58%), #f6f8fd;
+  --canvas-hud-bg: rgba(255, 255, 255, 0.9);
+  --canvas-hud-border: rgba(15, 23, 42, 0.1);
+  --canvas-edge-stroke: #94a3b8;
+  --canvas-edge-dashed: #64748b;
+  --canvas-edge-success: #059669;
+  --canvas-edge-danger: #dc2626;
+  --canvas-edge-warning: #d97706;
+  --canvas-edge-muted: #cbd5e1;
+  --canvas-card-bg: #ffffff;
+  --canvas-card-bg-elevated: #ffffff;
+  --canvas-card-border: #dce4f2;
+  --canvas-card-top-specular: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px rgba(37, 99, 235, 0.05);
+  --canvas-node-text: #0f172a;
+  --canvas-node-muted: #64748b;
+  --canvas-label-bg: rgba(255, 255, 255, 0.97);
+  --canvas-label-border: rgba(15, 23, 42, 0.14);
+  --canvas-focus-ring: #2563eb;
+}
+
+.graph-canvas-shell.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  height: 100vh !important;
+  border-radius: 0;
+  border: none;
+}
+
+.graph-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+/* ── 悬浮磨砂玻璃 HUD（不切碎垂直空间） ── */
+.graph-hud-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--canvas-hud-border);
+  background: var(--canvas-hud-bg);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--canvas-card-top-specular);
+  color: var(--canvas-node-muted);
+  font-size: 12px;
+}
+
+.graph-hud-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.graph-hud-top > .graph-hud-pill {
+  pointer-events: auto;
+}
+
+.graph-hud-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 6;
+  max-width: calc(100% - 280px);
+  padding: 5px 10px;
+  gap: 6px 10px;
+}
+
+.graph-hud-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  padding: 4px 6px;
+  gap: 2px;
+}
+
+.graph-hud-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--canvas-hud-border);
+}
+
+.graph-hud-controls .is-hud-active {
+  color: var(--canvas-focus-ring);
+  background: var(--surface-hover);
+}
+
+.graph-canvas-zoom-btn {
+  min-width: 46px;
+  padding-inline: 4px !important;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-canvas-loading,
+.graph-canvas-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 400px;
+}
+
+.graph-canvas-refresh-indicator {
+  position: absolute;
+  top: 62px;
+  right: 14px;
+  z-index: 10;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: var(--canvas-hud-bg);
+  border: 1px solid var(--canvas-hud-border);
+}
+
+/* 句柄 0px 贴边隐藏，彻底消除折线与卡片边缘之间的 3px 断隙 */
+.graph-canvas-shell .react-flow__handle {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0;
+  border: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.graph-canvas-shell .react-flow__handle-top { top: 0; }
+.graph-canvas-shell .react-flow__handle-bottom { bottom: 0; }
+.graph-canvas-shell .react-flow__handle-left { left: 0; }
+.graph-canvas-shell .react-flow__handle-right { right: 0; }
+
+.graph-canvas-shell .react-flow__minimap.graph-canvas-minimap {
+  bottom: 56px;
+  right: 12px;
+  margin: 0;
+  border-radius: 10px;
+  border: 1px solid var(--canvas-hud-border);
+  background: var(--canvas-hud-bg);
+  overflow: hidden;
+}
+
+.canvas-edge-label {
+  position: absolute;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  color: var(--canvas-node-text);
+  background: var(--canvas-label-bg);
+  border: 1px solid var(--canvas-label-border);
+}
+
+.canvas-edge-label.is-success {
+  color: var(--canvas-edge-success);
+  border-color: var(--canvas-edge-success);
+}
+
+.canvas-edge-label.is-danger {
+  color: var(--canvas-edge-danger);
+  border-color: var(--canvas-edge-danger);
+}
+
+.canvas-edge-label.is-warning {
+  color: var(--canvas-edge-warning);
+  border-color: var(--canvas-edge-warning);
+}
+
+.canvas-edge-label.is-muted {
+  color: var(--canvas-node-muted);
+  opacity: 0.8;
+}
+
+/* 搜索命中节点脉冲焦点环 */
+@keyframes canvasNodePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--canvas-focus-ring), 0 0 0 6px rgba(56, 189, 248, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 2.5px var(--canvas-focus-ring), 0 0 0 10px rgba(56, 189, 248, 0.08);
+  }
+}
+
+.canvas-node-matched {
+  animation: canvasNodePulse 1.8s ease-in-out infinite;
+}
+
+.canvas-node-dimmed {
+  opacity: 0.26;
+  transition: opacity 0.2s ease;
+}
+
+/* ── 共享实体卡片（IVR / 权限诊断 / 菜单地图 / 网关拓扑）── */
+/* 实体高阶基底 + 左侧 3px 语义指示带 + 顶缘 1px 高光，摒弃廉价整块糖果底色 */
+.flow-card {
+  --tone-accent: #64748b;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 12px 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--canvas-card-border);
+  background: var(--canvas-card-bg);
+  box-shadow: var(--canvas-card-top-specular);
+  color: var(--canvas-node-text);
+  cursor: pointer;
+  box-sizing: border-box;
+  overflow: visible;
+  transition: border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flow-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 10px 0 0 10px;
+  background: var(--tone-accent);
+}
+
+.flow-card:hover {
+  border-color: var(--canvas-focus-ring);
+  transform: translateY(-1px);
+}
+
+.flow-card.is-tone-blue { --tone-accent: #0ea5e9; }
+.flow-card.is-tone-indigo { --tone-accent: #6366f1; }
+.flow-card.is-tone-green { --tone-accent: #10b981; }
+.flow-card.is-tone-amber { --tone-accent: #f59e0b; }
+.flow-card.is-tone-red { --tone-accent: #ef4444; }
+.flow-card.is-tone-purple { --tone-accent: #8b5cf6; }
+.flow-card.is-tone-muted {
+  --tone-accent: rgba(148, 163, 184, 0.45);
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.flow-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.flow-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-card-sub {
+  font-size: 11px;
+  color: var(--canvas-node-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.flow-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.flow-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--canvas-node-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-canvas-shell.is-light .flow-card-chip {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+/* 共享折叠按钮 */
+.canvas-collapse-btn {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 18px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  border: 1px solid var(--canvas-card-border);
+  background: var(--canvas-card-bg-elevated);
+  color: var(--canvas-node-muted);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  z-index: 4;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.canvas-collapse-btn:hover,
+.canvas-collapse-btn.is-collapsed {
+  background: var(--accent-indigo, #4f46e5);
+  border-color: var(--accent-indigo, #4f46e5);
+  color: #ffffff;
+}
+
+.graph-legend-dot-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--canvas-node-muted);
+}
+
+.graph-legend-dot-item > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* ── 网关蝴蝶拓扑专用卡片（中心枢纽 + 可点路由清单组） ── */
+.gw-hub-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(99, 102, 241, 0.42);
+  background: var(--canvas-card-bg-elevated);
+  box-shadow: var(--canvas-card-top-specular);
+  color: var(--canvas-node-text);
+  box-sizing: border-box;
+}
+
+.gw-hub-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3.5px;
+  border-radius: 12px 12px 0 0;
+  background: linear-gradient(90deg, #2563eb, #6366f1, #0ea5e9);
+}
+
+.gw-hub-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gw-hub-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.gw-hub-ver {
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: rgba(99, 102, 241, 0.16);
+  color: #818cf8;
+}
+
+.graph-canvas-shell.is-light .gw-hub-ver {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.gw-hub-eps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.gw-hub-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--canvas-hud-border);
+}
+
+.gw-hub-stats > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.gw-hub-stats strong {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.gw-hub-stats span {
+  font-size: 10.5px;
+  color: var(--canvas-node-muted);
+}
+
+.gw-route-group {
+  padding: 6px 8px 6px 11px !important;
+  cursor: default;
+}
+
+.gw-rg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+}
+
+.gw-rg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--canvas-node-text);
+  font-size: 12px;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.gw-rg-row.is-clickable {
+  cursor: pointer;
+}
+
+.gw-rg-row.is-clickable:hover {
+  background: var(--surface-hover);
+  border-color: var(--canvas-hud-border);
+}
+
+.gw-rg-row-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gw-rg-icon {
+  font-size: 11px;
+  color: var(--canvas-node-muted);
+  flex-shrink: 0;
+}
+
+.gw-rg-name {
+  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gw-rg-lock {
+  font-size: 10.5px;
+  color: var(--canvas-node-muted);
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.gw-rg-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.gw-policy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(139, 92, 246, 0.18);
+  color: #c4b5fd;
+}
+
+.gw-policy-pill.is-maint {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+.graph-canvas-shell.is-light .gw-policy-pill {
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.graph-canvas-shell.is-light .gw-policy-pill.is-maint {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.gw-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.gw-status-dot.is-ok { background: #10b981; }
+.gw-status-dot.is-err { background: #ef4444; }
+
+.gw-chip-err {
+  background: rgba(239, 68, 68, 0.16) !important;
+  color: #f87171 !important;
+}
+
+.graph-canvas-shell.is-light .gw-chip-err {
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+}

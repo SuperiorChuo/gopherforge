@@ -98,7 +98,9 @@ export const TenantSwitcher = memo(function TenantSwitcher() {
       loading={loading}
       options={options}
       suffixIcon={<SwapOutlined />}
+      placement="bottomRight"
       popupMatchSelectWidth={false}
+      styles={{ popup: { root: { minWidth: 196, maxWidth: 320 } } }}
       onOpenChange={(open) => {
         if (open) void ensureTenants()
       }}
