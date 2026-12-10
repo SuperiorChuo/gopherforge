@@ -113,16 +113,19 @@ CREATE TABLE IF NOT EXISTS ai_svc.ai_custom_tools (
 CREATE UNIQUE INDEX IF NOT EXISTS uk_ai_custom_tools_tenant_name ON ai_svc.ai_custom_tools (tenant_id, name);
 
 -- Seed dedicated ai:agent:approve permission to prevent self-approval by default.
-INSERT INTO public.permissions (code, name, module, description, created_at)
-VALUES ('ai:agent:approve', '审批 Agent 工具调用', 'ai', '批准或拒绝 Agent 运行中需要人工确认的高危工具调用', CURRENT_TIMESTAMP)
+SELECT setval(pg_get_serial_sequence('public.permissions', 'id'), COALESCE((SELECT MAX(id) FROM public.permissions), 1));
+SELECT setval(pg_get_serial_sequence('public.role_permissions', 'id'), COALESCE((SELECT MAX(id) FROM public.role_permissions), 1));
+
+INSERT INTO public.permissions (name, code, description, type, path, method, parent_id, created_at, updated_at)
+VALUES ('Agent 审批', 'ai:agent:approve', '批准或拒绝 Agent 运行中需要人工确认的高危工具调用', 2, '/api/v1/ai/agent-kernel/runs/:id/approve', 'POST', 0, NOW(), NOW())
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO public.role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM public.roles r
 JOIN public.permissions p ON p.code = 'ai:agent:approve'
-WHERE r.code = 'admin'
-ON CONFLICT DO NOTHING;
+WHERE r.code IN ('super_admin', 'admin')
+ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 -- +goose Down
 DROP TABLE IF EXISTS ai_svc.ai_custom_tools;
