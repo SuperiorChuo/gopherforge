@@ -9,7 +9,7 @@ GopherForge 是开源 Go 微服务架构脚手架与横向引擎底座。主应�
 ## 环境要求
 
 - Docker Engine **24+** 与 Docker Compose v2；macOS / Windows 推荐使用 [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- 可选本地开发：Go **1.27.4+**（仓库语言与构建基线均为 1.27.4）、Node.js **20.19+ / 22.12+**（推荐 24）
+- 可选本地开发：Go **1.27.5+**（仓库语言与构建基线均为 1.27.5）、Node.js **20.19+ / 22.12+**（推荐 24）
 
 ## 一键启动
 

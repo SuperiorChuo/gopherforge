@@ -45,7 +45,7 @@ if name == 'ssh':
     if os.environ.get('SSH_STATUS'): finish('SSH_STATUS')
     os.execv('/bin/bash', ['bash', '-c', args[-1]])
 if name == 'go':
-    if args == ['version']: print('go version go1.27.4 darwin/arm64'); sys.exit(0)
+    if args == ['version']: print('go version go1.27.5 darwin/arm64'); sys.exit(0)
     block('build')
     if os.environ.get('BUILD_STATUS'): finish('BUILD_STATUS')
     output = pathlib.Path(args[args.index('-o') + 1]); output.parent.mkdir(parents=True, exist_ok=True)

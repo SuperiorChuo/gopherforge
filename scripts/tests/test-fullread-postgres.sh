@@ -27,7 +27,7 @@ trap cleanup EXIT
 CID=$(docker run -d --network none --memory 768m --cpus 2 --pids-limit 128 \
   --label gopherforge.test=fullread --tmpfs /var/lib/postgresql \
   -e PGDATA=/var/lib/postgresql/test-data -e POSTGRES_PASSWORD=isolated-test-only \
-  "${POSTGRES_IMAGE:-pgvector/pgvector:0.8.6-pg18}")
+  "${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg18}")
 echo "RECEIPT: isolated fullread container=$CID"
 docker inspect --format 'IMAGE: {{.Image}}' "$CID"
 ready=0

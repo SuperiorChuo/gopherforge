@@ -7,7 +7,7 @@ RUN go mod download
 COPY . .
 RUN go build -trimpath -o /control-api ./cmd/main.go
 
-FROM alpine:3.20
+FROM alpine:3.24
 WORKDIR /app
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /control-api /app/control-api

@@ -177,7 +177,7 @@ class WorkflowTests(unittest.TestCase):
         for job in ["integration", "e2e"]:
             with self.subTest(job=job):
                 block = re.search(r"(?ms)^  " + job + r":.*?(?=^  [\w-]+:|\Z)", workflow).group()
-                setup = block.split("- uses: docker/setup-buildx-action@v3", 1)[1].split("- name: Build all 12 backend images and frontend", 1)[0]
+                setup = block.split("- uses: docker/setup-buildx-action@v4", 1)[1].split("- name: Build all 12 backend images and frontend", 1)[0]
                 self.assertIn("buildkitd-config-inline: |", setup)
                 self.assertRegex(setup, r"\[worker\.oci\]\s+max-parallelism = 2")
                 self.assertNotIn("continue-on-error", block)
@@ -187,7 +187,7 @@ class WorkflowTests(unittest.TestCase):
         frontend = workflow.split("  micro-frontend:", 1)[1].split("  integration:", 1)[0]
         artifact = frontend.split("name: Preserve frontend failure diagnostics", 1)[1]
         self.assertIn("if: failure()", artifact)
-        self.assertIn("actions/upload-artifact@v4", artifact)
+        self.assertIn("actions/upload-artifact@v7", artifact)
         self.assertIn("path: microservices/web/test-results/", artifact)
         integration = workflow.split("  integration:", 1)[1].split("  e2e:", 1)[0]
         job_limit = int(re.search(r"^    timeout-minutes: (\d+)$", integration, re.M).group(1))

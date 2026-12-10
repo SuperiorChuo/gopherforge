@@ -44,7 +44,7 @@ COPY services/monitor/migrations/ /repository-snapshot/microservices/services/mo
 
 FROM ${MAIN_SRC} AS main-src
 
-FROM alpine:3.20
+FROM alpine:3.24
 
 WORKDIR /app
 

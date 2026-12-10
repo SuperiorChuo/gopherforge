@@ -90,7 +90,9 @@ export default function NotificationBell() {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const prevInboxUnread = useRef(0)
   const openRef = useRef(false)
-  openRef.current = open
+  useEffect(() => {
+    openRef.current = open
+  }, [open])
 
   const applyMerge = useCallback(() => {
     setItems(mergeItems(wsItemsRef.current, inboxItemsRef.current))

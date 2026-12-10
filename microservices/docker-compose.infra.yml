@@ -13,7 +13,7 @@ name: go-admin-kit-infra
 
 services:
   go-admin-kit-postgres:
-    image: pgvector/pgvector:0.8.6-pg18
+    image: pgvector/pgvector:0.8.7-pg18
     container_name: go-admin-kit-postgres
     restart: unless-stopped
     # 慢 SQL 测量：预载 pg_stat_statements（扩展本体由迁移 000031 创建）。
@@ -55,7 +55,7 @@ services:
       - go-admin-kit-net
 
   go-admin-kit-postgres-exporter:
-    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.0
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
     container_name: go-admin-kit-postgres-exporter
     restart: unless-stopped
     # 关闭按表全扫采集器：实测 pg_stat_user_tables 单次抓取耗时 919ms（占 PG 总执行时间 >80%），
@@ -127,7 +127,7 @@ services:
       - go-admin-kit-net
 
   go-admin-kit-redis-exporter:
-    image: oliver006/redis_exporter:v1.71.0
+    image: oliver006/redis_exporter:v1.99.0
     container_name: go-admin-kit-redis-exporter
     restart: unless-stopped
     # 禁采 LATENCY HISTOGRAM（单次均值 15.8ms、峰值阻塞单线程 Redis 2.1s）与 CONFIG GET（峰值 2.0s），
@@ -145,7 +145,7 @@ services:
       - go-admin-kit-net
 
   go-admin-kit-nats:
-    image: nats:2.12-alpine
+    image: nats:2.15-alpine
     container_name: go-admin-kit-nats
     restart: unless-stopped
     # JetStream 存储上限走配置文件：2.10 的 CLI 没有 max_file_store /

@@ -71,7 +71,7 @@ emit('pass')
     def add_module(self, path, module='example.test/new', tracked=True):
         file = self.root / path / 'go.mod'
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text('module ' + module + '\ngo 1.27.4\n')
+        file.write_text('module ' + module + '\ngo 1.27.5\n')
         if tracked:
             self.git('add', '--', str(file))
 
@@ -215,7 +215,7 @@ class WorkflowWiringTests(unittest.TestCase):
                          'matrix: ${{ fromJson(needs.ancillary-discover.outputs.matrix) }}',
                          'scripts/verify-ancillary-go.py --module "$GO_MODULE"',
                          'cache-dependency-path: ${{ matrix.module }}/go.*',
-                         'if: always()', 'actions/upload-artifact@v4']:
+                         'if: always()', 'actions/upload-artifact@v7']:
             self.assertIn(required, runner)
         self.assertNotIn('continue-on-error:', discovery + runner)
         self.assertNotRegex(runner, re.compile(r'^    if:', re.M), 'ordinary coverage must not be conditional')

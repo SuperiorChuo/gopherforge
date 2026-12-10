@@ -37,10 +37,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: '1.27.4'
+  GO_VERSION: '1.27.5'
   NODE_VERSION: '24'
   # 固定版本，别用 latest；0.69.4 ~ 0.69.6 是被投毒的版本，永远不要用
-  TRIVY_IMAGE: 'aquasec/trivy:0.72.0'
+  TRIVY_IMAGE: 'aquasec/trivy:0.77.0'
 
 jobs:
   discover:
@@ -49,7 +49,7 @@ jobs:
     outputs:
       modules: ${{ steps.modules.outputs.modules }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: 从已跟踪 go.mod 取全部模块
         id: modules
         run: |
@@ -67,9 +67,9 @@ jobs:
       matrix:
         module: ${{ fromJson(needs.discover.outputs.modules) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           # 纯标准库模块可能没有 go.sum；go.mod 与存在的 go.sum 都参与缓存键。
@@ -166,7 +166,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: 拉取固定版本 Trivy
         run: docker pull "$TRIVY_IMAGE"
@@ -230,7 +230,7 @@ jobs:
             context: microservices/web
             dockerfile: microservices/web/Dockerfile
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v4
 
@@ -273,9 +273,9 @@ jobs:
       run:
         working-directory: ${{ matrix.directory }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build an offline Linux upgrade bundle from an explicit candidate snapshot.
 
-Run with Python 3.9+ and an installed Go 1.27.4; missing modules fail offline.
+Run with Python 3.9+ and an installed Go 1.27.5; missing modules fail offline.
 The output must be a new directory outside the candidate/public repositories.
 Dirty candidate inputs are hashed as a snapshot, never represented as HEAD.
 """
@@ -161,15 +161,15 @@ def build(args):
         raise ValueError("output must be a new directory outside both repositories")
     executable = shutil.which(args.go)
     if not executable:
-        raise ValueError("Go 1.27.4 executable not found")
+        raise ValueError("Go 1.27.5 executable not found")
     goenv = dict(os.environ, GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off",
                  GOPRIVATE="", GONOPROXY="", GONOSUMDB="", GOFLAGS="-mod=readonly",
                  CGO_ENABLED="0", GOOS="linux", GOARCH="amd64")
     goenv.pop("GOWORK", None)
     goenv["GOENV"] = "off"
     version = subprocess.check_output([executable, "version"], env=goenv, text=True).strip()
-    if len(version.split()) < 3 or version.split()[2] != "go1.27.4":
-        raise ValueError("requires installed Go 1.27.4, got " + version)
+    if len(version.split()) < 3 or version.split()[2] != "go1.27.5":
+        raise ValueError("requires installed Go 1.27.5, got " + version)
     identity = candidate_identity(repo)
     current = candidate_files(repo)
     current_manifest = manifest(current)
@@ -281,7 +281,7 @@ def main():
     parser.add_argument("--repository", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--public-repository", help="local repository containing fixed public history; no fetch")
     parser.add_argument("--output", required=True, help="new isolated output directory")
-    parser.add_argument("--go", default="go", help="installed Go 1.27.4 executable")
+    parser.add_argument("--go", default="go", help="installed Go 1.27.5 executable")
     args = parser.parse_args()
     try:
         build(args)

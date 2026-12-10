@@ -157,7 +157,7 @@ class ReleaseIdentityTests(unittest.TestCase):
         self.assertEqual(set(jobs), {"meta", "gate-go", "gate-web", "gate-contract", "build-push", "release"})
         for name, job in jobs.items():
             with self.subTest(job=name):
-                checkout = job.split("uses: actions/checkout@v6\n", 1)[1].split("\n      - ", 1)[0]
+                checkout = job.split("uses: actions/checkout@v7\n", 1)[1].split("\n      - ", 1)[0]
                 expected = ("${{ inputs.expected_sha || github.sha }}" if name == "meta"
                             else "${{ needs.meta.outputs.source_sha }}")
                 self.assertIn("ref: " + expected, checkout)

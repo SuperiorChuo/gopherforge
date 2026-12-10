@@ -13,7 +13,7 @@ import hashlib, json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
 receipt = json.loads((root / 'bundle-receipt.json').read_text())
 assert receipt['status'] == 'complete'
-assert receipt['go_version'].split()[2] == 'go1.27.4'
+assert receipt['go_version'].split()[2] == 'go1.27.5'
 assert receipt['baselines']['v070']['commit'] == 'f67b8e839327f08565f7ef953eefd39c08a8627f'
 assert receipt['baselines']['public-main']['commit'] == '26118eae783e12a3d9f5f24bcae9908a5eaaedcc'
 assert receipt['baselines']['v080']['commit'] == '93bcedb456e5d2c13c36d83747ee93e503928bce'
@@ -49,7 +49,7 @@ cleanup() {
   exit "$code"
 }
 trap cleanup EXIT
-IMAGE="$(docker image inspect "${POSTGRES_IMAGE:-pgvector/pgvector:0.8.6-pg18}" --format '{{.Id}}')"
+IMAGE="$(docker image inspect "${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg18}" --format '{{.Id}}')"
 echo "PostgreSQL image: $IMAGE"
 CID="$(docker run -d --rm --network none --memory 768m --cpus 2 --pids-limit 128 \
   --tmpfs /var/lib/postgresql:rw --label gopherforge.test=public-upgrade \
