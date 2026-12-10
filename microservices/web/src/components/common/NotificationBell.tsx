@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Popover, Space, Tag, Tooltip } from 'antd'
 import { BellOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -69,7 +69,7 @@ function mergeItems(ws: NotificationItem[], inbox: NotificationItem[]): Notifica
     .slice(0, MAX_ITEMS)
 }
 
-export default function NotificationBell() {
+function NotificationBell() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [items, setItems] = useState<NotificationItem[]>([])
@@ -367,3 +367,5 @@ export default function NotificationBell() {
     </Popover>
   )
 }
+
+export default memo(NotificationBell)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, startTransition, lazy, Suspense } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import '@/styles/app-layout.css'
 import '@/list-pages.css'
 import '@/styles/navigation-badges.css'
@@ -48,8 +48,7 @@ import CommandPalette from '@/components/common/CommandPalette'
 import { useThemeMode } from '@/theme/ThemeContext'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useTranslation } from 'react-i18next'
-import { followGlass } from '@/components/liquid-glass'
-import { prefetchCommonRoutes } from '@/router'
+import { prefetchCommonRoutes, prefetchRoute } from '@/router'
 import { MENU_DEFS, GROUP_META, pathBreadcrumbMap, type MenuDef } from './menu-defs'
 import { apiMenusToDefs, buildMenuItems, buildPaletteItems } from './menu-build'
 
@@ -106,6 +105,200 @@ function collectGroupKeys(defs: MenuDef[]): string[] {
   return keys
 }
 
+// 禁用侧栏子菜单折叠时 AntD 默认的 height 逐帧动画（每帧读 offsetHeight/scrollHeight 引发 20+ 次整页重排）
+const MENU_INSTANT_MOTION: MenuProps['motion'] = {
+  motionName: '',
+  motionAppear: false,
+  motionEnter: false,
+  motionLeave: false,
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+function collectLeafKeys(nodes: MenuDef[]): string[] {
+  const out: string[] = []
+  const walk = (list: MenuDef[]) => {
+    for (const node of list) {
+      if (node.children?.length) walk(node.children)
+      else out.push(node.key)
+    }
+  }
+  walk(nodes)
+  return out
+}
+
+function findMenuGroup(nodes: MenuDef[], key: string): MenuDef | null {
+  for (const node of nodes) {
+    if (node.key === key) return node
+    if (node.children?.length) {
+      const hit = findMenuGroup(node.children, key)
+      if (hit) return hit
+    }
+  }
+  return null
+}
+
+const BackTopButton = memo(function BackTopButton({ disabled, label }: { disabled: boolean; label: string }) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setVisible(window.scrollY > 480)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  if (!visible || disabled) return null
+  return (
+    <button
+      type="button"
+      className="back-top-btn"
+      aria-label={label}
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+    >
+      <VerticalAlignTopOutlined />
+    </button>
+  )
+})
+
+interface AppSiderProps {
+  collapsed: boolean
+  isMobile: boolean
+  mode: string
+  currentPath: string
+  menuDefs: MenuDef[]
+  trailOf: (p: string) => MenuDef[]
+  hasPerm: (code?: string) => boolean
+  ticketCounts: TicketMineCounts
+  onCollapse: (next: boolean) => void
+  onBreakpoint: (broken: boolean) => void
+  onNavigate: (key: string) => void
+}
+
+// 独立侧栏组件：openKeys / menuFilter 变更只重绘侧栏，不再触发 MainLayout / 顶栏 / 页面区级联重渲染
+const AppSider = memo(function AppSider({
+  collapsed,
+  isMobile,
+  mode,
+  currentPath,
+  menuDefs,
+  trailOf,
+  hasPerm,
+  ticketCounts,
+  onCollapse,
+  onBreakpoint,
+  onNavigate,
+}: AppSiderProps) {
+  const { t } = useTranslation()
+  const [menuFilter, setMenuFilter] = useState('')
+  const [openKeys, setOpenKeys] = useState<string[]>(() => trailOf(currentPath).map((d) => d.key))
+
+  const isFilteringMenu = menuFilter.trim().length > 0
+  const visibleMenuDefs = useMemo(
+    () => filterMenuDefs(menuDefs, menuFilter, t),
+    [menuDefs, menuFilter, t],
+  )
+  const rootSubmenuKeys = useMemo(
+    () => menuDefs.filter((d) => d.children?.length).map((d) => d.key),
+    [menuDefs],
+  )
+  const filteredOpenKeys = useMemo(
+    () => (isFilteringMenu ? collectGroupKeys(visibleMenuDefs) : []),
+    [isFilteringMenu, visibleMenuDefs],
+  )
+  const menuItems = useMemo(
+    () => buildMenuItems(visibleMenuDefs, hasPerm, ticketCounts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleMenuDefs, hasPerm, ticketCounts, t],
+  )
+
+  // 手风琴单组展开 + 展开分组瞬间并发预取组内子路由分包，鼠标移至子菜单时已完成下载
+  const handleOpenChange = useCallback(
+    (nextOpenKeys: string[]) => {
+      const latestOpenKey = nextOpenKeys.find((k) => !openKeys.includes(k))
+      if (latestOpenKey) {
+        const group = findMenuGroup(menuDefs, latestOpenKey)
+        if (group?.children?.length) {
+          for (const leafKey of collectLeafKeys(group.children).slice(0, 8)) {
+            prefetchRoute(leafKey)
+          }
+        }
+      }
+      if (latestOpenKey && rootSubmenuKeys.includes(latestOpenKey)) {
+        setOpenKeys((prev) => (prev.length === 1 && prev[0] === latestOpenKey ? prev : [latestOpenKey]))
+      } else {
+        setOpenKeys((prev) => (sameStringArray(prev, nextOpenKeys) ? prev : nextOpenKeys))
+      }
+    },
+    [menuDefs, openKeys, rootSubmenuKeys],
+  )
+
+  // 直达子路由（面包屑/外部跳转）或菜单树就绪时展开当前所属分组链；若已展开同一分组则跳过 setState
+  useEffect(() => {
+    const keys = trailOf(currentPath).map((d) => d.key)
+    if (keys.length) {
+      setOpenKeys((prev) => (sameStringArray(prev, keys) ? prev : keys))
+    }
+  }, [currentPath, trailOf])
+
+  return (
+    <Sider
+      collapsible
+      collapsed={collapsed}
+      onCollapse={onCollapse}
+      trigger={null}
+      width={224}
+      collapsedWidth={isMobile ? 0 : 80}
+      breakpoint="lg"
+      onBreakpoint={onBreakpoint}
+      className="app-sider"
+    >
+      <div className="app-logo">
+        <div className="app-logo-mark">
+          <SafetyOutlined />
+        </div>
+        {!collapsed && <span className="app-logo-text">GopherForge</span>}
+      </div>
+      {!collapsed && (
+        <div className="app-sider-search">
+          <Input
+            size="small"
+            allowClear
+            value={menuFilter}
+            onChange={(e) => setMenuFilter(e.target.value)}
+            prefix={<SearchOutlined />}
+            placeholder={t('筛选菜单')}
+            aria-label={t('筛选菜单')}
+          />
+        </div>
+      )}
+      <div className="app-menu-scroll">
+        {isFilteringMenu && menuItems.length === 0 ? (
+          <div className="app-sider-empty">{t('无匹配菜单')}</div>
+        ) : (
+          <Menu
+            theme={mode === 'dark' ? 'dark' : 'light'}
+            mode="inline"
+            motion={MENU_INSTANT_MOTION}
+            selectedKeys={[currentPath]}
+            {...(collapsed
+              ? {}
+              : isFilteringMenu
+                ? { openKeys: filteredOpenKeys }
+                : { openKeys, onOpenChange: handleOpenChange })}
+            items={menuItems}
+            onClick={({ key }) => {
+              onNavigate(key)
+              if (menuFilter) setMenuFilter('')
+              if (isMobile) onCollapse(true)
+            }}
+            style={{ borderRight: 0, background: 'transparent' }}
+          />
+        )}
+      </div>
+    </Sider>
+  )
+})
+
 export default function MainLayout() {
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -148,7 +341,6 @@ export default function MainLayout() {
     return map
   }, [menuDefs])
   const [ticketCounts, setTicketCounts] = useState<TicketMineCounts>({ mineOpen: 0, mineOverdue: 0 })
-  const [menuFilter, setMenuFilter] = useState('')
   useEffect(
     () =>
       subscribeTicketMineCounts((next) => {
@@ -158,30 +350,10 @@ export default function MainLayout() {
       }),
     [],
   )
-  const isFilteringMenu = menuFilter.trim().length > 0
-  const visibleMenuDefs = useMemo(
-    () => filterMenuDefs(menuDefs, menuFilter, t),
-    [menuDefs, menuFilter, t],
-  )
-  const rootSubmenuKeys = useMemo(
-    () => menuDefs.filter((d) => d.children?.length).map((d) => d.key),
-    [menuDefs],
-  )
-  const filteredOpenKeys = useMemo(
-    () => (isFilteringMenu ? collectGroupKeys(visibleMenuDefs) : []),
-    [isFilteringMenu, visibleMenuDefs],
-  )
-  // 依赖里同时有 locale（state）与 i18n.language（异步切换后的实际语言）：locale 触发即改，
-  // i18n.language 保证 changeLanguage 异步完成后重跑——否则切换瞬间菜单用旧语言构建后不再刷新
-  const menuItems = useMemo(
-    () => buildMenuItems(visibleMenuDefs, hasPerm, ticketCounts),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visibleMenuDefs, hasPerm, ticketCounts, t],
-  )
   const paletteItems = useMemo(
     () => buildPaletteItems(menuDefs, hasPerm),
     // buildPaletteItems 内部读全局 i18n.t（lint 静态看不到引用）；依赖 t 是刻意的：
-    // 语言切换后命令面板标签需要重建。与上方 menuItems 同一模式。
+    // 语言切换后命令面板标签需要重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [menuDefs, hasPerm, t],
   )
@@ -190,7 +362,6 @@ export default function MainLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
-  const [showBackTop, setShowBackTop] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   // 表格密度:comfortable(默认)/compact,写在 html[data-density] 上由 CSS 消费
   const [density, setDensity] = useState<'comfortable' | 'compact'>(
@@ -222,13 +393,19 @@ export default function MainLayout() {
     return prefetchCommonRoutes()
   }, [authReady])
 
-  // 侧栏折叠/展开或视口断点切换会引发 .app-main 宽度 CSS 过渡，通知内部液态玻璃逐帧重测
+  // 侧栏折叠/展开或视口断点切换会引发 .app-main 宽度 CSS 过渡；仅在存在液态玻璃宿主时按需通知重测
+  const layoutMountedRef = useRef(false)
   useEffect(() => {
+    if (!layoutMountedRef.current) {
+      layoutMountedRef.current = true
+      return
+    }
     const mainEl = document.querySelector('.app-main')
-    if (mainEl) followGlass(mainEl)
+    if (mainEl && mainEl.querySelector('[data-glass-host]')) {
+      void import('@/components/liquid-glass').then(({ followGlass }) => followGlass(mainEl))
+    }
   }, [collapsed, isMobile])
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const pathname = location.pathname
 
   // 全局快捷键指南：按 ? 或 Shift + / 唤起
   useEffect(() => {
@@ -252,12 +429,17 @@ export default function MainLayout() {
     return () => document.removeEventListener('fullscreenchange', onFsChange)
   }, [])
 
-  // 长页滚动后浮出"回到顶部"玻璃钮
-  useEffect(() => {
-    const onScroll = () => setShowBackTop(window.scrollY > 480)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+  const handleBreakpoint = useCallback((broken: boolean) => {
+    setIsMobile(broken)
+    setCollapsed(broken)
   }, [])
+
+  const handleMenuNavigate = useCallback(
+    (key: string) => {
+      navigate(key)
+    },
+    [navigate],
+  )
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
@@ -281,26 +463,6 @@ export default function MainLayout() {
     },
     [menuTrails],
   )
-  const [openKeys, setOpenKeys] = useState<string[]>(() => trailOf(pathname).map((d) => d.key))
-
-  // 手风琴单组展开：展开新的顶级分组时收起其它顶级分组，避免 15 组菜单越滚越长
-  const handleOpenChange = (nextOpenKeys: string[]) => {
-    const latestOpenKey = nextOpenKeys.find((k) => !openKeys.includes(k))
-    if (latestOpenKey && rootSubmenuKeys.includes(latestOpenKey)) {
-      setOpenKeys([latestOpenKey])
-    } else {
-      setOpenKeys(nextOpenKeys)
-    }
-  }
-
-  // 直达子路由（面包屑/外部跳转）或菜单树就绪时展开当前所属分组链并收起旧分组
-  useEffect(() => {
-    const keys = trailOf(pathname).map((d) => d.key)
-    if (keys.length) {
-      setOpenKeys(keys)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, menuTrails])
 
   useEffect(() => {
     if (!token) {
@@ -498,65 +660,19 @@ export default function MainLayout() {
           onClick={() => setCollapsed(true)}
         />
       )}
-      <Sider
-        collapsible
+      <AppSider
         collapsed={collapsed}
+        isMobile={isMobile}
+        mode={mode}
+        currentPath={currentPath}
+        menuDefs={menuDefs}
+        trailOf={trailOf}
+        hasPerm={hasPerm}
+        ticketCounts={ticketCounts}
         onCollapse={setCollapsed}
-        trigger={null}
-        width={224}
-        collapsedWidth={isMobile ? 0 : 80}
-        breakpoint="lg"
-        onBreakpoint={(broken) => {
-          setIsMobile(broken)
-          setCollapsed(broken)
-        }}
-        className="app-sider"
-      >
-        <div className="app-logo">
-          <div className="app-logo-mark">
-            <SafetyOutlined />
-          </div>
-          {!collapsed && <span className="app-logo-text">GopherForge</span>}
-        </div>
-        {!collapsed && (
-          <div className="app-sider-search">
-            <Input
-              size="small"
-              allowClear
-              value={menuFilter}
-              onChange={(e) => setMenuFilter(e.target.value)}
-              prefix={<SearchOutlined />}
-              placeholder={t('筛选菜单')}
-              aria-label={t('筛选菜单')}
-            />
-          </div>
-        )}
-        <div className="app-menu-scroll">
-          {isFilteringMenu && menuItems.length === 0 ? (
-            <div className="app-sider-empty">{t('无匹配菜单')}</div>
-          ) : (
-            <Menu
-              theme={mode === 'dark' ? 'dark' : 'light'}
-              mode="inline"
-              selectedKeys={[currentPath]}
-              {...(collapsed
-                ? {}
-                : isFilteringMenu
-                  ? { openKeys: filteredOpenKeys }
-                  : { openKeys, onOpenChange: handleOpenChange })}
-              items={menuItems}
-              onClick={({ key }) => {
-                startTransition(() => {
-                  navigate(key)
-                })
-                if (menuFilter) setMenuFilter('')
-                if (isMobile) setCollapsed(true)
-              }}
-              style={{ borderRight: 0, background: 'transparent' }}
-            />
-          )}
-        </div>
-      </Sider>
+        onBreakpoint={handleBreakpoint}
+        onNavigate={handleMenuNavigate}
+      />
 
       <Layout className="app-main">
         <Header className="app-header">
@@ -678,8 +794,8 @@ export default function MainLayout() {
               <Spin size="large" />
             </div>
           ) : (
-            <div className="page-fade-in" key={currentPath}>
-              <ErrorBoundary>
+            <div className="page-fade-in">
+              <ErrorBoundary resetKey={currentPath}>
                 <Outlet />
               </ErrorBoundary>
             </div>
@@ -720,16 +836,7 @@ export default function MainLayout() {
         </div>
       </Modal>
 
-      {showBackTop && !isWorkspace && (
-        <button
-          type="button"
-          className="back-top-btn"
-          aria-label={t('回到顶部')}
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        >
-          <VerticalAlignTopOutlined />
-        </button>
-      )}
+      <BackTopButton disabled={isWorkspace} label={t('回到顶部')} />
     </Layout>
   )
 }

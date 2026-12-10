@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Provider } from 'react-redux'
 import { BrowserRouter, useRoutes } from 'react-router-dom'
 import { ConfigProvider, App as AntApp, theme as antdTheme, type ThemeConfig } from 'antd'
+import { StyleProvider } from '@ant-design/cssinjs'
 import zhCN from 'antd/locale/zh_CN'
 import dayjs from 'dayjs'
 import { store } from '@/store'
@@ -10,6 +11,7 @@ import ErrorBoundary from '@/components/common/ErrorBoundary'
 import FeedbackBridge from '@/utils/feedback'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { ThemeContext, THEME_STORAGE_KEY, type ThemeMode } from '@/theme/ThemeContext'
+import { createPersistentStyleCache } from '@/theme/persistentStyleCache'
 import { LocaleContext, LOCALE_STORAGE_KEY, type Locale } from '@/i18n/LocaleContext'
 import i18n, { loadEnDictionary } from '@/i18n/init'
 import 'dayjs/locale/zh-cn'
@@ -212,6 +214,8 @@ type ThemeViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => ThemeViewTransition
 }
 
+const persistentStyle = createPersistentStyleCache()
+
 export default function App() {
   const [mode, setMode] = useState<ThemeMode>(() =>
     localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark',
@@ -267,6 +271,7 @@ export default function App() {
 
     const root = document.documentElement
     const apply = () => {
+      persistentStyle.flushCssVars()
       setMode(next)
       root.dataset.theme = next
     }
@@ -336,32 +341,34 @@ export default function App() {
     <Provider store={store}>
       <ThemeContext.Provider value={themeCtxValue}>
         <LocaleContext.Provider value={localeCtxValue}>
-          <ConfigProvider
-            locale={locale === 'en' && enAntdLocale ? enAntdLocale : zhCN}
-            theme={mode === 'dark' ? darkTheme : lightTheme}
-            renderEmpty={renderEmpty}
-          >
-            <AntApp>
-              <OfflineBanner />
-              <FeedbackBridge />
-              <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-                <ErrorBoundary>
-                  <AppRoutes />
-                </ErrorBoundary>
-              </BrowserRouter>
-              {import.meta.env.VITE_DEMO === '1' && (
-                <div
-                  style={{
-                    position: 'fixed', bottom: 16, left: 16, zIndex: 9999, pointerEvents: 'none',
-                    padding: '6px 14px', borderRadius: 999, fontSize: 12, color: '#fff',
-                    background: 'rgba(37,99,235,.88)', boxShadow: '0 4px 16px rgba(37,99,235,.35)',
-                  }}
-                >
-                  演示模式 · 纯前端假数据 · 任意账号可登录
-                </div>
-              )}
-            </AntApp>
-          </ConfigProvider>
+          <StyleProvider cache={persistentStyle.cache}>
+            <ConfigProvider
+              locale={locale === 'en' && enAntdLocale ? enAntdLocale : zhCN}
+              theme={mode === 'dark' ? darkTheme : lightTheme}
+              renderEmpty={renderEmpty}
+            >
+              <AntApp>
+                <OfflineBanner />
+                <FeedbackBridge />
+                <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+                  <ErrorBoundary>
+                    <AppRoutes />
+                  </ErrorBoundary>
+                </BrowserRouter>
+                {import.meta.env.VITE_DEMO === '1' && (
+                  <div
+                    style={{
+                      position: 'fixed', bottom: 16, left: 16, zIndex: 9999, pointerEvents: 'none',
+                      padding: '6px 14px', borderRadius: 999, fontSize: 12, color: '#fff',
+                      background: 'rgba(37,99,235,.88)', boxShadow: '0 4px 16px rgba(37,99,235,.35)',
+                    }}
+                  >
+                    演示模式 · 纯前端假数据 · 任意账号可登录
+                  </div>
+                )}
+              </AntApp>
+            </ConfigProvider>
+          </StyleProvider>
         </LocaleContext.Provider>
       </ThemeContext.Provider>
     </Provider>

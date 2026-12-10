@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, startTransition } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, Row, Col, Skeleton, Tag, Tooltip, Space } from 'antd'
 import {
@@ -35,10 +35,8 @@ import { usePermission } from '@/hooks/usePermission'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import CountUpValue from '@/components/common/CountUpValue'
-import { GlassCard, type GlassOptics } from '@/components/liquid-glass'
 import { prefetchRoute } from '@/router'
 import { HarmonicWaveField } from '@/components/dinggao'
-import { useThemeMode } from '@/theme/ThemeContext'
 import dayjs from 'dayjs'
 
 interface StatCard {
@@ -271,7 +269,6 @@ async function loadWeather(): Promise<LiveWeather | null> {
 export default function DashboardPage() {
   const { t } = useTranslation()
   const { locale } = useLocale()
-  const { mode } = useThemeMode()
   const navigate = useNavigate()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const { hasPerm, isSuperAdmin } = usePermission()
@@ -467,27 +464,6 @@ export default function DashboardPage() {
   const maxCount = Math.max(...trendData.map((d) => d.count), 1)
   const hasTrendData = trendData.some((d) => d.count > 0)
 
-  const weatherOptics = useMemo<GlassOptics>(() => {
-    const tintColor = mode === 'dark' ? '#0c1228' : '#1e3a8a'
-    const borderAlpha = mode === 'dark' ? 0.3 : 0.45
-    return {
-      tintColor,
-      borderColor: '#ffffff',
-      borderAlpha,
-      outlineColor: '#000000',
-      outlineAlpha: 0.14,
-      refraction: 1.35,
-      dark: {
-        tintColor,
-        tint: 0.34,
-        borderColor: '#ffffff',
-        borderAlpha,
-        outlineColor: '#000000',
-        outlineAlpha: 0.14,
-      },
-    }
-  }, [mode])
-
   // 快捷操作：避开下方统计卡已覆盖的入口，按权限过滤
   const heroActions = [
     { label: '发布公告', icon: <SoundOutlined />, path: '/system/notice', visible: hasPerm('system:notice:create') },
@@ -533,7 +509,7 @@ export default function DashboardPage() {
                   type="button"
                   className="hero-action"
                   onMouseEnter={() => prefetchRoute(a.path)}
-                  onClick={() => startTransition(() => navigate(a.path))}
+                  onClick={() => navigate(a.path)}
                 >
                   {a.icon}
                   <span>{t(a.label)}</span>
@@ -543,12 +519,8 @@ export default function DashboardPage() {
           </div>
 
           {weather?.weather && wKind && (
-            <GlassCard
-              material="clear"
-              tint={0.34}
-              blur={12}
-              optics={weatherOptics}
-              className={`dash-weather dash-weather-glass is-${wKind} rounded-[20px] !text-white`}
+            <div
+              className={`dash-weather is-${wKind} rounded-[20px]`}
               title={
                 weather.report_time
                   ? t('观测时间 {{time}}', { time: dayjs(weather.report_time).format('MM-DD HH:mm') })
@@ -623,7 +595,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="dash-weather-tip">{t(WX_TIPS[wKind])}</div>
-            </GlassCard>
+            </div>
           )}
         </div>
 
@@ -639,7 +611,7 @@ export default function DashboardPage() {
               styles={{ body: { padding: 20 } }}
               style={{ '--tint': c.tint, '--i': i } as React.CSSProperties}
               onMouseEnter={() => prefetchRoute(c.path)}
-              onClick={() => startTransition(() => navigate(c.path))}
+              onClick={() => navigate(c.path)}
             >
               <div className="stat-card-row">
                 <div>
@@ -763,7 +735,7 @@ export default function DashboardPage() {
               className="stat-card"
               hoverable
               onMouseEnter={() => prefetchRoute('/system/online-user')}
-              onClick={() => startTransition(() => navigate('/system/online-user'))}
+              onClick={() => navigate('/system/online-user')}
               styles={{ body: { padding: 20 } }}
               style={{ '--tint': 'rgba(14, 165, 233, 0.13)' } as React.CSSProperties}
             >
@@ -800,7 +772,7 @@ export default function DashboardPage() {
                   type="button"
                   className="dash-notice-more"
                   onMouseEnter={() => prefetchRoute('/system/notice')}
-                  onClick={() => startTransition(() => navigate('/system/notice'))}
+                  onClick={() => navigate('/system/notice')}
                 >
                   {t('更多')}
                 </button>

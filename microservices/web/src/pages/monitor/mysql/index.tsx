@@ -10,6 +10,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons'
 import { getMySQLInfo } from '@/api/monitor'
+import { getActTenantId, getToken } from '@/utils/request'
 import { formatBytes, formatDuration } from '@/utils/format'
 import MonitorGaugeCard from '@/components/monitor/MonitorGaugeCard'
 import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
@@ -41,13 +42,20 @@ function metricDuration(value: number | null, t: (s: string) => string): string 
   return value === 0 ? t('0分') : formatDuration(value)
 }
 
+const MYSQL_SWR_TTL = 30_000
+let mysqlSnap: { scope: string; ts: number; data: Record<string, unknown>; at: Date } | null = null
+const mysqlScope = () => `${(getToken() || '').slice(-16)}:${getActTenantId() || '0'}`
+
 export default function MySQLMonitorPage() {
   const { t } = useTranslation()
-  const [data, setData] = useState<Record<string, unknown> | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [initialSnap] = useState(() =>
+    mysqlSnap && mysqlSnap.scope === mysqlScope() && Date.now() - mysqlSnap.ts < MYSQL_SWR_TTL ? mysqlSnap : null,
+  )
+  const [data, setData] = useState<Record<string, unknown> | null>(() => initialSnap?.data ?? null)
+  const [loading, setLoading] = useState(() => !initialSnap)
   const [refreshing, setRefreshing] = useState(false)
   const [requestFailed, setRequestFailed] = useState(false)
-  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null)
+  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(() => initialSnap?.at ?? null)
   const requestInFlightRef = useRef(false)
 
   const fetchData = useCallback(async () => {
@@ -56,9 +64,11 @@ export default function MySQLMonitorPage() {
     setRefreshing(true)
     try {
       const res = await getMySQLInfo()
+      const now = new Date()
+      mysqlSnap = { scope: mysqlScope(), ts: Date.now(), data: res, at: now }
       setData(res)
       setRequestFailed(false)
-      setLastSuccessAt(new Date())
+      setLastSuccessAt(now)
     } catch {
       setRequestFailed(true)
     } finally {

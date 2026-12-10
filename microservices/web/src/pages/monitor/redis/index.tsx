@@ -10,6 +10,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons'
 import { getRedisInfo } from '@/api/monitor'
+import { getActTenantId, getToken } from '@/utils/request'
 import { formatDuration } from '@/utils/format'
 import CountUpValue from '@/components/common/CountUpValue'
 import MetricTrendCard from '@/components/monitor/MetricTrendCard'
@@ -49,13 +50,20 @@ interface MiniStat {
   tint: string
 }
 
+const REDIS_SWR_TTL = 30_000
+let redisSnap: { scope: string; ts: number; data: Record<string, unknown>; at: Date } | null = null
+const redisScope = () => `${(getToken() || '').slice(-16)}:${getActTenantId() || '0'}`
+
 export default function RedisMonitorPage() {
   const { t } = useTranslation()
-  const [data, setData] = useState<Record<string, unknown> | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [initialSnap] = useState(() =>
+    redisSnap && redisSnap.scope === redisScope() && Date.now() - redisSnap.ts < REDIS_SWR_TTL ? redisSnap : null,
+  )
+  const [data, setData] = useState<Record<string, unknown> | null>(() => initialSnap?.data ?? null)
+  const [loading, setLoading] = useState(() => !initialSnap)
   const [refreshing, setRefreshing] = useState(false)
   const [requestFailed, setRequestFailed] = useState(false)
-  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null)
+  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(() => initialSnap?.at ?? null)
   const requestInFlightRef = useRef(false)
 
   const fetchData = useCallback(async () => {
@@ -64,9 +72,11 @@ export default function RedisMonitorPage() {
     setRefreshing(true)
     try {
       const res = await getRedisInfo()
+      const now = new Date()
+      redisSnap = { scope: redisScope(), ts: Date.now(), data: res, at: now }
       setData(res)
       setRequestFailed(false)
-      setLastSuccessAt(new Date())
+      setLastSuccessAt(now)
     } catch {
       setRequestFailed(true)
     } finally {

@@ -120,17 +120,17 @@ html .ant-card-hoverable:hover {
    让全站视觉与 Card 同级
    ============================================================ */
 
-/* ---- Header:克制磨砂玻璃顶栏 + 极细光学顶/底高光 ---- */
+/* ---- Header:克制磨砂玻璃顶栏 + 极细光学顶/底高光（轻量化 8px 模糊避免滚屏合成卡顿） ---- */
 .app-header {
   overflow: visible;
-  -webkit-backdrop-filter: blur(14px) saturate(1.4) !important;
-  backdrop-filter: blur(14px) saturate(1.4) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  backdrop-filter: blur(8px) saturate(1.25);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 [data-theme='light'] .app-header {
-  -webkit-backdrop-filter: blur(14px) saturate(1.5) !important;
-  backdrop-filter: blur(14px) saturate(1.5) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.3);
+  backdrop-filter: blur(8px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 

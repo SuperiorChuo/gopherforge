@@ -659,11 +659,21 @@ const instance: AxiosInstance = axios.create({
 })
 
 let activeProgressRequests = 0
+let progressStarted = false
+let progressDelayTimer: ReturnType<typeof setTimeout> | null = null
+const PROGRESS_SHOW_DELAY_MS = 160
 
 function beginProgress(config?: { silent?: boolean }) {
   if (config?.silent) return
-  if (activeProgressRequests === 0) {
-    NProgress.start()
+  if (activeProgressRequests === 0 && !progressStarted && progressDelayTimer === null) {
+    // 延迟启动 NProgress：快接口（<160ms）与切页秒开不触碰 DOM，避免 NProgress.set 读 offsetWidth 引发强制同步布局回流
+    progressDelayTimer = setTimeout(() => {
+      progressDelayTimer = null
+      if (activeProgressRequests > 0) {
+        progressStarted = true
+        NProgress.start()
+      }
+    }, PROGRESS_SHOW_DELAY_MS)
   }
   activeProgressRequests += 1
 }
@@ -672,7 +682,14 @@ function endProgress(config?: { silent?: boolean }) {
   if (config?.silent) return
   activeProgressRequests = Math.max(0, activeProgressRequests - 1)
   if (activeProgressRequests === 0) {
-    NProgress.done()
+    if (progressDelayTimer !== null) {
+      clearTimeout(progressDelayTimer)
+      progressDelayTimer = null
+    }
+    if (progressStarted) {
+      progressStarted = false
+      NProgress.done()
+    }
   }
 }
 

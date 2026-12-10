@@ -323,25 +323,13 @@ body {
   box-shadow: 0 0 10px #818cf8, 0 0 5px #818cf8 !important;
 }
 
-/* Fade-in for routed content */
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
+/* Route content wrapper: avoid transform/opacity re-mount animation colliding with Table column measurement */
 .page-fade-in {
-  animation: fadeInUp 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+  min-width: 0;
 }
 
 /* 尊重系统"减少动态效果"设置：关掉装饰性动画 */
 @media (prefers-reduced-motion: reduce) {
-  .page-fade-in,
   .login-shell,
   .login-error,
   .space-result-card,

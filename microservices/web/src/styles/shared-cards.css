@@ -1,8 +1,8 @@
 /* 跨路由复用的轻量化卡片/图标/状态点样式，避免监控、个人中心、登录安全等路由整包拉取 dashboard.css。 */
 
 .glass-rise {
-  animation: glass-rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 70ms);
+  animation: glass-rise-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(min(var(--i, 0), 4) * 20ms);
 }
 
 .card-title-icon {

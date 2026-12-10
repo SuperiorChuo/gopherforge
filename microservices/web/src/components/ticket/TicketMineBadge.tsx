@@ -2,7 +2,7 @@
  * 顶栏「我的未结工单」下拉：点击弹出我的待处理工单清单，与通知一样在
  * header 内展示而非跳转到页面。统计数据轮询 60s 不变。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Popover, Tag, Tooltip } from 'antd'
 import { FileTextOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -32,7 +32,7 @@ const STATUS_LABELS: Record<string, string> = {
   closed: '已关闭',
 }
 
-export default function TicketMineBadge() {
+function TicketMineBadge() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [stats, setStats] = useState<TicketStats | null>(null)
@@ -227,3 +227,5 @@ export default function TicketMineBadge() {
     </Popover>
   )
 }
+
+export default memo(TicketMineBadge)

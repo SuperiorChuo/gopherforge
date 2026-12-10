@@ -17,6 +17,7 @@ import { getRoleList } from '@/api/system/role'
 import { getDepartmentList } from '@/api/system/department'
 import { getAllPosts } from '@/api/system/posts'
 import type { SystemPost } from '@/api/system/posts'
+import { getActTenantId, getToken } from '@/utils/request'
 import ListFilterForm from '@/components/common/ListFilterForm'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
@@ -40,6 +41,24 @@ const avatarPalette = [
   'linear-gradient(135deg, #a78bfa, #7c3aed)',
 ]
 const roleTagPalette = ['geekblue', 'cyan', 'purple', 'magenta', 'gold']
+
+// 部门/角色/岗位参考数据按账号与租户缓存 60s，切回用户页不再重复打 3 个全量下拉接口；角色与岗位延后到打开编辑弹窗时再拉
+const REF_TTL_MS = 60_000
+type RefCache<T> = { scope: string; ts: number; data: T }
+let deptsCache: RefCache<Department[]> | null = null
+let rolesCache: RefCache<SystemRole[]> | null = null
+let postsCache: RefCache<SystemPost[]> | null = null
+
+function userRefScope(): string {
+  const token = getToken()
+  return `${token ? token.slice(-16) : 'anon'}:${getActTenantId() || '0'}`
+}
+
+function readRef<T>(entry: RefCache<T> | null): T | null {
+  if (!entry) return null
+  if (entry.scope !== userRefScope() || Date.now() - entry.ts > REF_TTL_MS) return null
+  return entry.data
+}
 
 interface SearchParams {
   keyword?: string
@@ -91,9 +110,9 @@ export default function UserPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editRecord, setEditRecord] = useState<UserRow | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [roles, setRoles] = useState<SystemRole[]>([])
-  const [depts, setDepts] = useState<Department[]>([])
-  const [posts, setPosts] = useState<SystemPost[]>([])
+  const [roles, setRoles] = useState<SystemRole[]>(() => readRef(rolesCache) ?? [])
+  const [depts, setDepts] = useState<Department[]>(() => readRef(deptsCache) ?? [])
+  const [posts, setPosts] = useState<SystemPost[]>(() => readRef(postsCache) ?? [])
   const [importOpen, setImportOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteLink, setInviteLink] = useState<string | null>(null)
@@ -119,31 +138,63 @@ export default function UserPage() {
   const onLoadError = useCallback(() => message.error(t('获取用户列表失败')), [t])
   const { list, total, loading, reload } = useTableQuery({ params, fetcher: fetchList, onError: onLoadError })
 
+  // 仅表格列需要部门名：命中 60s 缓存时直接复用，否则拉一次
   useEffect(() => {
+    if (readRef(deptsCache)) return
     let active = true
-    getRoleList({ page: 1, page_size: 200 })
-      .then((res) => {
-        if (active) setRoles(res.list)
-      })
-      .catch(() => {
-        // ignore
-      })
+    const scope = userRefScope()
     getDepartmentList({ page: 1, page_size: 200 })
       .then((res) => {
+        deptsCache = { scope, ts: Date.now(), data: res.list }
         if (active) setDepts(res.list)
-      })
-      .catch(() => {
-        // ignore
-      })
-    getAllPosts()
-      .then((res) => {
-        if (active) setPosts(res ?? [])
       })
       .catch(() => {
         // ignore
       })
     return () => {
       active = false
+    }
+  }, [])
+
+  // 角色与岗位仅在新建/编辑弹窗下拉里用到，按需懒加载并缓存 60s
+  const ensureModalOptions = useCallback(() => {
+    const scope = userRefScope()
+    const cachedRoles = readRef(rolesCache)
+    if (cachedRoles) {
+      setRoles(cachedRoles)
+    } else {
+      getRoleList({ page: 1, page_size: 200 })
+        .then((res) => {
+          rolesCache = { scope, ts: Date.now(), data: res.list }
+          setRoles(res.list)
+        })
+        .catch(() => {
+          // ignore
+        })
+    }
+    const cachedPosts = readRef(postsCache)
+    if (cachedPosts) {
+      setPosts(cachedPosts)
+    } else {
+      getAllPosts()
+        .then((res) => {
+          const list = res ?? []
+          postsCache = { scope, ts: Date.now(), data: list }
+          setPosts(list)
+        })
+        .catch(() => {
+          // ignore
+        })
+    }
+    if (!readRef(deptsCache)) {
+      getDepartmentList({ page: 1, page_size: 200 })
+        .then((res) => {
+          deptsCache = { scope, ts: Date.now(), data: res.list }
+          setDepts(res.list)
+        })
+        .catch(() => {
+          // ignore
+        })
     }
   }, [])
 
@@ -157,12 +208,14 @@ export default function UserPage() {
   }
 
   const openCreate = () => {
+    ensureModalOptions()
     setEditRecord(null)
     form.resetFields()
     setModalOpen(true)
   }
 
   const openEdit = (record: UserRow) => {
+    ensureModalOptions()
     setEditRecord(record)
     form.setFieldsValue({
       username: record.username,

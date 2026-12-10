@@ -21,6 +21,7 @@
   height: 100vh !important;
   max-height: 100vh;
   overflow: hidden !important;
+  contain: layout style paint;
   align-self: flex-start;
   inset-inline-start: auto !important;
 }

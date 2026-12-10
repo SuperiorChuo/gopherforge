@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal, Input, Empty } from 'antd'
 import { SearchOutlined, EnterOutlined } from '@ant-design/icons'
@@ -28,7 +28,7 @@ function saveRecent(path: string) {
   localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(list))
 }
 
-export default function CommandPalette({ items }: { items: PaletteItem[] }) {
+function CommandPalette({ items }: { items: PaletteItem[] }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -64,14 +64,16 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
     return () => window.clearTimeout(timer)
   }, [open])
 
+  const recentPaths = useMemo(() => (open ? loadRecent() : []), [open])
+
   const filtered = useMemo(() => {
+    if (!open) return []
     const q = query.trim().toLowerCase()
     if (!q) {
       // 无输入时：最近访问置顶，其余按分组排列
-      const recent = loadRecent()
       const byRecent = (a: PaletteItem, b: PaletteItem) => {
-        const ia = recent.indexOf(a.path)
-        const ib = recent.indexOf(b.path)
+        const ia = recentPaths.indexOf(a.path)
+        const ib = recentPaths.indexOf(b.path)
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
       }
       return [...items].sort(byRecent)
@@ -82,7 +84,7 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
         it.path.toLowerCase().includes(q) ||
         it.group.toLowerCase().includes(q),
     )
-  }, [items, query])
+  }, [items, open, query, recentPaths])
 
   const go = useCallback(
     (item: PaletteItem) => {
@@ -105,8 +107,6 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
       go(filtered[active])
     }
   }
-
-  const recentPaths = loadRecent()
 
   return (
     <Modal
@@ -167,3 +167,5 @@ export default function CommandPalette({ items }: { items: PaletteItem[] }) {
     </Modal>
   )
 }
+
+export default memo(CommandPalette)

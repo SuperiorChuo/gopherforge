@@ -10,20 +10,31 @@ interface Props {
   inline?: boolean
   title?: string
   description?: string
+  resetKey?: string
   onError?: (error: Error, info: ErrorInfo) => void
 }
 
 interface State {
   hasError: boolean
   error: Error | null
+  lastResetKey?: string
 }
 
 // 页面/组件抛错时兜底，避免整页白屏
 export default class ErrorBoundary extends Component<Props, State> {
-  state: State = { hasError: false, error: null }
+  state: State = { hasError: false, error: null, lastResetKey: this.props.resetKey }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { hasError: true, error }
+  }
+
+  static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
+    if (props.resetKey !== state.lastResetKey) {
+      return state.hasError
+        ? { hasError: false, error: null, lastResetKey: props.resetKey }
+        : { lastResetKey: props.resetKey }
+    }
+    return null
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {

@@ -22,6 +22,7 @@ import {
   type ServiceHealthRow,
 } from '@/api/monitor'
 import { formatBytes, formatDateTime } from '@/utils/format'
+import { getActTenantId, getToken } from '@/utils/request'
 import MonitorGaugeCard from '@/components/monitor/MonitorGaugeCard'
 import MetricTrendCard from '@/components/monitor/MetricTrendCard'
 import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
@@ -79,13 +80,20 @@ function ServerGaugeCard({ title, icon, percent, footer, index }: ServerGaugePro
   )
 }
 
+const SERVER_SWR_TTL = 30_000
+let serverSnap: { scope: string; ts: number; data: ServerInfo; at: Date } | null = null
+const serverScope = () => `${(getToken() || '').slice(-16)}:${getActTenantId() || '0'}`
+
 export default function ServerMonitorPage() {
   const { t } = useTranslation()
-  const [data, setData] = useState<ServerInfo | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [initialSnap] = useState(() =>
+    serverSnap && serverSnap.scope === serverScope() && Date.now() - serverSnap.ts < SERVER_SWR_TTL ? serverSnap : null,
+  )
+  const [data, setData] = useState<ServerInfo | null>(() => initialSnap?.data ?? null)
+  const [loading, setLoading] = useState(() => !initialSnap)
   const [refreshing, setRefreshing] = useState(false)
   const [requestFailed, setRequestFailed] = useState(false)
-  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null)
+  const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(() => initialSnap?.at ?? null)
   const requestInFlightRef = useRef(false)
 
   const fetchData = useCallback(async () => {
@@ -94,9 +102,11 @@ export default function ServerMonitorPage() {
     setRefreshing(true)
     try {
       const res = await getServerInfo()
+      const now = new Date()
+      serverSnap = { scope: serverScope(), ts: Date.now(), data: res, at: now }
       setData(res)
       setRequestFailed(false)
-      setLastSuccessAt(new Date())
+      setLastSuccessAt(now)
     } catch {
       setRequestFailed(true)
     } finally {
