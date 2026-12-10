@@ -7,6 +7,34 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-10
+
+### 新增
+
+- **AI Agent Infra 生产化升级（Wave 2，迁移 `000006_ai_wave2_infra.sql`）**：
+  - **多模型路由与容错治理**：支持按优先级与健康状态自动路由、故障转移与熔断冷却，新增实时模型连通性探针（`POST /api/v1/ai/models/:id/test`）。
+  - **OpenAI 兼容 API 网关**：新增 `POST /v1/chat/completions` 与 `GET /v1/models` 兼容端点，支持租户级 `sk-gf-*` API Key 签发、吊销、限额与用量审计闭环。
+  - **企业级 Hybrid RAG 知识库**：新增文档数据集（Collections）管理、PDF / DOCX / Markdown / TXT 文件上传解析与分块策略、混合检索（pgvector + 全文检索 RRF）与结构化引用溯源。
+  - **MCP 协议与自定义工具 + Agent 审批台**：新增 MCP Server 接入（Streamable HTTP / SSE）、自定义 HTTP Webhook 工具注册、HITL 人工审批收件箱与多轮会话管理工作台。
+- **四大横向引擎深度闭环（Wave 3）**：
+  - **工单引擎（`ticket`）**：新增数据库级多租户 SLA 策略（首次响应 FRT、解决时限、仅工作日历 09:00–18:00 与超时自动升级）、条件自动分单规则、工单内部协同备注（不计入首次公开响应）与多文件附件上传。
+  - **IM 在线客服（`im`）**：新增站点悬浮窗主题色/位置/文案/留资表单/快捷提问可视化配置并实时下发至 `widget.js`；坐席工作台支持 `/` 斜杠话术快捷匹配、话术行内编辑、AI 辅助回复建议（`POST /api/v1/im/agent/conversations/:public_id/suggest-reply`）及访客侧栏关联工单直查；全面接通 NATS 多副本实时广播与 MinIO 附件存储。
+  - **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）**：重构跨页不断线全局单例 WebPhone 软电话（动态懒加载 `sip.js`、一键免密上线 `GET /api/v1/cc/webphone/config`、跨页顶部悬浮通话条）；录音/留言/彩铃/提示音全链路透传 HTTP `Range` / `206` 支持进度条任意拖动；新增非平台租户监控与录音隔离、多租户复合唯一质检词典、ASR 话者分离与 LLM 语义质检/人工重评（`POST /api/v1/cc/qc/results/:call_id/re-evaluate`）；消除 `freeswitch-cc/docker-compose.yml` 硬编码 IP 与录音只读卷限制。
+  - **BPM 审批流与表单引擎（`bpm`）**：新增并行网关（Fork/Join）、SSRF 安全 Webhook 自动化节点与 AI 智能预审节点；动态表单扩展多选框、日期时间、附件、选人/选部门、明细子表（Subtable）、字段条件显隐联动（`visibleWhen`）与节点三态字段权限（只读 / 可编辑回写 / 隐藏）；新增审批编辑回写、退回任意历史节点、一键防骚扰催办（5 分钟冷却）、挂起实例人工恢复指派与草稿删除。
+- **HR 组织架构图、全站可视化画布与核心底座完善（Wave 1 + OrgChart/GraphCanvas）**：
+  - 新增个人访问令牌 PAT（迁移 `000005_personal_access_tokens.sql`）、租户与代码生成器增强。
+  - 新增 HR 组织架构图与编制扩展（迁移 `000007_hr_org_chart.sql`）：支持部门节点类型、职级字典、虚线汇报/兼职关系（`user_departments`）与招聘编制坑位（`dept_headcounts`）。
+  - 基于 `@xyflow/react` 构建全站统一 `GraphCanvas` 拓扑画布组件，落地 **HR 混合布局组织架构图**、**Traefik 网关路由拓扑**、**IVR 语音导航流程图**、**菜单站点地图** 与 **权限裁决溯源图**（支持缩放、自适应视口与高清 PNG 导出）。
+- **桌面效率与移动端 `/m` 旗舰体验**：
+  - 桌面端 `Cmd/Ctrl + K` 命令面板升级支持拼音首字母模糊检索、全局快捷指令（主题/语言/多标签/表格密度）与工单/用户实时实体搜索；新增可选顶部多标签页栏，仪表盘新增个人待办汇总条、新租户快速上手清单与可点击公告详情。
+  - 移动端 `/m` 完整补齐工单中心（列表/搜索/建单/详情/接单/公开与内部回复）、发起审批、我的申请、待办/已办/抄送多 Tab 审批操作、桌面→移动深链自动翻译、界面语言切换、Capacitor 原生返回键/深链/状态栏主题同步与 `GopherForge` PWA 快捷入口。
+
+### 修复与体验优化
+
+- **权限诊断空切片防护**：修复 `identity` 权限诊断接口在无角色或无部门范围时返回 JSON `null` 切片导致 `PermissionTraceGraph` 读取 `.length` 崩溃的问题，前后端双向兜底并补充回归单测。
+- **呼叫中心建连快失败与下拉定位**：为 `cc-service` `fsclient` 增加 1.5s TCP 建连超时避免后端不可达时前端长时间转圈；修复 Ant Design v6 `.ant-select-dropdown` Portal 容器定位被样式覆写的问题。
+- **OpenAPI 契约与文档同步**：OpenAPI 3.1 规范更新至 **514 条路径 / 13 个分组**，中英文词典全覆盖（3,936 条 key），同步焕新双语 README、VitePress 文档站与暗/亮双主题最新高清截图。
+
 ## [2.0.0] - 2026-12-09
 
 ### 破坏性变更（Breaking Changes）

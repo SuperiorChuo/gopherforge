@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/SuperiorChuo/gopherforge/releases/latest"><img src="https://img.shields.io/github/v/release/SuperiorChuo/gopherforge?style=flat-square&label=Release&color=4f46e5" alt="Latest Release" /></a>
   <a href="https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/SuperiorChuo/gopherforge/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.4-0891b2?style=flat-square" alt="Go 1.27.4" />
+  <img src="https://img.shields.io/badge/Go-1.27.5-0891b2?style=flat-square" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/React-19-2563eb?style=flat-square" alt="React 19" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -60,7 +60,7 @@ Most Go admin scaffolds stop at monoliths and Vue templates. **GopherForge** (fo
 Requires **Docker Desktop / Docker Engine 24+**. One command brings up the shared network, stateful data stack, and application stack (data and app stacks are isolated so rebuilding services never touches database volumes):
 
 ```bash
-git clone --branch v2.0.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v2.1.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env
 cd .. && make compose-up
 ```
@@ -71,7 +71,7 @@ cd .. && make compose-up
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 docker compose pull && docker compose up -d --no-build
 ```
 
@@ -83,7 +83,7 @@ docker compose pull && docker compose up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 # Consolidates the 6 core domains (auth/identity/system/audit/file/monitor) into 2 HA zero-hop replicas
 # with compat ports 8081–8086 & gRPC 9081–9083 so the remaining 6 services (notify/ai/bpm/cc/im/ticket) connect unchanged.
 docker compose -f docker-stack.allinone.yml config \
@@ -163,7 +163,7 @@ flowchart LR
 
 - **Dual-mode gateway identity**: In the default 12-service mode, Traefik verifies JWT/sessions centrally via `ForwardAuth` and injects trusted `X-Auth-*` headers. In optional high-density `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache (eliminating the `ForwardAuth` hop) while continuing to serve `:8082/internal/verify` for the remaining 6 external services (`notify`, `ai`, `bpm`, `cc`, `im`, `ticket`).
 - **Consul-free native DNS gRPC**: Internal gRPC discovery (`:9081` monitor, `:9082` audit, `:9083` identity) defaults to native `dns:///` resolution (`CONSUL_ADDR=disabled`), removing the runtime Consul dependency.
-- **Standalone migration runner & v2.0.0 clean baseline**: `monitor/migrations/` holds 4 clean v2.0.0 goose SQL baseline files (covering all 9 schemas and 73 SQL-owned tables) while `migrator` executes versioned upgrades and rehearsals independently.
+- **Standalone migration runner & v2.x forward-only migrations**: `monitor/migrations/` starts from 4 clean v2.0.0 baseline files (`000001`–`000004`, covering all 9 schemas and 73 tables) plus additive v2.1.0 migrations (`000005`–`000007` for PAT, AI Wave 2 infra, and HR Org Chart), executed independently by `migrator`.
 - **Decoupled media plane**: `freeswitch-cc/` runs FreeSWITCH + Go `control-api` in its own Compose stack, controlled over HTTP with HMAC CDR webhooks.
 
 ---
@@ -172,8 +172,8 @@ flowchart LR
 
 ### Core Platform (7 Microservices + Migrator)
 
-- **Auth & OAuth2/OIDC (`auth`)**: invite-only registration, JWT rotation/revocation, captcha, TOTP 2FA, IP/account brute-force protection, full OAuth2 (PKCE / `client_credentials`) + OIDC (`RS256` `id_token`, JWKS).
-- **RBAC & Multi-tenancy (`identity`)**: users, roles, permissions with diagnostics, departments, posts, menus, data scopes, shared-schema `tenant_id` isolation, tenant packages and per-tenant hot settings.
+- **Auth & OAuth2/OIDC (`auth`)**: invite-only registration, JWT rotation/revocation, captcha, TOTP 2FA, IP/account brute-force protection, personal access tokens (`sk-gf-*`), full OAuth2 (PKCE / `client_credentials`) + OIDC (`RS256` `id_token`, JWKS).
+- **RBAC, HR Org Chart & Multi-tenancy (`identity`)**: users, roles, visual permission trace graph, departments with **HR hybrid org-chart (dotted-line reporting & hiring headcounts)**, posts, menu sitemap graph, data scopes, shared-schema `tenant_id` isolation, tenant packages and per-tenant hot settings.
 - **System, Edge TLS & Codegen (`system`)**: dictionaries, notices, DB hot config, SMS providers/templates, ACME HTTP-01 edge TLS lifecycle with Traefik hot reload, and visual CRUD/relation code generator.
 - **Audit & Event Bus (`audit`)**: NATS JetStream batch ingestion, concurrent transactional Outbox, outbound signed webhooks, operation/login/business audit logs and retention policies.
 - **File Storage & Excel I/O (`file`)**: MinIO S3 / S3-compatible cloud / local storage abstraction, HMAC signed short URLs, and Excel import/export.
@@ -184,11 +184,11 @@ flowchart LR
 
 | Engine | Scope |
 |---|---|
-| **AI Agent Infra (`ai`)** | AES-GCM encrypted multi-model management, Hybrid RAG (pgvector + full-text RRF + citations), Agent Kernel runtime (tool calling, multi-turn sessions, token streaming, HITL approvals), token usage & quotas |
-| **Workflow & Form Engine (`bpm`)** | Visual approval designer, no-code form builder with field-level permissions, parallel/sequential/conditional routing, delegation, timeout actions and generic business terminal callbacks |
-| **FreeSWITCH Call Center (`cc` + `freeswitch-cc`)** | WebPhone (SIP.js), IVR, queues/ring groups, recordings & ASR QA, voice notifications & TTS, outbound risk controls & billing (media plane in `freeswitch-cc/`) |
-| **IM Real-Time Messaging (`im`)** | Embeddable visitor widget, live agent desk, WebSocket routing, skill-group queueing, RAG bot pre-answers, sensitive-word filtering and QA |
-| **Ticket & SLA Engine (`ticket`)** | State machine, assignment, comments, SLA deadlines & overdue alerts, one-click escalation from IM — also serves as a clean reference microservice template |
+| **AI Agent Infra (`ai`)** | AES-GCM encrypted multi-model routing & circuit breaker, **OpenAI-compatible `/v1/chat/completions` gateway (`sk-gf-*` keys)**, Hybrid RAG (collections, document upload/chunking, RRF + citations), **MCP (Streamable HTTP/SSE) & custom HTTP tools**, Agent Kernel (multi-turn sessions, streaming, HITL approvals) & quotas |
+| **Workflow & Form Engine (`bpm`)** | Visual approval designer (**Parallel Fork/Join**, **SSRF-safe Webhook & AI pre-review nodes**, conditional routing), dynamic forms (subtables, `visibleWhen` rules, 3-state field permissions), in-approval form editing, arbitrary historical return, rate-limited remind & suspended recovery |
+| **FreeSWITCH Call Center (`cc` + `freeswitch-cc`)** | **Persistent cross-page WebPhone (one-click online + global call bar)**, IVR flow graph, queues/ring groups, HTTP `Range/206` audio seeking, multi-tenant isolation, **speaker diarization & LLM semantic QC/re-evaluation**, voice notifications & outbound risk controls |
+| **IM Real-Time Messaging (`im`)** | **Customizable theme/position/pre-chat visitor widget**, live agent desk (`/` quick-reply search, **AI reply suggestions**, linked ticket drawer), WebSocket + NATS multi-replica hub, skill-group queueing, vector RAG pre-answers & MinIO attachments |
+| **Ticket & SLA Engine (`ticket`)** | State machine, **multi-tenant business-hours SLA (FRT + resolution + overdue escalation)**, auto-routing rules, internal team notes, multi-file attachments, one-click escalation from IM — also serves as a clean reference microservice template |
 
 > **v2.0.0 major-version scope**: `v2.0.0` refocuses GopherForge into a clean **12-microservice platform & horizontal engines scaffold**, removing the 4 vertical business domains (`crm`, `mp`, `pay`, `visibility`) and decommissioned legacy Hermes, and resetting SQL migrations to a clean 4-file `v2.0.0` baseline for fresh deployments. For the historical full-business snapshot, check out tag [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0). See [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
 
@@ -196,6 +196,48 @@ flowchart LR
 
 ## Interface Preview
 
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/org-chart.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/org-chart-light.png" />
+        <img alt="HR Organization Chart" src="docs/screenshots/org-chart.png" />
+      </picture>
+      <p align="center"><sub>HR Hybrid Organization Chart (GraphCanvas)</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gateway-topology.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/gateway-topology-light.png" />
+        <img alt="Traefik Gateway Topology" src="docs/screenshots/gateway-topology.png" />
+      </picture>
+      <p align="center"><sub>Traefik Gateway Topology &amp; Health Telemetry</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-agents.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/ai-agents-light.png" />
+        <img alt="AI Agent Workbench" src="docs/screenshots/ai-agents.png" />
+      </picture>
+      <p align="center"><sub>AI Agent Infra · Approvals / Sessions / MCP Tools</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/perm-trace.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/perm-trace-light.png" />
+        <img alt="Permission Trace Graph" src="docs/screenshots/perm-trace.png" />
+      </picture>
+      <p align="center"><sub>Visual Permission Diagnostics &amp; Decision Trace</sub></p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>More console screenshots (Login / Users / Roles / PostgreSQL / Redis)</summary>
+<br/>
 <table>
   <tr>
     <td width="50%">
@@ -234,6 +276,7 @@ flowchart LR
     </td>
   </tr>
 </table>
+</details>
 
 ---
 

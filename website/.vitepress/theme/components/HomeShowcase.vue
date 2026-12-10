@@ -9,14 +9,22 @@ const activeKey = ref('dashboard')
 const tabRefs = ref<HTMLButtonElement[]>([])
 
 const views = computed(() => isEnglish.value ? [
-  { key: 'dashboard', label: 'Overview', caption: 'Dashboard · theme-aware screenshot', alt: 'GopherForge dashboard' },
+  { key: 'dashboard', label: 'Overview', caption: 'Dashboard · personal ops strip & theme-aware screenshot', alt: 'GopherForge dashboard' },
+  { key: 'ai-agents', label: 'AI Agents', caption: 'AI Agent Infra · runs, HITL approvals, sessions & MCP tools', alt: 'GopherForge AI Agent workbench' },
+  { key: 'org-chart', label: 'Org Chart', caption: 'HR Org Chart · hybrid GraphCanvas layout & headcount', alt: 'GopherForge HR organization chart' },
+  { key: 'gateway-topology', label: 'Gateway Topology', caption: 'Traefik Gateway · live route topology & health telemetry', alt: 'GopherForge Traefik gateway topology' },
+  { key: 'perm-trace', label: 'Permission Trace', caption: 'Permission Diagnostics · visual RBAC/package/scope decision graph', alt: 'GopherForge permission trace graph' },
   { key: 'login', label: 'Login & 2FA', caption: 'Multi-tenant login & TOTP verification', alt: 'GopherForge login and 2FA' },
   { key: 'users', label: 'Users', caption: 'Users & organization directory', alt: 'GopherForge user management' },
   { key: 'roles', label: 'Roles & Scope', caption: 'Roles & data-scope control', alt: 'GopherForge roles and data scope' },
   { key: 'mysql', label: 'PostgreSQL', caption: 'PostgreSQL & resource monitoring', alt: 'GopherForge PostgreSQL monitoring' },
   { key: 'redis', label: 'Redis', caption: 'Redis memory & keyspace monitoring', alt: 'GopherForge Redis monitoring' },
 ] : [
-  { key: 'dashboard', label: '系统概览', caption: '系统概览 · 跟随站点主题', alt: 'GopherForge 系统概览' },
+  { key: 'dashboard', label: '系统概览', caption: '系统概览 · 个人待办聚合与亮暗双主题', alt: 'GopherForge 系统概览' },
+  { key: 'ai-agents', label: 'AI Agent 基座', caption: 'AI Agent 工作台 · 审批收件箱 / 多轮会话 / MCP 工具', alt: 'GopherForge AI Agent 工作台' },
+  { key: 'org-chart', label: 'HR 组织架构图', caption: 'HR 混合布局组织架构图 · 部门层级与在编实线', alt: 'GopherForge HR 组织架构图' },
+  { key: 'gateway-topology', label: '网关路由拓扑', caption: 'Traefik 网关拓扑 · 实时路由与微服务健康态', alt: 'GopherForge Traefik 网关拓扑' },
+  { key: 'perm-trace', label: '权限裁决溯源', caption: '权限诊断溯源图 · 角色 / 套餐 / 数据范围可视化裁决', alt: 'GopherForge 权限裁决溯源图' },
   { key: 'login', label: '登录与 2FA', caption: '登录与租户 / 二步验证', alt: 'GopherForge 登录与二步验证' },
   { key: 'users', label: '用户管理', caption: '用户与组织权限管理', alt: 'GopherForge 用户管理' },
   { key: 'roles', label: '角色与数据范围', caption: '角色与数据范围控制', alt: 'GopherForge 角色与数据范围' },

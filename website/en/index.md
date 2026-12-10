@@ -19,8 +19,8 @@ hero:
 
 features:
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8.5 9.2 3.5 2 3.5-2M12 11.2V16"/></svg>'
-    title: Clean core & 5 horizontal engines
-    details: Clean separation between 7 platform core services and 5 horizontal infrastructure engines — AI Agent Infra, BPM, FreeSWITCH CC, IM, and Ticket — with zero vertical business baggage.
+    title: AI Agent Infra & 5 horizontal engines
+    details: OpenAI-compatible gateway, multi-model circuit-breaking router, Hybrid RAG and MCP tools — paired with parallel/AI BPM workflows, persistent WebPhone CC, real-time IM and business-hours SLA ticketing.
     link: /en/guide/architecture
     linkText: Explore the boundaries
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 11h6l-1 9 9-12h-6V2Z"/></svg>'
@@ -34,8 +34,8 @@ features:
     link: /en/modules/bpm
     linkText: Explore workflows
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9l2 2-2 2M12 15h4"/></svg>'
-    title: Liquid Glass UI & code generator
-    details: Generate CRUD across single, tree and master-detail tables; React 19 + Ant Design 6 featuring Dinggao Liquid Glass craft, dual themes, level-9 static precompression and live Demo mode.
+    title: Liquid Glass UI, GraphCanvas & Mobile /m
+    details: React 19 + Ant Design 6 Liquid Glass UI with GraphCanvas (HR Org Chart, Gateway Topology, Permission Trace, IVR Flow), Cmd+K search, multi-tab bar, codegen and full /m mobile console.
     link: /en/modules/codegen
     linkText: View codegen
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13M8 21v-7h8v7M8 10h.01M12 10h.01M16 10h.01"/></svg>'

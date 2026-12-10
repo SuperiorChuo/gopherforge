@@ -19,8 +19,8 @@ hero:
 
 features:
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8.5 9.2 3.5 2 3.5-2M12 11.2V16"/></svg>'
-    title: 纯净平台底座与 5 大横向引擎
-    details: 7 个核心平台服务（Auth/Identity/System/Audit/File/Monitor/Notify）与 AI Agent Infra、BPM、FreeSWITCH 呼叫中心、IM、工单 5 大横向引擎清晰解耦，零垂直行业业务包袱。
+    title: AI Agent Infra 与五大横向引擎
+    details: 内置 OpenAI 兼容网关、多模型熔断路由、Hybrid RAG 与 MCP 工具接入，以及 BPM 并行/AI 节点、跨页不断线 WebPhone、IM 实时客服与工作日历 SLA 工单。
     link: /guide/architecture
     linkText: 查看架构边界
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 11h6l-1 9 9-12h-6V2Z"/></svg>'
@@ -34,8 +34,8 @@ features:
     link: /modules/bpm
     linkText: 探索审批流
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9l2 2-2 2M12 15h4"/></svg>'
-    title: 液态玻璃前端与代码生成器
-    details: 单表、树表与主子表一键生成前后端代码；React 19 + Ant Design 6 升级 Dinggao 液态玻璃光学质感、双主题、静态 9 级预压缩与纯前端演示模式。
+    title: 液态玻璃、拓扑画布与全栈移动台
+    details: React 19 + Ant Design 6 液态玻璃与 GraphCanvas（组织架构图/网关拓扑/权限溯源/IVR 路由图），内置 Cmd+K 拼音快搜、多标签页、代码生成器与 /m 移动控制台。
     link: /modules/codegen
     linkText: 查看生成能力
   - icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13M8 21v-7h8v7M8 10h.01M12 10h.01M16 10h.01"/></svg>'

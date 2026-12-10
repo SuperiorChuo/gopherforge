@@ -231,7 +231,7 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     assert.doesNotMatch(page, /唯一硬依赖|only hard requirement/)
   }
 
-  const version = '2.0.0'
+  const version = '2.1.0'
   const tag = `v${version}`
   const url = `https://github.com/SuperiorChuo/gopherforge/releases/tag/${tag}`
   const released = siteMeta.match(/release:\s*\{([^}]+)\}/)?.[1] ?? ''
@@ -245,7 +245,7 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     const link = bar.querySelector('a.release-version')
     assert.equal(link.getAttribute('href'), url)
     assert.equal(link.textContent.trim(), `${label} ${tag}`)
-    assert.doesNotMatch(bar.textContent, /v2\.0\.0\s+(?:候选|candidate)/i)
+    assert.doesNotMatch(bar.textContent, /v2\.1\.0\s+(?:候选|candidate)/i)
   }
 })
 
@@ -260,7 +260,7 @@ test('同源交互架构页保留 sandbox 且不组合 allow-scripts 与 allow-s
 })
 
 test('文档站与单仓最新架构、镜像、鉴权及界面资产保持同步', async () => {
-  for (const view of ['dashboard', 'login', 'users', 'roles', 'mysql', 'redis']) {
+  for (const view of ['dashboard', 'ai-agents', 'org-chart', 'gateway-topology', 'perm-trace', 'login', 'users', 'roles', 'mysql', 'redis']) {
     for (const suffix of ['', '-light']) {
       await access(new URL(`../public/screenshots/${view}${suffix}.png`, import.meta.url))
     }

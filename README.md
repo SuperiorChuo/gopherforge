@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/SuperiorChuo/gopherforge/releases/latest"><img src="https://img.shields.io/github/v/release/SuperiorChuo/gopherforge?style=flat-square&label=Release&color=4f46e5" alt="Latest Release" /></a>
   <a href="https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/SuperiorChuo/gopherforge/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.4-0891b2?style=flat-square" alt="Go 1.27.4" />
+  <img src="https://img.shields.io/badge/Go-1.27.5-0891b2?style=flat-square" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/React-19-2563eb?style=flat-square" alt="React 19" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -60,7 +60,7 @@
 依赖 **Docker Desktop / Docker Engine 24+**。克隆仓库后一条命令拉起共享网络、有状态数据栈与应用栈（数据栈与应用栈分离，重建应用不会触碰数据库与缓存卷）：
 
 ```bash
-git clone --branch v2.0.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v2.1.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge/microservices && cp .env.example .env
 cd .. && make compose-up
 ```
@@ -71,7 +71,7 @@ cd .. && make compose-up
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 docker compose pull && docker compose up -d --no-build
 ```
 
@@ -83,7 +83,7 @@ docker compose pull && docker compose up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 # 核心 6 域（auth/identity/system/audit/file/monitor）以 2 副本零跳模式运行，
 # 内置 8081–8086 兼容端口与 9081–9083 gRPC，其余 6 个独立服务（notify/ai/bpm/cc/im/ticket）无缝互通
 docker compose -f docker-stack.allinone.yml config \
@@ -181,7 +181,7 @@ flowchart LR
 
 - **双模统一边界鉴权**：经典 12 微服务拆分模式下，网关经 `ForwardAuth` 集中校验令牌，下游服务信任网关注入的 `X-Auth-*` 头；可选的高密度 `allinone-core` 模式下，6 个高频核心域在进程内经 16 分片 L1 缓存直接验签（免除跨容器 `ForwardAuth` 跳），同时继续在 `:8082/internal/verify` 为外部 6 个独立服务（`notify`/`ai`/`bpm`/`cc`/`im`/`ticket`）提供零改动鉴权兼容。
 - **原生 DNS gRPC 服务发现**：内部跨服务 gRPC（`:9081` monitor、`:9082` audit、`:9083` identity）默认走原生 `dns:///` 发现，不再强依赖 Consul 进程。
-- **独立迁移执行与 v2.0.0 干净基线**：`monitor/migrations/` 持有 4 份干净的 v2.0.0 goose SQL 基线（覆盖全部 9 个 schema 与 73 张表），`migrator` 作为独立迁移器进程/镜像执行升级与演练；后续 v2.x 严格遵循前向追加。
+- **独立迁移执行与 v2.x 前向演进**：`monitor/migrations/` 基于 `000001`–`000004` 四份干净的 v2.0.0 基线 SQL（覆盖全部 9 个 schema 与 73 张表）与 `000005`–`000007` 增量演进（PAT 令牌、AI Wave 2 基座、HR 组织架构与编制），由独立 `migrator` 服务执行升级与演练；后续严格遵循前向追加。
 - **媒体面解耦**：呼叫媒体栈位于独立目录 `freeswitch-cc/`（FreeSWITCH + Go `control-api`），通过 HTTP 控制与 HMAC Webhook 回传话单，不污染业务服务镜像。
 
 <details>
@@ -218,8 +218,8 @@ gopherforge/
 
 | 模块 | 核心能力 |
 |---|---|
-| **认证与 OAuth2/OIDC（`auth`）** | 邀请制注册、JWT 刷新与黑名单轮转、图形验证码、TOTP 双因素、登录防爆破与安全事件；完整 OAuth2（PKCE / `client_credentials`）与 OIDC（RS256 `id_token` / JWKS）授权服务端。 |
-| **RBAC 与多租户 SaaS（`identity`）** | 用户、角色、权限（树/表视图 + 权限诊断）、部门、岗位、菜单与数据范围隔离；共享库 `tenant_id` 多租户、租户套餐越界拦截与租户级热配置覆盖。 |
+| **认证与 OAuth2/OIDC（`auth`）** | 邀请制注册、JWT 刷新与黑名单轮转、图形验证码、TOTP 双因素、登录防爆破、个人访问令牌 PAT（`sk-gf-*`）；完整 OAuth2（PKCE / `client_credentials`）与 OIDC（RS256 `id_token` / JWKS）授权服务端。 |
+| **RBAC、组织架构图与多租户（`identity`）** | 用户、角色、权限（可视化裁决溯源图）、部门与 **HR 混合布局组织架构图（虚线汇报/编制 HC 坑位）**、岗位、菜单站点图与数据范围隔离；共享库 `tenant_id` 多租户、租户套餐越界拦截与热配置覆盖。 |
 | **系统治理、代码生成与边缘 TLS（`system`）** | 字典、公告、DB 热配置、在线用户管理、短信通道/模板/日志、错误码、可视化 CRUD/关联代码生成器；ACME HTTP-01 边缘 TLS 证书自动签发、续期与 Traefik 热加载。 |
 | **审计与事件总线（`audit`）** | NATS JetStream 批量消费、事务 Outbox 并发投递、出站 Webhook 签名派发、操作/登录/业务审计日志与留存治理。 |
 | **文件存储与导入导出（`file`）** | MinIO S3 / 兼容云对象存储 / 本地存储抽象、HMAC 签名短链与通用 Excel 导入导出。 |
@@ -230,11 +230,11 @@ gopherforge/
 
 | 引擎 | 能力概要 |
 |---|---|
-| **AI Agent Infra（`ai`）** | 多模型 AES-GCM 加密热切换、混合检索 RRF 知识库（pgvector + 全文检索 + 引用溯源）、Agent Kernel 运行时（工具调用/多轮会话/流式输出/HITL 人工审批）、Token 用量与配额治理。 |
-| **审批流与表单引擎（`bpm`）** | 仿钉钉可视化流程设计器、零代码表单构建器（字段级权限）、会签/或签/依次、条件分支、加签委派、超时自动动作、统计报表与通用业务终态回调。 |
-| **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）** | WebPhone 软电话（SIP.js）、IVR、队列/响铃组、录音与 ASR 质检、语音通知与 TTS、外呼风控与计费（完整媒体面运行配合独立 `freeswitch-cc/`）。 |
-| **IM 实时消息引擎（`im`）** | 埋码访客组件、坐席工作台、WebSocket 实时路由、技能组排队、知识库 RAG 预答、敏感词与低分质检。 |
-| **工单与 SLA 引擎（`ticket`）** | 工单状态机、派单/认领、评论流、SLA 截止与超时预警、IM 会话一键转工单；同时作为最小可读的独立业务微服务参考模板。 |
+| **AI Agent Infra（`ai`）** | 多模型 AES-GCM 加密热切换、故障转移熔断与探活、**OpenAI 兼容 API 网关（`/v1/chat/completions` + `sk-gf-*` 密钥）**、企业级 Hybrid RAG 知识库（文件上传分块 + RRF + 引用溯源）、**MCP 协议与自定义 HTTP 工具**、Agent Kernel（多轮会话/流式输出/HITL 审批台）与配额审计。 |
+| **审批流与表单引擎（`bpm`）** | 可视化流程设计器（会签/或签/依次/条件分支/**并行网关 Fork-Join**/**SSRF 安全 Webhook 与 AI 预审节点**）、零代码动态表单（明细子表/`visibleWhen` 联动/三态字段权限）、审批编辑回写、任意节点退回、一键催办与挂起恢复。 |
+| **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）** | **跨页不断线 WebPhone 软电话（一键免密上线 + 全局悬浮通话条）**、IVR 流程图、队列/响铃组、录音 `Range/206` 拖动、多租户隔离、**ASR 话者分离与 LLM 语义质检/重评**、语音通知与外呼风控。 |
+| **IM 实时消息引擎（`im`）** | **可定制主题/位置/留资悬浮窗**、坐席工作台（`/` 话术快捷匹配 + **AI 辅助回复建议** + 关联工单直查）、WebSocket + NATS 多副本实时路由、技能组排队、向量知识库 RAG 预答与 MinIO 存储。 |
+| **工单与 SLA 引擎（`ticket`）** | 工单状态机、**多租户工作日历 SLA（FRT 首次响应 + 解决时限 + 超时自动升级）**、条件自动分单规则、内部协同备注、多文件附件、IM 一键转工单；同时作为最小可读的独立业务微服务参考模板。 |
 
 > **v2.0.0 主版本定位说明**：`v2.0.0` 将仓库全面收口为纯净的 **12 微服务通用平台底座 + 横向基础设施引擎脚手架**，移除 4 个垂直业务域（`crm`/`mp`/`pay`/`visibility`）与历史下线的 legacy Hermes，并将数据库迁移重置为 4 份干净的 v2.0.0 基线 SQL（支持全新初始化部署）。如需历史全业务版本，请检出 [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0) 标签；详见 [升级与迁移说明](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade)。
 
@@ -244,6 +244,48 @@ gopherforge/
 
 以下截图均来自真实运行界面，自动适配你的 GitHub 暗色 / 亮色主题：
 
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/org-chart.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/org-chart-light.png" />
+        <img alt="HR 组织架构图" src="docs/screenshots/org-chart.png" />
+      </picture>
+      <p align="center"><sub>HR 混合布局组织架构图（GraphCanvas）</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gateway-topology.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/gateway-topology-light.png" />
+        <img alt="Traefik 网关拓扑" src="docs/screenshots/gateway-topology.png" />
+      </picture>
+      <p align="center"><sub>Traefik 网关路由拓扑与双模健康监控</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-agents.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/ai-agents-light.png" />
+        <img alt="AI Agent 工作台" src="docs/screenshots/ai-agents.png" />
+      </picture>
+      <p align="center"><sub>AI Agent 基座 · 审批收件箱 / 会话 / MCP 工具</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/perm-trace.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/perm-trace-light.png" />
+        <img alt="权限裁决溯源图" src="docs/screenshots/perm-trace.png" />
+      </picture>
+      <p align="center"><sub>权限诊断可视化裁决溯源图</sub></p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>查看更多控制台界面（登录 / 用户 / 角色 / PostgreSQL / Redis）</summary>
+<br/>
 <table>
   <tr>
     <td width="50%">
@@ -282,10 +324,6 @@ gopherforge/
     </td>
   </tr>
 </table>
-
-<details>
-<summary>查看更多监控界面（Redis 实时监控）</summary>
-<br/>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/redis.png" />

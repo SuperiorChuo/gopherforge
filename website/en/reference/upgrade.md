@@ -9,7 +9,7 @@ Pin the source and images to the same release tag. This example uses [v2.0.0](ht
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```

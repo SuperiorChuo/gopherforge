@@ -13,7 +13,7 @@
 ## 源码构建
 
 ```bash
-git clone --branch v2.0.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v2.1.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp microservices/.env.example microservices/.env
 # 先编辑安全配置
@@ -31,7 +31,7 @@ make compose-up
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -47,7 +47,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.0.0
+export IMAGE_TAG=v2.1.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core
