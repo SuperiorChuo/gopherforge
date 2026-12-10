@@ -317,14 +317,14 @@ const serverInfo = {
 
 const mysqlInfo = {
   version: 'PostgreSQL 18.3', uptime_seconds: 1728000,
-  database: { host: 'postgres', port: 5432, name: 'go_admin_kit', charset: 'UTF8', collation: '', table_count: 32, size_bytes: 268435456, size: '256.0 MB' },
+  database: { host: 'postgres', port: 5432, name: 'go_admin_kit', charset: 'UTF8', collation: '', table_count: 73, size_bytes: 268435456, size: '256.0 MB' },
   connections: { max_open_conns: 50, open_conns: 8, in_use: 2, idle: 6, wait_count: 0, wait_duration: '0s', threads_connected: 8, threads_running: 2, max_connections: 100, max_used_connections: 12, total_connections: 8 },
   queries: { questions: 182340, qps: 10.5, slow_queries: 0, selects: 1203400, inserts: 5230, updates: 3120, deletes: 89 },
   traffic: { bytes_received: 734003200, bytes_sent: 5368709120, bytes_received_human: '700.0 MB', bytes_sent_human: '5.0 GB' },
 }
 
 const redisInfo = {
-  server: { version: '7.2.5', os: 'Linux 6.8', mode: 'standalone', uptime: '1728000', uptime_seconds: 1728000, arch_bits: '64', process_id: 1, tcp_port: 6379 },
+  server: { version: '8.0.2', os: 'Linux 6.8', mode: 'standalone', uptime: '1728000', uptime_seconds: 1728000, arch_bits: '64', process_id: 1, tcp_port: 6379 },
   memory: { used: '18.5M', peak: '24.1M', lua: '0B', fragmentation: '1.08', used_bytes: 19398656, peak_bytes: 25270272, rss: '20.0M', maxmemory: '512.0 MB', mem_allocator: 'jemalloc-5.3.0', dataset: '12.2M', overhead: '6291456' },
   stats: { connections: '6', ops: '42', keys: 1286, hit_rate: '98.6%', total_connections_received: 1830, total_commands_processed: 4203911, keyspace_hits: 402011, keyspace_misses: 5721, expired_keys: 1203, evicted_keys: 0 },
   clients: { connected: 6, blocked: 0, tracking: 0 },
@@ -460,6 +460,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['post', /^\/api\/v1\/ws\/notifications\/ticket$/, () => ({ ticket: 'demo-ticket' })],
 
   // 用户
+  ['get', /^\/api\/v1\/users\/summary$/, () => ({ users: users.length, roles: roles.length, permissions: permissions.length })],
   ['get', /^\/api\/v1\/users\/(export|import-template)$/, () => {
     throw new DemoError(400, '演示模式不支持文件下载')
   }],
@@ -571,6 +572,11 @@ const routes: Array<[string, RegExp, Handler]> = [
     return {}
   }],
   // 前端契约是裸数组（见 src/api/system/notice.ts），包 {list} 会让仪表盘崩进错误边界
+  ['get', /^\/api\/v1\/notices\/dashboard-summary$/, () => ({
+    menu_count: menuRows.length,
+    online_count: onlineUsers.length,
+    notices: notices.filter((n) => n.status === 1),
+  })],
   ['get', /^\/api\/v1\/notices\/active$/, () => notices.filter((n) => n.status === 1)],
   ['get', /^\/api\/v1\/notices$/, (_m, _b, q) => paged(notices, q)],
   ['get', /^\/api\/v1\/notices\/(\d+)$/, (m) => notices.find((x) => x.id === Number(m[1])) ?? notices[0]],
