@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, startTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, Row, Col, Skeleton, Tag, Tooltip, Space } from 'antd'
 import {
@@ -35,7 +35,8 @@ import { usePermission } from '@/hooks/usePermission'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import CountUpValue from '@/components/common/CountUpValue'
-import { GlassButton, GlassCard, type GlassOptics } from '@/components/liquid-glass'
+import { GlassCard, type GlassOptics } from '@/components/liquid-glass'
+import { prefetchRoute } from '@/router'
 import { HarmonicWaveField } from '@/components/dinggao'
 import { useThemeMode } from '@/theme/ThemeContext'
 import dayjs from 'dayjs'
@@ -213,6 +214,41 @@ function WeatherAtmosphere({ kind }: { kind: WeatherKind }) {
 const WEATHER_CACHE_KEY = 'dash-weather-cache-v2'
 const WEATHER_CACHE_TTL = 30 * 60 * 1000
 
+// 仪表盘内存 SWR 缓存：按账号与租户隔离，切出再回仪表盘时 0ms 直出已渲染数据并在后台静默刷新，彻底消除重复骨架屏闪烁
+interface DashboardSnapshot {
+  key: string
+  ts: number
+  stats: { users: number; roles: number; permissions: number; menus: number }
+  onlineCount: number | null
+  notices: Notice[] | null
+  lastLogin: LoginLog | null
+  trendByDays: Record<number, LoginTrendItem[]>
+}
+let dashboardSnapshot: DashboardSnapshot | null = null
+const DASHBOARD_SWR_TTL = 120_000
+
+function getCachedSnapshot(key: string): DashboardSnapshot | null {
+  if (!dashboardSnapshot || dashboardSnapshot.key !== key) return null
+  if (Date.now() - dashboardSnapshot.ts > DASHBOARD_SWR_TTL) return null
+  return dashboardSnapshot
+}
+
+function patchSnapshot(key: string, updater: (prev: DashboardSnapshot) => DashboardSnapshot) {
+  const base: DashboardSnapshot =
+    dashboardSnapshot && dashboardSnapshot.key === key
+      ? dashboardSnapshot
+      : {
+          key,
+          ts: Date.now(),
+          stats: { users: 0, roles: 0, permissions: 0, menus: 0 },
+          onlineCount: null,
+          notices: null,
+          lastLogin: null,
+          trendByDays: {},
+        }
+  dashboardSnapshot = { ...updater(base), key, ts: Date.now() }
+}
+
 // localStorage 缓存：页面往返 dashboard 不重复请求；失败静默（返回 null 则不渲染）
 async function loadWeather(): Promise<LiveWeather | null> {
   try {
@@ -239,14 +275,18 @@ export default function DashboardPage() {
   const navigate = useNavigate()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const { hasPerm, isSuperAdmin } = usePermission()
-  const [stats, setStats] = useState({ users: 0, roles: 0, permissions: 0, menus: 0 })
-  const [loading, setLoading] = useState(true)
-  const [trend, setTrend] = useState<LoginTrendItem[] | null>(null)
+  const cacheKey = `${userInfo?.tenant_id ?? 0}:${userInfo?.id ?? 0}`
+  const initialSnap = getCachedSnapshot(cacheKey)
+  const [stats, setStats] = useState(
+    () => initialSnap?.stats ?? { users: 0, roles: 0, permissions: 0, menus: 0 },
+  )
+  const [loading, setLoading] = useState(() => !initialSnap)
+  const [trend, setTrend] = useState<LoginTrendItem[] | null>(() => initialSnap?.trendByDays[7] ?? null)
   const [trendDays, setTrendDays] = useState(7)
   const [trendFetching, setTrendFetching] = useState(false)
-  const [onlineCount, setOnlineCount] = useState<number | null>(null)
-  const [notices, setNotices] = useState<Notice[] | null>(null)
-  const [lastLogin, setLastLogin] = useState<LoginLog | null>(null)
+  const [onlineCount, setOnlineCount] = useState<number | null>(() => initialSnap?.onlineCount ?? null)
+  const [notices, setNotices] = useState<Notice[] | null>(() => initialSnap?.notices ?? null)
+  const [lastLogin, setLastLogin] = useState<LoginLog | null>(() => initialSnap?.lastLogin ?? null)
   const [weather, setWeather] = useState<LiveWeather | null>(null)
 
   const canUsers = hasPerm('system:user:list')
@@ -265,12 +305,16 @@ export default function DashboardPage() {
       tasks.push(
         getIdentitySummary()
           .then((summary) => {
-            setStats((s) => ({
-              ...s,
-              users: canUsers ? summary.users : s.users,
-              roles: canRoles ? summary.roles : s.roles,
-              permissions: canPerms ? summary.permissions : s.permissions,
-            }))
+            setStats((s) => {
+              const next = {
+                ...s,
+                users: canUsers ? summary.users : s.users,
+                roles: canRoles ? summary.roles : s.roles,
+                permissions: canPerms ? summary.permissions : s.permissions,
+              }
+              patchSnapshot(cacheKey, (snap) => ({ ...snap, stats: next }))
+              return next
+            })
           })
           .catch(() => {
             const fallbacks: Promise<unknown>[] = []
@@ -286,12 +330,19 @@ export default function DashboardPage() {
       getSystemDashboardSummary()
         .then((summary) => {
           if (canMenus && typeof summary.menu_count === 'number') {
-            setStats((s) => ({ ...s, menus: summary.menu_count! }))
+            setStats((s) => {
+              const next = { ...s, menus: summary.menu_count! }
+              patchSnapshot(cacheKey, (snap) => ({ ...snap, stats: next }))
+              return next
+            })
           }
           if (canOnline && typeof summary.online_count === 'number') {
             setOnlineCount(summary.online_count)
+            patchSnapshot(cacheKey, (snap) => ({ ...snap, onlineCount: summary.online_count! }))
           }
-          setNotices(Array.isArray(summary.notices) ? summary.notices : [])
+          const nextNotices = Array.isArray(summary.notices) ? summary.notices : []
+          setNotices(nextNotices)
+          patchSnapshot(cacheKey, (snap) => ({ ...snap, notices: nextNotices }))
         })
         .catch(() => {
           const fallbacks: Promise<unknown>[] = []
@@ -306,7 +357,12 @@ export default function DashboardPage() {
     if (!canTrend) {
       setTrend([])
     }
-    getLastLogin().then(setLastLogin).catch(() => setLastLogin(null))
+    getLastLogin()
+      .then((res) => {
+        setLastLogin(res)
+        patchSnapshot(cacheKey, (snap) => ({ ...snap, lastLogin: res }))
+      })
+      .catch(() => setLastLogin(null))
     loadWeather().then(setWeather)
     // 权限在进入布局前已加载完成，挂载时值即最终值
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -315,9 +371,19 @@ export default function DashboardPage() {
   // 趋势图随天数切换单独拉取;切换期间保留旧图并雾化,数据到位后一次成型
   useEffect(() => {
     if (!canTrend) return
-    setTrendFetching(true)
+    const cachedTrend = getCachedSnapshot(cacheKey)?.trendByDays[trendDays]
+    if (cachedTrend) {
+      setTrend(cachedTrend)
+    }
+    setTrendFetching(!cachedTrend)
     getLoginTrend(trendDays)
-      .then(setTrend)
+      .then((items) => {
+        setTrend(items)
+        patchSnapshot(cacheKey, (snap) => ({
+          ...snap,
+          trendByDays: { ...snap.trendByDays, [trendDays]: items },
+        }))
+      })
       .catch(() => setTrend([]))
       .finally(() => setTrendFetching(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -462,17 +528,16 @@ export default function DashboardPage() {
             </div>
             <div className="dash-hero-actions">
               {heroActions.map((a) => (
-                <GlassButton
+                <button
                   key={a.path}
-                  size="sm"
-                  material="tinted"
-                  icon={a.icon}
-                  iconPosition="start"
-                  onClick={() => navigate(a.path)}
-                  className="bg-[#1d4ed8]/72 text-white border border-white/30 dark:bg-[#242a48]/88 dark:text-slate-100 dark:border-indigo-300/25"
+                  type="button"
+                  className="hero-action"
+                  onMouseEnter={() => prefetchRoute(a.path)}
+                  onClick={() => startTransition(() => navigate(a.path))}
                 >
-                  {t(a.label)}
-                </GlassButton>
+                  {a.icon}
+                  <span>{t(a.label)}</span>
+                </button>
               ))}
             </div>
           </div>
@@ -573,7 +638,8 @@ export default function DashboardPage() {
               hoverable
               styles={{ body: { padding: 20 } }}
               style={{ '--tint': c.tint, '--i': i } as React.CSSProperties}
-              onClick={() => navigate(c.path)}
+              onMouseEnter={() => prefetchRoute(c.path)}
+              onClick={() => startTransition(() => navigate(c.path))}
             >
               <div className="stat-card-row">
                 <div>
@@ -696,7 +762,8 @@ export default function DashboardPage() {
             <Card
               className="stat-card"
               hoverable
-              onClick={() => navigate('/system/online-user')}
+              onMouseEnter={() => prefetchRoute('/system/online-user')}
+              onClick={() => startTransition(() => navigate('/system/online-user'))}
               styles={{ body: { padding: 20 } }}
               style={{ '--tint': 'rgba(14, 165, 233, 0.13)' } as React.CSSProperties}
             >
@@ -729,14 +796,14 @@ export default function DashboardPage() {
                 </span>
               }
               extra={
-                <GlassButton
-                  size="sm"
-                  material="tinted"
-                  className="bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#242942]/88 dark:text-slate-100 dark:border-slate-400/22"
-                  onClick={() => navigate('/system/notice')}
+                <button
+                  type="button"
+                  className="dash-notice-more"
+                  onMouseEnter={() => prefetchRoute('/system/notice')}
+                  onClick={() => startTransition(() => navigate('/system/notice'))}
                 >
                   {t('更多')}
-                </GlassButton>
+                </button>
               }
               style={{ flex: 1 }}
               styles={{ body: { padding: '8px 16px' } }}

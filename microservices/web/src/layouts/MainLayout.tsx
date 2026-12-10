@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react'
+import { useCallback, useEffect, useMemo, useState, startTransition, lazy, Suspense } from 'react'
 import '@/styles/app-layout.css'
 import '@/list-pages.css'
 import '@/styles/navigation-badges.css'
@@ -48,19 +48,12 @@ import CommandPalette from '@/components/common/CommandPalette'
 import { useThemeMode } from '@/theme/ThemeContext'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useTranslation } from 'react-i18next'
-import {
-  GlassButton,
-  followGlass,
-} from '@/components/liquid-glass'
+import { followGlass } from '@/components/liquid-glass'
+import { prefetchCommonRoutes } from '@/router'
 import { MENU_DEFS, GROUP_META, pathBreadcrumbMap, type MenuDef } from './menu-defs'
 import { apiMenusToDefs, buildMenuItems, buildPaletteItems } from './menu-build'
 
 const { Header, Sider, Content } = Layout
-
-// 顶栏液态玻璃胶囊统一配色（tinted 材质：零 drawDom 滚动开销，同时保留 WebGL2 倒角与弹簧反馈；
-// 显式实色底 + 1px 实线描边满足 glass-layer 采样契约，且不带 background-image 渐变）
-const HEADER_GLASS_PILL =
-  'bg-white/85 text-slate-800 border border-slate-900/10 dark:bg-[#1a1f36]/88 dark:text-slate-100 dark:border-slate-400/20'
 
 // 提升到模块级避免每次 MainLayout 重渲染产生新元素引用触发 GlassSwap sameLook 失配闪白
 const USER_AVATAR_ICON = <UserOutlined />
@@ -222,6 +215,12 @@ export default function MainLayout() {
     document.documentElement.dataset.density = density
     localStorage.setItem('app_density', density)
   }, [density])
+
+  // 管理台挂载后空闲预取高频业务页分包，首次点击几乎零延迟
+  useEffect(() => {
+    if (!authReady) return
+    return prefetchCommonRoutes()
+  }, [authReady])
 
   // 侧栏折叠/展开或视口断点切换会引发 .app-main 宽度 CSS 过渡，通知内部液态玻璃逐帧重测
   useEffect(() => {
@@ -547,7 +546,9 @@ export default function MainLayout() {
                   : { openKeys, onOpenChange: handleOpenChange })}
               items={menuItems}
               onClick={({ key }) => {
-                navigate(key)
+                startTransition(() => {
+                  navigate(key)
+                })
                 if (menuFilter) setMenuFilter('')
                 if (isMobile) setCollapsed(true)
               }}
@@ -720,15 +721,14 @@ export default function MainLayout() {
       </Modal>
 
       {showBackTop && !isWorkspace && (
-        <GlassButton
-          size="md"
-          material="tinted"
-          className={`back-top-btn !fixed right-7 bottom-8 z-[80] w-10 !px-0 ${HEADER_GLASS_PILL}`}
+        <button
+          type="button"
+          className="back-top-btn"
           aria-label={t('回到顶部')}
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         >
           <VerticalAlignTopOutlined />
-        </GlassButton>
+        </button>
       )}
     </Layout>
   )

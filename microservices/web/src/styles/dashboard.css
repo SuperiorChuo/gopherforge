@@ -141,6 +141,41 @@
   color: rgba(255, 255, 255, 0.9);
 }
 
+.dash-notice-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  color: rgba(241, 245, 249, 0.92);
+  background: rgba(36, 41, 66, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.dash-notice-more:hover {
+  transform: translateY(-1px);
+  border-color: rgba(129, 140, 248, 0.45);
+  background: rgba(45, 52, 84, 0.95);
+}
+
+[data-theme='light'] .dash-notice-more {
+  color: #1e293b;
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme='light'] .dash-notice-more:hover {
+  color: #2563eb;
+  border-color: rgba(37, 99, 235, 0.35);
+  background: #ffffff;
+}
+
 /* ============================================================
    仪表盘 · 液态玻璃天气卡（hero 右侧，信息密度 + 氛围动效）
    ============================================================ */

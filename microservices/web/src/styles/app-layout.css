@@ -165,11 +165,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: rgba(10, 12, 20, 0.82) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
+  background: rgba(10, 12, 20, 0.92) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  backdrop-filter: blur(8px) saturate(1.25);
   border-bottom: 1px solid rgba(148, 163, 184, 0.11);
   box-shadow: none;
+  contain: layout style;
   position: sticky;
   top: 0;
   z-index: 9;
@@ -177,7 +178,7 @@
 
 [data-theme='light'] .app-header,
 [data-theme='light'] .app-header.ant-layout-header {
-  background: rgba(255, 255, 255, 0.86) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
   border-bottom: 1px solid rgba(15, 23, 42, 0.075);
 }
 

@@ -41,10 +41,12 @@ export default function HarmonicWaveField({
     const isDark = mode === 'dark'
     let w = host.clientWidth
     let h = host.clientHeight
-    let dpr = getCappedDpr()
+    let dpr = Math.min(getCappedDpr(), 1.5)
+    let hostRect = host.getBoundingClientRect()
     let rafId = 0
     let disposed = false
     let lastTs = 0
+    let lastDrawTs = 0
     let phase = 0
     let hoverTarget = 0
     let hoverAmt = 0
@@ -71,7 +73,8 @@ export default function HarmonicWaveField({
     const syncSize = () => {
       w = host.clientWidth
       h = host.clientHeight
-      dpr = getCappedDpr()
+      dpr = Math.min(getCappedDpr(), 1.5)
+      hostRect = host.getBoundingClientRect()
       canvas.width = Math.max(1, Math.round(w * dpr))
       canvas.height = Math.max(1, Math.round(h * dpr))
     }
@@ -179,8 +182,15 @@ export default function HarmonicWaveField({
     const tick = (ts: number) => {
       rafId = 0
       if (disposed || document.hidden || !inViewport) return
+      // 未悬停时以 ~30fps 绘制环境柔波，悬停交互瞬间无缝拉满 60fps，大幅降低后台常驻 Canvas 开销
+      const interactive = hoverTarget > 0 || hoverAmt > 0.015
+      if (!interactive && lastDrawTs && ts - lastDrawTs < 32) {
+        rafId = requestAnimationFrame(tick)
+        return
+      }
       const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 1 / 60
       lastTs = ts
+      lastDrawTs = ts
 
       if (reducedMotion) {
         draw(0.18, 0)
@@ -207,11 +217,13 @@ export default function HarmonicWaveField({
       }
     }
 
+    const onPointerEnter = () => {
+      hostRect = host.getBoundingClientRect()
+    }
     const onPointerMove = (e: PointerEvent) => {
-      const rect = host.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) return
-      ptrNormX = clamp((e.clientX - rect.left) / rect.width, 0, 1)
-      ptrNormY = clamp((e.clientY - rect.top) / rect.height, 0, 1)
+      if (hostRect.width <= 0 || hostRect.height <= 0) return
+      ptrNormX = clamp((e.clientX - hostRect.left) / hostRect.width, 0, 1)
+      ptrNormY = clamp((e.clientY - hostRect.top) / hostRect.height, 0, 1)
       hoverTarget = 1
     }
     const onPointerLeave = () => {
@@ -236,6 +248,7 @@ export default function HarmonicWaveField({
       : null
     io?.observe(host)
     document.addEventListener('visibilitychange', onVisibilityChange)
+    host.addEventListener('pointerenter', onPointerEnter, { passive: true })
     host.addEventListener('pointermove', onPointerMove, { passive: true })
     host.addEventListener('pointerleave', onPointerLeave, { passive: true })
 
@@ -252,6 +265,7 @@ export default function HarmonicWaveField({
       ro.disconnect()
       io?.disconnect()
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      host.removeEventListener('pointerenter', onPointerEnter)
       host.removeEventListener('pointermove', onPointerMove)
       host.removeEventListener('pointerleave', onPointerLeave)
     }

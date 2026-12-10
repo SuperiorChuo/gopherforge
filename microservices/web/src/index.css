@@ -327,7 +327,7 @@ body {
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -336,7 +336,7 @@ body {
 }
 
 .page-fade-in {
-  animation: fadeInUp 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: fadeInUp 0.15s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 尊重系统"减少动态效果"设置：关掉装饰性动画 */

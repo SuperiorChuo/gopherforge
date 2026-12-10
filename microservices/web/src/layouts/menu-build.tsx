@@ -2,6 +2,7 @@ import type { MenuProps } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
 import type { MenuItem as ApiMenuItem } from '@/types'
 import { ROUTE_PERMISSIONS } from '@/router/route-permissions'
+import { prefetchRoute } from '@/router'
 import type { PaletteItem } from '@/components/common/CommandPalette'
 import type { TicketMineCounts } from '@/components/ticket/ticketMeta'
 import i18n from '@/i18n/init'
@@ -15,7 +16,15 @@ function makeItem(
   icon?: React.ReactNode,
   children?: MenuItem2[],
 ): MenuItem2 {
-  return { label, key, icon, children } as MenuItem2
+  if (children) {
+    return { label, key, icon, children } as MenuItem2
+  }
+  return {
+    label,
+    key,
+    icon,
+    onMouseEnter: () => prefetchRoute(key),
+  } as MenuItem2
 }
 
 // /user/menus 树 → 侧栏定义。后端已按权限过滤，这里只做展示映射。

@@ -142,17 +142,35 @@ func runTicketNotifyLoop(ctx context.Context, st *store.Store, notify *notifycli
 }
 
 func runNotificationOutbox(ctx context.Context, st *store.Store, notify *notifyclient.Client) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
+	const (
+		baseInterval = 5 * time.Second
+		maxInterval  = 30 * time.Second
+	)
+	interval := baseInterval
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 	for {
-		if err := processNotificationOutboxOnce(ctx, st, notify); err != nil && ctx.Err() == nil {
-			log.Printf("ticket notify outbox: %v", err)
-		}
 		select {
-		case <-ticker.C:
+		case <-timer.C:
 		case <-ctx.Done():
 			return
 		}
+		processed, err := processNotificationOutboxBatch(ctx, st, notify)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("ticket notify outbox: %v", err)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if processed > 0 {
+			interval = baseInterval
+		} else if interval < maxInterval {
+			interval *= 2
+			if interval > maxInterval {
+				interval = maxInterval
+			}
+		}
+		timer.Reset(interval)
 	}
 }
 
@@ -161,19 +179,26 @@ type notificationSender interface {
 }
 
 func processNotificationOutboxOnce(ctx context.Context, st *store.Store, notify notificationSender) error {
+	_, err := processNotificationOutboxBatch(ctx, st, notify)
+	return err
+}
+
+func processNotificationOutboxBatch(ctx context.Context, st *store.Store, notify notificationSender) (int, error) {
+	processed := 0
 	for i := 0; i < 50; i++ {
 		if err := ctx.Err(); err != nil {
-			return err
+			return processed, err
 		}
 		// Do not lease 50 rows up front: serial sends can outlive the last
 		// rows' leases. Claim only the next delivery and bound its network time.
 		jobs, err := st.ClaimNotificationJobs(1, time.Minute)
 		if err != nil {
-			return err
+			return processed, err
 		}
 		if len(jobs) == 0 {
-			return nil
+			return processed, nil
 		}
+		processed++
 		job := jobs[0]
 		var vars map[string]string
 		if err = json.Unmarshal(job.VarsJSON, &vars); err != nil {
@@ -190,10 +215,10 @@ func processNotificationOutboxOnce(ctx context.Context, st *store.Store, notify 
 			err = st.RetryNotificationJob(job, 8, err.Error())
 		}
 		if err != nil {
-			return fmt.Errorf("notification job %d: %w", job.ID, err)
+			return processed, fmt.Errorf("notification job %d: %w", job.ID, err)
 		}
 	}
-	return nil
+	return processed, nil
 }
 
 func ticketNotifyUser(t *model.Ticket) uint64 {

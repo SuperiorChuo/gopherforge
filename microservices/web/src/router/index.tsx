@@ -1,4 +1,5 @@
 import { Navigate, type RouteObject } from 'react-router-dom'
+import { type ComponentType } from 'react'
 import { lazyLoad, type RouteStyleLoader } from './lazyLoad'
 
 // 管理台骨架与页面一样懒加载：静态引它会让登录页背上整个 MainLayout 依赖树
@@ -34,6 +35,54 @@ export function prefetchMainLayout(): () => void {
     return () => window.cancelIdleCallback?.(handle)
   }
   const timer = setTimeout(run, 300)
+  return () => clearTimeout(timer)
+}
+
+const routePrefetchers = new Map<string, () => void>()
+const prefetchedPaths = new Set<string>()
+
+function registerRoute(
+  path: string,
+  factory: () => Promise<{ default: ComponentType }>,
+  styles: RouteStyleLoader[] = [],
+) {
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  routePrefetchers.set(normalized, () => {
+    void factory()
+    for (const loadStyle of styles) void loadStyle()
+  })
+  return lazyLoad(factory, styles)
+}
+
+/** 鼠标悬停侧栏 / 卡片或浏览器空闲时静默预取目标页 JS 与 CSS 分包，点击切换实现零白屏零等待 */
+export function prefetchRoute(path: string): void {
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  if (prefetchedPaths.has(normalized)) return
+  const load = routePrefetchers.get(normalized)
+  if (!load) return
+  prefetchedPaths.add(normalized)
+  load()
+}
+
+const COMMON_PREFETCH_ROUTES = [
+  '/system/user',
+  '/system/role',
+  '/monitor/mysql',
+  '/monitor/redis',
+  '/im/desk',
+  '/ticket',
+  '/bpm/tasks',
+]
+
+export function prefetchCommonRoutes(): () => void {
+  const run = () => {
+    for (const p of COMMON_PREFETCH_ROUTES) prefetchRoute(p)
+  }
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    const handle = window.requestIdleCallback(run, { timeout: 3000 })
+    return () => window.cancelIdleCallback?.(handle)
+  }
+  const timer = setTimeout(run, 1200)
   return () => clearTimeout(timer)
 }
 
@@ -105,99 +154,99 @@ const routes: RouteObject[] = [
     element: lazyLoad(importMainLayout),
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
-      { path: 'dashboard', element: lazyLoad(() => import('@/pages/dashboard'), [routeStyles.dashboard, routeStyles.cc]) },
+      { path: 'dashboard', element: registerRoute('dashboard', () => import('@/pages/dashboard'), [routeStyles.dashboard, routeStyles.cc]) },
       // 种子里子项是 /dashboard/index，只因 MainLayout 把「单子项容器」折叠成
       // 容器路径才一直没暴露。管理员给该容器加第二个子菜单就不再折叠，菜单会
       // 按子项真实路径跳转——没有这条路由就当场 404。
-      { path: 'dashboard/index', element: lazyLoad(() => import('@/pages/dashboard'), [routeStyles.dashboard, routeStyles.cc]) },
-      { path: 'profile', element: lazyLoad(() => import('@/pages/profile'), [routeStyles.profile]) },
+      { path: 'dashboard/index', element: registerRoute('dashboard/index', () => import('@/pages/dashboard'), [routeStyles.dashboard, routeStyles.cc]) },
+      { path: 'profile', element: registerRoute('profile', () => import('@/pages/profile'), [routeStyles.profile]) },
 
       // System
-      { path: 'system/user', element: lazyLoad(() => import('@/pages/system/user')) },
-      { path: 'system/role', element: lazyLoad(() => import('@/pages/system/role')) },
-      { path: 'system/permission', element: lazyLoad(() => import('@/pages/system/permission')) },
-      { path: 'system/permission-diagnostics', element: lazyLoad(() => import('@/pages/system/permission-diagnostics')) },
-      { path: 'system/menu', element: lazyLoad(() => import('@/pages/system/menu')) },
-      { path: 'system/department', element: lazyLoad(() => import('@/pages/system/department')) },
-      { path: 'system/dict', element: lazyLoad(() => import('@/pages/system/dict')) },
-      { path: 'system/file', element: lazyLoad(() => import('@/pages/system/file'), [routeStyles.file]) },
-      { path: 'system/login-log', element: lazyLoad(() => import('@/pages/system/login-log'), [routeStyles.logs, routeStyles.aiContent]) },
-      { path: 'system/operation-log', element: lazyLoad(() => import('@/pages/system/operation-log'), [routeStyles.logs]) },
-      { path: 'system/audit-log', element: lazyLoad(() => import('@/pages/system/audit-log'), [routeStyles.logs]) },
-      { path: 'system/security-events', element: lazyLoad(() => import('@/pages/system/security-events')) },
-      { path: 'system/login-security', element: lazyLoad(() => import('@/pages/system/login-security'), [routeStyles.sharedCards]) },
-      { path: 'system/notice', element: lazyLoad(() => import('@/pages/system/notice')) },
-      { path: 'system/inbox', element: lazyLoad(() => import('@/pages/system/inbox')) },
-      { path: 'system/notify-templates', element: lazyLoad(() => import('@/pages/system/notify-templates')) },
-      { path: 'system/online-user', element: lazyLoad(() => import('@/pages/system/online-user'), [routeStyles.sharedCards, routeStyles.monitorCore]) },
-      { path: 'system/setting', element: lazyLoad(() => import('@/pages/system/setting')) },
-      { path: 'system/edge-certs', element: lazyLoad(() => import('@/pages/system/edge-certs')) },
-      { path: 'system/tenant', element: lazyLoad(() => import('@/pages/system/tenant')) },
-      { path: 'system/codegen', element: lazyLoad(() => import('@/pages/system/codegen')) },
-      { path: 'system/sms', element: lazyLoad(() => import('@/pages/system/sms')) },
-      { path: 'system/oauth2', element: lazyLoad(() => import('@/pages/system/oauth2')) },
-      { path: 'system/webhooks', element: lazyLoad(() => import('@/pages/system/webhooks')) },
-      { path: 'system/errcodes', element: lazyLoad(() => import('@/pages/system/errcodes')) },
-      { path: 'system/post', element: lazyLoad(() => import('@/pages/system/posts')) },
-      { path: 'system/tenant-packages', element: lazyLoad(() => import('@/pages/system/tenant-packages')) },
-      { path: 'system/ai-models', element: lazyLoad(() => import('@/pages/system/ai-models'), [routeStyles.systemAI]) },
-      { path: 'system/ai-usage', element: lazyLoad(() => import('@/pages/system/ai-usage'), [routeStyles.systemAI]) },
-      { path: 'system/ai-quotas', element: lazyLoad(() => import('@/pages/system/ai-quotas'), [routeStyles.systemAI]) },
+      { path: 'system/user', element: registerRoute('system/user', () => import('@/pages/system/user')) },
+      { path: 'system/role', element: registerRoute('system/role', () => import('@/pages/system/role')) },
+      { path: 'system/permission', element: registerRoute('system/permission', () => import('@/pages/system/permission')) },
+      { path: 'system/permission-diagnostics', element: registerRoute('system/permission-diagnostics', () => import('@/pages/system/permission-diagnostics')) },
+      { path: 'system/menu', element: registerRoute('system/menu', () => import('@/pages/system/menu')) },
+      { path: 'system/department', element: registerRoute('system/department', () => import('@/pages/system/department')) },
+      { path: 'system/dict', element: registerRoute('system/dict', () => import('@/pages/system/dict')) },
+      { path: 'system/file', element: registerRoute('system/file', () => import('@/pages/system/file'), [routeStyles.file]) },
+      { path: 'system/login-log', element: registerRoute('system/login-log', () => import('@/pages/system/login-log'), [routeStyles.logs, routeStyles.aiContent]) },
+      { path: 'system/operation-log', element: registerRoute('system/operation-log', () => import('@/pages/system/operation-log'), [routeStyles.logs]) },
+      { path: 'system/audit-log', element: registerRoute('system/audit-log', () => import('@/pages/system/audit-log'), [routeStyles.logs]) },
+      { path: 'system/security-events', element: registerRoute('system/security-events', () => import('@/pages/system/security-events')) },
+      { path: 'system/login-security', element: registerRoute('system/login-security', () => import('@/pages/system/login-security'), [routeStyles.sharedCards]) },
+      { path: 'system/notice', element: registerRoute('system/notice', () => import('@/pages/system/notice')) },
+      { path: 'system/inbox', element: registerRoute('system/inbox', () => import('@/pages/system/inbox')) },
+      { path: 'system/notify-templates', element: registerRoute('system/notify-templates', () => import('@/pages/system/notify-templates')) },
+      { path: 'system/online-user', element: registerRoute('system/online-user', () => import('@/pages/system/online-user'), [routeStyles.sharedCards, routeStyles.monitorCore]) },
+      { path: 'system/setting', element: registerRoute('system/setting', () => import('@/pages/system/setting')) },
+      { path: 'system/edge-certs', element: registerRoute('system/edge-certs', () => import('@/pages/system/edge-certs')) },
+      { path: 'system/tenant', element: registerRoute('system/tenant', () => import('@/pages/system/tenant')) },
+      { path: 'system/codegen', element: registerRoute('system/codegen', () => import('@/pages/system/codegen')) },
+      { path: 'system/sms', element: registerRoute('system/sms', () => import('@/pages/system/sms')) },
+      { path: 'system/oauth2', element: registerRoute('system/oauth2', () => import('@/pages/system/oauth2')) },
+      { path: 'system/webhooks', element: registerRoute('system/webhooks', () => import('@/pages/system/webhooks')) },
+      { path: 'system/errcodes', element: registerRoute('system/errcodes', () => import('@/pages/system/errcodes')) },
+      { path: 'system/post', element: registerRoute('system/post', () => import('@/pages/system/posts')) },
+      { path: 'system/tenant-packages', element: registerRoute('system/tenant-packages', () => import('@/pages/system/tenant-packages')) },
+      { path: 'system/ai-models', element: registerRoute('system/ai-models', () => import('@/pages/system/ai-models'), [routeStyles.systemAI]) },
+      { path: 'system/ai-usage', element: registerRoute('system/ai-usage', () => import('@/pages/system/ai-usage'), [routeStyles.systemAI]) },
+      { path: 'system/ai-quotas', element: registerRoute('system/ai-quotas', () => import('@/pages/system/ai-quotas'), [routeStyles.systemAI]) },
 
       // Monitor
-      { path: 'monitor/gateway', element: lazyLoad(() => import('@/pages/monitor/gateway')) },
-      { path: 'monitor/server', element: lazyLoad(() => import('@/pages/monitor/server'), [routeStyles.monitor]) },
-      { path: 'monitor/mysql', element: lazyLoad(() => import('@/pages/monitor/mysql'), [routeStyles.monitor]) },
-      { path: 'monitor/redis', element: lazyLoad(() => import('@/pages/monitor/redis'), [routeStyles.monitor]) },
-      { path: 'monitor/jaeger', element: lazyLoad(() => import('@/pages/monitor/jaeger')) },
-      { path: 'monitor/grafana', element: lazyLoad(() => import('@/pages/monitor/grafana')) },
-      { path: 'monitor/job', element: lazyLoad(() => import('@/pages/monitor/job'), [routeStyles.sharedCards, routeStyles.logs]) },
-      { path: 'monitor/alerts', element: lazyLoad(() => import('@/pages/monitor/alerts')) },
+      { path: 'monitor/gateway', element: registerRoute('monitor/gateway', () => import('@/pages/monitor/gateway')) },
+      { path: 'monitor/server', element: registerRoute('monitor/server', () => import('@/pages/monitor/server'), [routeStyles.monitor]) },
+      { path: 'monitor/mysql', element: registerRoute('monitor/mysql', () => import('@/pages/monitor/mysql'), [routeStyles.monitor]) },
+      { path: 'monitor/redis', element: registerRoute('monitor/redis', () => import('@/pages/monitor/redis'), [routeStyles.monitor]) },
+      { path: 'monitor/jaeger', element: registerRoute('monitor/jaeger', () => import('@/pages/monitor/jaeger')) },
+      { path: 'monitor/grafana', element: registerRoute('monitor/grafana', () => import('@/pages/monitor/grafana')) },
+      { path: 'monitor/job', element: registerRoute('monitor/job', () => import('@/pages/monitor/job'), [routeStyles.sharedCards, routeStyles.logs]) },
+      { path: 'monitor/alerts', element: registerRoute('monitor/alerts', () => import('@/pages/monitor/alerts')) },
 
       // AI (ai-service)
-      { path: 'ai/assistant', element: lazyLoad(() => import('@/pages/ai/assistant'), [routeStyles.ai]) },
-      { path: 'ai/knowledge', element: lazyLoad(() => import('@/pages/ai/knowledge'), [routeStyles.ai]) },
-      { path: 'ai/agents', element: lazyLoad(() => import('@/pages/ai/agents'), [routeStyles.ai]) },
+      { path: 'ai/assistant', element: registerRoute('ai/assistant', () => import('@/pages/ai/assistant'), [routeStyles.ai]) },
+      { path: 'ai/knowledge', element: registerRoute('ai/knowledge', () => import('@/pages/ai/knowledge'), [routeStyles.ai]) },
+      { path: 'ai/agents', element: registerRoute('ai/agents', () => import('@/pages/ai/agents'), [routeStyles.ai]) },
 
       // IM (im-service)
-      { path: 'im/desk', element: lazyLoad(() => import('@/pages/im/desk'), [routeStyles.im]) },
-      { path: 'im/sites', element: lazyLoad(() => import('@/pages/im/sites')) },
-      { path: 'im/skills', element: lazyLoad(() => import('@/pages/im/skills')) },
-      { path: 'im/stats', element: lazyLoad(() => import('@/pages/im/stats')) },
-      { path: 'im/kb-misses', element: lazyLoad(() => import('@/pages/im/kb-misses')) },
-      { path: 'im/low-ratings', element: lazyLoad(() => import('@/pages/im/low-ratings')) },
-      { path: 'im/sensitive', element: lazyLoad(() => import('@/pages/im/sensitive')) },
+      { path: 'im/desk', element: registerRoute('im/desk', () => import('@/pages/im/desk'), [routeStyles.im]) },
+      { path: 'im/sites', element: registerRoute('im/sites', () => import('@/pages/im/sites')) },
+      { path: 'im/skills', element: registerRoute('im/skills', () => import('@/pages/im/skills')) },
+      { path: 'im/stats', element: registerRoute('im/stats', () => import('@/pages/im/stats')) },
+      { path: 'im/kb-misses', element: registerRoute('im/kb-misses', () => import('@/pages/im/kb-misses')) },
+      { path: 'im/low-ratings', element: registerRoute('im/low-ratings', () => import('@/pages/im/low-ratings')) },
+      { path: 'im/sensitive', element: registerRoute('im/sensitive', () => import('@/pages/im/sensitive')) },
 
       // Ticket (ticket-service) 工单 · 挂智能客服闭环
-      { path: 'ticket', element: lazyLoad(() => import('@/pages/ticket'), [routeStyles.ticket]) },
+      { path: 'ticket', element: registerRoute('ticket', () => import('@/pages/ticket'), [routeStyles.ticket]) },
 
       // CC (cc-service)
-      { path: 'cc/workbench', element: lazyLoad(() => import('@/pages/cc/workbench'), [routeStyles.cc, routeStyles.im]) },
-      { path: 'cc/calls', element: lazyLoad(() => import('@/pages/cc/calls'), [routeStyles.cc]) },
-      { path: 'cc/console', element: lazyLoad(() => import('@/pages/cc/console'), [routeStyles.cc]) },
-      { path: 'cc/monitor', element: lazyLoad(() => import('@/pages/cc/monitor'), [routeStyles.cc]) },
-      { path: 'cc/extensions', element: lazyLoad(() => import('@/pages/cc/extensions'), [routeStyles.cc]) },
-      { path: 'cc/recordings', element: lazyLoad(() => import('@/pages/cc/recordings'), [routeStyles.cc]) },
-      { path: 'cc/voicemail', element: lazyLoad(() => import('@/pages/cc/voicemail'), [routeStyles.cc]) },
-      { path: 'cc/trunks', element: lazyLoad(() => import('@/pages/cc/trunks'), [routeStyles.cc]) },
-      { path: 'cc/ivr', element: lazyLoad(() => import('@/pages/cc/ivr'), [routeStyles.cc]) },
-      { path: 'cc/queues', element: lazyLoad(() => import('@/pages/cc/queues'), [routeStyles.cc]) },
-      { path: 'cc/moh', element: lazyLoad(() => import('@/pages/cc/moh'), [routeStyles.cc]) },
-      { path: 'cc/prompts', element: lazyLoad(() => import('@/pages/cc/prompts'), [routeStyles.cc]) },
-      { path: 'cc/blacklist', element: lazyLoad(() => import('@/pages/cc/blacklist'), [routeStyles.cc]) },
-      { path: 'cc/conference', element: lazyLoad(() => import('@/pages/cc/conference'), [routeStyles.cc]) },
-      { path: 'cc/timeroutes', element: lazyLoad(() => import('@/pages/cc/timeroutes'), [routeStyles.cc]) },
-      { path: 'cc/ringgroups', element: lazyLoad(() => import('@/pages/cc/ringgroups'), [routeStyles.cc]) },
-      { path: 'cc/reports', element: lazyLoad(() => import('@/pages/cc/reports'), [routeStyles.cc]) },
-      { path: 'cc/billing', element: lazyLoad(() => import('@/pages/cc/billing'), [routeStyles.cc]) },
-      { path: 'cc/qc', element: lazyLoad(() => import('@/pages/cc/qc'), [routeStyles.cc]) },
-      { path: 'cc/voice', element: lazyLoad(() => import('@/pages/cc/voice'), [routeStyles.cc]) },
+      { path: 'cc/workbench', element: registerRoute('cc/workbench', () => import('@/pages/cc/workbench'), [routeStyles.cc, routeStyles.im]) },
+      { path: 'cc/calls', element: registerRoute('cc/calls', () => import('@/pages/cc/calls'), [routeStyles.cc]) },
+      { path: 'cc/console', element: registerRoute('cc/console', () => import('@/pages/cc/console'), [routeStyles.cc]) },
+      { path: 'cc/monitor', element: registerRoute('cc/monitor', () => import('@/pages/cc/monitor'), [routeStyles.cc]) },
+      { path: 'cc/extensions', element: registerRoute('cc/extensions', () => import('@/pages/cc/extensions'), [routeStyles.cc]) },
+      { path: 'cc/recordings', element: registerRoute('cc/recordings', () => import('@/pages/cc/recordings'), [routeStyles.cc]) },
+      { path: 'cc/voicemail', element: registerRoute('cc/voicemail', () => import('@/pages/cc/voicemail'), [routeStyles.cc]) },
+      { path: 'cc/trunks', element: registerRoute('cc/trunks', () => import('@/pages/cc/trunks'), [routeStyles.cc]) },
+      { path: 'cc/ivr', element: registerRoute('cc/ivr', () => import('@/pages/cc/ivr'), [routeStyles.cc]) },
+      { path: 'cc/queues', element: registerRoute('cc/queues', () => import('@/pages/cc/queues'), [routeStyles.cc]) },
+      { path: 'cc/moh', element: registerRoute('cc/moh', () => import('@/pages/cc/moh'), [routeStyles.cc]) },
+      { path: 'cc/prompts', element: registerRoute('cc/prompts', () => import('@/pages/cc/prompts'), [routeStyles.cc]) },
+      { path: 'cc/blacklist', element: registerRoute('cc/blacklist', () => import('@/pages/cc/blacklist'), [routeStyles.cc]) },
+      { path: 'cc/conference', element: registerRoute('cc/conference', () => import('@/pages/cc/conference'), [routeStyles.cc]) },
+      { path: 'cc/timeroutes', element: registerRoute('cc/timeroutes', () => import('@/pages/cc/timeroutes'), [routeStyles.cc]) },
+      { path: 'cc/ringgroups', element: registerRoute('cc/ringgroups', () => import('@/pages/cc/ringgroups'), [routeStyles.cc]) },
+      { path: 'cc/reports', element: registerRoute('cc/reports', () => import('@/pages/cc/reports'), [routeStyles.cc]) },
+      { path: 'cc/billing', element: registerRoute('cc/billing', () => import('@/pages/cc/billing'), [routeStyles.cc]) },
+      { path: 'cc/qc', element: registerRoute('cc/qc', () => import('@/pages/cc/qc'), [routeStyles.cc]) },
+      { path: 'cc/voice', element: registerRoute('cc/voice', () => import('@/pages/cc/voice'), [routeStyles.cc]) },
 
       // BPM (bpm-service) 审批中心
-      { path: 'bpm/start', element: lazyLoad(() => import('@/pages/bpm/start')) },
-      { path: 'bpm/definitions', element: lazyLoad(() => import('@/pages/bpm/definitions')) },
-      { path: 'bpm/tasks', element: lazyLoad(() => import('@/pages/bpm/tasks')) },
-      { path: 'bpm/instances', element: lazyLoad(() => import('@/pages/bpm/instances')) },
+      { path: 'bpm/start', element: registerRoute('bpm/start', () => import('@/pages/bpm/start')) },
+      { path: 'bpm/definitions', element: registerRoute('bpm/definitions', () => import('@/pages/bpm/definitions')) },
+      { path: 'bpm/tasks', element: registerRoute('bpm/tasks', () => import('@/pages/bpm/tasks')) },
+      { path: 'bpm/instances', element: registerRoute('bpm/instances', () => import('@/pages/bpm/instances')) },
 
       // Error pages
       { path: '403', element: lazyLoad(() => import('@/pages/result/403')) },
