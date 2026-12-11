@@ -104,4 +104,9 @@ export const gatewayAlertClient: AlertClient = {
   evaluateRule: (id) => request.post<unknown, { rule: MonitorAlertRule; event?: MonitorAlertEvent | null }>(`${alertBase}/alert-rules/${id}/evaluate`),
   getEvents: (params) => request.get<unknown, PageResponse<MonitorAlertEvent>>(`${alertBase}/alert-events`, { params }),
   retryEvent: (id) => request.post<unknown, MonitorAlertEvent>(`${alertBase}/alert-events/${id}/retry`),
+  ackEvent: (id, body) => request.post<unknown, MonitorAlertEvent>(`${alertBase}/alert-events/${id}/ack`, body),
+  silenceRule: (id, durationMinutes) =>
+    request.post<unknown, MonitorAlertRule>(`${alertBase}/alert-rules/${id}/silence`, {
+      duration_minutes: durationMinutes,
+    }),
 }

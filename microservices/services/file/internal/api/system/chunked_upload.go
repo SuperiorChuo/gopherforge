@@ -103,6 +103,34 @@ func (a *FileAPI) AbortChunkedUpload(c *gin.Context) {
 	response.Success(c, nil)
 }
 
+// ListUploadSessions returns active chunked upload sessions for the current tenant.
+func (a *FileAPI) ListUploadSessions(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	rows, err := a.fileService.ListUploadSessionsContext(c.Request.Context(), limit)
+	if err != nil {
+		internalServerError(c, "failed to list upload sessions", err)
+		return
+	}
+	response.Success(c, rows)
+}
+
+type cleanupOrphansRequest struct {
+	MaxAgeHours int `json:"max_age_hours"`
+}
+
+// CleanupOrphanChunks prunes expired chunk upload sessions and removes orphaned
+// disk chunk directories.
+func (a *FileAPI) CleanupOrphanChunks(c *gin.Context) {
+	var req cleanupOrphansRequest
+	_ = c.ShouldBindJSON(&req)
+	res, err := a.fileService.CleanupOrphanChunksContext(c.Request.Context(), req.MaxAgeHours)
+	if err != nil {
+		internalServerError(c, "failed to clean up orphan chunks", err)
+		return
+	}
+	response.Success(c, res)
+}
+
 func parseSessionID(c *gin.Context) (uint, bool) {
 	id, err := strconv.ParseUint(c.Param("session_id"), 10, 32)
 	if err != nil || id == 0 {

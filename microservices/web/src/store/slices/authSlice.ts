@@ -5,7 +5,7 @@ import {
 } from '@/api/auth'
 import type { AppDispatch, RootState } from '@/store'
 import { getRefreshToken, getToken, setTokens, clearTokens, clearActTenantId } from '@/utils/request'
-import type { LoginRequest, UserInfo, MenuItem } from '@/types'
+import type { LoginRequest, LoginResponse, UserInfo, MenuItem } from '@/types'
 
 interface AuthState {
   token: string | null
@@ -71,6 +71,19 @@ const authSlice = createSlice({
     setTokenPair(state, action: PayloadAction<{ access: string; refresh: string }>) {
       state.token = action.payload.access
       state.refreshToken = action.payload.refresh
+    },
+    applyLoginResult(state, action: PayloadAction<LoginResponse>) {
+      if (action.payload.access_token) {
+        state.userRevision++
+        state.token = action.payload.access_token
+      }
+      if (action.payload.refresh_token) {
+        state.refreshToken = action.payload.refresh_token
+      }
+      if (action.payload.user) {
+        state.userInfo = action.payload.user
+        state.permissions = action.payload.user.permissions || []
+      }
     },
     requiredPasswordChanged(state, action: PayloadAction<number>) {
       if (state.userRevision !== action.payload || !state.userInfo) return
@@ -140,10 +153,12 @@ const authSlice = createSlice({
   },
 })
 
-export const changeTotpStatus = (enabled: boolean, verification: TotpVerification) =>
+export const changeTotpStatus = (enabled: boolean, verification?: TotpVerification, stepUpToken?: string) =>
   async (dispatch: AppDispatch, getState: () => RootState) => {
     const { userRevision } = getState().auth
-    const result = enabled ? await enableTotp(verification) : await disableTotp(verification)
+    const result = enabled
+      ? await enableTotp(verification as TotpVerification)
+      : await disableTotp(verification, stepUpToken)
     // 账号在提交期间已切换时，旧账号的状态与恢复码都不应进入当前页面。
     if (getState().auth.userRevision !== userRevision) return null
     dispatch(authSlice.actions.totpStatusChanged(enabled))
@@ -151,5 +166,5 @@ export const changeTotpStatus = (enabled: boolean, verification: TotpVerificatio
     return { recoveryCodes: result?.recovery_codes ?? [] }
   }
 
-export const { setTokenPair, clearAuth, requiredPasswordChanged } = authSlice.actions
+export const { setTokenPair, applyLoginResult, clearAuth, requiredPasswordChanged } = authSlice.actions
 export default authSlice.reducer

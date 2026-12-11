@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -57,30 +58,19 @@ func (s *Server) InternalRiskCheck(c *gin.Context) {
 			tenantID = bound.TenantID
 		}
 	}
-	acc, err := s.Store.GetOrCreateAccount(ctx, tenantID)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "load billing account failed")
-		return
-	}
-	if acc.Status == "frozen" {
-		fail(c, http.StatusForbidden, "账户已冻结")
-		return
-	}
 	rate, err := s.Store.MatchRate(ctx, tenantID, req.To)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "match rate failed")
 		return
 	}
+	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, tenantID, rate)
+	if errStatus != 0 {
+		fail(c, errStatus, errMsg)
+		return
+	}
 	var ratePerMin int64
 	if rate != nil {
 		ratePerMin = rate.RatePerMin
-		if rate.RatePerMin > 0 {
-			avail := acc.Balance + acc.CreditLimit
-			if avail <= 0 {
-				fail(c, http.StatusForbidden, "余额不足")
-				return
-			}
-		}
 	}
 	fromExt := req.FromExt
 	if fromExt == "" {
@@ -88,10 +78,12 @@ func (s *Server) InternalRiskCheck(c *gin.Context) {
 	}
 	d, err := s.evaluateOutboundRisk(ctx, tenantID, fromExt, req.To, ratePerMin, true)
 	if err != nil {
+		s.releasePrepaidReservation(tenantID, resID)
 		fail(c, http.StatusInternalServerError, "risk check failed")
 		return
 	}
 	if !d.Allow {
+		s.releasePrepaidReservation(tenantID, resID)
 		status := d.Status
 		if status == 0 {
 			status = http.StatusForbidden
@@ -99,5 +91,13 @@ func (s *Server) InternalRiskCheck(c *gin.Context) {
 		fail(c, status, d.Reason)
 		return
 	}
-	ok(c, gin.H{"allow": true})
+	resp := gin.H{
+		"allow":        true,
+		"tenant_id":    tenantID,
+		"max_duration": maxSec,
+	}
+	if maxSec > 0 {
+		resp["execute_on_answer"] = fmt.Sprintf("sched_hangup +%d alloted_timeout", maxSec)
+	}
+	ok(c, resp)
 }

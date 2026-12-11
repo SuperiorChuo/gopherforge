@@ -15,7 +15,6 @@ import (
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -446,6 +445,6 @@ func (s *OAuthService) securityPolicy(ctx context.Context) runtimeconfig.Securit
 
 func generateRandomPassword() string {
 	password := "random_password_" + uuid.New().String()[:8]
-	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
-	return string(hashedPassword)
+	hashedPassword, _ := HashPassword(password)
+	return hashedPassword
 }

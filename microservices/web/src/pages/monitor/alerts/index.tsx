@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Form, Grid } from 'antd'
-import { BellOutlined, HistoryOutlined } from '@ant-design/icons'
+import { BellOutlined, HistoryOutlined, PauseCircleOutlined } from '@ant-design/icons'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import {
   legacyAlertClient,
+  type AlertAckStatus,
   type AlertClient,
   type AlertTarget,
   type AlertEventListParams,
@@ -26,6 +27,7 @@ import {
 import OverviewStrip from './OverviewStrip'
 import RuleFormModal from './RuleFormModal'
 import RulesTab from './RulesTab'
+import SilencesTab from './SilencesTab'
 import './style.css'
 
 interface Props {
@@ -207,6 +209,28 @@ export default function AlertRulesPage({ client = legacyAlertClient, ruleID, ini
     finally { setRetryingID(null) }
   }
 
+  const ackEvent = async (event: MonitorAlertEvent, ackStatus: AlertAckStatus, ackNote: string) => {
+    if (!client.ackEvent) return
+    try {
+      await client.ackEvent(event.id, { ack_status: ackStatus, ack_note: ackNote })
+      message.success(t('告警处置状态已更新'))
+      await Promise.all([fetchEvents(eventParams, true), fetchSummary(true)])
+    } catch {
+      message.error(t('更新告警处置状态失败'))
+    }
+  }
+
+  const silenceRule = async (rule: MonitorAlertRule, durationMinutes: number) => {
+    if (!client.silenceRule) return
+    try {
+      await client.silenceRule(rule.id, durationMinutes)
+      message.success(durationMinutes > 0 ? t('规则已静默 {{m}} 分钟', { m: durationMinutes }) : t('已取消规则静默'))
+      await fetchRules(ruleParams, true)
+    } catch {
+      message.error(t('更新规则静默状态失败'))
+    }
+  }
+
   const openCreate = () => {
     setEditingRule(null)
     setModalOpen(true)
@@ -274,6 +298,7 @@ export default function AlertRulesPage({ client = legacyAlertClient, ruleID, ini
           options={[
             { value: 'rules', label: t('规则'), icon: <BellOutlined /> },
             { value: 'events', label: t('事件'), icon: <HistoryOutlined /> },
+            { value: 'silences', label: t('静默窗口'), icon: <PauseCircleOutlined /> },
           ]}
         />
       </div>
@@ -298,8 +323,11 @@ export default function AlertRulesPage({ client = legacyAlertClient, ruleID, ini
           onEdit={openEdit}
           onDelete={removeRule}
           onEvaluate={evaluateRule}
+          onSilence={client.silenceRule ? silenceRule : undefined}
           onEvents={(rule) => { setEventParams({ ...defaultEventParams, rule_id: rule.id }); setView('events') }}
         />
+      ) : view === 'silences' ? (
+        <SilencesTab />
       ) : (
         <EventsTab
           filterForm={eventFilterForm}
@@ -312,6 +340,7 @@ export default function AlertRulesPage({ client = legacyAlertClient, ruleID, ini
           metricMap={metricMap}
           compactTable={compactTable}
           onRetry={client.retryEvent ? retryEvent : undefined}
+          onAck={client.ackEvent ? ackEvent : undefined}
           renderEventAction={renderEventAction}
           retryingID={retryingID}
           onParamsChange={setEventParams}

@@ -162,7 +162,33 @@ type openAIChatRequest struct {
 
 type openAIChatMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
+}
+
+func buildOpenAIMessageContent(text string, images []string) any {
+	if len(images) == 0 {
+		return text
+	}
+	parts := make([]map[string]any, 0, len(images)+1)
+	if strings.TrimSpace(text) != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": text})
+	}
+	for _, img := range images {
+		u := strings.TrimSpace(img)
+		if u == "" {
+			continue
+		}
+		parts = append(parts, map[string]any{
+			"type": "image_url",
+			"image_url": map[string]any{
+				"url": u,
+			},
+		})
+	}
+	if len(parts) == 0 {
+		return text
+	}
+	return parts
 }
 
 type openAIStreamChunk struct {
@@ -213,7 +239,10 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 		ResponseFormat: opts.ResponseFormat,
 	}
 	for _, m := range msgs {
-		payload.Messages = append(payload.Messages, openAIChatMessage(m))
+		payload.Messages = append(payload.Messages, openAIChatMessage{
+			Role:    m.Role,
+			Content: buildOpenAIMessageContent(m.Content, m.Images),
+		})
 	}
 
 	body, err := json.Marshal(payload)
@@ -383,7 +412,7 @@ type openAIImageRequest struct {
 	Prompt         string `json:"prompt"`
 	N              int    `json:"n"`
 	Size           string `json:"size"`
-	ResponseFormat string `json:"response_format"`
+	ResponseFormat string `json:"response_format,omitempty"`
 }
 
 type openAIImageResponse struct {
@@ -395,7 +424,8 @@ type openAIImageResponse struct {
 
 // GenerateImage produces images through /v1/images/generations (DALL·E
 // compatible). Empty options fall back to a single 1024x1024 image returned
-// as a URL.
+// as a URL (omitting response_format for gpt-image-* models which return
+// b64_json by default and reject response_format).
 func (p *OpenAICompatProvider) GenerateImage(ctx context.Context, prompt string, opts ImageOptions) (ImageResult, error) {
 	size := strings.TrimSpace(opts.Size)
 	if size == "" {
@@ -406,10 +436,24 @@ func (p *OpenAICompatProvider) GenerateImage(ctx context.Context, prompt string,
 		n = 1
 	}
 	format := strings.TrimSpace(opts.ResponseFormat)
-	if format == "" {
+	if format == "auto" {
+		format = ""
+	} else if format == "" && !strings.HasPrefix(strings.ToLower(p.imageModel), "gpt-image") {
 		format = "url"
 	}
 
+	res, err := p.doGenerateImage(ctx, prompt, n, size, format)
+	if err != nil && format != "" {
+		// Some OpenAI-compatible image gateways (e.g. gpt-image / flux proxies) reject response_format.
+		lowerErr := strings.ToLower(err.Error())
+		if strings.Contains(lowerErr, "response_format") {
+			return p.doGenerateImage(ctx, prompt, n, size, "")
+		}
+	}
+	return res, err
+}
+
+func (p *OpenAICompatProvider) doGenerateImage(ctx context.Context, prompt string, n int, size, format string) (ImageResult, error) {
 	body, err := json.Marshal(openAIImageRequest{
 		Model:          p.imageModel,
 		Prompt:         prompt,

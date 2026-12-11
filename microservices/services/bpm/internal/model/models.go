@@ -248,9 +248,12 @@ const (
 	ActionReturnNode   = "return_node"
 	ActionParallelFork = "parallel_fork"
 	ActionParallelJoin = "parallel_join"
-	ActionWebhook      = "webhook"
-	ActionAIReview     = "ai_review"
-	ActionFormEdit     = "form_edit"
+	ActionWebhook         = "webhook"
+	ActionAIReview        = "ai_review"
+	ActionFormEdit        = "form_edit"
+	// Phase 4：外出自动代理 / 超时自动升级转交
+	ActionAutoDelegate    = "auto_delegate"
+	ActionTimeoutEscalate = "timeout_escalate"
 )
 
 type ProcessLog struct {
@@ -285,3 +288,24 @@ type CallbackJob struct {
 }
 
 func (CallbackJob) TableName() string { return "bpm_callback_jobs" }
+
+// DelegationRule 审批代理人规则（休假/出差自动转交）：
+// 当新任务展开给 principal_user_id 且当前时间处于 [start_at, end_at] 且 enabled=true 时，
+// 引擎自动将任务改派给 proxy_user_id，并记录 origin_assignee 与 auto_delegate 审计日志。
+type DelegationRule struct {
+	ID              uint64    `gorm:"primaryKey" json:"id"`
+	TenantID        uint64    `gorm:"not null;default:1;index:idx_bpm_delegation_lookup,priority:1" json:"tenant_id"`
+	PrincipalUserID uint64    `gorm:"not null;index:idx_bpm_delegation_lookup,priority:2" json:"principal_user_id"`
+	ProxyUserID     uint64    `gorm:"not null;index" json:"proxy_user_id"`
+	// DefinitionKey 为空表示租户内全流程生效，否则仅命中指定流程 key
+	DefinitionKey string    `gorm:"size:64;not null;default:''" json:"definition_key"`
+	StartAt       time.Time `gorm:"not null;index:idx_bpm_delegation_lookup,priority:4" json:"start_at"`
+	EndAt         time.Time `gorm:"not null;index:idx_bpm_delegation_lookup,priority:5" json:"end_at"`
+	Reason        string    `gorm:"size:255;not null;default:''" json:"reason"`
+	Enabled       bool      `gorm:"not null;default:true;index:idx_bpm_delegation_lookup,priority:3" json:"enabled"`
+	CreatedBy     uint64    `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+func (DelegationRule) TableName() string { return "bpm_delegation_rule" }

@@ -245,4 +245,7 @@ test('基础服务 identity/system/file/audit 在网关启用 ForwardAuth 且保
     assert.match(compose, new RegExp(`traefik\\.http\\.routers\\.${openRouter}\\.rule:\\s*"?${rulePattern.source}"?`))
     assert.doesNotMatch(compose, new RegExp(`traefik\\.http\\.routers\\.${openRouter}\\.middlewares:`))
   }
+
+  assert.match(compose, /traefik\.http\.routers\.cc-open\.middlewares:\s*auth-sanitize\b/)
+  assert.match(stack, /traefik\.http\.routers\.cc-open\.middlewares:\s*auth-sanitize@docker\b/)
 })

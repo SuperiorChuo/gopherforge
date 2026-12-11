@@ -407,12 +407,41 @@ func normalizeWechat(raw string) string {
 	return raw
 }
 
+type visitorTagsReq struct {
+	Tags []string `json:"tags"`
+}
+
+// AgentSetVisitorTags 处理 PUT /api/v1/im/agent/conversations/:public_id/visitor-tags。
+func (s *Server) AgentSetVisitorTags(c *gin.Context) {
+	agent, ok := s.requireAgent(c)
+	if !ok {
+		return
+	}
+	conv, ok := s.requireAgentConversation(c, agent)
+	if !ok {
+		return
+	}
+	var req visitorTagsReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	tags, err := s.Store.UpdateVisitorTags(conv.VisitorID, req.Tags)
+	if err != nil {
+		Fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	OK(c, gin.H{"tags": tags})
+}
+
 // ---------- 快捷回复 ----------
 
 type quickReplyReq struct {
-	Title   *string `json:"title"`
-	Content *string `json:"content"`
-	Sort    *int    `json:"sort"`
+	Title    *string `json:"title"`
+	Content  *string `json:"content"`
+	Category *string `json:"category"`
+	Scope    *string `json:"scope"` // team | personal
+	Sort     *int    `json:"sort"`
 }
 
 // AgentListQuickReplies 处理 GET /api/v1/im/agent/quick-replies。
@@ -421,7 +450,7 @@ func (s *Server) AgentListQuickReplies(c *gin.Context) {
 	if !ok {
 		return
 	}
-	list, err := s.Store.ListQuickReplies(agent.TenantID)
+	list, err := s.Store.ListQuickRepliesForAgent(agent.TenantID, agent.UserID)
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -440,7 +469,15 @@ func (s *Server) AgentCreateQuickReply(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, "title and content are required")
 		return
 	}
-	qr, err := s.Store.CreateQuickReply(c.Request.Context(), agent.TenantID, agent.UserID, *req.Title, *req.Content)
+	cat := ""
+	if req.Category != nil {
+		cat = *req.Category
+	}
+	scope := "team"
+	if req.Scope != nil {
+		scope = *req.Scope
+	}
+	qr, err := s.Store.CreateQuickReplyWithMeta(c.Request.Context(), agent.TenantID, agent.UserID, *req.Title, *req.Content, cat, scope)
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -464,7 +501,7 @@ func (s *Server) AgentUpdateQuickReply(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	qr, err := s.Store.UpdateQuickReply(c.Request.Context(), id, agent.TenantID, req.Title, req.Content, req.Sort)
+	qr, err := s.Store.UpdateQuickReplyWithMeta(c.Request.Context(), id, agent.TenantID, req.Title, req.Content, req.Sort, req.Category, req.Scope)
 	if err != nil {
 		if errorsIsNotFound(err) {
 			Fail(c, http.StatusNotFound, "quick reply not found")

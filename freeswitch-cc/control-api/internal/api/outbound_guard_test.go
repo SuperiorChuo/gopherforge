@@ -96,3 +96,97 @@ func copyMap(in map[string]string) map[string]string {
 	}
 	return out
 }
+
+func TestGuardOutboundKillsOnPaymentRequired402(t *testing.T) {
+	var killed string
+	var mu sync.Mutex
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"code":402,"message":"余额不足"}`))
+	}))
+	t.Cleanup(ts.Close)
+	srv := &Server{
+		Cfg: config.Config{RiskURL: ts.URL},
+		killChannel: func(uuid string) error {
+			mu.Lock()
+			killed = uuid
+			mu.Unlock()
+			return nil
+		},
+		riskHTTP: ts.Client(),
+	}
+	srv.GuardOutbound(map[string]string{
+		"Event-Name":                "CHANNEL_CREATE",
+		"Unique-ID":                 "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee",
+		"Channel-Call-UUID":         "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee",
+		"Call-Direction":            "outbound",
+		"Caller-Username":           "1000",
+		"Caller-Destination-Number": "13800138000",
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		k := killed
+		mu.Unlock()
+		if k == "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("expected uuid_kill on 402 Payment Required")
+}
+
+func TestGuardOutboundAppliesMaxDurationAndTenantID(t *testing.T) {
+	var cmds []string
+	var mu sync.Mutex
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"data":{"allow":true,"tenant_id":5,"max_duration":120}}`))
+	}))
+	t.Cleanup(ts.Close)
+	srv := &Server{
+		Cfg: config.Config{RiskURL: ts.URL},
+		guardESL: func(cmd string) error {
+			mu.Lock()
+			cmds = append(cmds, cmd)
+			mu.Unlock()
+			return nil
+		},
+		riskHTTP: ts.Client(),
+	}
+	const uid = "cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee"
+	srv.GuardOutbound(map[string]string{
+		"Event-Name":                "CHANNEL_CREATE",
+		"Unique-ID":                 uid,
+		"Channel-Call-UUID":         uid,
+		"Call-Direction":            "outbound",
+		"Caller-Username":           "1000",
+		"Caller-Destination-Number": "13800138000",
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(cmds)
+		mu.Unlock()
+		if n >= 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	got := append([]string(nil), cmds...)
+	mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("guard ESL cmds = %v, want 3", got)
+	}
+	want := []string{
+		"uuid_setvar " + uid + " cc_tenant_id 5",
+		"uuid_setvar " + uid + " execute_on_answer sched_hangup +120 alloted_timeout",
+		"sched_hangup +180 " + uid + " alloted_timeout",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("cmd[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}

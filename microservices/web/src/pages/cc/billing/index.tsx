@@ -503,7 +503,7 @@ function OverviewTab() {
 }
 
 // ---- 费率页签 ----
-function RatesTab() {
+function RatesTab({ isPlatform }: { isPlatform: boolean }) {
   const { t } = useTranslation()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
@@ -593,28 +593,30 @@ function RatesTab() {
     { title: t('每分钟（元）'), dataIndex: 'rate_per_min', width: 130, render: (v: number) => `¥${ccFenToYuan(v)}` },
     { title: t('计费步长（秒）'), dataIndex: 'billing_step', width: 130 },
     { title: t('接通费（元）'), dataIndex: 'connect_fee', width: 120, render: (v: number) => `¥${ccFenToYuan(v)}` },
-    {
-      title: t('操作'),
-      width: compactActions ? 48 : 88,
-      align: 'center' as const,
-      render: (_: unknown, r: CcRate) => (
-        <TableRowActions
-          menuOnly={compactActions}
-          maxInline={2}
-          actions={[
-            { key: 'edit', label: t('编辑'), icon: <EditOutlined />, onClick: () => openEdit(r) },
-            {
-              key: 'delete',
-              label: t('删除'),
-              icon: <DeleteOutlined />,
-              danger: true,
-              confirm: t('确认删除该费率？'),
-              onClick: () => { void handleDelete(r.id) },
-            },
-          ]}
-        />
-      ),
-    },
+    ...(isPlatform
+      ? [{
+          title: t('操作'),
+          width: compactActions ? 48 : 88,
+          align: 'center' as const,
+          render: (_: unknown, r: CcRate) => (
+            <TableRowActions
+              menuOnly={compactActions}
+              maxInline={2}
+              actions={[
+                { key: 'edit', label: t('编辑'), icon: <EditOutlined />, onClick: () => openEdit(r) },
+                {
+                  key: 'delete',
+                  label: t('删除'),
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  confirm: t('确认删除该费率？'),
+                  onClick: () => { void handleDelete(r.id) },
+                },
+              ]}
+            />
+          ),
+        }]
+      : []),
   ]
 
   return (
@@ -624,13 +626,16 @@ function RatesTab() {
         total={list.length}
         extra={
           <Space wrap>
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建费率')}</Button>
+            {isPlatform && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建费率')}</Button>
+            )}
             <Button icon={<ReloadOutlined />} onClick={() => void load()}>{t('刷新')}</Button>
           </Space>
         }
       />
       <Paragraph type="secondary" style={{ marginTop: -8, marginBottom: 12 }}>
         {t('被叫按')}<Text strong>{t('最长前缀')}</Text>{t('匹配（如 00 优先于 0）；未命中任何费率 = 免费不计费、不拦截。')}
+        {!isPlatform ? ` ${t('费率由平台管理员统一维护，租户仅可查看本租户生效费率。')}` : ''}
       </Paragraph>
       <Table
         rowKey="id"
@@ -640,7 +645,7 @@ function RatesTab() {
         loading={loading}
         pagination={false}
         scroll={{ x: 800 }}
-        locale={{ emptyText: <GlassEmpty text="暂无费率，新建后外呼才会计费" compact /> }}
+        locale={{ emptyText: <GlassEmpty text={isPlatform ? '暂无费率，新建后外呼才会计费' : '暂无生效费率，请联系平台管理员配置'} compact /> }}
       />
 
       <Modal
@@ -784,11 +789,23 @@ function ChargesTab() {
 
 export default function CcBillingPage() {
   const { t } = useTranslation()
-  // 平台租户探测：总览接口 200=平台管理员（显示总览页签与出账按钮），403=普通租户。
-  const [isPlatform, setIsPlatform] = useState(false)
+  const isPlatformAdminFlag = Boolean(useAppSelector((s) => s.auth.userInfo?.is_platform_admin))
+  // 平台管理员探测：以认证态 is_platform_admin 为初始值，并经总览接口（200/403）二次确认。
+  const [platformProbe, setPlatformProbe] = useState<boolean | null>(null)
   useEffect(() => {
-    listCcAccountsOverview().then(() => setIsPlatform(true)).catch(() => setIsPlatform(false))
-  }, [])
+    let active = true
+    listCcAccountsOverview()
+      .then(() => {
+        if (active) setPlatformProbe(true)
+      })
+      .catch(() => {
+        if (active) setPlatformProbe(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [isPlatformAdminFlag])
+  const isPlatform = platformProbe ?? isPlatformAdminFlag
 
   return (
     <TabbedPageShell
@@ -796,7 +813,7 @@ export default function CcBillingPage() {
       defaultActiveKey="account"
       items={[
         { key: 'account', label: t('账户'), children: <AccountTab /> },
-        { key: 'rates', label: t('费率'), children: <RatesTab /> },
+        { key: 'rates', label: t('费率'), children: <RatesTab isPlatform={isPlatform} /> },
         { key: 'charges', label: t('话费流水'), children: <ChargesTab /> },
         { key: 'txns', label: t('资金流水'), children: <TxnsTab /> },
         { key: 'bills', label: t('月账单'), children: <BillsTab isPlatform={isPlatform} /> },

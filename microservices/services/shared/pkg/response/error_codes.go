@@ -42,6 +42,7 @@ const (
 	ErrorCodeAuthOAuthBindingNotFound     ErrorCode = "AUTH_OAUTH_BINDING_NOT_FOUND"
 	ErrorCodeAuthOAuthProviderUnavailable ErrorCode = "AUTH_OAUTH_PROVIDER_UNAVAILABLE"
 	ErrorCodeConsoleLoginRequired         ErrorCode = "CONSOLE_LOGIN_REQUIRED"
+	ErrorCodeAuthStepUpRequired           ErrorCode = "AUTH_STEP_UP_REQUIRED"
 	ErrorCodeRateLimited                  ErrorCode = "RATE_LIMITED"
 	ErrorCodeLoginLocked                  ErrorCode = "LOGIN_LOCKED"
 

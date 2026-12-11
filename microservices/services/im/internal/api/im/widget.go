@@ -1,17 +1,21 @@
 package api
 
 import (
-	"github.com/gin-gonic/gin"
-	"github.com/go-admin-kit/services/im/internal/authjwt"
-	"github.com/go-admin-kit/services/im/internal/model"
-	"github.com/go-admin-kit/services/im/internal/store/im"
-	"github.com/go-admin-kit/services/shared/pkg/iploc"
-	"github.com/google/uuid"
+	"context"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/im/internal/authjwt"
+	"github.com/go-admin-kit/services/im/internal/model"
+	"github.com/go-admin-kit/services/im/internal/store/im"
+	"github.com/go-admin-kit/services/shared/pkg/iploc"
+	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
+	"github.com/google/uuid"
 )
 
 // GET /api/v1/im/widget/config?app_key=demo（获取站点嵌入配置）
@@ -31,13 +35,21 @@ func (s *Server) WidgetConfig(c *gin.Context) {
 		Fail(c, http.StatusForbidden, "origin denied")
 		return
 	}
+	bh := model.ParseBusinessHours(site.BusinessHours)
+	inBiz := bh.WithinAt(time.Now())
+	offNotice := ""
+	if !inBiz {
+		offNotice = bh.OffNotice()
+	}
 	OK(c, gin.H{
-		"app_key":       site.AppKey,
-		"name":          site.Name,
-		"welcome_text":  site.WelcomeText,
-		"bot_enabled":   site.BotEnabled,
-		"widget_config": site.WidgetConfig,
-		"snippet":       embedSnippet(c, site.AppKey),
+		"app_key":           site.AppKey,
+		"name":              site.Name,
+		"welcome_text":      site.WelcomeText,
+		"bot_enabled":       site.BotEnabled,
+		"widget_config":     site.WidgetConfig,
+		"in_business_hours": inBiz,
+		"off_notice":        offNotice,
+		"snippet":           embedSnippet(c, site.AppKey),
 	})
 }
 
@@ -53,13 +65,17 @@ func embedSnippet(c *gin.Context, appKey string) string {
 }
 
 type visitorSessionReq struct {
-	AppKey       string `json:"app_key"`
-	GuestKey     string `json:"guest_key"`
-	DisplayName  string `json:"display_name"`
-	ParentOrigin string `json:"parent_origin"`
+	AppKey         string `json:"app_key"`
+	GuestKey       string `json:"guest_key"`
+	DisplayName    string `json:"display_name"`
+	ParentOrigin   string `json:"parent_origin"`
+	ExternalUserID string `json:"external_user_id"`
+	UserSignature  string `json:"user_signature"`
+	Phone          string `json:"phone"`
+	Email          string `json:"email"`
 }
 
-// POST /api/v1/im/visitor/session（创建访客会话）
+// POST /api/v1/im/visitor/session（创建访客会话，支持可选 HMAC-SHA256 业务身份验签）
 func (s *Server) VisitorSession(c *gin.Context) {
 	var req visitorSessionReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -82,10 +98,43 @@ func (s *Server) VisitorSession(c *gin.Context) {
 		Fail(c, http.StatusForbidden, "origin denied")
 		return
 	}
+	verifiedUser := false
+	var boundUID uint64
+	extUID := strings.TrimSpace(req.ExternalUserID)
+	if extUID != "" || strings.TrimSpace(req.UserSignature) != "" {
+		if site.HMACSecretEnabled || strings.TrimSpace(req.UserSignature) != "" {
+			if !verifyVisitorHMAC(site.AppSecret, site.AppKey, extUID, req.UserSignature) {
+				Fail(c, http.StatusUnauthorized, "invalid user signature")
+				return
+			}
+			verifiedUser = true
+			if parsed, perr := strconv.ParseUint(extUID, 10, 64); perr == nil && parsed > 0 {
+				boundUID = parsed
+			}
+		}
+	}
 	v, err := s.Store.UpsertVisitor(site.ID, req.GuestKey, req.DisplayName)
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if verifiedUser && boundUID > 0 {
+		_ = s.Store.BindVisitorUserID(v.ID, boundUID)
+		v.UserID = &boundUID
+	}
+	patch := store.VisitorProfilePatch{}
+	if ph := normalizePhone(req.Phone); ph != "" {
+		patch.Phone = &ph
+	}
+	if em := normalizeEmail(req.Email); em != "" {
+		patch.Email = &em
+	}
+	if patch.Phone != nil || patch.Email != nil {
+		if err := s.Store.UpdateVisitorProfilePatch(v.ID, patch); err == nil {
+			if refreshed, gerr := s.Store.GetVisitor(v.ID); gerr == nil {
+				v = refreshed
+			}
+		}
 	}
 	token, err := authjwt.MintGuest(s.Secret, v.ID, site.ID, v.GuestKey, 24*time.Hour)
 	if err != nil {
@@ -96,8 +145,11 @@ func (s *Server) VisitorSession(c *gin.Context) {
 		"guest_token":  token,
 		"guest_key":    v.GuestKey,
 		"visitor_id":   v.ID,
+		"user_id":      v.UserID,
+		"verified":     verifiedUser,
 		"display_name": v.DisplayName,
 		"phone":        v.Phone,
+		"email":        v.Email,
 		"welcome_text": site.WelcomeText,
 	})
 }
@@ -262,11 +314,37 @@ func (s *Server) ListMessages(c *gin.Context) {
 		Fail(c, http.StatusNotFound, "conversation not found")
 		return
 	}
-	if !s.canAccessConversation(c, conv) {
-		return
+	isGuest := false
+	if tok := bearer(c); tok != "" {
+		if g, gerr := authjwt.ParseGuest(s.Secret, tok); gerr == nil {
+			if g.VisitorID != conv.VisitorID {
+				Fail(c, http.StatusForbidden, "not your conversation")
+				return
+			}
+			isGuest = true
+		}
+	}
+	if !isGuest {
+		if !s.canAccessConversation(c, conv) {
+			return
+		}
 	}
 	after, _ := strconv.ParseInt(c.DefaultQuery("after_seq", "0"), 10, 64)
-	list, err := s.Store.ListMessages(conv.ID, after, 100)
+	before, _ := strconv.ParseInt(c.DefaultQuery("before_seq", "0"), 10, 64)
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	var (
+		list    []model.Message
+		hasMore bool
+	)
+	if after > 0 {
+		list, err = s.Store.ListMessagesVisible(conv.ID, after, limit, !isGuest)
+	} else {
+		// 支持首屏拉取最新 N 条及 before_seq 向上分页翻历史
+		list, hasMore, err = s.Store.ListMessagesPage(conv.ID, before, limit, !isGuest)
+	}
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -274,14 +352,35 @@ func (s *Server) ListMessages(c *gin.Context) {
 	if conv.Status == "queued" {
 		conv.QueuePosition = s.Store.QueuePosition(conv)
 	}
-	OK(c, gin.H{"messages": list, "conversation": conv})
+	OK(c, gin.H{"messages": list, "conversation": conv, "has_more": hasMore})
 }
 
 type sendMsgReq struct {
 	ClientMsgID string         `json:"client_msg_id"`
 	MsgType     string         `json:"msg_type"`
+	Visibility  string         `json:"visibility"` // public | internal (agent-only whisper)
 	Content     map[string]any `json:"content"`
 }
+
+func sanitizeCardContent(content map[string]any) error {
+	title, _ := content["title"].(string)
+	if strings.TrimSpace(title) == "" {
+		return &cardValidationError{"card title is required"}
+	}
+	if rawURL, ok := content["url"].(string); ok && strings.TrimSpace(rawURL) != "" {
+		u := strings.TrimSpace(rawURL)
+		lower := strings.ToLower(u)
+		if !(strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//")) &&
+			!strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			return &cardValidationError{"invalid card url protocol"}
+		}
+	}
+	return nil
+}
+
+type cardValidationError struct{ msg string }
+
+func (e *cardValidationError) Error() string { return e.msg }
 
 // POST /api/v1/im/conversations/:public_id/messages（访客或坐席发送消息）
 func (s *Server) SendMessage(c *gin.Context) {
@@ -302,6 +401,7 @@ func (s *Server) SendMessage(c *gin.Context) {
 
 	var senderType string
 	var senderID uint64
+	visibility := "public"
 
 	// 先尝试访客身份
 	if tok := bearer(c); tok != "" {
@@ -329,7 +429,14 @@ func (s *Server) SendMessage(c *gin.Context) {
 		}
 		senderType = "agent"
 		senderID = agent.UserID
-		if conv.Status == "queued" || conv.AgentUserID == nil {
+		if strings.EqualFold(strings.TrimSpace(req.Visibility), "internal") || req.MsgType == "internal_note" {
+			visibility = "internal"
+			if req.MsgType == "internal_note" {
+				req.MsgType = "text"
+			}
+		}
+		// 内部备注不触发自动接单
+		if visibility != "internal" && (conv.Status == "queued" || conv.AgentUserID == nil) {
 			_ = s.Store.AssignConversation(conv, agent.UserID)
 			_ = s.Store.AppendSystemEvent(conv.ID, "assigned", map[string]any{
 				"agent_user_id": agent.UserID,
@@ -338,9 +445,16 @@ func (s *Server) SendMessage(c *gin.Context) {
 		}
 	}
 
-	// 敏感词：仅文本消息，落库前处理（历史/回放均干净）。
+	if req.MsgType == "card" {
+		if err := sanitizeCardContent(req.Content); err != nil {
+			Fail(c, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	// 敏感词：仅公开发送的文本消息，落库前处理（历史/回放均干净）。
 	// block 词命中 → 拒发；mask 词命中 → 打码。
-	if req.MsgType == "text" {
+	if req.MsgType == "text" && visibility != "internal" {
 		if t, ok := req.Content["text"].(string); ok {
 			masked, blocked := s.applySensitive(conv.TenantID, t)
 			if blocked {
@@ -361,6 +475,7 @@ func (s *Server) SendMessage(c *gin.Context) {
 		SenderType:     senderType,
 		SenderID:       &senderID,
 		MsgType:        req.MsgType,
+		Visibility:     visibility,
 		Content:        content,
 	}
 	if err := s.Store.CreateMessage(msg); err != nil {
@@ -372,9 +487,14 @@ func (s *Server) SendMessage(c *gin.Context) {
 		OK(c, msg)
 		return
 	}
-	// 发消息隐含已读之前的所有消息
-	if _, err := s.Store.MarkRead(conv, senderType, msg.Seq); err == nil {
-		s.publishRead(conv, senderType, msg.Seq)
+	if visibility != "internal" {
+		if senderType == "agent" {
+			s.Store.MarkFirstAgentReply(conv.ID, msg.CreatedAt)
+		}
+		// 发消息隐含已读之前的所有消息
+		if _, err := s.Store.MarkRead(conv, senderType, msg.Seq); err == nil {
+			s.publishRead(conv, senderType, msg.Seq)
+		}
 	}
 	// 刷新会话预览
 	convTenant := conv.TenantID
@@ -386,16 +506,225 @@ func (s *Server) SendMessage(c *gin.Context) {
 			"conversation_public_id": publicID,
 		},
 	}
-	s.Hub.Publish(publicID, payload)
-	s.AgentHub.Publish(convTenant, gin.H{"type": "conversation.updated", "payload": conv})
+	if visibility == "internal" {
+		// 内部备注仅推给坐席通道，绝对不发往访客 Hub
+		s.AgentHub.Publish(convTenant, payload)
+	} else {
+		s.Hub.Publish(publicID, payload)
+		s.AgentHub.Publish(convTenant, gin.H{"type": "conversation.updated", "payload": conv})
+	}
 
-	// M4：访客消息后触发 bot 回复 / 转人工意图
+	// M4+：访客消息后触发 bot 回复 / 视觉识别 / 转人工意图
 	if senderType == "visitor" && conv != nil {
-		text := ""
-		if t, ok := req.Content["text"].(string); ok {
-			text = t
-		}
-		s.afterVisitorMessage(conv, text)
+		s.afterVisitorMessage(conv, msg)
 	}
 	OK(c, msg)
+}
+
+type feedbackReq struct {
+	Feedback string `json:"feedback"` // up | down
+}
+
+// POST /api/v1/im/conversations/:public_id/messages/:id/feedback
+// 访客对机器人回复点赞/点踩；点踩时自动把对应提问回流到 im_kb_misses 供运营优化。
+func (s *Server) VisitorMessageFeedback(c *gin.Context) {
+	guest, ok := s.requireGuest(c)
+	if !ok {
+		return
+	}
+	conv, err := s.Store.GetConversationByPublicID(c.Param("public_id"))
+	if err != nil {
+		Fail(c, http.StatusNotFound, "conversation not found")
+		return
+	}
+	if conv.VisitorID != guest.VisitorID {
+		Fail(c, http.StatusForbidden, "not your conversation")
+		return
+	}
+	msgID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || msgID == 0 {
+		Fail(c, http.StatusBadRequest, "invalid message id")
+		return
+	}
+	var req feedbackReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	m, err := s.Store.SetMessageFeedback(conv.ID, msgID, req.Feedback)
+	if err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if m.Feedback == "down" {
+		question := s.Store.FindPrecedingVisitorQuestion(conv.ID, m.Seq)
+		if question == "" {
+			question = "（访客对机器人回复不满意）"
+		}
+		_ = s.Store.CreateKBMiss(&model.KBMiss{
+			TenantID:             conv.TenantID,
+			SiteID:               conv.SiteID,
+			ConversationPublicID: conv.PublicID.String(),
+			VisitorID:            conv.VisitorID,
+			Question:             question,
+			Status:               "open",
+			Note:                 "访客点踩机器人回复，建议完善标准答复",
+		})
+	}
+	ev := gin.H{
+		"type": "message.feedback",
+		"payload": gin.H{
+			"conversation_public_id": conv.PublicID.String(),
+			"message_id":             m.ID,
+			"feedback":               m.Feedback,
+		},
+	}
+	s.Hub.Publish(conv.PublicID.String(), ev)
+	s.AgentHub.Publish(conv.TenantID, ev)
+	OK(c, m)
+}
+
+type offlineMessageReq struct {
+	ConversationPublicID string `json:"conversation_public_id"`
+	ContactName          string `json:"contact_name"`
+	ContactPhone         string `json:"contact_phone"`
+	ContactEmail         string `json:"contact_email"`
+	Content              string `json:"content"`
+}
+
+// POST /api/v1/im/offline-message
+// 非工作时间/离线留言表单：更新访客联系方式、写入会话留言并推送站内信给租户坐席。
+func (s *Server) VisitorOfflineMessage(c *gin.Context) {
+	guest, ok := s.requireGuest(c)
+	if !ok {
+		return
+	}
+	if s.visitorBanned(guest.VisitorID) {
+		Fail(c, http.StatusForbidden, "您已被限制发言")
+		return
+	}
+	var req offlineMessageReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, http.StatusBadRequest, "invalid body")
+		return
+	}
+	content := strings.TrimSpace(req.Content)
+	if content == "" {
+		Fail(c, http.StatusBadRequest, "留言内容不能为空")
+		return
+	}
+	if len([]rune(content)) > 2000 {
+		content = string([]rune(content)[:2000])
+	}
+
+	patch := store.VisitorProfilePatch{}
+	if dn := strings.TrimSpace(req.ContactName); dn != "" {
+		patch.DisplayName = &dn
+	}
+	if ph := normalizePhone(req.ContactPhone); ph != "" {
+		patch.Phone = &ph
+	}
+	if em := normalizeEmail(req.ContactEmail); em != "" {
+		patch.Email = &em
+	}
+	if patch.DisplayName != nil || patch.Phone != nil || patch.Email != nil {
+		_ = s.Store.UpdateVisitorProfilePatch(guest.VisitorID, patch)
+	}
+
+	var conv *model.Conversation
+	if pid := strings.TrimSpace(req.ConversationPublicID); pid != "" {
+		if existing, err := s.Store.GetConversationByPublicID(pid); err == nil && existing.VisitorID == guest.VisitorID {
+			conv = existing
+		}
+	}
+	if conv == nil {
+		site, _ := s.Store.GetSite(guest.SiteID)
+		tenantID := uint64(1)
+		var sgID *uint64
+		if site != nil {
+			tenantID = authjwt.NormalizeTenantID(site.TenantID)
+			sgID = site.DefaultSkillGroupID
+		}
+		var err error
+		conv, err = s.Store.EnsureOpenConversation(tenantID, guest.SiteID, guest.VisitorID, "web_widget", "{}", sgID, false)
+		if err != nil {
+			Fail(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+
+	visitorID := guest.VisitorID
+	msg := &model.Message{
+		ConversationID: conv.ID,
+		SenderType:     "visitor",
+		SenderID:       &visitorID,
+		MsgType:        "text",
+		Visibility:     "public",
+		Content: store.JSONText(map[string]any{
+			"text":          "【离线留言】" + content,
+			"offline":       true,
+			"contact_name":  strings.TrimSpace(req.ContactName),
+			"contact_phone": strings.TrimSpace(req.ContactPhone),
+			"contact_email": strings.TrimSpace(req.ContactEmail),
+		}),
+	}
+	if err := s.Store.CreateMessage(msg); err != nil {
+		Fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Store.MarkHasOfflineMessage(conv.ID)
+	_ = s.Store.AppendSystemEvent(conv.ID, "offline_message", map[string]any{
+		"contact_name":  strings.TrimSpace(req.ContactName),
+		"contact_phone": strings.TrimSpace(req.ContactPhone),
+		"contact_email": strings.TrimSpace(req.ContactEmail),
+	})
+	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
+		conv = refreshed
+	}
+	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
+	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
+	s.Hub.Publish(conv.PublicID.String(), gin.H{
+		"type":    "message.new",
+		"payload": gin.H{"message": msg, "conversation_public_id": conv.PublicID.String()},
+	})
+
+	// 异步站内信通知租户坐席
+	if s.Notify != nil && s.Notify.Enabled() {
+		agents, _ := s.Store.ListPresence(conv.TenantID, "online", "busy", "offline")
+		ids := make([]uint64, 0, len(agents))
+		for _, a := range agents {
+			if a.AgentUserID > 0 {
+				ids = append(ids, a.AgentUserID)
+			}
+		}
+		if len(ids) > 0 {
+			publicID := conv.PublicID.String()
+			tenantID := conv.TenantID
+			snippet := content
+			if r := []rune(snippet); len(r) > 100 {
+				snippet = string(r[:100]) + "…"
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				defer cancel()
+				_, err := s.Notify.Send(ctx, notifyclient.SendInput{
+					TenantID:     tenantID,
+					UserIDs:      ids,
+					TemplateCode: "im.offline_message",
+					Type:         "im",
+					RefType:      "im_conversation",
+					RefID:        publicID,
+					Vars: map[string]string{
+						"public_id": publicID[:8],
+						"snippet":   snippet,
+					},
+				})
+				if err != nil {
+					log.Printf("im offline message notify: %v", err)
+				}
+			}()
+		}
+	}
+
+	OK(c, gin.H{"saved": true, "conversation": conv, "message": msg})
 }

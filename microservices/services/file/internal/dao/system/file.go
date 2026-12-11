@@ -229,9 +229,11 @@ type FileStats struct {
 	Total     int64               `json:"total"`
 	TotalSize int64               `json:"total_size"`
 	ByType    map[string]TypeStat `json:"by_type"`
-	// StorageQuotaMB 当前租户存储配额（0=不限），文件页用量展示用。
-	// nil = 查询失败（前端显示错误态）；非 nil 且值 0 = 不限。
-	StorageQuotaMB *int64 `json:"storage_quota_mb"`
+	// StorageQuotaMB reports the tenant storage quota in MB (0 = unlimited, nil = unavailable).
+	StorageQuotaMB        *int64  `json:"storage_quota_mb"`
+	UsagePercent          float64 `json:"usage_percent"`
+	PendingUploadSessions int64   `json:"pending_upload_sessions"`
+	StaleChunkBytes       int64   `json:"stale_chunk_bytes"`
 }
 
 type TypeStat struct {

@@ -44,6 +44,8 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 		protected.PUT("/files/upload/:session_id/part/:part", middleware.PermissionMiddleware("system:file:upload"), fileAPI.UploadChunk)
 		protected.POST("/files/upload/:session_id/complete", middleware.PermissionMiddleware("system:file:upload"), fileAPI.CompleteChunkedUpload)
 		protected.DELETE("/files/upload/:session_id", middleware.PermissionMiddleware("system:file:upload"), fileAPI.AbortChunkedUpload)
+		protected.GET("/files/upload-sessions", middleware.PermissionMiddleware("system:file:list"), fileAPI.ListUploadSessions)
+		protected.POST("/files/cleanup-orphans", middleware.PermissionMiddleware("system:file:delete"), fileAPI.CleanupOrphanChunks)
 		protected.GET("/files", middleware.PermissionMiddleware("system:file:list"), fileAPI.GetFileList)
 		protected.GET("/files/my", fileAPI.GetMyFiles)
 		protected.GET("/files/stats", middleware.PermissionMiddleware("system:file:list"), fileAPI.GetFileStats)

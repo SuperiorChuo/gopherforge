@@ -112,6 +112,24 @@ const routes: RouteObject[] = [
     element: lazyLoad(() => import('@/pages/oauth/authorize'), [routeStyles.auth]),
   },
   {
+    // RFC 8628 设备授权确认页
+    path: '/oauth/device',
+    element: lazyLoad(() => import('@/pages/oauth/device'), [routeStyles.auth]),
+  },
+  {
+    path: '/oauth2/device',
+    element: lazyLoad(() => import('@/pages/oauth/device'), [routeStyles.auth]),
+  },
+  {
+    // 企业 SSO 外部身份源回调页
+    path: '/oauth/sso/callback',
+    element: lazyLoad(() => import('@/pages/oauth/sso-callback'), [routeStyles.auth]),
+  },
+  {
+    path: '/oauth/sso/callback/:slug',
+    element: lazyLoad(() => import('@/pages/oauth/sso-callback'), [routeStyles.auth]),
+  },
+  {
     // 管理员移动端登录：复用桌面登录页（账密 / 验证码 / TOTP），
     // 默认回跳 /m，不预取桌面 MainLayout。
     path: '/m/login',
@@ -189,6 +207,7 @@ const routes: RouteObject[] = [
       { path: 'system/codegen', element: registerRoute('system/codegen', () => import('@/pages/system/codegen')) },
       { path: 'system/sms', element: registerRoute('system/sms', () => import('@/pages/system/sms')) },
       { path: 'system/oauth2', element: registerRoute('system/oauth2', () => import('@/pages/system/oauth2')) },
+      { path: 'system/sso', element: registerRoute('system/sso', () => import('@/pages/system/sso')) },
       { path: 'system/webhooks', element: registerRoute('system/webhooks', () => import('@/pages/system/webhooks')) },
       { path: 'system/errcodes', element: registerRoute('system/errcodes', () => import('@/pages/system/errcodes')) },
       { path: 'system/api-docs', element: registerRoute('system/api-docs', () => import('@/pages/system/api-docs')) },

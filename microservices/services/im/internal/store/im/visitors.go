@@ -49,6 +49,31 @@ func (s *Store) GetVisitor(id uint64) (*model.Visitor, error) {
 	return &v, nil
 }
 
+// GetVisitorMap 批量按访客 ID 读取访客信息（坐席会话列表零 N+1）。
+func (s *Store) GetVisitorMap(ids []uint64) (map[uint64]*model.Visitor, error) {
+	out := make(map[uint64]*model.Visitor, len(ids))
+	uniq := dedupIDs(ids)
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	var list []model.Visitor
+	if err := s.db.Where("id IN ?", uniq).Limit(len(uniq)).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	for i := range list {
+		out[list[i].ID] = &list[i]
+	}
+	return out, nil
+}
+
+// BindVisitorUserID 绑定经过 HMAC 验签的已登录业务用户 ID。
+func (s *Store) BindVisitorUserID(visitorID, userID uint64) error {
+	if visitorID == 0 || userID == 0 {
+		return nil
+	}
+	return s.db.Model(&model.Visitor{}).Where("id = ?", visitorID).Update("user_id", userID).Error
+}
+
 // UpdateVisitorNote 设置由坐席维护的备注（M5）。
 func (s *Store) UpdateVisitorNote(id uint64, note string) error {
 	return s.db.Model(&model.Visitor{}).Where("id = ?", id).Update("note", note).Error
@@ -141,6 +166,35 @@ func (s *Store) UpdateConversationContext(id uint64, contextJSON string) error {
 // SetVisitorBanned 切换访客黑名单标记（M6）。
 func (s *Store) SetVisitorBanned(id uint64, banned bool) error {
 	return s.db.Model(&model.Visitor{}).Where("id = ?", id).Update("banned", banned).Error
+}
+
+// UpdateVisitorTags 规范化并持久化访客标签列表（去重、限长 20 个）。
+func (s *Store) UpdateVisitorTags(id uint64, rawTags []string) ([]string, error) {
+	seen := make(map[string]bool, len(rawTags))
+	clean := make([]string, 0, len(rawTags))
+	for _, t := range rawTags {
+		tag := strings.TrimSpace(t)
+		if tag == "" {
+			continue
+		}
+		if len([]rune(tag)) > 24 {
+			tag = string([]rune(tag)[:24])
+		}
+		key := strings.ToLower(tag)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		clean = append(clean, tag)
+		if len(clean) >= 20 {
+			break
+		}
+	}
+	encoded := JSONText(clean)
+	if err := s.db.Model(&model.Visitor{}).Where("id = ?", id).Update("tags", encoded).Error; err != nil {
+		return nil, err
+	}
+	return clean, nil
 }
 
 // CountVisitorConversations 返回该访客已开启的会话总数。

@@ -100,8 +100,8 @@ func (s *Store) FinishVoiceNotify(ctx context.Context, id uint64, status, prompt
 	return s.db.WithContext(ctx).Model(&CCVoiceNotify{}).Where("id = ?", id).Updates(map[string]any{
 		"status":      status,
 		"prompt_file": prompt,
-		"reply":       reply,
-		"error":       errMsg,
+		"reply":       TruncateRunes(reply, 250),
+		"error":       TruncateRunes(errMsg, 500),
 		"finished_at": now,
 		"updated_at":  now,
 	}).Error
@@ -128,7 +128,7 @@ func (s *Store) ApplyVoiceHangup(ctx context.Context, id uint64, callID, cause s
 	now := time.Now()
 	updates := map[string]any{
 		"status":      status,
-		"error":       strings.TrimSpace(cause),
+		"error":       TruncateRunes(strings.TrimSpace(cause), 500),
 		"finished_at": now,
 		"updated_at":  now,
 	}
@@ -185,4 +185,34 @@ func (s *Store) RequeueStaleVoiceNotifies(ctx context.Context, staleAfter time.D
 		Where("status = ? AND started_at < ?", "running", cut).
 		Updates(map[string]any{"status": "pending", "updated_at": time.Now()})
 	return res.RowsAffected, res.Error
+}
+
+// ListTerminalVoiceNotifiesWithPrompt 返回已进入终态但仍残留临时提示音文件的语音通知任务（供定期清理）。
+func (s *Store) ListTerminalVoiceNotifiesWithPrompt(ctx context.Context, limit int) ([]CCVoiceNotify, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	var list []CCVoiceNotify
+	err := s.db.WithContext(ctx).
+		Where("status IN ? AND prompt_file <> ''", []string{"denied", "failed", "completed", "noanswer"}).
+		Order("id ASC").
+		Limit(limit).
+		Find(&list).Error
+	return list, err
+}
+
+// ClearVoiceNotifyPrompt 清空已删除临时提示音文件的记录字段。
+func (s *Store) ClearVoiceNotifyPrompt(ctx context.Context, id uint64) error {
+	return s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"prompt_file": "", "updated_at": time.Now()}).Error
+}
+
+// HasActiveVoiceNotifyPrompt 判断指定临时提示音文件是否仍被活跃（非终态）语音通知占用。
+func (s *Store) HasActiveVoiceNotifyPrompt(ctx context.Context, promptFile string) (bool, error) {
+	var n int64
+	err := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+		Where("prompt_file = ? AND status IN ?", promptFile, []string{"pending", "running", "queued", "answered"}).
+		Count(&n).Error
+	return n > 0, err
 }

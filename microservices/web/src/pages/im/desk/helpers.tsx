@@ -1,12 +1,109 @@
 import type { TFunction } from 'i18next'
 import { Tag, Typography } from 'antd'
 import type { StatusTone } from '@/components/common/StatusPill'
-import type { ImVisitorContext } from '@/api/im'
-import { contactKindLabel, highlightContactsInText } from '@/utils/imContact'
+import type { ImConversation, ImMessage, ImQAScorecard, ImVisitorContext } from '@/api/im'
+import { contactKindLabel, highlightContactsInText, messagePlainText } from '@/utils/imContact'
 
 const { Text } = Typography
 
-export type Scope = 'all' | 'mine' | 'queue' | 'bot' | 'closed'
+export type Scope = 'all' | 'mine' | 'queue' | 'bot' | 'offline' | 'closed'
+
+export function statusLabel(s: string, t: TFunction): string {
+  switch (s) {
+    case 'queued':
+      return t('排队中')
+    case 'assigned':
+      return t('接待中')
+    case 'bot_serving':
+      return t('机器人')
+    case 'closed':
+      return t('已结束')
+    default:
+      return s
+  }
+}
+
+export function formatDurationSec(seconds?: number): string {
+  if (seconds === undefined || seconds === null || Number.isNaN(seconds) || seconds < 0) return '—'
+  const s = Math.round(seconds)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  if (m < 60) return rem > 0 ? `${m}m ${rem}s` : `${m}m`
+  const h = Math.floor(m / 60)
+  const remM = m % 60
+  return `${h}h ${remM}m`
+}
+
+export function parseQAReport(raw?: string): ImQAScorecard | null {
+  if (!raw) return null
+  try {
+    const o = JSON.parse(raw) as ImQAScorecard
+    if (o && typeof o.score === 'number') return o
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+export function exportConversationTranscript(
+  conv: ImConversation,
+  messages: ImMessage[],
+  format: 'md' | 'txt' | 'json',
+) {
+  const pid = conv.public_id.slice(0, 8)
+  let content = ''
+  let mime = 'text/plain;charset=utf-8'
+  let ext = format
+  if (format === 'json') {
+    content = JSON.stringify({ conversation: conv, messages }, null, 2)
+    mime = 'application/json;charset=utf-8'
+  } else if (format === 'md') {
+    const lines = [
+      `# IM 会话记录 (${conv.public_id})`,
+      '',
+      `- 访客: ${conv.visitor_name || `#${conv.visitor_id}`}`,
+      `- 状态: ${conv.status}`,
+      `- 创建时间: ${conv.created_at}`,
+      conv.summary ? `- 会话小结: ${conv.summary}` : '',
+      conv.qa_score != null ? `- AI 质检: ${conv.qa_score} 分 (${conv.qa_risk_level || 'low'})` : '',
+      '',
+      '---',
+      '',
+    ].filter(Boolean)
+    for (const m of messages) {
+      const tag = m.visibility === 'internal' ? '[内部备注]' : `[${m.sender_type}]`
+      const text = messagePlainText(m.content) || m.content
+      lines.push(`**${tag} #${m.seq}** (${m.created_at})`)
+      lines.push('')
+      lines.push(text)
+      lines.push('')
+    }
+    content = lines.join('\n')
+    mime = 'text/markdown;charset=utf-8'
+  } else {
+    const lines = [
+      `IM 会话记录: ${conv.public_id}`,
+      `访客: ${conv.visitor_name || `#${conv.visitor_id}`} | 状态: ${conv.status}`,
+      '----------------------------------------',
+    ]
+    for (const m of messages) {
+      const tag = m.visibility === 'internal' ? '[内部备注]' : `[${m.sender_type}]`
+      const text = messagePlainText(m.content) || m.content
+      lines.push(`[${m.created_at}] ${tag} #${m.seq}: ${text}`)
+    }
+    content = lines.join('\n')
+  }
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `im-chat-${pid}.${ext}`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
 
 export type SavedContacts = {
   phone: string
@@ -34,6 +131,23 @@ export function ctxStr(ctx: ImVisitorContext | undefined, ...keys: string[]): st
     if (typeof v === 'string' && v.trim()) return v.trim()
   }
   return ''
+}
+
+export function newClientMsgId(): string {
+  if (typeof crypto !== 'undefined') {
+    if (typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+    if (typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16)
+      crypto.getRandomValues(bytes)
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    }
+  }
+  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 export function statusColor(s: string) {
@@ -92,15 +206,54 @@ function renderHighlightedContacts(text: string, t: TFunction) {
 }
 
 type KbHit = { title?: string; snippet?: string; document_id?: number; score?: number }
+type ToolCallMeta = { name?: string; status?: string }
 
-export function renderContent(content: string, highlightContact = false, t: TFunction) {
+function isSafeLinkURL(u: string): boolean {
+  return /^(\/(?!\/)|https?:)/i.test(u.trim())
+}
+
+export function renderContent(
+  content: string,
+  highlightContact = false,
+  t: TFunction,
+  msgType?: string,
+) {
   try {
     const o = JSON.parse(content)
     if (o.event === 'recalled') return t('（消息已撤回）')
     if (o.event === 'offline_notice') {
       return t('[系统] {{text}}', { text: o.text || t('坐席离线，欢迎留言') })
     }
+    if (o.event === 'offline_message') {
+      return t('[系统] 访客提交了离线留言')
+    }
     if (o.event) return t('[系统] {{text}}', { text: `${o.event}${o.note ? ` · ${o.note}` : ''}` })
+    if (msgType === 'card' || (o.title && !o.text && (o.description || o.url || o.badge))) {
+      const cardUrl = typeof o.url === 'string' && isSafeLinkURL(o.url) ? o.url.trim() : ''
+      return (
+        <div className="im-rich-card">
+          {o.badge ? (
+            <Tag color="blue" variant="filled" style={{ marginBottom: 6 }}>
+              {String(o.badge)}
+            </Tag>
+          ) : null}
+          <div className="im-rich-card-title">{String(o.title || t('卡片消息'))}</div>
+          {o.description ? (
+            <div className="im-rich-card-desc">{String(o.description)}</div>
+          ) : null}
+          {cardUrl ? (
+            <a
+              className="im-rich-card-link"
+              href={cardUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {String(o.action_text || t('查看详情'))} →
+            </a>
+          ) : null}
+        </div>
+      )
+    }
     if (o.url) {
       // 安全测试 2026-08-12：附件/图片 URL 仅允许同源相对路径（如 /im/uploads/...）或 http(s)/blob/data:image——
       // 防止被污染的 url 注入 javascript: 或 //evil.com 等协议。
@@ -131,13 +284,29 @@ export function renderContent(content: string, highlightContact = false, t: TFun
     const body =
       highlightContact && typeof text === 'string' ? renderHighlightedContacts(text, t) : text
     const hits: KbHit[] = Array.isArray(o.kb_hits) ? o.kb_hits : []
+    const toolCalls: ToolCallMeta[] = Array.isArray(o.tool_calls) ? o.tool_calls : []
+    const modelName = typeof o.model === 'string' ? o.model : ''
     const kbMode = typeof o.kb_mode === 'string' ? o.kb_mode : ''
-    if (hits.length === 0 && kbMode !== 'miss' && kbMode !== 'rag') {
+    if (hits.length === 0 && toolCalls.length === 0 && !modelName && kbMode !== 'miss' && kbMode !== 'rag') {
       return body
     }
     return (
       <div className="im-msg-kb">
-        <div>{body}</div>
+        <div style={{ whiteSpace: 'pre-wrap' }}>{body}</div>
+        {modelName || toolCalls.length > 0 ? (
+          <div className="im-msg-bot-meta">
+            {modelName ? (
+              <Tag variant="filled" color="cyan" style={{ fontSize: 11 }}>
+                {modelName}
+              </Tag>
+            ) : null}
+            {toolCalls.map((tc, idx) => (
+              <Tag key={idx} variant="filled" color={tc.status === 'error' ? 'red' : 'geekblue'} style={{ fontSize: 11 }}>
+                {t('工具：{{name}}', { name: tc.name || 'tool' })}
+              </Tag>
+            ))}
+          </div>
+        ) : null}
         {hits.length > 0 ? (
           <div className="im-msg-kb-cites">
             <div className="im-msg-kb-cites-title">{t('知识库引用')}</div>

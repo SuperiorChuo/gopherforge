@@ -70,6 +70,22 @@ func PlatformAdminMiddleware() gin.HandlerFunc {
 	}
 }
 
+// RejectPATMiddleware blocks Personal Access Tokens (gf_pat_*) on high-sensitivity
+// account security endpoints (password changes, 2FA management, PAT management,
+// OAuth2 secret resets, etc.) so a leaked PAT cannot escalate or lock out an account.
+func RejectPATMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if strings.EqualFold(strings.TrimSpace(c.GetString(gatewayauth.ContextKeyTokenType)), gatewayauth.TokenTypePAT) ||
+			strings.EqualFold(strings.TrimSpace(c.GetHeader(gatewayauth.HeaderTokenType)), gatewayauth.TokenTypePAT) ||
+			strings.HasPrefix(strings.TrimSpace(consoleauth.TokenFromGinContext(c)), "gf_pat_") {
+			response.Forbidden(c, "personal access tokens are not permitted on account security endpoints")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // NewAuthMiddleware validates ForwardAuth identity (when trusted) or falls back to JWT/console cookies.
 func NewAuthMiddleware(opts AuthOptions) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -80,6 +96,9 @@ func NewAuthMiddleware(opts AuthOptions) gin.HandlerFunc {
 				c.Set("tenant_id", id.TenantID)
 				c.Set("platform_admin", id.PlatformAdmin)
 				c.Set(gatewayauth.ContextKeyTrusted, true)
+				if id.TokenType != "" {
+					c.Set(gatewayauth.ContextKeyTokenType, id.TokenType)
+				}
 				attachAuthContext(c, opts, id.TenantID, id.PlatformAdmin, id.Username)
 				c.Next()
 				return
@@ -139,6 +158,11 @@ func NewAuthMiddleware(opts AuthOptions) gin.HandlerFunc {
 		}
 		c.Set("tenant_id", tenantID)
 		c.Set("platform_admin", platformAdmin)
+		if tokenSource == consoleauth.TokenSourceCookie {
+			c.Set(gatewayauth.ContextKeyTokenType, gatewayauth.TokenTypeCookie)
+		} else {
+			c.Set(gatewayauth.ContextKeyTokenType, gatewayauth.TokenTypeJWT)
+		}
 		attachAuthContext(c, opts, tenantID, platformAdmin, claims.Username)
 
 		c.Next()

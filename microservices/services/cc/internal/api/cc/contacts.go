@@ -1,8 +1,10 @@
 package api
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
@@ -75,13 +77,68 @@ func (s *Server) DeleteContact(c *gin.Context) {
 	ok(c, gin.H{"deleted": true})
 }
 
-// CidLookup handles GET /api/v1/cc/cid?number=... — mod_cidlookup 直连的开放端点。
-// ★ 返回契约与其它端点不同：命中返回 200 + 纯文本客户名（非 JSON——mod_cidlookup
-// 不解 JSON，会把整段响应当名字）；未命中返回 404，模块不改名。cid 端点不带租户
-// 上下文（FS 无鉴权头），默认租户 1 查询。
+// cidCredential 返回 /api/v1/cc/cid 的有效凭据：优先 CIDAuth，未配时回落 CDRAuth。
+func (s *Server) cidCredential() string {
+	if cred := strings.TrimSpace(s.CIDAuth); cred != "" {
+		return cred
+	}
+	return strings.TrimSpace(s.CDRAuth)
+}
+
+func (s *Server) cidAuthorized(c *gin.Context, cred string) bool {
+	if cred == "" {
+		return !s.ProductionMode
+	}
+	want := []byte(cred)
+	if user, pass, ok := c.Request.BasicAuth(); ok {
+		if strings.Contains(cred, ":") {
+			if subtle.ConstantTimeCompare([]byte(user+":"+pass), want) == 1 {
+				return true
+			}
+		} else if subtle.ConstantTimeCompare([]byte(pass), want) == 1 {
+			return true
+		}
+	}
+	for _, candidate := range []string{
+		bearer(c),
+		strings.TrimSpace(c.GetHeader("X-CC-Token")),
+		strings.TrimSpace(c.Query("token")),
+	} {
+		if candidate != "" && subtle.ConstantTimeCompare([]byte(candidate), want) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// CidLookup handles GET /api/v1/cc/cid?number=... — mod_cidlookup 直连反查端点。
+// ★ 返回契约：命中返回 200 + 纯文本客户名（非 JSON——mod_cidlookup 不解 JSON）；
+// 未命中返回 404，模块不改名。鉴权优先走 CC_CID_AUTH（空时回落 CC_CDR_AUTH，
+// 生产均空时 503 fail closed），支持 Basic / Bearer / X-CC-Token / ?token=。
+// 租户归属优先按 ?ext= / ?callee= 反查 cc_agents，其次 ?tenant_id=，默认租户 1。
 func (s *Server) CidLookup(c *gin.Context) {
+	cred := s.cidCredential()
+	if s.ProductionMode && cred == "" {
+		c.String(http.StatusServiceUnavailable, "")
+		return
+	}
+	if !s.cidAuthorized(c, cred) {
+		c.String(http.StatusUnauthorized, "")
+		return
+	}
+	ctx := c.Request.Context()
+	tenantID := uint64(1)
+	if ext := firstNonEmpty(strings.TrimSpace(c.Query("ext")), strings.TrimSpace(c.Query("callee"))); ext != "" {
+		if bound, err := s.Store.GetAgentByExtensionAny(ctx, ext); err == nil && bound != nil {
+			tenantID = bound.TenantID
+		}
+	} else if rawTID := strings.TrimSpace(c.Query("tenant_id")); rawTID != "" {
+		if parsed, err := strconv.ParseUint(rawTID, 10, 64); err == nil && parsed > 0 {
+			tenantID = parsed
+		}
+	}
 	number := c.Query("number")
-	name, err := s.Store.LookupContactName(c.Request.Context(), 1, number)
+	name, err := s.Store.LookupContactName(ctx, tenantID, number)
 	if err != nil {
 		c.String(http.StatusInternalServerError, "")
 		return

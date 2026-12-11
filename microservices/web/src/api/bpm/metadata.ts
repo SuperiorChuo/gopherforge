@@ -60,6 +60,8 @@ export const BPM_ACTION_META: Record<string, { label: string; color: string }> =
   timeout_remind: { label: '超时提醒', color: 'orange' },
   timeout_pass: { label: '超时自动通过', color: 'green' },
   timeout_reject: { label: '超时自动拒绝', color: 'red' },
+  timeout_escalate: { label: '超时自动升级', color: 'volcano' },
+  auto_delegate: { label: '外出自动代理', color: 'geekblue' },
   auto_pass: { label: '自动通过', color: 'green' },
   suspend: { label: '实例挂起', color: 'orange' },
   branch: { label: '分支命中', color: 'purple' },

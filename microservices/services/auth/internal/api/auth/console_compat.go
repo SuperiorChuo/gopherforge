@@ -171,6 +171,9 @@ func (a *UserAPI) LogoutConsole(c *gin.Context) {
 				before = authSvc.ConsoleSessionSnapshot(record)
 			}
 			_ = jwt.RevokeTokenContext(c.Request.Context(), token, claims)
+			if claims.FamilyID != "" {
+				_ = jwt.RevokeFamilyContext(c.Request.Context(), claims.FamilyID, jwt.DefaultRefreshTTL())
+			}
 			_ = a.onlineUserService.RemoveOnlineUserContext(c.Request.Context(), claims.ID)
 			publishLogout(c, claims.UserID, claims.Username)
 		}

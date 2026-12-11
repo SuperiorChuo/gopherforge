@@ -76,6 +76,7 @@ export type AlertSeverity = 'info' | 'warning' | 'critical'
 export type AlertScope = 'legacy' | 'gateway'
 export type AlertRuleState = 'ok' | 'pending' | 'firing' | 'error' | 'no_data'
 export type AlertEventStatus = 'firing' | 'resolved'
+export type AlertAckStatus = 'unacked' | 'acked' | 'resolved'
 export type AlertNotifyStatus = 'pending' | 'sent' | 'skipped' | 'failed'
 export type AlertChannel = 'email' | 'station' | 'wecom' | 'webhook'
 
@@ -146,6 +147,11 @@ export interface MonitorAlertEvent {
   notify_attempts?: number
   next_notify_at?: string | null
   notified_at?: string | null
+  ack_status?: AlertAckStatus | string
+  ack_by?: number
+  ack_by_name?: string
+  ack_at?: string | null
+  ack_note?: string
   created_at: string
 }
 
@@ -156,7 +162,24 @@ export interface MonitorAlertSummary {
   pending: number
   no_data?: number
   error: number
+  unacked_firing?: number
   checked_at: string
+}
+
+export interface MonitorAlertSilence {
+  id: number
+  name: string
+  metric_pattern: string
+  target_pattern: string
+  severity: string
+  starts_at: string
+  ends_at: string
+  comment: string
+  enabled: boolean
+  created_by?: number
+  created_by_name?: string
+  created_at: string
+  updated_at?: string
 }
 
 export interface AlertRulePayload {
@@ -187,6 +210,7 @@ export type AlertEventListParams = PageRequest & {
   status?: AlertEventStatus
   severity?: AlertSeverity
   notify_status?: AlertNotifyStatus
+  ack_status?: AlertAckStatus
 }
 
 export const getAlertMetrics = () =>
@@ -215,6 +239,50 @@ export const evaluateAlertRule = (id: number) =>
 export const getAlertEvents = (params: AlertEventListParams) =>
   request.get<unknown, PageResponse<MonitorAlertEvent>>('/api/v1/monitor/alert-events', { params })
 
+export const retryAlertEvent = (id: number) =>
+  request.post<unknown, MonitorAlertEvent>(`/api/v1/monitor/alert-events/${id}/retry`)
+
+export const ackAlertEvent = (id: number, body: { ack_status: AlertAckStatus; ack_note?: string }) =>
+  request.post<unknown, MonitorAlertEvent>(`/api/v1/monitor/alert-events/${id}/ack`, body)
+
+export const silenceAlertRule = (id: number, durationMinutes: number) =>
+  request.post<unknown, MonitorAlertRule>(`/api/v1/monitor/alert-rules/${id}/silence`, {
+    duration_minutes: durationMinutes,
+  })
+
+export const listAlertSilences = () =>
+  request
+    .get<unknown, { list?: MonitorAlertSilence[]; total?: number }>('/api/v1/monitor/alert-silences')
+    .then((d) => d?.list ?? [])
+
+export const createAlertSilence = (body: {
+  name: string
+  metric_pattern?: string
+  target_pattern?: string
+  severity?: string
+  starts_at: string
+  ends_at: string
+  comment?: string
+  enabled?: boolean
+}) => request.post<unknown, MonitorAlertSilence>('/api/v1/monitor/alert-silences', body)
+
+export const updateAlertSilence = (
+  id: number,
+  body: Partial<{
+    name: string
+    metric_pattern: string
+    target_pattern: string
+    severity: string
+    starts_at: string
+    ends_at: string
+    comment: string
+    enabled: boolean
+  }>,
+) => request.put<unknown, MonitorAlertSilence>(`/api/v1/monitor/alert-silences/${id}`, body)
+
+export const deleteAlertSilence = (id: number) =>
+  request.delete<unknown, { deleted: number }>(`/api/v1/monitor/alert-silences/${id}`)
+
 export interface AlertClient {
   getMetrics: typeof getAlertMetrics
   getSummary: typeof getAlertSummary
@@ -226,6 +294,8 @@ export interface AlertClient {
   getEvents: typeof getAlertEvents
   getTargets?: () => Promise<{ list: AlertTarget[] }>
   retryEvent?: (id: number) => Promise<MonitorAlertEvent>
+  ackEvent?: (id: number, body: { ack_status: AlertAckStatus; ack_note?: string }) => Promise<MonitorAlertEvent>
+  silenceRule?: (id: number, durationMinutes: number) => Promise<MonitorAlertRule>
 }
 
 export const legacyAlertClient: AlertClient = {
@@ -237,6 +307,9 @@ export const legacyAlertClient: AlertClient = {
   deleteRule: deleteAlertRule,
   evaluateRule: evaluateAlertRule,
   getEvents: getAlertEvents,
+  retryEvent: retryAlertEvent,
+  ackEvent: ackAlertEvent,
+  silenceRule: silenceAlertRule,
 }
 
 export const getJobList = (params: JobListParams) =>

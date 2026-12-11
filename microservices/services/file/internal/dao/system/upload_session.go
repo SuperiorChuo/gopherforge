@@ -88,3 +88,70 @@ func (d *UploadSessionDAO) PruneExpiredContext(ctx context.Context, before time.
 		Delete(&localmodel.UploadSession{})
 	return result.RowsAffected, result.Error
 }
+
+// ListByTenantContext lists up to limit chunked upload sessions for a tenant.
+func (d *UploadSessionDAO) ListByTenantContext(ctx context.Context, tenantID uint, limit int) ([]localmodel.UploadSession, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var rows []localmodel.UploadSession
+	q := d.dbWithContext(ctx).Model(&localmodel.UploadSession{})
+	if tenantID > 0 {
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	err := q.Order("id DESC").Limit(limit).Find(&rows).Error
+	return rows, err
+}
+
+// CountPendingByTenantContext returns the number of active pending sessions for a tenant.
+func (d *UploadSessionDAO) CountPendingByTenantContext(ctx context.Context, tenantID uint) (int64, error) {
+	if d == nil || d.db == nil {
+		return 0, nil
+	}
+	var count int64
+	q := d.dbWithContext(ctx).Model(&localmodel.UploadSession{}).Where("status = ?", "pending")
+	if tenantID > 0 {
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	err := q.Count(&count).Error
+	return count, err
+}
+
+// ListExpiredIDsContext returns IDs of sessions expired before cutoff (bounded by limit).
+func (d *UploadSessionDAO) ListExpiredIDsContext(ctx context.Context, before time.Time, limit int) ([]uint, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	var ids []uint
+	err := d.dbWithContext(ctx).
+		Model(&localmodel.UploadSession{}).
+		Where("expires_at < ?", before).
+		Order("id ASC").
+		Limit(limit).
+		Pluck("id", &ids).Error
+	return ids, err
+}
+
+// ListActiveIDsContext returns IDs of non-expired pending sessions (bounded by limit).
+func (d *UploadSessionDAO) ListActiveIDsContext(ctx context.Context, limit int) ([]uint, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 5000 {
+		limit = 2000
+	}
+	var ids []uint
+	err := d.dbWithContext(ctx).
+		Model(&localmodel.UploadSession{}).
+		Where("status = ?", "pending").
+		Order("id DESC").
+		Limit(limit).
+		Pluck("id", &ids).Error
+	return ids, err
+}

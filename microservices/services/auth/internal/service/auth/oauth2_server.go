@@ -14,7 +14,9 @@ import (
 	authdao "github.com/go-admin-kit/services/auth/internal/dao/auth"
 	"github.com/go-admin-kit/services/auth/internal/middleware"
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
+	systemsvc "github.com/go-admin-kit/services/auth/internal/service/system"
 	"github.com/go-admin-kit/services/shared/pkg/cache"
+	goredis "github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -74,12 +76,16 @@ type TokenResponse struct {
 
 // OAuth2ServerService implements the authorization-server protocol endpoints.
 type OAuth2ServerService struct {
-	clients   authdao.OAuth2ClientDAO
-	tokens    authdao.OAuth2TokenDAO
-	approvals authdao.OAuth2ApprovalDAO
-	users     *UserService
-	cache     *cache.CacheService
-	oidc      *OIDCService
+	clients        authdao.OAuth2ClientDAO
+	tokens         authdao.OAuth2TokenDAO
+	approvals      authdao.OAuth2ApprovalDAO
+	deviceCodes    authdao.OAuth2DeviceCodeDAO
+	users          *UserService
+	consoleSession ConsoleSessionService
+	onlineUsers    *systemsvc.OnlineUserService
+	cache          *cache.CacheService
+	oidc           *OIDCService
+	now            func() time.Time
 	// redis 只用于 per-client 限流（CacheService 不暴露 INCR）。类型是限流所需
 	// 的窄接口，在构造时一次性断言；为 nil 时限流放行，见 oauth2_ratelimit.go。
 	redis tokenRateRedis
@@ -93,13 +99,23 @@ func NewOAuth2ServerServiceWithDB(db *gorm.DB, redis cache.RedisClient, oidc *OI
 	} else {
 		cacheSvc = cache.NewCacheService()
 	}
+	var onlineSvc *systemsvc.OnlineUserService
+	if cmdable, ok := redis.(goredis.Cmdable); ok && isUsableRedis(cmdable) {
+		onlineSvc = systemsvc.NewOnlineUserServiceWithClient(cmdable)
+	} else {
+		onlineSvc = systemsvc.NewOnlineUserService()
+	}
 	svc := &OAuth2ServerService{
-		clients:   authdao.NewOAuth2ClientDAO(db),
-		tokens:    authdao.NewOAuth2TokenDAO(db),
-		approvals: authdao.NewOAuth2ApprovalDAO(db),
-		users:     &users,
-		cache:     cacheSvc,
-		oidc:      oidc,
+		clients:        authdao.NewOAuth2ClientDAO(db),
+		tokens:         authdao.NewOAuth2TokenDAO(db),
+		approvals:      authdao.NewOAuth2ApprovalDAO(db),
+		deviceCodes:    authdao.NewOAuth2DeviceCodeDAO(db),
+		users:          &users,
+		consoleSession: NewConsoleSessionServiceWithDB(db),
+		onlineUsers:    onlineSvc,
+		cache:          cacheSvc,
+		oidc:           oidc,
+		now:            time.Now,
 	}
 	// 真实 go-redis 客户端满足这两个命令；测试替身可能不满足，那就不限流。
 	if limiter, ok := redis.(tokenRateRedis); ok {

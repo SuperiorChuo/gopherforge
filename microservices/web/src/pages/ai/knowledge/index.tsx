@@ -25,6 +25,7 @@ import type { UploadFile } from 'antd'
 import {
   DeleteOutlined,
   EditOutlined,
+  ExperimentOutlined,
   EyeOutlined,
   FileSearchOutlined,
   FolderOutlined,
@@ -56,6 +57,8 @@ import { useUrlParams } from '@/hooks/useUrlParams'
 import { usePermission } from '@/hooks/usePermission'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { formatDateTime } from '@/utils/format'
+import RagDebugDrawer from './RagDebugDrawer'
+import '@/styles/ai-studio.css'
 
 interface SearchParams {
   page: number
@@ -86,6 +89,8 @@ export default function AiKnowledgePage() {
   const [uploadForm] = Form.useForm()
 
   const [reindexingId, setReindexingId] = useState<number | null>(null)
+  const [syncingId, setSyncingId] = useState<number | null>(null)
+  const [debugOpen, setDebugOpen] = useState(false)
 
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchResults, setSearchResults] = useState<AiKbSearchResult[] | null>(null)
@@ -197,6 +202,7 @@ export default function AiKnowledgePage() {
           tags: values.tags,
           chunk_size: values.chunk_size || undefined,
           chunk_overlap: values.chunk_overlap ?? undefined,
+          sync_interval_minutes: values.sync_interval_minutes || 0,
         })
         message.success(t('网页抓取并入库完成，切分为 {{n}} 个分块', { n: res.chunk_count }))
       } else {
@@ -233,6 +239,23 @@ export default function AiKnowledgePage() {
       // handled
     } finally {
       setReindexingId(null)
+    }
+  }
+
+  const handleSyncUrl = async (record: AiKbDocument) => {
+    setSyncingId(record.id)
+    try {
+      const res = await AiAPI.syncKbDocumentUrl(record.id)
+      message.success(
+        res.changed
+          ? t('网页有更新，已增量重建 {{n}} 个分块', { n: res.chunk_count })
+          : t('网页内容无变化，已跳过重复向量化'),
+      )
+      void reload()
+    } catch {
+      // handled
+    } finally {
+      setSyncingId(null)
     }
   }
 
@@ -382,8 +405,17 @@ export default function AiKnowledgePage() {
     {
       title: t('来源'),
       dataIndex: 'source_type',
-      width: 80,
-      render: (v?: string) => sourceTag(v),
+      width: 118,
+      render: (v: string | undefined, record) => (
+        <Space size={4} wrap>
+          {sourceTag(v)}
+          {v === 'url' && record.sync_interval_minutes ? (
+            <Tooltip title={t('每 {{n}} 分钟自动增量抓取', { n: record.sync_interval_minutes })}>
+              <Tag color="cyan" variant="filled">{t('定时')}</Tag>
+            </Tooltip>
+          ) : null}
+        </Space>
+      ),
     },
     {
       title: t('状态'),
@@ -410,9 +442,16 @@ export default function AiKnowledgePage() {
           actions={[
             { key: 'view', label: t('查看'), icon: <EyeOutlined />, onClick: () => handleViewOpen(record.id) },
             {
+              key: 'sync-url',
+              label: t('增量同步'),
+              icon: <GlobalOutlined />,
+              show: canWrite && record.source_type === 'url',
+              onClick: () => { void handleSyncUrl(record) },
+            },
+            {
               key: 'reindex',
               label: t('重建索引'),
-              icon: <SyncOutlined spin={reindexingId === record.id} />,
+              icon: <SyncOutlined spin={reindexingId === record.id || syncingId === record.id} />,
               show: canWrite,
               onClick: () => { void handleReindex(record) },
             },
@@ -471,6 +510,12 @@ export default function AiKnowledgePage() {
                 onClick={() => setColModalOpen(true)}
               >
                 {t('知识集')}
+              </Button>
+              <Button
+                icon={<ExperimentOutlined />}
+                onClick={() => setDebugOpen(true)}
+              >
+                {t('RAG 调试台')}
               </Button>
               <Button
                 icon={<SearchOutlined />}
@@ -644,13 +689,29 @@ export default function AiKnowledgePage() {
           )}
 
           {uploadTab === 'url' && (
-            <Form.Item
-              name="url"
-              label={t('网页 URL（内置 SSRF 防护，仅允许公网地址）')}
-              rules={[{ required: true, message: t('请输入合法的网页 URL') }]}
-            >
-              <Input prefix={<GlobalOutlined />} placeholder="https://docs.example.com/guide" />
-            </Form.Item>
+            <>
+              <Form.Item
+                name="url"
+                label={t('网页 URL（内置 SSRF 防护，仅允许公网地址）')}
+                rules={[{ required: true, message: t('请输入合法的网页 URL') }]}
+              >
+                <Input prefix={<GlobalOutlined />} placeholder="https://docs.example.com/guide" />
+              </Form.Item>
+              <Form.Item
+                name="sync_interval_minutes"
+                label={t('定时增量刷新（SHA-256 变更检测，内容不变不重复向量化）')}
+                initialValue={0}
+              >
+                <Select
+                  options={[
+                    { value: 0, label: t('仅手动同步') },
+                    { value: 60, label: t('每 1 小时自动同步') },
+                    { value: 360, label: t('每 6 小时自动同步') },
+                    { value: 1440, label: t('每天自动同步') },
+                  ]}
+                />
+              </Form.Item>
+            </>
           )}
 
           <Form.Item
@@ -939,6 +1000,11 @@ export default function AiKnowledgePage() {
           </div>
         )}
       </Drawer>
+      <RagDebugDrawer
+        open={debugOpen}
+        onClose={() => setDebugOpen(false)}
+        collections={collections}
+      />
     </ListPageShell>
   )
 }

@@ -30,6 +30,24 @@ type UserAPI struct {
 	consoleSessionService auth.ConsoleSessionService
 	onlineUserService     onlineUserRecorder
 	auditService          system.AuditLogService
+	stepUpService         *auth.StepUpService
+	webauthnService       *auth.WebAuthnService
+}
+
+// WithStepUpService attaches generalized Step-Up verification for sensitive account operations.
+func (a *UserAPI) WithStepUpService(svc *auth.StepUpService) *UserAPI {
+	if a != nil {
+		a.stepUpService = svc
+	}
+	return a
+}
+
+// WithWebAuthnService attaches Passkey lookup so 2FA login responses can advertise hardware 2FA.
+func (a *UserAPI) WithWebAuthnService(svc *auth.WebAuthnService) *UserAPI {
+	if a != nil {
+		a.webauthnService = svc
+	}
+	return a
 }
 
 const invalidRequestBodyMessage = "invalid request body"
@@ -118,6 +136,7 @@ func (a *UserAPI) Login(c *gin.Context) {
 		loginResp := LoginResponseData{
 			RequiresTOTP:    true,
 			TOTPChallengeID: resp.TOTPChallengeID,
+			HasPasskey:      a.webauthnService != nil && a.webauthnService.HasPasskeysContext(c.Request.Context(), resp.User.ID),
 		}
 		response.SuccessWithMessage(c, "totp verification required", loginResp)
 		return
@@ -125,11 +144,13 @@ func (a *UserAPI) Login(c *gin.Context) {
 
 	// Record the online user in Redis.
 	tokenID := ""
+	familyID := ""
 	browser, os := system.ParseUserAgent(c.GetHeader("User-Agent"))
 	tokenTTL := time.Hour
 	var accessTokenExpiresAt time.Time
 	if claims, err := jwt.ParseTokenContext(c.Request.Context(), resp.AccessToken); err == nil && claims.ExpiresAt != nil {
 		tokenID = claims.ID
+		familyID = claims.FamilyID
 		accessTokenExpiresAt = claims.ExpiresAt.Time
 		if ttl := time.Until(accessTokenExpiresAt); ttl > 0 {
 			tokenTTL = ttl
@@ -137,6 +158,7 @@ func (a *UserAPI) Login(c *gin.Context) {
 	}
 
 	onlineUser := system.OnlineUser{
+		TenantID:             jwt.NormalizeTenantID(resp.User.TenantID),
 		UserID:               resp.User.ID,
 		Username:             resp.User.Username,
 		Nickname:             resp.User.Nickname,
@@ -146,6 +168,7 @@ func (a *UserAPI) Login(c *gin.Context) {
 		OS:                   os,
 		LoginTime:            time.Now(),
 		TokenID:              tokenID,
+		FamilyID:             familyID,
 		AccessTokenExpiresAt: accessTokenExpiresAt,
 	}
 	// Write asynchronously so the login response is not blocked.
@@ -314,6 +337,32 @@ func (a *UserAPI) RefreshToken(c *gin.Context) {
 
 	claims, err := jwt.ParseRefreshClaimsContext(c.Request.Context(), req.RefreshToken)
 	if err != nil {
+		if errors.Is(err, jwt.ErrRevokedToken) {
+			if replayedClaims, replayed := jwt.RevokeRefreshFamilyOnReplayContext(c.Request.Context(), req.RefreshToken); replayed && replayedClaims != nil {
+				familyID := replayedClaims.FamilyID
+				if familyID == "" {
+					familyID = replayedClaims.ID
+				}
+				_ = a.auditService.Record(c, system.AuditRecordRequest{
+					Action:     "auth.refresh_token.replay_detected",
+					TargetType: "refresh_token_family",
+					TargetID:   familyID,
+					After: map[string]any{
+						"user_id":   replayedClaims.UserID,
+						"username":  replayedClaims.Username,
+						"family_id": familyID,
+						"token_id":  replayedClaims.ID,
+					},
+					Summary: fmt.Sprintf("Refresh token replay detected for user %s; revoked token family", replayedClaims.Username),
+				})
+				if logger.Logger != nil {
+					logger.Warn("refresh token replay detected; revoked token family",
+						logger.Uint("user_id", replayedClaims.UserID),
+						logger.String("family_id", familyID),
+					)
+				}
+			}
+		}
 		writeJWTUnauthorizedError(c, err)
 		return
 	}
@@ -364,6 +413,9 @@ func (a *UserAPI) Logout(c *gin.Context) {
 		internalServerError(c, "failed to revoke access token", err)
 		return
 	}
+	if claims.FamilyID != "" {
+		_ = jwt.RevokeFamilyContext(c.Request.Context(), claims.FamilyID, jwt.DefaultRefreshTTL())
+	}
 
 	_ = a.onlineUserService.RemoveOnlineUserContext(c.Request.Context(), claims.ID)
 
@@ -407,12 +459,25 @@ func (a *UserAPI) ChangePassword(c *gin.Context) {
 	// Revoke other active tokens/sessions for this user while keeping the
 	// caller's current session valid (required by forced first-login password change).
 	currentTokenID := ""
-	if token := bearerToken(c); token != "" {
-		if claims, err := jwt.ParseTokenContext(c.Request.Context(), token); err == nil && claims != nil {
-			currentTokenID = claims.ID
+	if sid, ok := c.Get("session_id"); ok {
+		if s, ok := sid.(string); ok && strings.TrimSpace(s) != "" {
+			currentTokenID = strings.TrimSpace(s)
 		}
 	}
-	_ = system.NewOnlineUserService().RevokeUserTokensExceptContext(c.Request.Context(), uid, currentTokenID)
+	if currentTokenID == "" {
+		if token := bearerToken(c); token != "" {
+			if claims, err := jwt.ParseTokenContext(c.Request.Context(), token); err == nil && claims != nil {
+				currentTokenID = claims.ID
+			}
+		}
+	}
+	if revoker, ok := a.onlineUserService.(interface {
+		RevokeUserTokensExceptContext(context.Context, uint, string) error
+	}); ok && revoker != nil {
+		_ = revoker.RevokeUserTokensExceptContext(c.Request.Context(), uid, currentTokenID)
+	} else {
+		_ = system.NewOnlineUserService().RevokeUserTokensExceptContext(c.Request.Context(), uid, currentTokenID)
+	}
 	_ = a.consoleSessionService.RevokeAllByUserIDContext(c.Request.Context(), uid, currentTokenID)
 
 	response.SuccessWithMessage(c, "password changed successfully", nil)
@@ -466,6 +531,24 @@ func (a *UserAPI) DisableTOTP(c *gin.Context) {
 		return
 	}
 
+	if strings.TrimSpace(c.GetHeader(auth.StepUpTokenHeader)) != "" {
+		if !requireStepUpToken(c, a.stepUpService, &a.auditService, auth.StepUpScopeTOTPDisable) {
+			return
+		}
+		if err := a.userService.DisableTOTPVerifiedContext(c.Request.Context(), userID.(uint)); err != nil {
+			writeAuthServiceError(c, "failed to disable totp", err)
+			return
+		}
+		_ = a.auditService.Record(c, system.AuditRecordRequest{
+			Action:     "user.totp_disable",
+			TargetType: "user",
+			TargetID:   fmt.Sprintf("%d", userID.(uint)),
+			Summary:    "Disabled TOTP via step-up verification",
+		})
+		response.SuccessWithMessage(c, "totp disabled successfully", nil)
+		return
+	}
+
 	var req auth.TOTPVerifyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, invalidRequestBodyMessage)
@@ -475,6 +558,12 @@ func (a *UserAPI) DisableTOTP(c *gin.Context) {
 		writeAuthServiceError(c, "failed to disable totp", err)
 		return
 	}
+	_ = a.auditService.Record(c, system.AuditRecordRequest{
+		Action:     "user.totp_disable",
+		TargetType: "user",
+		TargetID:   fmt.Sprintf("%d", userID.(uint)),
+		Summary:    "Disabled TOTP via password and authenticator code",
+	})
 	response.SuccessWithMessage(c, "totp disabled successfully", nil)
 }
 
@@ -533,6 +622,7 @@ func (a *UserAPI) recordOnlineUser(c *gin.Context, accessToken string) {
 		OS:                   os,
 		LoginTime:            time.Now(),
 		TokenID:              claims.ID,
+		FamilyID:             claims.FamilyID,
 		AccessTokenExpiresAt: expiresAt,
 	}
 	a.recordOnlineUserAsync(c.Request.Context(), onlineUser, tokenTTL)

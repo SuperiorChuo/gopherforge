@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/cc/internal/store/cc"
 	"github.com/go-admin-kit/services/shared/pkg/jobbeat"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
 )
@@ -75,7 +76,7 @@ func (s *Server) scanBalanceWarn(ctx context.Context, notify *notifyclient.Clien
 		log.Printf("cc balance-warn: scan failed: %v", err)
 		return
 	}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().In(store.AsiaShanghai()).Format("2006-01-02")
 	for _, acc := range accounts {
 		avail := acc.Balance + acc.CreditLimit
 
@@ -166,8 +167,8 @@ func (s *Server) runHousekeeping(ctx context.Context, notify *notifyclient.Clien
 		log.Printf("cc housekeeping: purged %d risk attempts (> 48h)", n)
 	}
 
-	// 每月 1 号出上月账单（GenerateBills 幂等覆盖重算，多跑无害）。
-	now := time.Now()
+	// 每月 1 号出上月账单（Asia/Shanghai，GenerateBills 幂等覆盖重算，多跑无害）。
+	now := time.Now().In(store.AsiaShanghai())
 	if now.Day() != 1 {
 		return
 	}

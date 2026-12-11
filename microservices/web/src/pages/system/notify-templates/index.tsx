@@ -41,6 +41,7 @@ import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDateTime } from '@/utils/format'
 import { useCrudModal } from '@/hooks/useCrudModal'
 import { useTableQuery } from '@/hooks/useTableQuery'
+import NotifyAnalyticsPanel from './NotifyAnalyticsPanel'
 import './styles.css'
 
 const CHANNEL_OPTS = [
@@ -367,6 +368,11 @@ export default function NotifyTemplatesPage() {
                 />
               </Card>
             ),
+          },
+          {
+            key: 'analytics',
+            label: t('投递效能统计'),
+            children: <NotifyAnalyticsPanel />,
           },
           {
             key: 'outbox',

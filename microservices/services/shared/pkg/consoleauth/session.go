@@ -213,6 +213,9 @@ func (s ConsoleSessionService) RevokeAllByUserIDContext(ctx context.Context, use
 	for _, sid := range sessionIDs {
 		_ = cacheSvc.DelConsoleSessionContext(ctx, sid)
 	}
+	if exceptSessionID == "" {
+		_ = cacheSvc.DelConsoleSessionsForUsersContext(ctx, []uint{userID})
+	}
 	return nil
 }
 

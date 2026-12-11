@@ -19,6 +19,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/jobbeat"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
+	"github.com/go-admin-kit/services/ticket/internal/aiclient"
 	"github.com/go-admin-kit/services/ticket/internal/api/ticket"
 	"github.com/go-admin-kit/services/ticket/internal/config"
 	"github.com/go-admin-kit/services/ticket/internal/model"
@@ -66,7 +67,14 @@ func main() {
 		go runNotificationOutbox(loopCtx, st, notify)
 	}
 
-	srv := &api.Server{Store: st, Secret: cfg.JWTSecret, Notify: notify}
+	aiCli := aiclient.New(cfg.AIServiceURL, cfg.AIInternalToken)
+	if aiCli.Enabled() {
+		log.Printf("ticket ai copilot: enabled → %s", cfg.AIServiceURL)
+	} else {
+		log.Printf("ticket ai copilot: rule-fallback mode (set AI_INTERNAL_TOKEN to enable LLM)")
+	}
+
+	srv := &api.Server{Store: st, Secret: cfg.JWTSecret, Notify: notify, AI: aiCli}
 
 	// OpenTelemetry tracing (noop when TRACING_ENABLED != "true").
 	shutdownTracing, err := observability.InitTracerFromEnv(context.Background(), "ticket")

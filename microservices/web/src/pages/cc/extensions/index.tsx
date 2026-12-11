@@ -16,6 +16,7 @@ import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { FluidToggle } from '@/components/dinggao'
+import { useAppSelector } from '@/hooks/store'
 import { useTableQuery } from '@/hooks/useTableQuery'
 
 type ExtFormValues = {
@@ -30,6 +31,7 @@ type ExtFormValues = {
 
 export default function CcExtensionsPage() {
   const { t } = useTranslation()
+  const isPlatformAdmin = Boolean(useAppSelector((s) => s.auth.userInfo?.is_platform_admin))
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
   const [regs, setRegs] = useState<FsRegistration[]>([])
@@ -226,39 +228,41 @@ export default function CcExtensionsPage() {
         )
       },
     },
-    {
-      title: t('操作'),
-      key: 'action',
-      width: compactActions ? 48 : 88,
-      align: 'center' as const,
-      fixed: 'right' as const,
-      render: (_, row) =>
-        row.source === 'dynamic' ? (
-          <TableRowActions
-            menuOnly={compactActions}
-            maxInline={2}
-            ariaLabel={t('更多操作：{{name}}', { name: row.ext })}
-            actions={[
-              { key: 'edit', label: t('编辑'), icon: <EditOutlined />, onClick: () => openModal(row) },
-              {
-                key: 'delete',
-                label: t('删除'),
-                icon: <DeleteOutlined />,
-                danger: true,
-                confirm: {
-                  title: t('确认删除分机 {{ext}}？', { ext: row.ext }),
-                  description: t('已注册的话机将无法再注册'),
-                },
-                onClick: () => { void handleDelete(row.ext) },
-              },
-            ]}
-          />
-        ) : (
-          <Tooltip title={t('内置分机来自镜像模板，不可删除')}>
-            <span className="cell-dim">—</span>
-          </Tooltip>
-        ),
-    },
+    ...(isPlatformAdmin
+      ? [{
+          title: t('操作'),
+          key: 'action',
+          width: compactActions ? 48 : 88,
+          align: 'center' as const,
+          fixed: 'right' as const,
+          render: (_: unknown, row: FsExtension) =>
+            row.source === 'dynamic' ? (
+              <TableRowActions
+                menuOnly={compactActions}
+                maxInline={2}
+                ariaLabel={t('更多操作：{{name}}', { name: row.ext })}
+                actions={[
+                  { key: 'edit', label: t('编辑'), icon: <EditOutlined />, onClick: () => openModal(row) },
+                  {
+                    key: 'delete',
+                    label: t('删除'),
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    confirm: {
+                      title: t('确认删除分机 {{ext}}？', { ext: row.ext }),
+                      description: t('已注册的话机将无法再注册'),
+                    },
+                    onClick: () => { void handleDelete(row.ext) },
+                  },
+                ]}
+              />
+            ) : (
+              <Tooltip title={t('内置分机来自镜像模板，不可删除')}>
+                <span className="cell-dim">—</span>
+              </Tooltip>
+            ),
+        }]
+      : []),
   ]
 
   return (
@@ -270,7 +274,9 @@ export default function CcExtensionsPage() {
           total={exts.length}
           extra={
             <Space size={16}>
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => openModal()}>{t('新建分机')}</Button>
+              {isPlatformAdmin && (
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => openModal()}>{t('新建分机')}</Button>
+              )}
               <Button icon={<ReloadOutlined />} onClick={() => { void reload(); void loadRegs() }}>{t('刷新')}</Button>
             </Space>
           }

@@ -26,6 +26,10 @@ func TestAgentKernelRoutesAreRegistered(t *testing.T) {
 		aihandler.NewAIModelHandler(nil), aihandler.NewAIUsageHandler(nil), aihandler.NewAIQuotaHandler(nil),
 	)
 	want := map[string]bool{
+		"GET /api/v1/ai/chat/tools":                        false,
+		"GET /api/v1/ai/images/:id":                        false,
+		"POST /api/v1/ai/models/discover":                  false,
+		"POST /api/v1/ai/models/batch":                     false,
 		"GET /api/v1/ai/agent-kernel/tools":                false,
 		"GET /api/v1/ai/agent-kernel/agents":               false,
 		"POST /api/v1/ai/agent-kernel/agents":              false,

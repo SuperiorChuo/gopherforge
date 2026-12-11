@@ -38,9 +38,9 @@ func (s *Store) ListAccountsOverview(ctx context.Context) ([]AccountOverviewRow,
 		Limit(maxOverviewAccounts).Find(&accounts).Error; err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	now := time.Now().In(AsiaShanghai())
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, AsiaShanghai())
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, AsiaShanghai())
 
 	sumSince := func(since time.Time) (map[uint64]int64, error) {
 		type row struct {
@@ -110,9 +110,9 @@ type CCBill struct {
 
 func (CCBill) TableName() string { return "cc_bills" }
 
-// PeriodRange 把 "YYYY-MM" 解析为 [monthStart, nextMonthStart)。
+// PeriodRange 把 "YYYY-MM" 解析为 Asia/Shanghai 时区下的 [monthStart, nextMonthStart)。
 func PeriodRange(period string) (time.Time, time.Time, error) {
-	t, err := time.ParseInLocation("2006-01", period, time.Local)
+	t, err := time.ParseInLocation("2006-01", period, AsiaShanghai())
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("period must be YYYY-MM")
 	}

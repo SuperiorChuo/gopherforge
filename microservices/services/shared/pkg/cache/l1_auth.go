@@ -2,6 +2,9 @@ package cache
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,10 +31,25 @@ type rolesL1Entry struct {
 	expiresAt int64
 }
 
+// PATAuthL1Entry caches a validated Personal Access Token identity in the
+// process-local L1 cache and Redis L2 cache (invalidated immediately across
+// replicas via Pub/Sub).
+type PATAuthL1Entry struct {
+	UserID        uint     `json:"user_id"`
+	Username      string   `json:"username"`
+	TenantID      uint     `json:"tenant_id"`
+	PlatformAdmin bool     `json:"platform_admin"`
+	Scopes        []string `json:"scopes"`
+	TokenID       uint64   `json:"token_id"`
+	TokenExpiry   int64    `json:"token_expiry,omitempty"` // unix nanos, 0 means no token expiry
+	expiresAt     int64    // cache entry expiry (unix nanos)
+}
+
 type authL1Shard struct {
 	mu          sync.RWMutex
 	permHeaders map[uint]permHeaderL1Entry
 	roles       map[uint]rolesL1Entry
+	pats        map[string]PATAuthL1Entry
 }
 
 type authL1Cache struct {
@@ -46,6 +64,7 @@ func newAuthL1Cache() *authL1Cache {
 	for i := range c.shards {
 		c.shards[i].permHeaders = make(map[uint]permHeaderL1Entry, 64)
 		c.shards[i].roles = make(map[uint]rolesL1Entry, 64)
+		c.shards[i].pats = make(map[string]PATAuthL1Entry, 64)
 	}
 	return c
 }
@@ -64,13 +83,104 @@ func L1AuthCacheEnabled() bool {
 	return defaultAuthL1.enabled.Load()
 }
 
-// ResetL1AuthCache flushes all in-process permission header and role code entries.
+// ResetL1AuthCache flushes all in-process permission header, role code, and PAT entries.
 func ResetL1AuthCache() {
 	for i := range defaultAuthL1.shards {
 		sh := &defaultAuthL1.shards[i]
 		sh.mu.Lock()
 		clear(sh.permHeaders)
 		clear(sh.roles)
+		clear(sh.pats)
+		sh.mu.Unlock()
+	}
+}
+
+func (c *authL1Cache) patShardFor(tokenHash string) *authL1Shard {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(tokenHash))
+	return &c.shards[h.Sum32()&(authL1Shards-1)]
+}
+
+// GetPATAuthL1 returns a cached PAT authentication result if active and unexpired.
+func GetPATAuthL1(tokenHash string) (PATAuthL1Entry, bool) {
+	if tokenHash == "" || !defaultAuthL1.enabled.Load() {
+		return PATAuthL1Entry{}, false
+	}
+	now := time.Now().UnixNano()
+	sh := defaultAuthL1.patShardFor(tokenHash)
+	sh.mu.RLock()
+	e, ok := sh.pats[tokenHash]
+	sh.mu.RUnlock()
+	if !ok || now >= e.expiresAt || (e.TokenExpiry > 0 && now >= e.TokenExpiry) {
+		return PATAuthL1Entry{}, false
+	}
+	if len(e.Scopes) > 0 {
+		cp := make([]string, len(e.Scopes))
+		copy(cp, e.Scopes)
+		e.Scopes = cp
+	}
+	return e, true
+}
+
+// SetPATAuthL1 stores a validated PAT identity in the local L1 cache.
+func SetPATAuthL1(tokenHash string, entry PATAuthL1Entry) {
+	if tokenHash == "" || !defaultAuthL1.enabled.Load() {
+		return
+	}
+	now := time.Now().UnixNano()
+	exp := now + int64(authL1TTL)
+	if entry.TokenExpiry > 0 && entry.TokenExpiry < exp {
+		exp = entry.TokenExpiry
+	}
+	if exp <= now {
+		return
+	}
+	entry.expiresAt = exp
+	if len(entry.Scopes) > 0 {
+		cp := make([]string, len(entry.Scopes))
+		copy(cp, entry.Scopes)
+		entry.Scopes = cp
+	}
+	sh := defaultAuthL1.patShardFor(tokenHash)
+	sh.mu.Lock()
+	if len(sh.pats) >= authL1MaxPerShard {
+		for k, v := range sh.pats {
+			if now >= v.expiresAt {
+				delete(sh.pats, k)
+			}
+		}
+		if len(sh.pats) >= authL1MaxPerShard {
+			clear(sh.pats)
+		}
+	}
+	sh.pats[tokenHash] = entry
+	sh.mu.Unlock()
+}
+
+// EvictPATAuthL1 removes one PAT hash from the local L1 cache.
+func EvictPATAuthL1(tokenHash string) {
+	if tokenHash == "" {
+		return
+	}
+	sh := defaultAuthL1.patShardFor(tokenHash)
+	sh.mu.Lock()
+	delete(sh.pats, tokenHash)
+	sh.mu.Unlock()
+}
+
+// EvictUserPATAuthL1 removes all cached PAT entries owned by userID.
+func EvictUserPATAuthL1(userID uint) {
+	if userID == 0 {
+		return
+	}
+	for i := range defaultAuthL1.shards {
+		sh := &defaultAuthL1.shards[i]
+		sh.mu.Lock()
+		for k, v := range sh.pats {
+			if v.UserID == userID {
+				delete(sh.pats, k)
+			}
+		}
 		sh.mu.Unlock()
 	}
 }
@@ -170,12 +280,128 @@ type redisPublisher interface {
 }
 
 func (s *CacheService) publishAuthInvalidate(ctx context.Context, payload string) {
-	if payload == "" {
+	if s == nil || payload == "" {
 		return
 	}
-	if pub, ok := s.redisClient().(redisPublisher); ok && pub != nil {
+	client := s.redisClient()
+	if client == nil {
+		return
+	}
+	if pub, ok := client.(redisPublisher); ok && pub != nil {
 		_ = pub.Publish(ctx, jwtpkg.AuthInvalidateChannel, payload).Err()
 	}
+}
+
+// GetPATAuthContext looks up a validated PAT identity in L1 cache first, then Redis L2.
+func (s *CacheService) GetPATAuthContext(ctx context.Context, tokenHash string) (PATAuthL1Entry, bool) {
+	if tokenHash == "" {
+		return PATAuthL1Entry{}, false
+	}
+	if s.useDefaultL1() {
+		if entry, ok := GetPATAuthL1(tokenHash); ok {
+			return entry, true
+		}
+	}
+	client := s.redisClient()
+	if client == nil {
+		return PATAuthL1Entry{}, false
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	raw, err := client.Get(ctx, fmt.Sprintf(KeyPATAuth, tokenHash)).Result()
+	if err != nil {
+		return PATAuthL1Entry{}, false
+	}
+	var entry PATAuthL1Entry
+	if err := json.Unmarshal([]byte(raw), &entry); err != nil || entry.UserID == 0 {
+		return PATAuthL1Entry{}, false
+	}
+	if entry.TokenExpiry > 0 && time.Now().UnixNano() >= entry.TokenExpiry {
+		return PATAuthL1Entry{}, false
+	}
+	if s.useDefaultL1() {
+		SetPATAuthL1(tokenHash, entry)
+	}
+	return entry, true
+}
+
+// SetPATAuthContext writes a validated PAT identity to L1 and Redis L2 with a
+// bounded per-user index so banning or disabling a user evicts all their PATs.
+func (s *CacheService) SetPATAuthContext(ctx context.Context, tokenHash string, entry PATAuthL1Entry) error {
+	if tokenHash == "" || entry.UserID == 0 {
+		return nil
+	}
+	ttl := PATAuthExpire
+	if entry.TokenExpiry > 0 {
+		rem := time.Until(time.Unix(0, entry.TokenExpiry))
+		if rem <= 0 {
+			return nil
+		}
+		if rem < ttl {
+			ttl = rem
+		}
+	}
+	if s.useDefaultL1() {
+		SetPATAuthL1(tokenHash, entry)
+	}
+	client := s.redisClient()
+	if client == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	payload, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	key := fmt.Sprintf(KeyPATAuth, tokenHash)
+	userIndexKey := fmt.Sprintf(KeyPATUserIndex, entry.UserID)
+	pipe := client.TxPipeline()
+	pipe.Set(ctx, key, payload, ttl)
+	pipe.SAdd(ctx, userIndexKey, key)
+	maintainCacheIndex(ctx, pipe, userIndexKey, PATAuthExpire+cacheIndexGrace, false)
+	_, err = pipe.Exec(ctx)
+	return err
+}
+
+// InvalidatePATContext evicts a single PAT from local L1 and Redis L2 and
+// broadcasts invalidation to all replicas.
+func (s *CacheService) InvalidatePATContext(ctx context.Context, tokenHash string) {
+	if tokenHash == "" {
+		return
+	}
+	EvictPATAuthL1(tokenHash)
+	if s == nil {
+		return
+	}
+	if client := s.redisClient(); client != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		_ = client.Del(ctx, fmt.Sprintf(KeyPATAuth, tokenHash)).Err()
+	}
+	s.publishAuthInvalidate(ctx, "pat:"+tokenHash)
+}
+
+// InvalidateUserPATsContext evicts all PATs owned by userID from local L1 and
+// Redis L2 and broadcasts invalidation to all replicas.
+func (s *CacheService) InvalidateUserPATsContext(ctx context.Context, userID uint) {
+	if userID == 0 {
+		return
+	}
+	EvictUserPATAuthL1(userID)
+	if s == nil {
+		return
+	}
+	if client := s.redisClient(); client != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		_ = invalidateCacheIndex(ctx, client, fmt.Sprintf(KeyPATUserIndex, userID))
+	}
+	s.publishAuthInvalidate(ctx, "pat-user:"+strconv.FormatUint(uint64(userID), 10))
 }
 
 func applyAuthInvalidationMessage(payload string) {
@@ -188,6 +414,13 @@ func applyAuthInvalidationMessage(payload string) {
 	case strings.HasPrefix(payload, "perm:"):
 		if uid, err := strconv.ParseUint(strings.TrimPrefix(payload, "perm:"), 10, 64); err == nil && uid > 0 {
 			defaultAuthL1.evictUser(uint(uid))
+			EvictUserPATAuthL1(uint(uid))
+		}
+	case strings.HasPrefix(payload, "pat:"):
+		EvictPATAuthL1(strings.TrimPrefix(payload, "pat:"))
+	case strings.HasPrefix(payload, "pat-user:"):
+		if uid, err := strconv.ParseUint(strings.TrimPrefix(payload, "pat-user:"), 10, 64); err == nil && uid > 0 {
+			EvictUserPATAuthL1(uint(uid))
 		}
 	case strings.HasPrefix(payload, "jti:"):
 		jwtpkg.MarkTokenIDBlacklistedL1(strings.TrimPrefix(payload, "jti:"), 5*time.Minute)

@@ -22,6 +22,30 @@ export type CcReportQueueRow = {
   abandoned: number
 }
 
+export type CcReportDispositionRow = {
+  disposition: string
+  count: number
+  ratio: number
+}
+
+export type CcReportAgentPresenceRow = {
+  agent_ext: string
+  available_sec: number
+  break_sec: number
+  talk_sec: number
+  occupancy_rate: number
+  avg_qc_score: number
+  qc_count: number
+}
+
+export type CcReportQcSummary = {
+  total_reviewed: number
+  avg_score: number
+  pass_rate: number
+  fail_count: number
+  pending_appeals: number
+}
+
 export type CcReportOverview = {
   from: string
   to: string
@@ -36,6 +60,9 @@ export type CcReportOverview = {
   hour_buckets: CcReportHourBucket[]
   agent_leaderboard: CcReportAgentRow[]
   queue_leaderboard: CcReportQueueRow[]
+  disposition_breakdown?: CcReportDispositionRow[]
+  agent_presence?: CcReportAgentPresenceRow[]
+  qc_summary?: CcReportQcSummary
 }
 
 // from/to 为 YYYY-MM-DD（含当天），不传默认今天

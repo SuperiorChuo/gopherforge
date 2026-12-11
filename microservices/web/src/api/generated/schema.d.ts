@@ -23,6 +23,23 @@ export interface paths {
   "/api/v1/ai/agent-kernel/approvals": {
     get: operations["getApiV1AiAgentKernelApprovals"];
   };
+  "/api/v1/ai/agent-kernel/eval-runs": {
+    get: operations["getApiV1AiAgentKernelEvalRuns"];
+  };
+  "/api/v1/ai/agent-kernel/eval-runs/{id}": {
+    get: operations["getApiV1AiAgentKernelEvalRunsId"];
+  };
+  "/api/v1/ai/agent-kernel/eval-suites": {
+    get: operations["getApiV1AiAgentKernelEvalSuites"];
+    post: operations["postApiV1AiAgentKernelEvalSuites"];
+  };
+  "/api/v1/ai/agent-kernel/eval-suites/{id}": {
+    delete: operations["deleteApiV1AiAgentKernelEvalSuitesId"];
+    put: operations["putApiV1AiAgentKernelEvalSuitesId"];
+  };
+  "/api/v1/ai/agent-kernel/eval-suites/{id}/run": {
+    post: operations["postApiV1AiAgentKernelEvalSuitesIdRun"];
+  };
   "/api/v1/ai/agent-kernel/runs": {
     get: operations["getApiV1AiAgentKernelRuns"];
   };
@@ -50,6 +67,17 @@ export interface paths {
   "/api/v1/ai/agent-kernel/tools": {
     get: operations["getApiV1AiAgentKernelTools"];
   };
+  "/api/v1/ai/agent-kernel/triggers": {
+    get: operations["getApiV1AiAgentKernelTriggers"];
+    post: operations["postApiV1AiAgentKernelTriggers"];
+  };
+  "/api/v1/ai/agent-kernel/triggers/{id}": {
+    delete: operations["deleteApiV1AiAgentKernelTriggersId"];
+    put: operations["putApiV1AiAgentKernelTriggersId"];
+  };
+  "/api/v1/ai/agent-kernel/triggers/{id}/fire": {
+    post: operations["postApiV1AiAgentKernelTriggersIdFire"];
+  };
   "/api/v1/ai/api-keys": {
     get: operations["getApiV1AiApiKeys"];
     post: operations["postApiV1AiApiKeys"];
@@ -62,6 +90,9 @@ export interface paths {
   };
   "/api/v1/ai/chat": {
     post: operations["postApiV1AiChat"];
+  };
+  "/api/v1/ai/chat/tools": {
+    get: operations["getApiV1AiChatTools"];
   };
   "/api/v1/ai/compose": {
     post: operations["postApiV1AiCompose"];
@@ -98,8 +129,17 @@ export interface paths {
   "/api/v1/ai/gateway/v1/models": {
     get: operations["getApiV1AiGatewayV1Models"];
   };
+  "/api/v1/ai/gateway/webhooks/triggers/{token}": {
+    post: operations["postApiV1AiGatewayWebhooksTriggersToken"];
+  };
   "/api/v1/ai/image": {
     post: operations["postApiV1AiImage"];
+  };
+  "/api/v1/ai/images/{id}": {
+    get: operations["getApiV1AiImagesId"];
+  };
+  "/api/v1/ai/internal/bot/complete": {
+    post: operations["postApiV1AiInternalBotComplete"];
   };
   "/api/v1/ai/internal/kb/search": {
     post: operations["postApiV1AiInternalKbSearch"];
@@ -111,6 +151,9 @@ export interface paths {
   "/api/v1/ai/kb/collections/{id}": {
     delete: operations["deleteApiV1AiKbCollectionsId"];
     put: operations["putApiV1AiKbCollectionsId"];
+  };
+  "/api/v1/ai/kb/debug-retrieval": {
+    post: operations["postApiV1AiKbDebugRetrieval"];
   };
   "/api/v1/ai/kb/documents": {
     get: operations["getApiV1AiKbDocuments"];
@@ -133,6 +176,9 @@ export interface paths {
   "/api/v1/ai/kb/documents/{id}/reindex": {
     post: operations["postApiV1AiKbDocumentsIdReindex"];
   };
+  "/api/v1/ai/kb/documents/{id}/sync": {
+    post: operations["postApiV1AiKbDocumentsIdSync"];
+  };
   "/api/v1/ai/kb/search": {
     post: operations["postApiV1AiKbSearch"];
   };
@@ -153,6 +199,12 @@ export interface paths {
   "/api/v1/ai/models": {
     get: operations["getApiV1AiModels"];
     post: operations["postApiV1AiModels"];
+  };
+  "/api/v1/ai/models/batch": {
+    post: operations["postApiV1AiModelsBatch"];
+  };
+  "/api/v1/ai/models/discover": {
+    post: operations["postApiV1AiModelsDiscover"];
   };
   "/api/v1/ai/models/enabled": {
     get: operations["getApiV1AiModelsEnabled"];
@@ -199,11 +251,90 @@ export interface paths {
   "/api/v1/auth/me": {
     get: operations["getApiV1AuthMe"];
   };
+  "/api/v1/auth/oauth2/consents": {
+    get: operations["getApiV1AuthOauth2Consents"];
+  };
+  "/api/v1/auth/oauth2/consents/{client_id}": {
+    delete: operations["deleteApiV1AuthOauth2ConsentsClientId"];
+  };
+  "/api/v1/auth/otp/login": {
+    post: operations["postApiV1AuthOtpLogin"];
+  };
+  "/api/v1/auth/otp/reset-password": {
+    post: operations["postApiV1AuthOtpResetPassword"];
+  };
+  "/api/v1/auth/otp/send": {
+    post: operations["postApiV1AuthOtpSend"];
+  };
+  "/api/v1/auth/passkeys": {
+    get: operations["getApiV1AuthPasskeys"];
+  };
+  "/api/v1/auth/passkeys/2fa/begin": {
+    post: operations["postApiV1AuthPasskeys2faBegin"];
+  };
+  "/api/v1/auth/passkeys/2fa/finish": {
+    post: operations["postApiV1AuthPasskeys2faFinish"];
+  };
+  "/api/v1/auth/passkeys/login/begin": {
+    post: operations["postApiV1AuthPasskeysLoginBegin"];
+  };
+  "/api/v1/auth/passkeys/login/finish": {
+    post: operations["postApiV1AuthPasskeysLoginFinish"];
+  };
+  "/api/v1/auth/passkeys/register/begin": {
+    post: operations["postApiV1AuthPasskeysRegisterBegin"];
+  };
+  "/api/v1/auth/passkeys/register/finish": {
+    post: operations["postApiV1AuthPasskeysRegisterFinish"];
+  };
+  "/api/v1/auth/passkeys/status": {
+    get: operations["getApiV1AuthPasskeysStatus"];
+  };
+  "/api/v1/auth/passkeys/{id}": {
+    delete: operations["deleteApiV1AuthPasskeysId"];
+    patch: operations["patchApiV1AuthPasskeysId"];
+  };
   "/api/v1/auth/routes": {
     get: operations["getApiV1AuthRoutes"];
   };
+  "/api/v1/auth/sso/admin/presets": {
+    get: operations["getApiV1AuthSsoAdminPresets"];
+  };
+  "/api/v1/auth/sso/admin/providers": {
+    get: operations["getApiV1AuthSsoAdminProviders"];
+    post: operations["postApiV1AuthSsoAdminProviders"];
+  };
+  "/api/v1/auth/sso/admin/providers/discover": {
+    post: operations["postApiV1AuthSsoAdminProvidersDiscover"];
+  };
+  "/api/v1/auth/sso/admin/providers/{id}": {
+    delete: operations["deleteApiV1AuthSsoAdminProvidersId"];
+    get: operations["getApiV1AuthSsoAdminProvidersId"];
+    put: operations["putApiV1AuthSsoAdminProvidersId"];
+  };
+  "/api/v1/auth/sso/providers": {
+    get: operations["getApiV1AuthSsoProviders"];
+  };
+  "/api/v1/auth/sso/{slug}/authorize": {
+    get: operations["getApiV1AuthSsoSlugAuthorize"];
+  };
+  "/api/v1/auth/sso/{slug}/callback": {
+    get: operations["getApiV1AuthSsoSlugCallback"];
+  };
   "/api/v1/auth/step-up/edge-cert-export": {
     post: operations["postApiV1AuthStepUpEdgeCertExport"];
+  };
+  "/api/v1/auth/step-up/methods": {
+    get: operations["getApiV1AuthStepUpMethods"];
+  };
+  "/api/v1/auth/step-up/passkey/begin": {
+    post: operations["postApiV1AuthStepUpPasskeyBegin"];
+  };
+  "/api/v1/auth/step-up/passkey/finish": {
+    post: operations["postApiV1AuthStepUpPasskeyFinish"];
+  };
+  "/api/v1/auth/step-up/verify": {
+    post: operations["postApiV1AuthStepUpVerify"];
   };
   "/api/v1/bpm/cc/my": {
     get: operations["getApiV1BpmCcMy"];
@@ -231,6 +362,14 @@ export interface paths {
   };
   "/api/v1/bpm/definitions/{id}/suspend": {
     post: operations["postApiV1BpmDefinitionsIdSuspend"];
+  };
+  "/api/v1/bpm/delegations": {
+    get: operations["getApiV1BpmDelegations"];
+    post: operations["postApiV1BpmDelegations"];
+  };
+  "/api/v1/bpm/delegations/{id}": {
+    delete: operations["deleteApiV1BpmDelegationsId"];
+    put: operations["putApiV1BpmDelegationsId"];
   };
   "/api/v1/bpm/health/live": {
     get: operations["getApiV1BpmHealthLive"];
@@ -281,6 +420,9 @@ export interface paths {
   "/api/v1/bpm/stats": {
     get: operations["getApiV1BpmStats"];
   };
+  "/api/v1/bpm/tasks/batch": {
+    post: operations["postApiV1BpmTasksBatch"];
+  };
   "/api/v1/bpm/tasks/done": {
     get: operations["getApiV1BpmTasksDone"];
   };
@@ -319,6 +461,9 @@ export interface paths {
   };
   "/api/v1/cc/agents": {
     get: operations["getApiV1CcAgents"];
+  };
+  "/api/v1/cc/agents/status-log": {
+    post: operations["postApiV1CcAgentsStatusLog"];
   };
   "/api/v1/cc/agents/{user_id}": {
     delete: operations["deleteApiV1CcAgentsUserId"];
@@ -366,6 +511,29 @@ export interface paths {
   };
   "/api/v1/cc/calls": {
     get: operations["getApiV1CcCalls"];
+  };
+  "/api/v1/cc/calls/{call_id}/wrap-up": {
+    put: operations["putApiV1CcCallsCallIdWrapUp"];
+  };
+  "/api/v1/cc/campaigns": {
+    get: operations["getApiV1CcCampaigns"];
+    post: operations["postApiV1CcCampaigns"];
+  };
+  "/api/v1/cc/campaigns/{id}": {
+    delete: operations["deleteApiV1CcCampaignsId"];
+    put: operations["putApiV1CcCampaignsId"];
+  };
+  "/api/v1/cc/campaigns/{id}/leads": {
+    get: operations["getApiV1CcCampaignsIdLeads"];
+  };
+  "/api/v1/cc/campaigns/{id}/leads/import": {
+    post: operations["postApiV1CcCampaignsIdLeadsImport"];
+  };
+  "/api/v1/cc/campaigns/{id}/leads/{lead_id}/outcome": {
+    post: operations["postApiV1CcCampaignsIdLeadsLeadIdOutcome"];
+  };
+  "/api/v1/cc/campaigns/{id}/next-lead": {
+    post: operations["postApiV1CcCampaignsIdNextLead"];
   };
   "/api/v1/cc/cdr": {
     post: operations["postApiV1CcCdr"];
@@ -560,8 +728,14 @@ export interface paths {
   "/api/v1/cc/qc/results": {
     get: operations["getApiV1CcQcResults"];
   };
+  "/api/v1/cc/qc/results/{call_id}/appeal": {
+    post: operations["postApiV1CcQcResultsCallIdAppeal"];
+  };
   "/api/v1/cc/qc/results/{call_id}/re-evaluate": {
     post: operations["postApiV1CcQcResultsCallIdReEvaluate"];
+  };
+  "/api/v1/cc/qc/results/{call_id}/review": {
+    post: operations["postApiV1CcQcResultsCallIdReview"];
   };
   "/api/v1/cc/qc/transcribe": {
     post: operations["postApiV1CcQcTranscribe"];
@@ -767,6 +941,9 @@ export interface paths {
   "/api/v1/files/batch": {
     delete: operations["deleteApiV1FilesBatch"];
   };
+  "/api/v1/files/cleanup-orphans": {
+    post: operations["postApiV1FilesCleanupOrphans"];
+  };
   "/api/v1/files/hash/check": {
     get: operations["getApiV1FilesHashCheck"];
   };
@@ -784,6 +961,9 @@ export interface paths {
   };
   "/api/v1/files/upload": {
     post: operations["postApiV1FilesUpload"];
+  };
+  "/api/v1/files/upload-sessions": {
+    get: operations["getApiV1FilesUploadSessions"];
   };
   "/api/v1/files/upload/init": {
     post: operations["postApiV1FilesUploadInit"];
@@ -852,6 +1032,9 @@ export interface paths {
   "/api/v1/im/admin/sites/{id}": {
     put: operations["putApiV1ImAdminSitesId"];
   };
+  "/api/v1/im/admin/sites/{id}/secret": {
+    get: operations["getApiV1ImAdminSitesIdSecret"];
+  };
   "/api/v1/im/admin/skill-groups": {
     get: operations["getApiV1ImAdminSkillGroups"];
     post: operations["postApiV1ImAdminSkillGroups"];
@@ -872,6 +1055,9 @@ export interface paths {
   "/api/v1/im/agent/conversations/{public_id}/close": {
     post: operations["postApiV1ImAgentConversationsPublicIdClose"];
   };
+  "/api/v1/im/agent/conversations/{public_id}/qa": {
+    post: operations["postApiV1ImAgentConversationsPublicIdQa"];
+  };
   "/api/v1/im/agent/conversations/{public_id}/read": {
     post: operations["postApiV1ImAgentConversationsPublicIdRead"];
   };
@@ -880,6 +1066,9 @@ export interface paths {
   };
   "/api/v1/im/agent/conversations/{public_id}/summary": {
     post: operations["postApiV1ImAgentConversationsPublicIdSummary"];
+  };
+  "/api/v1/im/agent/conversations/{public_id}/takeover": {
+    post: operations["postApiV1ImAgentConversationsPublicIdTakeover"];
   };
   "/api/v1/im/agent/conversations/{public_id}/transfer": {
     post: operations["postApiV1ImAgentConversationsPublicIdTransfer"];
@@ -898,6 +1087,9 @@ export interface paths {
   };
   "/api/v1/im/agent/conversations/{public_id}/visitor-note": {
     put: operations["putApiV1ImAgentConversationsPublicIdVisitorNote"];
+  };
+  "/api/v1/im/agent/conversations/{public_id}/visitor-tags": {
+    put: operations["putApiV1ImAgentConversationsPublicIdVisitorTags"];
   };
   "/api/v1/im/agent/kb-misses": {
     get: operations["getApiV1ImAgentKbMisses"];
@@ -923,6 +1115,9 @@ export interface paths {
   "/api/v1/im/agent/presence": {
     put: operations["putApiV1ImAgentPresence"];
   };
+  "/api/v1/im/agent/qa-reports": {
+    get: operations["getApiV1ImAgentQaReports"];
+  };
   "/api/v1/im/agent/queue": {
     get: operations["getApiV1ImAgentQueue"];
   };
@@ -936,6 +1131,15 @@ export interface paths {
   };
   "/api/v1/im/agent/stats": {
     get: operations["getApiV1ImAgentStats"];
+  };
+  "/api/v1/im/agent/stats/export": {
+    get: operations["getApiV1ImAgentStatsExport"];
+  };
+  "/api/v1/im/agent/supervisor/overview": {
+    get: operations["getApiV1ImAgentSupervisorOverview"];
+  };
+  "/api/v1/im/agent/translate": {
+    post: operations["postApiV1ImAgentTranslate"];
   };
   "/api/v1/im/agent/visitors/{id}/conversations": {
     get: operations["getApiV1ImAgentVisitorsIdConversations"];
@@ -952,6 +1156,9 @@ export interface paths {
   "/api/v1/im/conversations/{public_id}/messages": {
     get: operations["getApiV1ImConversationsPublicIdMessages"];
     post: operations["postApiV1ImConversationsPublicIdMessages"];
+  };
+  "/api/v1/im/conversations/{public_id}/messages/{id}/feedback": {
+    post: operations["postApiV1ImConversationsPublicIdMessagesIdFeedback"];
   };
   "/api/v1/im/conversations/{public_id}/messages/{id}/recall": {
     post: operations["postApiV1ImConversationsPublicIdMessagesIdRecall"];
@@ -970,6 +1177,9 @@ export interface paths {
   };
   "/api/v1/im/health/ready": {
     get: operations["getApiV1ImHealthReady"];
+  };
+  "/api/v1/im/offline-message": {
+    post: operations["postApiV1ImOfflineMessage"];
   };
   "/api/v1/im/visitor/profile": {
     put: operations["putApiV1ImVisitorProfile"];
@@ -1077,6 +1287,12 @@ export interface paths {
   "/api/v1/logs/audit/export": {
     get: operations["getApiV1LogsAuditExport"];
   };
+  "/api/v1/logs/audit/seal-chain": {
+    post: operations["postApiV1LogsAuditSealChain"];
+  };
+  "/api/v1/logs/audit/verify-chain": {
+    get: operations["getApiV1LogsAuditVerifyChain"];
+  };
   "/api/v1/menus": {
     get: operations["getApiV1Menus"];
     post: operations["postApiV1Menus"];
@@ -1101,6 +1317,12 @@ export interface paths {
   "/api/v1/monitor/alert-events": {
     get: operations["getApiV1MonitorAlertEvents"];
   };
+  "/api/v1/monitor/alert-events/{id}/ack": {
+    post: operations["postApiV1MonitorAlertEventsIdAck"];
+  };
+  "/api/v1/monitor/alert-events/{id}/retry": {
+    post: operations["postApiV1MonitorAlertEventsIdRetry"];
+  };
   "/api/v1/monitor/alert-metrics": {
     get: operations["getApiV1MonitorAlertMetrics"];
   };
@@ -1115,6 +1337,17 @@ export interface paths {
   "/api/v1/monitor/alert-rules/{id}/evaluate": {
     post: operations["postApiV1MonitorAlertRulesIdEvaluate"];
   };
+  "/api/v1/monitor/alert-rules/{id}/silence": {
+    post: operations["postApiV1MonitorAlertRulesIdSilence"];
+  };
+  "/api/v1/monitor/alert-silences": {
+    get: operations["getApiV1MonitorAlertSilences"];
+    post: operations["postApiV1MonitorAlertSilences"];
+  };
+  "/api/v1/monitor/alert-silences/{id}": {
+    delete: operations["deleteApiV1MonitorAlertSilencesId"];
+    put: operations["putApiV1MonitorAlertSilencesId"];
+  };
   "/api/v1/monitor/alert-summary": {
     get: operations["getApiV1MonitorAlertSummary"];
   };
@@ -1123,6 +1356,9 @@ export interface paths {
   };
   "/api/v1/monitor/gateway/alert-events": {
     get: operations["getApiV1MonitorGatewayAlertEvents"];
+  };
+  "/api/v1/monitor/gateway/alert-events/{id}/ack": {
+    post: operations["postApiV1MonitorGatewayAlertEventsIdAck"];
   };
   "/api/v1/monitor/gateway/alert-events/{id}/replay": {
     get: operations["getApiV1MonitorGatewayAlertEventsIdReplay"];
@@ -1143,6 +1379,9 @@ export interface paths {
   };
   "/api/v1/monitor/gateway/alert-rules/{id}/evaluate": {
     post: operations["postApiV1MonitorGatewayAlertRulesIdEvaluate"];
+  };
+  "/api/v1/monitor/gateway/alert-rules/{id}/silence": {
+    post: operations["postApiV1MonitorGatewayAlertRulesIdSilence"];
   };
   "/api/v1/monitor/gateway/alert-summary": {
     get: operations["getApiV1MonitorGatewayAlertSummary"];
@@ -1234,6 +1473,9 @@ export interface paths {
   "/api/v1/notices/{id}/status": {
     put: operations["putApiV1NoticesIdStatus"];
   };
+  "/api/v1/notify/analytics": {
+    get: operations["getApiV1NotifyAnalytics"];
+  };
   "/api/v1/notify/channels": {
     get: operations["getApiV1NotifyChannels"];
   };
@@ -1284,6 +1526,10 @@ export interface paths {
   };
   "/api/v1/notify/outbox/{id}/replay": {
     post: operations["postApiV1NotifyOutboxIdReplay"];
+  };
+  "/api/v1/notify/preferences": {
+    get: operations["getApiV1NotifyPreferences"];
+    put: operations["putApiV1NotifyPreferences"];
   };
   "/api/v1/notify/templates": {
     get: operations["getApiV1NotifyTemplates"];
@@ -1353,11 +1599,27 @@ export interface paths {
   "/api/v1/oauth2/clients/{id}/reset-secret": {
     post: operations["postApiV1Oauth2ClientsIdResetSecret"];
   };
+  "/api/v1/oauth2/device": {
+    get: operations["getApiV1Oauth2Device"];
+  };
+  "/api/v1/oauth2/device/decision": {
+    post: operations["postApiV1Oauth2DeviceDecision"];
+  };
+  "/api/v1/oauth2/device_authorization": {
+    post: operations["postApiV1Oauth2DeviceAuthorization"];
+  };
   "/api/v1/oauth2/introspect": {
     post: operations["postApiV1Oauth2Introspect"];
   };
   "/api/v1/oauth2/jwks": {
     get: operations["getApiV1Oauth2Jwks"];
+  };
+  "/api/v1/oauth2/jwks/rotate": {
+    post: operations["postApiV1Oauth2JwksRotate"];
+  };
+  "/api/v1/oauth2/logout": {
+    get: operations["getApiV1Oauth2Logout"];
+    post: operations["postApiV1Oauth2Logout"];
   };
   "/api/v1/oauth2/revoke": {
     post: operations["postApiV1Oauth2Revoke"];
@@ -1500,6 +1762,16 @@ export interface paths {
   "/api/v1/system-settings/batch": {
     post: operations["postApiV1SystemSettingsBatch"];
   };
+  "/api/v1/system-settings/snapshots": {
+    get: operations["getApiV1SystemSettingsSnapshots"];
+    post: operations["postApiV1SystemSettingsSnapshots"];
+  };
+  "/api/v1/system-settings/snapshots/{id}": {
+    delete: operations["deleteApiV1SystemSettingsSnapshotsId"];
+  };
+  "/api/v1/system-settings/snapshots/{id}/rollback": {
+    post: operations["postApiV1SystemSettingsSnapshotsIdRollback"];
+  };
   "/api/v1/system-settings/{key}": {
     delete: operations["deleteApiV1SystemSettingsKey"];
     get: operations["getApiV1SystemSettingsKey"];
@@ -1536,11 +1808,28 @@ export interface paths {
     get: operations["getApiV1TenantsId"];
     put: operations["putApiV1TenantsId"];
   };
+  "/api/v1/ticket/ai/triage": {
+    post: operations["postApiV1TicketAiTriage"];
+  };
+  "/api/v1/ticket/analytics": {
+    get: operations["getApiV1TicketAnalytics"];
+  };
+  "/api/v1/ticket/export": {
+    get: operations["getApiV1TicketExport"];
+  };
   "/api/v1/ticket/health/live": {
     get: operations["getApiV1TicketHealthLive"];
   };
   "/api/v1/ticket/health/ready": {
     get: operations["getApiV1TicketHealthReady"];
+  };
+  "/api/v1/ticket/macros": {
+    get: operations["getApiV1TicketMacros"];
+    post: operations["postApiV1TicketMacros"];
+  };
+  "/api/v1/ticket/macros/{id}": {
+    delete: operations["deleteApiV1TicketMacrosId"];
+    put: operations["putApiV1TicketMacrosId"];
   };
   "/api/v1/ticket/routing-rules": {
     get: operations["getApiV1TicketRoutingRules"];
@@ -1562,13 +1851,33 @@ export interface paths {
   "/api/v1/ticket/stats": {
     get: operations["getApiV1TicketStats"];
   };
+  "/api/v1/ticket/templates": {
+    get: operations["getApiV1TicketTemplates"];
+    post: operations["postApiV1TicketTemplates"];
+  };
+  "/api/v1/ticket/templates/{id}": {
+    delete: operations["deleteApiV1TicketTemplatesId"];
+    put: operations["putApiV1TicketTemplatesId"];
+  };
   "/api/v1/ticket/tickets": {
     get: operations["getApiV1TicketTickets"];
     post: operations["postApiV1TicketTickets"];
   };
+  "/api/v1/ticket/tickets/batch": {
+    post: operations["postApiV1TicketTicketsBatch"];
+  };
   "/api/v1/ticket/tickets/{id}": {
     get: operations["getApiV1TicketTicketsId"];
     put: operations["putApiV1TicketTicketsId"];
+  };
+  "/api/v1/ticket/tickets/{id}/ai/draft-reply": {
+    post: operations["postApiV1TicketTicketsIdAiDraftReply"];
+  };
+  "/api/v1/ticket/tickets/{id}/ai/summarize": {
+    post: operations["postApiV1TicketTicketsIdAiSummarize"];
+  };
+  "/api/v1/ticket/tickets/{id}/apply-macro": {
+    post: operations["postApiV1TicketTicketsIdApplyMacro"];
   };
   "/api/v1/ticket/tickets/{id}/assign": {
     post: operations["postApiV1TicketTicketsIdAssign"];
@@ -1578,6 +1887,12 @@ export interface paths {
   };
   "/api/v1/ticket/tickets/{id}/events": {
     get: operations["getApiV1TicketTicketsIdEvents"];
+  };
+  "/api/v1/ticket/tickets/{id}/merge": {
+    post: operations["postApiV1TicketTicketsIdMerge"];
+  };
+  "/api/v1/ticket/tickets/{id}/rate": {
+    post: operations["postApiV1TicketTicketsIdRate"];
   };
   "/api/v1/ticket/tickets/{id}/status": {
     post: operations["postApiV1TicketTicketsIdStatus"];
@@ -1655,9 +1970,15 @@ export interface paths {
   "/api/v1/webhook-deliveries": {
     get: operations["getApiV1WebhookDeliveries"];
   };
+  "/api/v1/webhook-deliveries/{id}/redeliver": {
+    post: operations["postApiV1WebhookDeliveriesIdRedeliver"];
+  };
   "/api/v1/webhooks": {
     get: operations["getApiV1Webhooks"];
     post: operations["postApiV1Webhooks"];
+  };
+  "/api/v1/webhooks/verify-signature": {
+    post: operations["postApiV1WebhooksVerifySignature"];
   };
   "/api/v1/webhooks/{id}": {
     delete: operations["deleteApiV1WebhooksId"];
@@ -1952,6 +2273,216 @@ export interface operations {
       };
     };
   };
+  "getApiV1AiAgentKernelEvalRuns": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiAgentKernelEvalRunsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiAgentKernelEvalSuites": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelEvalSuites": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AiAgentKernelEvalSuitesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1AiAgentKernelEvalSuitesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelEvalSuitesIdRun": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AiAgentKernelRuns": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -2222,6 +2753,161 @@ export interface operations {
       };
     };
   };
+  "getApiV1AiAgentKernelTriggers": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelTriggers": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AiAgentKernelTriggersId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1AiAgentKernelTriggersId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelTriggersIdFire": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AiApiKeys": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -2348,6 +3034,31 @@ export interface operations {
         "application/json": Record<string, unknown>;
       };
     };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiChatTools": {
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
@@ -2757,7 +3468,102 @@ export interface operations {
       };
     };
   };
+  "postApiV1AiGatewayWebhooksTriggersToken": {
+    parameters: {
+      path: {
+        token: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1AiImage": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiImagesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiInternalBotComplete": {
     requestBody: {
       content: {
         "application/json": Record<string, unknown>;
@@ -2908,6 +3714,36 @@ export interface operations {
         id: number;
       };
     };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiKbDebugRetrieval": {
     requestBody: {
       content: {
         "application/json": Record<string, unknown>;
@@ -3212,6 +4048,41 @@ export interface operations {
       };
     };
   };
+  "postApiV1AiKbDocumentsIdSync": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1AiKbSearch": {
     requestBody: {
       content: {
@@ -3453,6 +4324,66 @@ export interface operations {
     };
   };
   "postApiV1AiModels": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiModelsBatch": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiModelsDiscover": {
     requestBody: {
       content: {
         "application/json": Record<string, unknown>;
@@ -3960,6 +4891,446 @@ export interface operations {
       };
     };
   };
+  "getApiV1AuthOauth2Consents": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AuthOauth2ConsentsClientId": {
+    parameters: {
+      path: {
+        client_id: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthOtpLogin": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthOtpResetPassword": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthOtpSend": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthPasskeys": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthPasskeys2faBegin": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthPasskeys2faFinish": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthPasskeysLoginBegin": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthPasskeysLoginFinish": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthPasskeysRegisterBegin": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthPasskeysRegisterFinish": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthPasskeysStatus": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AuthPasskeysId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "patchApiV1AuthPasskeysId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AuthRoutes": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -3985,7 +5356,412 @@ export interface operations {
       };
     };
   };
+  "getApiV1AuthSsoAdminPresets": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthSsoAdminProviders": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthSsoAdminProviders": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthSsoAdminProvidersDiscover": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AuthSsoAdminProvidersId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthSsoAdminProvidersId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1AuthSsoAdminProvidersId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthSsoProviders": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthSsoSlugAuthorize": {
+    parameters: {
+      path: {
+        slug: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthSsoSlugCallback": {
+    parameters: {
+      path: {
+        slug: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1AuthStepUpEdgeCertExport": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AuthStepUpMethods": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthStepUpPasskeyBegin": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthStepUpPasskeyFinish": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AuthStepUpVerify": {
     requestBody: {
       content: {
         "application/json": Record<string, unknown>;
@@ -4326,6 +6102,126 @@ export interface operations {
     };
   };
   "postApiV1BpmDefinitionsIdSuspend": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1BpmDelegations": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1BpmDelegations": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1BpmDelegationsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1BpmDelegationsId": {
     parameters: {
       path: {
         id: number;
@@ -4858,6 +6754,36 @@ export interface operations {
       };
     };
   };
+  "postApiV1BpmTasksBatch": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1BpmTasksDone": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -5237,6 +7163,36 @@ export interface operations {
     };
   };
   "getApiV1CcAgents": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcAgentsStatusLog": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
@@ -5712,6 +7668,297 @@ export interface operations {
     };
   };
   "getApiV1CcCalls": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcCallsCallIdWrapUp": {
+    parameters: {
+      path: {
+        call_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcCampaigns": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCampaigns": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1CcCampaignsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcCampaignsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcCampaignsIdLeads": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCampaignsIdLeadsImport": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCampaignsIdLeadsLeadIdOutcome": {
+    parameters: {
+      path: {
+        id: number;
+        lead_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCampaignsIdNextLead": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
@@ -8025,7 +10272,77 @@ export interface operations {
       };
     };
   };
+  "postApiV1CcQcResultsCallIdAppeal": {
+    parameters: {
+      path: {
+        call_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1CcQcResultsCallIdReEvaluate": {
+    parameters: {
+      path: {
+        call_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcQcResultsCallIdReview": {
     parameters: {
       path: {
         call_id: string;
@@ -10452,6 +12769,36 @@ export interface operations {
       };
     };
   };
+  "postApiV1FilesCleanupOrphans": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1FilesHashCheck": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -10593,6 +12940,31 @@ export interface operations {
         "application/json": Record<string, unknown>;
       };
     };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1FilesUploadSessions": {
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
@@ -11349,6 +13721,36 @@ export interface operations {
       };
     };
   };
+  "getApiV1ImAdminSitesIdSecret": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1ImAdminSkillGroups": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -11599,6 +14001,41 @@ export interface operations {
       };
     };
   };
+  "postApiV1ImAgentConversationsPublicIdQa": {
+    parameters: {
+      path: {
+        public_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1ImAgentConversationsPublicIdRead": {
     parameters: {
       path: {
@@ -11670,6 +14107,41 @@ export interface operations {
     };
   };
   "postApiV1ImAgentConversationsPublicIdSummary": {
+    parameters: {
+      path: {
+        public_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImAgentConversationsPublicIdTakeover": {
     parameters: {
       path: {
         public_id: string;
@@ -11870,6 +14342,41 @@ export interface operations {
     };
   };
   "putApiV1ImAgentConversationsPublicIdVisitorNote": {
+    parameters: {
+      path: {
+        public_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1ImAgentConversationsPublicIdVisitorTags": {
     parameters: {
       path: {
         public_id: string;
@@ -12119,6 +14626,31 @@ export interface operations {
       };
     };
   };
+  "getApiV1ImAgentQaReports": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1ImAgentQueue": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -12265,6 +14797,86 @@ export interface operations {
     };
   };
   "getApiV1ImAgentStats": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1ImAgentStatsExport": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1ImAgentSupervisorOverview": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImAgentTranslate": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
@@ -12474,6 +15086,42 @@ export interface operations {
       };
     };
   };
+  "postApiV1ImConversationsPublicIdMessagesIdFeedback": {
+    parameters: {
+      path: {
+        public_id: string;
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1ImConversationsPublicIdMessagesIdRecall": {
     parameters: {
       path: {
@@ -12640,6 +15288,36 @@ export interface operations {
     };
   };
   "getApiV1ImHealthReady": {
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImOfflineMessage": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
@@ -13612,6 +16290,61 @@ export interface operations {
       };
     };
   };
+  "postApiV1LogsAuditSealChain": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1LogsAuditVerifyChain": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1Menus": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -13896,6 +16629,76 @@ export interface operations {
       };
     };
   };
+  "postApiV1MonitorAlertEventsIdAck": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorAlertEventsIdRetry": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1MonitorAlertMetrics": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -14081,6 +16884,161 @@ export interface operations {
       };
     };
   };
+  "postApiV1MonitorAlertRulesIdSilence": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1MonitorAlertSilences": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorAlertSilences": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1MonitorAlertSilencesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1MonitorAlertSilencesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1MonitorAlertSummary": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -14148,6 +17106,41 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AlertEventListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayAlertEventsIdAck": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
         };
       };
       "400": {
@@ -14393,6 +17386,41 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AlertEvaluationEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1MonitorGatewayAlertRulesIdSilence": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
         };
       };
       "400": {
@@ -15393,6 +18421,31 @@ export interface operations {
       };
     };
   };
+  "getApiV1NotifyAnalytics": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1NotifyChannels": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -15842,6 +18895,61 @@ export interface operations {
         id: number;
       };
     };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1NotifyPreferences": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1NotifyPreferences": {
     requestBody: {
       content: {
         "application/json": Record<string, unknown>;
@@ -16677,6 +19785,91 @@ export interface operations {
       };
     };
   };
+  "getApiV1Oauth2Device": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1Oauth2DeviceDecision": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1Oauth2DeviceAuthorization": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1Oauth2Introspect": {
     requestBody: {
       content: {
@@ -16708,6 +19901,91 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Jwks": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1Oauth2JwksRotate": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1Oauth2Logout": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1Oauth2Logout": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
@@ -18371,6 +21649,126 @@ export interface operations {
       };
     };
   };
+  "getApiV1SystemSettingsSnapshots": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1SystemSettingsSnapshots": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1SystemSettingsSnapshotsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1SystemSettingsSnapshotsIdRollback": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "deleteApiV1SystemSettingsKey": {
     parameters: {
       path: {
@@ -18906,6 +22304,86 @@ export interface operations {
       };
     };
   };
+  "postApiV1TicketAiTriage": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1TicketAnalytics": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1TicketExport": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1TicketHealthLive": {
     responses: {
       "200": {
@@ -18931,6 +22409,126 @@ export interface operations {
     };
   };
   "getApiV1TicketHealthReady": {
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1TicketMacros": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketMacros": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1TicketMacrosId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1TicketMacrosId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
@@ -19184,6 +22782,126 @@ export interface operations {
       };
     };
   };
+  "getApiV1TicketTemplates": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTemplates": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1TicketTemplatesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1TicketTemplatesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1TicketTickets": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -19210,6 +22928,36 @@ export interface operations {
     };
   };
   "postApiV1TicketTickets": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTicketsBatch": {
     requestBody: {
       content: {
         "application/json": Record<string, unknown>;
@@ -19270,6 +23018,111 @@ export interface operations {
     };
   };
   "putApiV1TicketTicketsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTicketsIdAiDraftReply": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTicketsIdAiSummarize": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTicketsIdApplyMacro": {
     parameters: {
       path: {
         id: number;
@@ -19378,6 +23231,76 @@ export interface operations {
     parameters: {
       path: {
         id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTicketsIdMerge": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1TicketTicketsIdRate": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
       };
     };
     security: [{"BearerAuth":[]}];
@@ -20231,6 +24154,41 @@ export interface operations {
       };
     };
   };
+  "postApiV1WebhookDeliveriesIdRedeliver": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1Webhooks": {
     parameters: {
       query: {
@@ -20273,6 +24231,36 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["WebhookSecretEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1WebhooksVerifySignature": {
+    requestBody: {
+      content: {
+        "application/json": Record<string, unknown>;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
         };
       };
       "400": {

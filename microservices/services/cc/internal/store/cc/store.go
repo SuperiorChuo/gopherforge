@@ -38,11 +38,18 @@ type Call struct {
 	// CollectedDigits 是 IVR 收号（play_and_get_digits 存 cc_collected）随 CDR
 	// variables 带出的按键串，可空。
 	CollectedDigits string     `gorm:"size:64" json:"collected_digits"`
-	StartedAt       *time.Time `json:"started_at,omitempty"`
-	AnsweredAt      *time.Time `json:"answered_at,omitempty"`
-	EndedAt         *time.Time `json:"ended_at,omitempty"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	// 话后小结（Call Wrap-Up）：坐席通话结束后记录处理结果、标签、备注与回访时间
+	Disposition string     `gorm:"size:32;not null;default:''" json:"disposition,omitempty"`
+	WrapUpNote  string     `gorm:"type:text;not null;default:''" json:"wrap_up_note,omitempty"`
+	TagsJSON    string     `gorm:"type:text;not null;default:'[]'" json:"tags_json,omitempty"`
+	CallbackAt  *time.Time `json:"callback_at,omitempty"`
+	WrapUpBy    uint64     `gorm:"not null;default:0" json:"wrap_up_by,omitempty"`
+	WrapUpAt    *time.Time `json:"wrap_up_at,omitempty"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	AnsweredAt  *time.Time `json:"answered_at,omitempty"`
+	EndedAt     *time.Time `json:"ended_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 func (Call) TableName() string { return "cc_calls" }
@@ -72,7 +79,8 @@ func Open(dsn string) (*Store, error) {
 	if err := db.AutoMigrate(&Call{}, &WebhookLog{}, &Agent{}, &Contact{},
 		&CCRate{}, &CCBillingAccount{}, &CCCallCharge{}, &CCAccountTxn{}, &CCBill{},
 		&CCTranscript{}, &CCQcKeyword{}, &CCQcResult{}, &CCTranscribeJob{},
-		&CCRiskPolicy{}, &CCRiskListEntry{}, &CCRiskAttempt{}, &CCVoiceNotify{}); err != nil {
+		&CCRiskPolicy{}, &CCRiskListEntry{}, &CCRiskAttempt{}, &CCVoiceNotify{},
+		&CCCampaign{}, &CCCampaignLead{}, &CCAgentStatusLog{}); err != nil {
 		return nil, err
 	}
 	if err := s.EnsureIndexes(); err != nil {
@@ -136,6 +144,15 @@ func ensureIndexStatements() []string {
 		// 旧版单列 word 唯一索引升级为 (tenant_id, word) 复合唯一索引
 		`DROP INDEX IF EXISTS idx_cc_qc_keywords_word`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uk_cc_qc_keyword_tenant_word ON cc_qc_keywords (tenant_id, word)`,
+		// cc_agents.extension 升级为全局唯一（FreeSWITCH 分机空间全局共享）
+		`DROP INDEX IF EXISTS ux_cc_agents_tenant_ext`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_agents_extension ON cc_agents (extension)`,
+		// Phase 4：话后小结 / 质检人工复核 / 外呼批次 / 坐席状态流水
+		`CREATE INDEX IF NOT EXISTS idx_cc_calls_tenant_disposition ON cc_calls (tenant_id, disposition) WHERE disposition <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_qc_results_tenant_review ON cc_qc_results (tenant_id, review_status, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_campaigns_tenant_id_desc ON cc_campaigns (tenant_id, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_campaign_leads_claim ON cc_campaign_leads (tenant_id, campaign_id, status, id ASC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_agent_status_logs_lookup ON cc_agent_status_logs (tenant_id, agent_ext, started_at DESC)`,
 	}
 }
 
@@ -146,70 +163,85 @@ func (s *Store) DB() *gorm.DB { return s.db }
 
 // ApplyEvent merges an event into the call row without regressing state:
 // a late call.ringing must not clear answered/ended fields already written.
+// Handles concurrent unique-constraint conflicts (e.g. call.hangup + cdr.json
+// racing for the same call_id) by retrying lookup & merge cleanly.
 func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, error) {
-	var existing Call
-	err := s.db.WithContext(ctx).Where("call_id = ?", in.CallID).First(&existing).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		if in.HangupCause != "" && in.HangupClass == "" {
-			in.HangupClass = ClassifyHangup(in.HangupCause)
+	for attempt := 0; attempt < 3; attempt++ {
+		var existing Call
+		err := s.db.WithContext(ctx).Where("call_id = ?", in.CallID).First(&existing).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			toCreate := *in
+			toCreate.ID = 0
+			if toCreate.HangupCause != "" && toCreate.HangupClass == "" {
+				toCreate.HangupClass = ClassifyHangup(toCreate.HangupCause)
+			}
+			cerr := s.db.WithContext(ctx).Create(&toCreate).Error
+			if cerr == nil {
+				*in = toCreate
+				return &toCreate, nil
+			}
+			if isUniqueViolation(cerr) {
+				continue
+			}
+			return nil, cerr
+		case err != nil:
+			return nil, err
 		}
-		return in, s.db.WithContext(ctx).Create(in).Error
-	case err != nil:
-		return nil, err
-	}
 
-	updates := map[string]any{"updated_at": time.Now()}
-	setIf := func(col string, v string) {
-		if v != "" {
-			updates[col] = v
+		updates := map[string]any{"updated_at": time.Now()}
+		setIf := func(col string, v string) {
+			if v != "" {
+				updates[col] = v
+			}
 		}
+		setIf("direction", in.Direction)
+		setIf("caller", in.Caller)
+		setIf("callee", in.Callee)
+		setIf("agent_ext", in.AgentExt)
+		if in.AgentUserID != nil && existing.AgentUserID == nil {
+			updates["agent_user_id"] = in.AgentUserID
+		}
+		// 租户归属只前进不后退：incoming 明确（>1）而 existing 仍是默认值（1）时更新。
+		if in.TenantID > 1 && existing.TenantID == 1 {
+			updates["tenant_id"] = in.TenantID
+		}
+		setIf("queue", in.Queue)
+		setIf("recording", in.Recording)
+		setIf("hangup_cause", in.HangupCause)
+		if in.HangupClass != "" {
+			updates["hangup_class"] = in.HangupClass
+		} else if in.HangupCause != "" && existing.HangupClass == "" {
+			// 早媒体提示音分类比后续本端 CALL_REJECTED 更精确，不覆盖。
+			updates["hangup_class"] = ClassifyHangup(in.HangupCause)
+		}
+		setIf("collected_digits", in.CollectedDigits)
+		if in.DurationSec > 0 {
+			updates["duration_sec"] = in.DurationSec
+		}
+		if in.StartedAt != nil && existing.StartedAt == nil {
+			updates["started_at"] = in.StartedAt
+		}
+		if in.AnsweredAt != nil && existing.AnsweredAt == nil {
+			updates["answered_at"] = in.AnsweredAt
+		}
+		if in.EndedAt != nil && existing.EndedAt == nil {
+			updates["ended_at"] = in.EndedAt
+		}
+		// 状态只前进不后退：ringing < answered < hangup；recording_ready 不覆盖 hangup
+		if statusRank(in.Status) > statusRank(existing.Status) {
+			updates["status"] = in.Status
+		}
+		if err := s.db.WithContext(ctx).Model(&Call{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+		var out Call
+		if err := s.db.WithContext(ctx).First(&out, existing.ID).Error; err != nil {
+			return nil, err
+		}
+		return &out, nil
 	}
-	setIf("direction", in.Direction)
-	setIf("caller", in.Caller)
-	setIf("callee", in.Callee)
-	setIf("agent_ext", in.AgentExt)
-	if in.AgentUserID != nil && existing.AgentUserID == nil {
-		updates["agent_user_id"] = in.AgentUserID
-	}
-	// 租户归属只前进不后退：incoming 明确（>1）而 existing 仍是默认值（1）时更新。
-	if in.TenantID > 1 && existing.TenantID == 1 {
-		updates["tenant_id"] = in.TenantID
-	}
-	setIf("queue", in.Queue)
-	setIf("recording", in.Recording)
-	setIf("hangup_cause", in.HangupCause)
-	if in.HangupClass != "" {
-		updates["hangup_class"] = in.HangupClass
-	} else if in.HangupCause != "" && existing.HangupClass == "" {
-		// 早媒体提示音分类比后续本端 CALL_REJECTED 更精确，不覆盖。
-		updates["hangup_class"] = ClassifyHangup(in.HangupCause)
-	}
-	setIf("collected_digits", in.CollectedDigits)
-	if in.DurationSec > 0 {
-		updates["duration_sec"] = in.DurationSec
-	}
-	if in.StartedAt != nil && existing.StartedAt == nil {
-		updates["started_at"] = in.StartedAt
-	}
-	if in.AnsweredAt != nil && existing.AnsweredAt == nil {
-		updates["answered_at"] = in.AnsweredAt
-	}
-	if in.EndedAt != nil && existing.EndedAt == nil {
-		updates["ended_at"] = in.EndedAt
-	}
-	// 状态只前进不后退：ringing < answered < hangup；recording_ready 不覆盖 hangup
-	if statusRank(in.Status) > statusRank(existing.Status) {
-		updates["status"] = in.Status
-	}
-	if err := s.db.WithContext(ctx).Model(&Call{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
-		return nil, err
-	}
-	var out Call
-	if err := s.db.WithContext(ctx).First(&out, existing.ID).Error; err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return nil, fmt.Errorf("apply call event %s: concurrent conflict retry exhausted", in.CallID)
 }
 
 func statusRank(status string) int {
@@ -260,10 +292,11 @@ func (s *Store) FindCallByRecording(ctx context.Context, tenantID uint64, file s
 }
 
 type ListCallsQuery struct {
-	TenantID uint64
-	Status   string
-	Caller   string
-	AgentExt string
+	TenantID    uint64
+	Status      string
+	Caller      string
+	AgentExt    string
+	Disposition string
 	// Number 号码双向匹配（caller 或 callee），CRM 客户通话记录用。
 	Number   string
 	Page     int
@@ -280,6 +313,9 @@ func (s *Store) ListCalls(ctx context.Context, q ListCallsQuery) ([]Call, int64,
 	db := s.db.WithContext(ctx).Model(&Call{}).Where("tenant_id = ?", q.TenantID)
 	if q.Status != "" {
 		db = db.Where("status = ?", q.Status)
+	}
+	if q.Disposition != "" {
+		db = db.Where("disposition = ?", q.Disposition)
 	}
 	if q.Caller != "" {
 		db = db.Where("caller LIKE ?", "%"+q.Caller+"%")
@@ -308,6 +344,24 @@ func EnsureTenant(id uint64) uint64 {
 	return id
 }
 
+// TruncateRunes truncates s to at most max Unicode runes without splitting multi-byte UTF-8 sequences.
+func TruncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == max {
+			return s[:i]
+		}
+		count++
+	}
+	return s
+}
+
 // ---- 录音转写质检 ----
 
 // CCTranscript 录音 ASR 转写结果（按 call_id 唯一）。Segments 存整段 JSON
@@ -325,6 +379,14 @@ type CCTranscript struct {
 
 func (CCTranscript) TableName() string { return "cc_transcripts" }
 
+// BeforeSave normalizes empty jsonb Segments to "[]" so PostgreSQL never rejects "" with 22P02.
+func (t *CCTranscript) BeforeSave(_ *gorm.DB) error {
+	if strings.TrimSpace(t.Segments) == "" {
+		t.Segments = "[]"
+	}
+	return nil
+}
+
 // CCQcKeyword 质检关键词库。Type "forbidden"（违禁词，命中扣分）或
 // "required"（必说话术，缺失扣分）。(tenant_id, word) 租户内唯一。
 type CCQcKeyword struct {
@@ -341,33 +403,74 @@ func (CCQcKeyword) TableName() string { return "cc_qc_keywords" }
 // CCQcResult 一通电话的质检结论（按 call_id 唯一）。Hits 存命中明细 JSON
 // 数组 [{word,type,count}]；支持可选 LLM 语义质检与话者分离分析。
 type CCQcResult struct {
-	ID                  uint64    `gorm:"primaryKey" json:"id"`
-	TenantID            uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
-	CallID              string    `gorm:"size:64;uniqueIndex" json:"call_id"`
-	Score               int       `json:"score"`
-	Hits                string    `gorm:"type:jsonb" json:"hits"`
-	QcMode              string    `gorm:"size:32;default:'keyword'" json:"qc_mode"`
-	LLMScore            *int      `json:"llm_score,omitempty"`
-	LLMSummary          string    `gorm:"type:text" json:"llm_summary,omitempty"`
-	SpeakerAnalysisJSON string    `gorm:"type:jsonb" json:"speaker_analysis,omitempty"`
-	CreatedAt           time.Time `json:"created_at"`
+	ID                  uint64     `gorm:"primaryKey" json:"id"`
+	TenantID            uint64     `gorm:"not null;default:1;index" json:"tenant_id"`
+	CallID              string     `gorm:"size:64;uniqueIndex" json:"call_id"`
+	Score               int        `json:"score"`
+	Hits                string     `gorm:"type:jsonb" json:"hits"`
+	QcMode              string     `gorm:"size:32;default:'keyword'" json:"qc_mode"`
+	LLMScore            *int       `json:"llm_score,omitempty"`
+	LLMSummary          string     `gorm:"type:text" json:"llm_summary,omitempty"`
+	SpeakerAnalysisJSON string     `gorm:"type:jsonb" json:"speaker_analysis,omitempty"`
+	// 人工复核打分卡 & 坐席申诉闭环
+	ReviewStatus  string     `gorm:"size:16;not null;default:'unreviewed'" json:"review_status"`
+	ManualScore   *int       `json:"manual_score,omitempty"`
+	ScorecardJSON string     `gorm:"type:jsonb;not null;default:'{}'" json:"scorecard,omitempty"`
+	ReviewComment string     `gorm:"type:text;not null;default:''" json:"review_comment,omitempty"`
+	ReviewedBy    uint64     `gorm:"not null;default:0" json:"reviewed_by,omitempty"`
+	ReviewedAt    *time.Time `json:"reviewed_at,omitempty"`
+	AppealReason  string     `gorm:"type:text;not null;default:''" json:"appeal_reason,omitempty"`
+	AppealedBy    uint64     `gorm:"not null;default:0" json:"appealed_by,omitempty"`
+	AppealedAt    *time.Time `json:"appealed_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
 func (CCQcResult) TableName() string { return "cc_qc_results" }
 
-// UpsertTranscript 按 call_id 幂等写入转写（重跑覆盖旧结果）。
+// BeforeSave normalizes empty jsonb columns so PostgreSQL never rejects "" with 22P02.
+func (r *CCQcResult) BeforeSave(_ *gorm.DB) error {
+	if strings.TrimSpace(r.Hits) == "" {
+		r.Hits = "[]"
+	}
+	if strings.TrimSpace(r.SpeakerAnalysisJSON) == "" {
+		r.SpeakerAnalysisJSON = "{}"
+	}
+	if strings.TrimSpace(r.ScorecardJSON) == "" {
+		r.ScorecardJSON = "{}"
+	}
+	if strings.TrimSpace(r.ReviewStatus) == "" {
+		r.ReviewStatus = "unreviewed"
+	}
+	return nil
+}
+
+// UpsertTranscript 按 call_id 幂等写入转写（重跑覆盖旧结果；并发唯一冲突自动重试）。
 func (s *Store) UpsertTranscript(ctx context.Context, t *CCTranscript) error {
-	var existing CCTranscript
-	err := s.db.WithContext(ctx).Where("call_id = ?", t.CallID).First(&existing).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return s.db.WithContext(ctx).Create(t).Error
+	if strings.TrimSpace(t.Segments) == "" {
+		t.Segments = "[]"
 	}
-	if err != nil {
-		return err
+	for attempt := 0; attempt < 3; attempt++ {
+		var existing CCTranscript
+		err := s.db.WithContext(ctx).Where("call_id = ?", t.CallID).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			t.ID = 0
+			cerr := s.db.WithContext(ctx).Create(t).Error
+			if cerr == nil {
+				return nil
+			}
+			if isUniqueViolation(cerr) {
+				continue
+			}
+			return cerr
+		}
+		if err != nil {
+			return err
+		}
+		t.ID = existing.ID
+		t.CreatedAt = existing.CreatedAt
+		return s.db.WithContext(ctx).Save(t).Error
 	}
-	t.ID = existing.ID
-	t.CreatedAt = existing.CreatedAt
-	return s.db.WithContext(ctx).Save(t).Error
+	return fmt.Errorf("upsert transcript %s: concurrent conflict retry exhausted", t.CallID)
 }
 
 // GetTranscript 单查转写（未命中返回 gorm.ErrRecordNotFound）。
@@ -402,19 +505,36 @@ func (s *Store) DeleteKeyword(ctx context.Context, tenantID, id uint64) error {
 	return nil
 }
 
-// UpsertQcResult 按 call_id 幂等写入质检结论。
+// UpsertQcResult 按 call_id 幂等写入质检结论（并发唯一冲突自动重试）。
 func (s *Store) UpsertQcResult(ctx context.Context, r *CCQcResult) error {
-	var existing CCQcResult
-	err := s.db.WithContext(ctx).Where("call_id = ?", r.CallID).First(&existing).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return s.db.WithContext(ctx).Create(r).Error
+	if strings.TrimSpace(r.Hits) == "" {
+		r.Hits = "[]"
 	}
-	if err != nil {
-		return err
+	if strings.TrimSpace(r.SpeakerAnalysisJSON) == "" {
+		r.SpeakerAnalysisJSON = "{}"
 	}
-	r.ID = existing.ID
-	r.CreatedAt = existing.CreatedAt
-	return s.db.WithContext(ctx).Save(r).Error
+	for attempt := 0; attempt < 3; attempt++ {
+		var existing CCQcResult
+		err := s.db.WithContext(ctx).Where("call_id = ?", r.CallID).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			r.ID = 0
+			cerr := s.db.WithContext(ctx).Create(r).Error
+			if cerr == nil {
+				return nil
+			}
+			if isUniqueViolation(cerr) {
+				continue
+			}
+			return cerr
+		}
+		if err != nil {
+			return err
+		}
+		r.ID = existing.ID
+		r.CreatedAt = existing.CreatedAt
+		return s.db.WithContext(ctx).Save(r).Error
+	}
+	return fmt.Errorf("upsert qc result %s: concurrent conflict retry exhausted", r.CallID)
 }
 
 // GetQcResult 单查质检结论（异步任务完成后回传得分/命中用）。
@@ -440,12 +560,13 @@ type QcResultRow struct {
 
 // QcResultFilter 质检结果列表筛选条件。
 type QcResultFilter struct {
-	Keyword  string
-	MinScore *int
-	MaxScore *int
-	QcMode   string
-	Page     int
-	PageSize int
+	Keyword      string
+	MinScore     *int
+	MaxScore     *int
+	QcMode       string
+	ReviewStatus string
+	Page         int
+	PageSize     int
 }
 
 // ListQcResults 分页列质检结果，联 cc_calls 带主叫/被叫/坐席。
@@ -479,6 +600,9 @@ func (s *Store) ListQcResultsFiltered(ctx context.Context, tenantID uint64, f Qc
 	if mode := strings.TrimSpace(f.QcMode); mode != "" {
 		q = q.Where("cc_qc_results.qc_mode = ?", mode)
 	}
+	if rs := strings.TrimSpace(f.ReviewStatus); rs != "" {
+		q = q.Where("cc_qc_results.review_status = ?", rs)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -490,6 +614,58 @@ func (s *Store) ListQcResultsFiltered(ctx context.Context, tenantID uint64, f Qc
 		Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).
 		Scan(&rows).Error
 	return rows, total, err
+}
+
+// FilterTenantRecordingFiles 从给定的候选录音文件名集合中筛选出归属指定租户的文件名。
+// 按批次（每批 ≤50）在 cc_calls 上做有界精确/后缀匹配，打破单次拉取 1000 行上限，
+// 租户拥有任意量级历史话单时仍能准确校验并隔离录音列表。
+func (s *Store) FilterTenantRecordingFiles(ctx context.Context, tenantID uint64, names []string) (map[string]bool, error) {
+	out := make(map[string]bool)
+	if len(names) == 0 {
+		return out, nil
+	}
+	tid := EnsureTenant(tenantID)
+	uniq := make([]string, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		base := filepath.Base(strings.TrimSpace(n))
+		if base == "" || base == "." || seen[base] {
+			continue
+		}
+		seen[base] = true
+		uniq = append(uniq, base)
+	}
+	const chunkSize = 50
+	escaper := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	for i := 0; i < len(uniq); i += chunkSize {
+		end := i + chunkSize
+		if end > len(uniq) {
+			end = len(uniq)
+		}
+		chunk := uniq[i:end]
+		conds := make([]string, 0, len(chunk))
+		args := make([]any, 0, len(chunk)*2)
+		for _, name := range chunk {
+			conds = append(conds, "(recording = ? OR recording LIKE ? ESCAPE '\\')")
+			args = append(args, name, "%/"+escaper.Replace(name))
+		}
+		var matched []string
+		err := s.db.WithContext(ctx).
+			Model(&Call{}).
+			Where("tenant_id = ? AND recording <> ''", tid).
+			Where(strings.Join(conds, " OR "), args...).
+			Limit(len(chunk) * 4).
+			Pluck("recording", &matched).Error
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range matched {
+			if base := filepath.Base(strings.TrimSpace(r)); base != "" && base != "." {
+				out[base] = true
+			}
+		}
+	}
+	return out, nil
 }
 
 // ListTenantRecordingFiles 返回指定租户话单中出现过的录音文件 basename 集合（用于租户级录音列表隔离）。

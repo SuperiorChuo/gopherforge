@@ -37,6 +37,12 @@ type Config struct {
 	RecordingPublicBase string
 	// CDRAuth mod_json_cdr Basic 凭据 "user:pass"（与 FS 侧 CC_CDR_CRED 一致）
 	CDRAuth string
+	// CIDAuth mod_cidlookup 来显反查凭据（"user:pass" 或共享 token）；空时生产回落 CDRAuth，均空则 fail closed。
+	CIDAuth string
+	// AuthAPIBase auth-service 内网基址（如 http://go-admin-kit-auth:8082），供 WS legacy token 核验吊销与权限。
+	AuthAPIBase string
+	// WSAllowedOrigins 额外允许的 WebSocket Origin 白名单（逗号分隔，同源默认允许）。
+	WSAllowedOrigins string
 
 	// InternalToken 给 notify-service 调语音通知内部端点。空=关闭。
 	InternalToken string
@@ -74,10 +80,16 @@ type Config struct {
 
 	// AutoQCEnabled 挂机/录音就绪后自动对常规通话入队转写质检（需已配 ASR）。
 	AutoQCEnabled bool
-	// QC LLM 语义质检（可选；未配则尝试回落 system_settings ai.provider 或仅跑关键词质检）。
-	QCLLMURL   string
-	QCLLMKey   string
-	QCLLMModel string
+	// QC LLM 语义质检（可选；CC_QC_LLM_* 显式覆盖，否则回落 system_settings ai.provider 或 AI_* env）。
+	QCLLMProvider string
+	QCLLMURL      string
+	QCLLMKey      string
+	QCLLMModel    string
+	// 平台默认 AI 供应商环境变量兜底（与 ai-service 同口径，不走 ai-service 外部网关 /v1）。
+	AIProvider  string
+	AIBaseURL   string
+	AIAPIKey    string
+	AIChatModel string
 }
 
 func Load() Config {
@@ -108,6 +120,9 @@ func build() Config {
 		FSAPIToken:          getSecret("CC_FS_TOKEN", ""),
 		RecordingPublicBase: getenv("CC_RECORDING_PUBLIC_BASE", ""),
 		CDRAuth:             getenv("CC_CDR_AUTH", ""),
+		CIDAuth:             getSecret("CC_CID_AUTH", ""),
+		AuthAPIBase:         strings.TrimRight(getenv("AUTH_API_BASE", ""), "/"),
+		WSAllowedOrigins:    strings.TrimSpace(getenv("CC_WS_ALLOWED_ORIGINS", "")),
 
 		InternalToken: getSecret("CC_INTERNAL_TOKEN", ""),
 
@@ -134,9 +149,14 @@ func build() Config {
 		ICEServersJSON: strings.TrimSpace(getenv("CC_ICE_SERVERS_JSON", "")),
 
 		AutoQCEnabled: strings.EqualFold(getenv("CC_AUTO_QC_ENABLED", "false"), "true") || getenv("CC_AUTO_QC_ENABLED", "") == "1",
-		QCLLMURL:      strings.TrimRight(getenv("CC_QC_LLM_URL", getenv("AI_API_BASE", "")), "/"),
-		QCLLMKey:      getSecret("CC_QC_LLM_KEY", getSecret("AI_INTERNAL_TOKEN", "")),
-		QCLLMModel:    getenv("CC_QC_LLM_MODEL", "gpt-4o-mini"),
+		QCLLMProvider: strings.ToLower(getenv("CC_QC_LLM_PROVIDER", "")),
+		QCLLMURL:      strings.TrimRight(getenv("CC_QC_LLM_URL", ""), "/"),
+		QCLLMKey:      getSecret("CC_QC_LLM_API_KEY", getSecret("CC_QC_LLM_KEY", "")),
+		QCLLMModel:    getenv("CC_QC_LLM_MODEL", ""),
+		AIProvider:    strings.ToLower(getenv("AI_PROVIDER", "openai")),
+		AIBaseURL:     strings.TrimRight(getenv("AI_BASE_URL", ""), "/"),
+		AIAPIKey:      getSecret("AI_API_KEY", ""),
+		AIChatModel:   getenv("AI_CHAT_MODEL", ""),
 	}
 }
 
@@ -193,6 +213,9 @@ func sanitize(c *Config) []string {
 
 	blank("CC_WEBHOOK_SECRET", &c.WebhookSecret, "POST /api/v1/cc/webhook is refused (503) until a real secret is configured")
 	blank("CC_CDR_AUTH", &c.CDRAuth, "POST /api/v1/cc/cdr is refused (503) until real credentials are configured")
+	if strings.TrimSpace(c.CIDAuth) != "" || c.CDRAuth == "" {
+		blank("CC_CID_AUTH", &c.CIDAuth, "GET /api/v1/cc/cid is refused (503) until CC_CID_AUTH or CC_CDR_AUTH is configured")
+	}
 	if c.FSAPIBase != "" {
 		blank("CC_FS_TOKEN", &c.FSAPIToken, "freeswitch control-api calls stay unauthenticated")
 	}

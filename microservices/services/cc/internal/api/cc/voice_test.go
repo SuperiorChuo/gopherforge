@@ -23,7 +23,7 @@ func newVoiceRouter(t *testing.T) (*gin.Engine, *Server) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	if err := db.AutoMigrate(
-		&store.CCRate{}, &store.CCBillingAccount{},
+		&store.CCRate{}, &store.CCBillingAccount{}, &store.CCAccountTxn{},
 		&store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{},
 		&store.CCVoiceNotify{},
 	); err != nil {

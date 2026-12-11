@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Descriptions, Form, Grid, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
-import { ApiOutlined, DeleteOutlined, EditOutlined, KeyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Alert, Button, Descriptions, Form, Grid, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography } from 'antd'
+import { ApiOutlined, DeleteOutlined, EditOutlined, KeyOutlined, PlusOutlined, RedoOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import * as WebhookAPI from '@/api/system/webhook'
-import type { WebhookDelivery, WebhookMutation, WebhookSubscription } from '@/api/system/webhook'
+import type { WebhookDelivery, WebhookMutation, WebhookSignatureCheckResult, WebhookSubscription } from '@/api/system/webhook'
 import EntityDetailDrawer from '@/components/common/EntityDetailDrawer'
 import EntityFormModal from '@/components/common/EntityFormModal'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -27,6 +27,18 @@ const ACTION_OPTIONS = [
   { label: '导出', value: 'export' },
 ]
 
+const SAMPLE_WEBHOOK_PAYLOAD = JSON.stringify({
+  event_id: 'audit_1_1001',
+  type: 'audit.update',
+  action: 'update',
+  tenant_id: 1,
+  actor_type: 'operator',
+  actor_id: 'admin',
+  target_type: 'user',
+  target_id: '42',
+  summary: 'updated user role',
+}, null, 2)
+
 const deliveryColors: Record<string, string> = { sent: 'green', failed: 'red', retrying: 'orange', pending: 'blue' }
 
 export default function WebhooksPage() {
@@ -40,6 +52,7 @@ export default function WebhooksPage() {
   const [submitting, setSubmitting] = useState(false)
   const [secret, setSecret] = useState('')
   const [deliverySubscription, setDeliverySubscription] = useState<WebhookSubscription | null>(null)
+  const [debuggerOpen, setDebuggerOpen] = useState(false)
 
   const fetchList = useCallback((p: typeof params) => WebhookAPI.listWebhooks(p), [])
   const onLoadError = useCallback(() => message.error(t('加载 Webhook 订阅失败')), [t])
@@ -152,7 +165,25 @@ export default function WebhooksPage() {
   return <>
     <ListPageShell
       className="webhooks-page"
-      toolbar={<TableToolbar title="Webhook 订阅" total={total} icon={<ApiOutlined />} description={t('将审计事件可靠推送到外部 HTTPS 端点，支持 HMAC 签名、重试与自动停投')} extra={<Space><Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>{hasPerm('system:webhook:create') && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建订阅')}</Button>}</Space>} />}
+      toolbar={
+        <TableToolbar
+          title="Webhook 订阅"
+          total={total}
+          icon={<ApiOutlined />}
+          description={t('将审计事件可靠推送到外部 HTTPS 端点，支持 HMAC 签名、重试与自动停投')}
+          extra={
+            <Space wrap>
+              <Button icon={<SafetyCertificateOutlined />} onClick={() => setDebuggerOpen(true)}>
+                {t('HMAC 验签调试')}
+              </Button>
+              <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
+              {hasPerm('system:webhook:create') && (
+                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建订阅')}</Button>
+              )}
+            </Space>
+          }
+        />
+      }
     >
       <Alert type="info" showIcon title={t('签名密钥仅在创建或重置后显示一次；请求携带 X-GAK-Event-ID、X-GAK-Timestamp 与 X-GAK-Signature。')} />
       <Table rowKey="id" className="list-table webhook-table" tableLayout="fixed" loading={loading} columns={columns} dataSource={list} scroll={{ x: 998 }} locale={{ emptyText: <GlassEmpty text="暂无 Webhook 订阅" compact /> }} pagination={{ total, current: params.page, pageSize: params.page_size, showSizeChanger: true, showTotal: (n) => t('共 {{n}} 条', { n }), onChange: (page, page_size) => setParams({ page, page_size }) }} />
@@ -170,25 +201,185 @@ export default function WebhooksPage() {
       <Typography.Paragraph copyable={{ text: secret }} className="webhook-secret"><code>{secret}</code></Typography.Paragraph>
     </Modal>
 
-    <EntityDetailDrawer title={t('投递记录 · {{name}}', { name: deliverySubscription?.name || '' })} open={Boolean(deliverySubscription)} onClose={() => setDeliverySubscription(null)} width="min(900px, 100vw)">
-      {deliverySubscription && <DeliveryPanel subscription={deliverySubscription} />}
+    <EntityDetailDrawer title={t('投递记录 · {{name}}', { name: deliverySubscription?.name || '' })} open={Boolean(deliverySubscription)} onClose={() => setDeliverySubscription(null)} width="min(960px, 100vw)">
+      {deliverySubscription && <DeliveryPanel subscription={deliverySubscription} canRedeliver={hasPerm('system:webhook:update')} />}
     </EntityDetailDrawer>
+
+    <WebhookSignatureDebuggerModal open={debuggerOpen} onClose={() => setDebuggerOpen(false)} />
   </>
 }
 
-function DeliveryPanel({ subscription }: { subscription: WebhookSubscription }) {
+function DeliveryPanel({ subscription, canRedeliver }: { subscription: WebhookSubscription; canRedeliver: boolean }) {
   const { t } = useTranslation()
   const [params, setParams] = useState({ subscription_id: subscription.id, page: 1, page_size: 10 })
+  const [retryingId, setRetryingId] = useState<number | null>(null)
   const fetcher = useCallback((p: typeof params) => WebhookAPI.listWebhookDeliveries(p), [])
   const { list, total, loading, reload } = useTableQuery({ params, fetcher })
+
+  const handleRedeliver = async (id: number) => {
+    setRetryingId(id)
+    try {
+      await WebhookAPI.redeliverWebhookDelivery(id)
+      message.success(t('已重新入队投递'))
+      void reload()
+    } catch {
+      message.error(t('重试投递失败'))
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
   const columns: ColumnsType<WebhookDelivery> = [
     { title: t('事件 ID'), dataIndex: 'event_id', width: 190, render: (v) => <Typography.Text copyable={{ text: v }} className="cell-mono">{v}</Typography.Text> },
-    { title: t('动作'), dataIndex: 'event_action', width: 120 },
-    { title: t('状态'), dataIndex: 'status', width: 100, render: (v) => <Tag color={deliveryColors[v] || 'default'}>{v}</Tag> },
-    { title: t('尝试次数'), dataIndex: 'attempts', width: 90 },
-    { title: 'HTTP', dataIndex: 'response_status', width: 80, render: (v) => v || '—' },
-    { title: t('错误'), dataIndex: 'last_error', width: 280, ellipsis: true },
+    { title: t('动作'), dataIndex: 'event_action', width: 110 },
+    { title: t('状态'), dataIndex: 'status', width: 96, render: (v) => <Tag color={deliveryColors[v] || 'default'}>{v}</Tag> },
+    { title: t('尝试次数'), dataIndex: 'attempts', width: 88 },
+    { title: 'HTTP', dataIndex: 'response_status', width: 76, render: (v) => v || '—' },
+    { title: t('错误'), dataIndex: 'last_error', width: 240, ellipsis: true },
     { title: t('时间'), dataIndex: 'created_at', width: 164, className: 'cell-time', render: formatDateTime },
+    ...(canRedeliver ? [{
+      title: t('操作'),
+      width: 96,
+      fixed: 'right' as const,
+      render: (_: unknown, row: WebhookDelivery) => (
+        <Button
+          type="link"
+          size="small"
+          icon={<RedoOutlined />}
+          loading={retryingId === row.id}
+          onClick={() => void handleRedeliver(row.id)}
+        >
+          {t('重试')}
+        </Button>
+      ),
+    }] : []),
   ]
-  return <><Descriptions size="small" bordered column={1} items={[{ key: 'endpoint', label: t('端点'), children: subscription.endpoint_url }, { key: 'error', label: t('最近错误'), children: subscription.last_error || '—' }]} /><Table rowKey="id" size="small" className="list-table webhook-delivery-table" loading={loading} columns={columns} dataSource={list} scroll={{ x: 'max-content' }} title={() => <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>} pagination={{ total, current: params.page, pageSize: params.page_size, onChange: (page, page_size) => setParams({ ...params, page, page_size }) }} /></>
+  return <>
+    <Descriptions size="small" bordered column={1} items={[{ key: 'endpoint', label: t('端点'), children: subscription.endpoint_url }, { key: 'error', label: t('最近错误'), children: subscription.last_error || '—' }]} />
+    <Table rowKey="id" size="small" className="list-table webhook-delivery-table" loading={loading} columns={columns} dataSource={list} scroll={{ x: 'max-content' }} title={() => <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>} pagination={{ total, current: params.page, pageSize: params.page_size, onChange: (page, page_size) => setParams({ ...params, page, page_size }) }} />
+  </>
+}
+
+function WebhookSignatureDebuggerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation()
+  const [secretVal, setSecretVal] = useState('whsec_demo_secret_key')
+  const [timestamp, setTimestamp] = useState<number>(() => Math.floor(Date.now() / 1000))
+  const [payload, setPayload] = useState(SAMPLE_WEBHOOK_PAYLOAD)
+  const [signature, setSignature] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<WebhookSignatureCheckResult | null>(null)
+
+  const handleCheck = async () => {
+    if (!secretVal.trim() || !payload.trim()) {
+      message.warning(t('请填写签名密钥和请求体'))
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await WebhookAPI.verifyWebhookSignature({
+        secret: secretVal.trim(),
+        timestamp: timestamp || undefined,
+        payload,
+        signature: signature.trim() || undefined,
+      })
+      setResult(res)
+    } catch {
+      message.error(t('签名校验请求失败'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={t('Webhook HMAC-SHA256 验签调试器')}
+      open={open}
+      onCancel={onClose}
+      width={680}
+      destroyOnHidden
+      footer={(
+        <Space>
+          <Button onClick={onClose}>{t('关闭')}</Button>
+          <Button type="primary" icon={<SafetyCertificateOutlined />} loading={loading} onClick={() => void handleCheck()}>
+            {signature.trim() ? t('计算并验签') : t('生成标准签名')}
+          </Button>
+        </Space>
+      )}
+    >
+      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+        <Alert
+          type="info"
+          showIcon
+          title={t('签名算法：v1=hex(HMAC-SHA256(secret, timestamp + . + raw_body))')}
+        />
+        <Form layout="vertical">
+          <Form.Item label={t('签名密钥 (Secret)')} required style={{ marginBottom: 10 }}>
+            <Input
+              className="cell-mono"
+              value={secretVal}
+              onChange={(e) => setSecretVal(e.target.value)}
+              placeholder="whsec_..."
+            />
+          </Form.Item>
+          <Form.Item label={t('时间戳 (X-GAK-Timestamp，Unix 秒)')} style={{ marginBottom: 10 }}>
+            <Space.Compact style={{ width: '100%' }}>
+              <InputNumber
+                style={{ width: '100%' }}
+                value={timestamp}
+                onChange={(v) => setTimestamp(Number(v || 0))}
+              />
+              <Button onClick={() => setTimestamp(Math.floor(Date.now() / 1000))}>{t('当前时间')}</Button>
+            </Space.Compact>
+          </Form.Item>
+          <Form.Item label={t('原始请求体 (Raw JSON Body)')} required style={{ marginBottom: 10 }}>
+            <Input.TextArea
+              rows={5}
+              className="cell-mono"
+              style={{ fontSize: 12 }}
+              value={payload}
+              onChange={(e) => setPayload(e.target.value)}
+            />
+          </Form.Item>
+          <Form.Item label={t('待验证签名 (X-GAK-Signature，留空则仅生成)')} style={{ marginBottom: 0 }}>
+            <Input
+              className="cell-mono"
+              value={signature}
+              onChange={(e) => setSignature(e.target.value)}
+              placeholder="v1=..."
+              allowClear
+            />
+          </Form.Item>
+        </Form>
+
+        {result && (
+          <Space orientation="vertical" size={10} style={{ width: '100%', marginTop: 4 }}>
+            <Alert
+              type={result.valid ? 'success' : 'error'}
+              showIcon
+              title={
+                result.signature_provided
+                  ? (result.valid ? t('签名验证通过（恒定时间比对一致）') : t('签名不匹配，请检查密钥、时间戳或原始字节'))
+                  : t('已生成标准 HMAC-SHA256 签名')
+              }
+            />
+            <Descriptions size="small" bordered column={1}>
+              <Descriptions.Item label="X-GAK-Timestamp">
+                <Typography.Text copyable className="cell-mono">{result.headers['X-GAK-Timestamp']}</Typography.Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="X-GAK-Signature">
+                <Space wrap>
+                  <Typography.Text copyable className="cell-mono" style={{ fontSize: 12 }}>
+                    {result.expected_signature}
+                  </Typography.Text>
+                  <Button size="small" onClick={() => setSignature(result.expected_signature)}>
+                    {t('填入验签框')}
+                  </Button>
+                </Space>
+              </Descriptions.Item>
+            </Descriptions>
+          </Space>
+        )}
+      </Space>
+    </Modal>
+  )
 }

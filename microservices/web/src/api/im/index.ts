@@ -5,6 +5,9 @@ export type ImConversation = {
   public_id: string
   status: string
   visitor_id: number
+  visitor_name?: string
+  visitor_phone?: string
+  visitor_tags?: string
   agent_user_id?: number
   skill_group_id?: number
   channel?: string
@@ -13,6 +16,18 @@ export type ImConversation = {
   summary?: string
   last_message_preview?: string
   last_message_at?: string
+  last_visitor_msg_at?: string
+  queued_at?: string
+  assigned_at?: string
+  first_agent_reply_at?: string
+  closed_at?: string
+  human_transferred?: boolean
+  has_offline_message?: boolean
+  qa_score?: number
+  qa_risk_level?: 'low' | 'medium' | 'high' | string
+  qa_report?: string
+  sla_queue_seconds?: number
+  sla_reply_seconds?: number
   created_at: string
   agent_last_read_seq?: number
   visitor_last_read_seq?: number
@@ -20,6 +35,18 @@ export type ImConversation = {
   rating_score?: number
   rating_comment?: string
   rated_at?: string
+}
+
+export type ImQAScorecard = {
+  score: number
+  risk_level: 'low' | 'medium' | 'high' | string
+  politeness: number
+  resolution: number
+  compliance: number
+  issues: string[]
+  summary: string
+  source?: string
+  evaluated_at?: string
 }
 
 /** Parsed conversation.context from widget / H5 (page source + IP). */
@@ -42,9 +69,19 @@ export type ImMessage = {
   sender_type: string
   sender_id?: number
   msg_type: string
+  visibility?: 'public' | 'internal' | string
+  feedback?: 'up' | 'down' | '' | string
   content: string
   seq: number
   created_at: string
+}
+
+export type ImRichCardPayload = {
+  title: string
+  description?: string
+  url?: string
+  badge?: string
+  action_text?: string
 }
 
 export type ImPresence = {
@@ -96,7 +133,10 @@ export function setAgentPresence(status: string, displayName?: string) {
   }) as Promise<ImPresence>
 }
 
-export function listAgentConversations(scope: 'all' | 'mine' | 'queue' | 'bot' | 'closed' = 'all', skillGroupId?: number) {
+export function listAgentConversations(
+  scope: 'all' | 'mine' | 'queue' | 'bot' | 'offline' | 'closed' = 'all',
+  skillGroupId?: number,
+) {
   return request.get('/api/v1/im/agent/conversations', {
     params: {
       scope,
@@ -159,17 +199,43 @@ export function transferHuman(publicId: string, reason?: string) {
   }) as Promise<ImConversation>
 }
 
-export function listMessages(publicId: string, afterSeq = 0) {
+export function listMessages(
+  publicId: string,
+  opts: number | { afterSeq?: number; beforeSeq?: number; limit?: number } = 0,
+) {
+  const params: Record<string, number | undefined> =
+    typeof opts === 'number'
+      ? { after_seq: opts || undefined }
+      : {
+          after_seq: opts.afterSeq || undefined,
+          before_seq: opts.beforeSeq || undefined,
+          limit: opts.limit || undefined,
+        }
   return request.get(`/api/v1/im/conversations/${publicId}/messages`, {
-    params: { after_seq: afterSeq },
-  }) as Promise<{ messages: ImMessage[]; conversation: ImConversation }>
+    params,
+  }) as Promise<{ messages: ImMessage[]; conversation: ImConversation; has_more?: boolean }>
 }
 
-export function sendAgentMessage(publicId: string, text: string, clientMsgId: string) {
+export function sendAgentMessage(
+  publicId: string,
+  text: string,
+  clientMsgId: string,
+  opts?: { visibility?: 'public' | 'internal' },
+) {
   return request.post(`/api/v1/im/conversations/${publicId}/messages`, {
     client_msg_id: clientMsgId,
     msg_type: 'text',
+    visibility: opts?.visibility || 'public',
     content: { text },
+  }) as Promise<ImMessage>
+}
+
+export function sendAgentCard(publicId: string, card: ImRichCardPayload, clientMsgId: string) {
+  return request.post(`/api/v1/im/conversations/${publicId}/messages`, {
+    client_msg_id: clientMsgId,
+    msg_type: 'card',
+    visibility: 'public',
+    content: card,
   }) as Promise<ImMessage>
 }
 
@@ -237,6 +303,8 @@ export type ImQuickReply = {
   id: number
   title: string
   content: string
+  category?: string
+  scope?: 'team' | 'personal' | string
   sort: number
   created_by: number
 }
@@ -245,11 +313,19 @@ export function listQuickReplies() {
   return request.get('/api/v1/im/agent/quick-replies') as Promise<{ list: ImQuickReply[] }>
 }
 
-export function createQuickReply(body: { title: string; content: string }) {
+export function createQuickReply(body: {
+  title: string
+  content: string
+  category?: string
+  scope?: 'team' | 'personal'
+}) {
   return request.post('/api/v1/im/agent/quick-replies', body) as Promise<ImQuickReply>
 }
 
-export function updateQuickReply(id: number, body: { title?: string; content?: string; sort?: number }) {
+export function updateQuickReply(
+  id: number,
+  body: { title?: string; content?: string; category?: string; scope?: 'team' | 'personal'; sort?: number },
+) {
   return request.put(`/api/v1/im/agent/quick-replies/${id}`, body) as Promise<ImQuickReply>
 }
 
@@ -266,6 +342,7 @@ export type ImVisitorCard = {
     email?: string
     wechat?: string
     note?: string
+    tags?: string
     meta?: string
     banned?: boolean
     last_seen_at: string
@@ -283,6 +360,10 @@ export function getConversationVisitor(publicId: string) {
 
 export function setVisitorNote(publicId: string, note: string) {
   return request.put(`/api/v1/im/agent/conversations/${publicId}/visitor-note`, { note }) as Promise<{ saved: boolean }>
+}
+
+export function setVisitorTags(publicId: string, tags: string[]) {
+  return request.put(`/api/v1/im/agent/conversations/${publicId}/visitor-tags`, { tags }) as Promise<{ tags: string[] }>
 }
 
 export function setVisitorContact(
@@ -310,6 +391,17 @@ export type ImAgentStat = {
   closed: number
   rated: number
   avg_rating?: number
+  avg_frt_seconds?: number
+  qa_avg_score?: number
+}
+
+export type ImDailyStatPoint = {
+  day: string
+  total: number
+  closed: number
+  bot_resolved: number
+  human_handled: number
+  avg_rating?: number
 }
 
 export type ImStats = {
@@ -319,11 +411,115 @@ export type ImStats = {
   rated_in_range: number
   avg_rating?: number
   score_dist: Record<string, number>
+  avg_frt_seconds?: number
+  avg_aht_seconds?: number
+  avg_queue_wait_seconds?: number
+  bot_total?: number
+  bot_resolved?: number
+  bot_deflection_rate?: number
+  bot_feedback_up?: number
+  bot_feedback_down?: number
+  bot_helpful_rate?: number
+  qa_evaluated_count?: number
+  qa_avg_score?: number
+  qa_high_risk_count?: number
+  offline_count?: number
+  daily_trend?: ImDailyStatPoint[]
   agents: ImAgentStat[]
 }
 
 export function getImStats(days = 7) {
   return request.get('/api/v1/im/agent/stats', { params: { days } }) as Promise<{ stats: ImStats; days: number }>
+}
+
+export async function downloadImStatsCsv(days = 7): Promise<Blob> {
+  const res = await request.get('/api/v1/im/agent/stats/export', {
+    params: { days },
+    responseType: 'blob',
+  })
+  return res as unknown as Blob
+}
+
+export type ImSkillGroupMonitor = {
+  skill_group_id: number
+  name: string
+  code: string
+  strategy: string
+  online_agents: number
+  busy_agents: number
+  total_capacity: number
+  current_load: number
+  queue_size: number
+}
+
+export type ImSLABreachRow = {
+  public_id: string
+  status: string
+  visitor_name?: string
+  agent_user_id?: number
+  breach_type: 'queue' | 'reply' | string
+  wait_seconds: number
+  threshold_seconds: number
+  preview?: string
+}
+
+export type ImSupervisorOverview = {
+  skill_groups: ImSkillGroupMonitor[]
+  sla_breaches: ImSLABreachRow[]
+  total_online: number
+  total_busy: number
+  total_queued: number
+  total_active: number
+}
+
+export function getSupervisorOverview() {
+  return request.get('/api/v1/im/agent/supervisor/overview') as Promise<ImSupervisorOverview>
+}
+
+export function takeoverConversation(publicId: string, note?: string) {
+  return request.post(`/api/v1/im/agent/conversations/${publicId}/takeover`, { note }) as Promise<ImConversation>
+}
+
+export function runConversationQA(publicId: string) {
+  return request.post(`/api/v1/im/agent/conversations/${publicId}/qa`) as Promise<{
+    qa: ImQAScorecard
+    conversation: ImConversation
+  }>
+}
+
+export type ImQAReportRow = ImConversation & {
+  agent_display_name?: string
+  visitor_name?: string
+}
+
+export function listQAReports(params?: {
+  risk_level?: string
+  max_score?: number
+  days?: number
+  page?: number
+  page_size?: number
+}) {
+  return request.get('/api/v1/im/agent/qa-reports', { params }) as Promise<{
+    list: ImQAReportRow[]
+    total: number
+    days: number
+  }>
+}
+
+export function translateImText(text: string, targetLang = 'zh') {
+  return request.post('/api/v1/im/agent/translate', {
+    text,
+    target_lang: targetLang,
+  }) as Promise<{ translated: string; target_lang: string; model?: string }>
+}
+
+export function getSiteSecret(siteId: number) {
+  return request.get(`/api/v1/im/admin/sites/${siteId}/secret`) as Promise<{
+    site_id: number
+    app_key: string
+    app_secret: string
+    hmac_secret_enabled: boolean
+  }>
 }
 
 /** 低分会话（CSAT ≤ max_score）质检列表 */

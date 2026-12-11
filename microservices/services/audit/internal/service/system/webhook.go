@@ -157,6 +157,58 @@ func (s *WebhookService) ResetSecret(ctx context.Context, id uint) (*WebhookSecr
 	return &WebhookSecretResult{Subscription: row, Secret: secret}, nil
 }
 
+// RedeliverDelivery resets a delivery task back to pending for immediate retry.
+func (s *WebhookService) RedeliverDelivery(ctx context.Context, deliveryID uint) (*localmodel.WebhookDelivery, error) {
+	return s.dao.Redeliver(ctx, deliveryID)
+}
+
+// WebhookSignatureCheckRequest holds inputs for generating or verifying a webhook HMAC signature.
+type WebhookSignatureCheckRequest struct {
+	Secret    string `json:"secret" binding:"required,max=256"`
+	Timestamp int64  `json:"timestamp"`
+	Payload   string `json:"payload" binding:"required,max=65536"`
+	Signature string `json:"signature"`
+}
+
+// WebhookSignatureCheckResult returns the expected HMAC-SHA256 signature and verification result.
+type WebhookSignatureCheckResult struct {
+	Valid                bool              `json:"valid"`
+	SignatureProvided    bool              `json:"signature_provided"`
+	ExpectedSignature    string            `json:"expected_signature"`
+	Timestamp            int64             `json:"timestamp"`
+	SignedContentPreview string            `json:"signed_content_preview"`
+	Headers              map[string]string `json:"headers"`
+}
+
+// VerifySignature computes the canonical v1 HMAC-SHA256 signature and optionally checks
+// a caller-supplied X-GAK-Signature header value using constant-time comparison.
+func VerifyWebhookSignature(req WebhookSignatureCheckRequest) WebhookSignatureCheckResult {
+	ts := req.Timestamp
+	if ts <= 0 {
+		ts = time.Now().Unix()
+	}
+	secret := []byte(strings.TrimSpace(req.Secret))
+	payload := []byte(req.Payload)
+	expected := webhookx.Signature(secret, ts, payload)
+	provided := strings.TrimSpace(req.Signature)
+	valid := provided == "" || webhookx.Verify(secret, ts, payload, provided)
+	preview := fmt.Sprintf("%d.%s", ts, req.Payload)
+	if len(preview) > 256 {
+		preview = preview[:256] + "..."
+	}
+	return WebhookSignatureCheckResult{
+		Valid:                valid,
+		SignatureProvided:    provided != "",
+		ExpectedSignature:    expected,
+		Timestamp:            ts,
+		SignedContentPreview: preview,
+		Headers: map[string]string{
+			"X-GAK-Timestamp": fmt.Sprint(ts),
+			"X-GAK-Signature": expected,
+		},
+	}
+}
+
 func (s *WebhookService) validate(ctx context.Context, input *WebhookMutation) error {
 	input.Name = strings.TrimSpace(input.Name)
 	input.EndpointURL = strings.TrimSpace(input.EndpointURL)

@@ -49,6 +49,8 @@ func NewWithDB(db *gorm.DB) (*Store, error) {
 		&model.NotificationJob{},
 		&model.TicketSLAPolicy{},
 		&model.TicketRoutingRule{},
+		&model.TicketTemplate{},
+		&model.TicketMacro{},
 	); err != nil {
 		return nil, err
 	}
@@ -222,10 +224,13 @@ func CanTransition(from, to string) bool {
 type TicketFilter struct {
 	Status             string
 	Priority           string
+	Category           string
+	Tag                string
 	Source             string
 	AssigneeUserID     uint64
 	CreatorUserID      uint64
 	CustomerID         uint64
+	ParentTicketID     uint64
 	ConversationPublic string
 	Keyword            string
 	// Scope: all | mine | unassigned
@@ -233,16 +238,23 @@ type TicketFilter struct {
 	Me    uint64
 	// OverdueOnly: open/in_progress past DueAt
 	OverdueOnly bool
+	// IncludeMerged: false hides tickets already merged into another ticket
+	IncludeMerged bool
 	Page
 }
 
-func (s *Store) ListTickets(tenantID uint64, f TicketFilter) ([]model.Ticket, int64, error) {
-	q := tenantQ(s.db.Model(&model.Ticket{}), tenantID)
+func (s *Store) applyTicketFilter(q *gorm.DB, f TicketFilter) *gorm.DB {
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
 	}
 	if f.Priority != "" {
 		q = q.Where("priority = ?", f.Priority)
+	}
+	if cat := strings.TrimSpace(f.Category); cat != "" {
+		q = q.Where("category = ?", cat)
+	}
+	if tag := strings.TrimSpace(f.Tag); tag != "" {
+		q = q.Where("tags_json LIKE ?", `%"`+tag+`"%`)
 	}
 	if f.Source != "" {
 		q = q.Where("source = ?", f.Source)
@@ -256,8 +268,14 @@ func (s *Store) ListTickets(tenantID uint64, f TicketFilter) ([]model.Ticket, in
 	if f.CustomerID > 0 {
 		q = q.Where("customer_id = ?", f.CustomerID)
 	}
+	if f.ParentTicketID > 0 {
+		q = q.Where("parent_ticket_id = ?", f.ParentTicketID)
+	}
 	if f.ConversationPublic != "" {
 		q = q.Where("conversation_public_id = ?", f.ConversationPublic)
+	}
+	if !f.IncludeMerged && f.Status != model.StatusClosed {
+		q = q.Where("merged_into_id = 0")
 	}
 	switch f.Scope {
 	case "mine":
@@ -272,11 +290,23 @@ func (s *Store) ListTickets(tenantID uint64, f TicketFilter) ([]model.Ticket, in
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		like := "%" + kw + "%"
-		q = q.Where(
-			"ticket_no ILIKE ? OR title ILIKE ? OR contact_name ILIKE ? OR contact_phone ILIKE ? OR description ILIKE ?",
-			like, like, like, like, like,
-		)
+		if s.db.Name() == "postgres" {
+			q = q.Where(
+				"ticket_no ILIKE ? OR title ILIKE ? OR contact_name ILIKE ? OR contact_phone ILIKE ? OR description ILIKE ? OR tags_json ILIKE ?",
+				like, like, like, like, like, like,
+			)
+		} else {
+			q = q.Where(
+				"ticket_no LIKE ? OR title LIKE ? OR contact_name LIKE ? OR contact_phone LIKE ? OR description LIKE ? OR tags_json LIKE ?",
+				like, like, like, like, like, like,
+			)
+		}
 	}
+	return q
+}
+
+func (s *Store) ListTickets(tenantID uint64, f TicketFilter) ([]model.Ticket, int64, error) {
+	q := s.applyTicketFilter(tenantQ(s.db.Model(&model.Ticket{}), tenantID), f)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -302,10 +332,12 @@ type CreateTicketInput struct {
 	Status               string
 	Priority             string
 	Category             string
+	Tags                 []string
 	Source               string
 	CreatorUserID        uint64
 	AssigneeUserID       uint64
 	CustomerID           uint64
+	ParentTicketID       uint64
 	ConversationPublicID string
 	IMVisitorID          uint64
 	ContactName          string
@@ -349,6 +381,12 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 		frtDueAt = &fd
 	}
 
+	if in.ParentTicketID > 0 {
+		if _, perr := s.GetTicket(in.ParentTicketID, tenantID); perr != nil {
+			return nil, errors.New("关联父工单不存在")
+		}
+	}
+	normTags := model.NormalizeTags(in.Tags)
 	t := &model.Ticket{
 		TenantID:             tenantID,
 		TicketNo:             "pending",
@@ -357,10 +395,13 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 		Status:               status,
 		Priority:             priority,
 		Category:             strings.TrimSpace(in.Category),
+		TagsJSON:             model.EncodeTagsJSON(normTags),
+		Tags:                 normTags,
 		Source:               source,
 		CreatorUserID:        in.CreatorUserID,
 		AssigneeUserID:       assignee,
 		CustomerID:           in.CustomerID,
+		ParentTicketID:       in.ParentTicketID,
 		ConversationPublicID: strings.TrimSpace(in.ConversationPublicID),
 		IMVisitorID:          in.IMVisitorID,
 		ContactName:          strings.TrimSpace(in.ContactName),
@@ -427,6 +468,7 @@ type UpdateTicketInput struct {
 	Description  *string
 	Priority     *string
 	Category     *string
+	Tags         *[]string
 	CustomerID   *uint64
 	ContactName  *string
 	ContactPhone *string
@@ -498,6 +540,15 @@ func (s *Store) UpdateTicket(ctx context.Context, id, tenantID uint64, in Update
 			if cat != t.Category {
 				t.Category = cat
 				changed = append(changed, "分类")
+			}
+		}
+		if in.Tags != nil {
+			norm := model.NormalizeTags(*in.Tags)
+			encoded := model.EncodeTagsJSON(norm)
+			if encoded != t.TagsJSON {
+				t.TagsJSON = encoded
+				t.Tags = norm
+				changed = append(changed, "标签")
 			}
 		}
 		if in.CustomerID != nil {
@@ -732,13 +783,16 @@ func (s *Store) ListDueSoonForNotify(withinHours, limit int) ([]model.Ticket, er
 
 // Stats returns open-ish counters for dashboard widgets / global badge.
 type Stats struct {
-	Open        int64 `json:"open"`
-	InProgress  int64 `json:"in_progress"`
-	Resolved    int64 `json:"resolved"`
-	Closed      int64 `json:"closed"`
-	Overdue     int64 `json:"overdue"`
-	MineOpen    int64 `json:"mine_open"`
-	MineOverdue int64 `json:"mine_overdue"`
+	Open        int64    `json:"open"`
+	InProgress  int64    `json:"in_progress"`
+	Resolved    int64    `json:"resolved"`
+	Closed      int64    `json:"closed"`
+	Overdue     int64    `json:"overdue"`
+	Unassigned  int64    `json:"unassigned"`
+	MineOpen    int64    `json:"mine_open"`
+	MineOverdue int64    `json:"mine_overdue"`
+	RatedCount  int64    `json:"rated_count"`
+	AvgRating   *float64 `json:"avg_rating,omitempty"`
 }
 
 func (s *Store) Stats(tenantID, me uint64) (Stats, error) {
@@ -769,6 +823,18 @@ func (s *Store) Stats(tenantID, me uint64) (Stats, error) {
 		"due_at IS NOT NULL AND due_at < ? AND status IN ?",
 		now, openish); err != nil {
 		return st, err
+	}
+	_ = count(&st.Unassigned, "assignee_user_id = 0 AND status IN ?", openish)
+	var agg struct {
+		Cnt int64
+		Avg *float64
+	}
+	if err := base.Session(&gorm.Session{}).
+		Select("COUNT(rating_score) AS cnt, AVG(rating_score) AS avg").
+		Where("rating_score IS NOT NULL").
+		Scan(&agg).Error; err == nil {
+		st.RatedCount = agg.Cnt
+		st.AvgRating = agg.Avg
 	}
 	if me > 0 {
 		if err := count(&st.MineOpen,

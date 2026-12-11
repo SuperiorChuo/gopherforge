@@ -8,14 +8,21 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
-	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/cache"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
+	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"gorm.io/gorm"
 )
 
-const PATPrefix = "gf_pat_"
+const (
+	PATPrefix             = "gf_pat_"
+	patTouchMinInterval   = time.Minute
+	patTouchQueueCapacity = 256
+	patTouchWriteTimeout  = 3 * time.Second
+)
 
 var (
 	ErrPATInvalid    = errors.New("invalid personal access token")
@@ -45,12 +52,48 @@ type PATAuthResult struct {
 	TokenID       uint64
 }
 
+type patTouchEvent struct {
+	tokenID uint64
+	ip      string
+	at      time.Time
+}
+
 type PATService struct {
-	db *gorm.DB
+	db           *gorm.DB
+	cache        *cache.CacheService
+	syncLastUsed bool
+
+	touchMu      sync.Mutex
+	lastTouch    map[uint64]time.Time
+	touchSem     chan struct{}
 }
 
 func NewPATServiceWithDB(db *gorm.DB) *PATService {
-	return &PATService{db: db}
+	return NewPATServiceWithDeps(db, nil)
+}
+
+// NewPATServiceWithDeps builds a PATService with optional Redis-backed cache invalidation.
+func NewPATServiceWithDeps(db *gorm.DB, redisClient cache.RedisClient) *PATService {
+	var cs *cache.CacheService
+	if redisClient != nil {
+		cs = cache.NewCacheServiceWithClient(redisClient)
+	} else {
+		cs = cache.NewCacheService()
+	}
+	return &PATService{
+		db:        db,
+		cache:     cs,
+		lastTouch: make(map[uint64]time.Time, 64),
+		touchSem:  make(chan struct{}, 8),
+	}
+}
+
+// WithSyncLastUsed toggles synchronous last_used_at updates (useful in deterministic tests).
+func (s *PATService) WithSyncLastUsed(syncMode bool) *PATService {
+	if s != nil {
+		s.syncLastUsed = syncMode
+	}
+	return s
 }
 
 func IsPersonalAccessToken(token string) bool {
@@ -154,6 +197,16 @@ func (s *PATService) RevokeContext(ctx context.Context, tenantID, userID uint, i
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	var pat model.PersonalAccessToken
+	if err := s.db.WithContext(ctx).
+		Select("id, token_hash").
+		Where("id = ? AND tenant_id = ? AND user_id = ? AND revoked_at IS NULL", id, tenantID, userID).
+		First(&pat).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrPATNotFound
+		}
+		return err
+	}
 	now := time.Now()
 	res := s.db.WithContext(ctx).Model(&model.PersonalAccessToken{}).
 		Where("id = ? AND tenant_id = ? AND user_id = ? AND revoked_at IS NULL", id, tenantID, userID).
@@ -164,11 +217,17 @@ func (s *PATService) RevokeContext(ctx context.Context, tenantID, userID uint, i
 	if res.RowsAffected == 0 {
 		return ErrPATNotFound
 	}
+	if s.cache != nil {
+		s.cache.InvalidatePATContext(ctx, pat.TokenHash)
+	} else {
+		cache.EvictPATAuthL1(pat.TokenHash)
+	}
 	return nil
 }
 
-// AuthenticateContext validates a `gf_pat_*` token, verifies the owning user is active,
-// and updates last_used_at (throttled to 60s to avoid per-request write amplification).
+// AuthenticateContext validates a `gf_pat_*` token (using L1 auth cache on the hot
+// path when enabled), verifies the owning user is active, and asynchronously
+// updates last_used_at (throttled to 60s to avoid blocking or write amplification).
 func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP string) (*PATAuthResult, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrPATInvalid
@@ -178,8 +237,33 @@ func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP
 		return nil, ErrPATInvalid
 	}
 
+	tokenHash := hashPAT(rawToken)
+	if s.cache != nil {
+		if cached, ok := s.cache.GetPATAuthContext(ctx, tokenHash); ok {
+			s.scheduleTouchLastUsed(cached.TokenID, clientIP, time.Now())
+			return &PATAuthResult{
+				UserID:        cached.UserID,
+				Username:      cached.Username,
+				TenantID:      cached.TenantID,
+				PlatformAdmin: cached.PlatformAdmin,
+				Scopes:        cached.Scopes,
+				TokenID:       cached.TokenID,
+			}, nil
+		}
+	} else if cached, ok := cache.GetPATAuthL1(tokenHash); ok {
+		s.scheduleTouchLastUsed(cached.TokenID, clientIP, time.Now())
+		return &PATAuthResult{
+			UserID:        cached.UserID,
+			Username:      cached.Username,
+			TenantID:      cached.TenantID,
+			PlatformAdmin: cached.PlatformAdmin,
+			Scopes:        cached.Scopes,
+			TokenID:       cached.TokenID,
+		}, nil
+	}
+
 	var pat model.PersonalAccessToken
-	if err := s.db.WithContext(ctx).Where("token_hash = ?", hashPAT(rawToken)).First(&pat).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&pat).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPATInvalid
 		}
@@ -202,14 +286,8 @@ func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP
 	}
 
 	now := time.Now()
-	if pat.LastUsedAt == nil || now.Sub(*pat.LastUsedAt) >= time.Minute {
-		ip := strings.TrimSpace(clientIP)
-		if len(ip) > 64 {
-			ip = ip[:64]
-		}
-		_ = s.db.WithContext(ctx).Model(&model.PersonalAccessToken{}).
-			Where("id = ?", pat.ID).
-			Updates(map[string]any{"last_used_at": now, "last_used_ip": ip}).Error
+	if pat.LastUsedAt == nil || now.Sub(*pat.LastUsedAt) >= patTouchMinInterval {
+		s.scheduleTouchLastUsed(pat.ID, clientIP, now)
 	}
 
 	var scopes []string
@@ -222,14 +300,89 @@ func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP
 		scopes = []string{"*"}
 	}
 
-	return &PATAuthResult{
+	res := &PATAuthResult{
 		UserID:        user.ID,
 		Username:      user.Username,
 		TenantID:      jwt.NormalizeTenantID(user.TenantID),
 		PlatformAdmin: user.IsPlatformAdmin,
 		Scopes:        scopes,
 		TokenID:       pat.ID,
-	}, nil
+	}
+
+	var tokenExpiry int64
+	if pat.ExpiresAt != nil {
+		tokenExpiry = pat.ExpiresAt.UnixNano()
+	}
+	entry := cache.PATAuthL1Entry{
+		UserID:        res.UserID,
+		Username:      res.Username,
+		TenantID:      res.TenantID,
+		PlatformAdmin: res.PlatformAdmin,
+		Scopes:        res.Scopes,
+		TokenID:       res.TokenID,
+		TokenExpiry:   tokenExpiry,
+	}
+	if s.cache != nil {
+		_ = s.cache.SetPATAuthContext(ctx, tokenHash, entry)
+	} else {
+		cache.SetPATAuthL1(tokenHash, entry)
+	}
+
+	return res, nil
+}
+
+func (s *PATService) scheduleTouchLastUsed(tokenID uint64, clientIP string, now time.Time) {
+	if s == nil || s.db == nil || tokenID == 0 {
+		return
+	}
+	ip := strings.TrimSpace(clientIP)
+	if len(ip) > 64 {
+		ip = ip[:64]
+	}
+
+	s.touchMu.Lock()
+	if s.lastTouch == nil {
+		s.lastTouch = make(map[uint64]time.Time, 64)
+	}
+	if prev, ok := s.lastTouch[tokenID]; ok && now.Sub(prev) < patTouchMinInterval {
+		s.touchMu.Unlock()
+		return
+	}
+	if len(s.lastTouch) >= patTouchQueueCapacity {
+		for k, v := range s.lastTouch {
+			if now.Sub(v) >= patTouchMinInterval {
+				delete(s.lastTouch, k)
+			}
+		}
+		if len(s.lastTouch) >= patTouchQueueCapacity {
+			clear(s.lastTouch)
+		}
+	}
+	s.lastTouch[tokenID] = now
+	s.touchMu.Unlock()
+
+	evt := patTouchEvent{tokenID: tokenID, ip: ip, at: now}
+	if s.syncLastUsed {
+		s.persistTouch(evt)
+		return
+	}
+	// Non-blocking bounded async update: drop if workers are saturated rather than stalling auth.
+	select {
+	case s.touchSem <- struct{}{}:
+		go func() {
+			defer func() { <-s.touchSem }()
+			s.persistTouch(evt)
+		}()
+	default:
+	}
+}
+
+func (s *PATService) persistTouch(evt patTouchEvent) {
+	ctx, cancel := context.WithTimeout(context.Background(), patTouchWriteTimeout)
+	defer cancel()
+	_ = s.db.WithContext(ctx).Model(&model.PersonalAccessToken{}).
+		Where("id = ?", evt.tokenID).
+		Updates(map[string]any{"last_used_at": evt.at, "last_used_ip": evt.ip}).Error
 }
 
 // RestrictPermissionsHeader intersects a user's granted permission header with PAT scopes.

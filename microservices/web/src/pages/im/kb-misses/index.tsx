@@ -4,10 +4,12 @@ import {
   Button, Card, Col, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography,
   Grid,
 } from 'antd'
-import { BookOutlined, ReloadOutlined, PlusOutlined, CheckOutlined, StopOutlined } from '@ant-design/icons'
+import { BookOutlined, ReloadOutlined, PlusOutlined, CheckOutlined, StopOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import request from '@/utils/request'
 import * as AiAPI from '@/api/ai'
+import { listMessages } from '@/api/im'
+import type { AiKbCollection } from '@/types'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -71,6 +73,8 @@ export default function ImKbMissesPage() {
   const [draftRow, setDraftRow] = useState<KBMiss | null>(null)
   const [draftForm] = Form.useForm()
   const [savingDraft, setSavingDraft] = useState(false)
+  const [generatingDraft, setGeneratingDraft] = useState(false)
+  const [collections, setCollections] = useState<AiKbCollection[]>([])
 
   const load = useCallback(async (p: Params) => {
     setLoading(true)
@@ -128,6 +132,13 @@ export default function ImKbMissesPage() {
     void Promise.resolve().then(() => {
       if (active) void loadStats()
     })
+    AiAPI.getKbCollections()
+      .then((res) => {
+        if (!active) return
+        const rows = Array.isArray(res) ? res : res?.list || []
+        setCollections(rows)
+      })
+      .catch(() => {})
     return () => {
       active = false
     }
@@ -148,9 +159,66 @@ export default function ImKbMissesPage() {
     setDraftRow(row)
     draftForm.setFieldsValue({
       title: row.question.slice(0, 80) || t('访客常见问题'),
-      content: t('【来自 IM 未命中回流】\n问题：{{q}}\n\n【标准答复】\n（请在此填写标准答案，保存后写入 AI 知识库并参与机器人检索）\n', { q: row.question }),
+      collection_id: undefined,
+      content: t('【来自 IM 未命中回流】\n问题：{{q}}\n\n【标准答复】\n（请在此填写标准答案，或点击右上角「AI 生成标准答复」一键起草）\n', { q: row.question }),
     })
     setDraftOpen(true)
+  }
+
+  async function onAiDraftFaq() {
+    if (!draftRow) return
+    setGeneratingDraft(true)
+    try {
+      let contextSnippet = ''
+      if (draftRow.conversation_public_id) {
+        try {
+          const hist = await listMessages(draftRow.conversation_public_id, 0)
+          const recent = (hist.messages || [])
+            .filter((m) => m.msg_type === 'text' && m.visibility !== 'internal')
+            .slice(-8)
+            .map((m) => {
+              try {
+                const parsed = JSON.parse(m.content)
+                return `${m.sender_type}: ${parsed.text || ''}`
+              } catch {
+                return `${m.sender_type}: ${m.content}`
+              }
+            })
+            .filter(Boolean)
+          if (recent.length > 0) {
+            contextSnippet = `\n\n相关会话上下文：\n${recent.join('\n')}`
+          }
+        } catch {
+          /* 会话已归档或不可读时仅基于问题生成 */
+        }
+      }
+      const res = await AiAPI.compose({
+        kind: 'kb_faq',
+        prompt: `访客高频未命中问题：${draftRow.question}${contextSnippet}`,
+      })
+      const raw = (res?.content || '').trim()
+      let nextTitle = draftForm.getFieldValue('title') as string
+      let nextContent = raw
+      const jsonMatch = raw.match(/\{[\s\S]*\}/)
+      if (jsonMatch) {
+        try {
+          const parsed = JSON.parse(jsonMatch[0]) as { title?: string; content?: string }
+          if (parsed.title?.trim()) nextTitle = parsed.title.trim()
+          if (parsed.content?.trim()) nextContent = parsed.content.trim()
+        } catch {
+          /* fallback to raw content */
+        }
+      }
+      draftForm.setFieldsValue({
+        title: nextTitle,
+        content: nextContent,
+      })
+      message.success(t('AI 已生成标准答复草稿，请核对后入库'))
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('AI 起草失败，请检查模型配置'))
+    } finally {
+      setGeneratingDraft(false)
+    }
   }
 
   async function onSaveDraft() {
@@ -161,6 +229,7 @@ export default function ImKbMissesPage() {
       const res = await AiAPI.createKbDocument({
         title: values.title,
         content: values.content,
+        collection_id: values.collection_id || undefined,
       })
       await request.put(`/api/v1/im/agent/kb-misses/${draftRow.id}`, {
         status: 'resolved',
@@ -405,10 +474,28 @@ export default function ImKbMissesPage() {
         width={640}
         destroyOnHidden
       >
-        <Typography.Paragraph type="secondary">
-          {t('将生成知识库文档（自动切片 + Embedding）。若 Embedding 未配置会失败，请先在系统设置配置 AI。')}
-        </Typography.Paragraph>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+          <Typography.Text type="secondary">
+            {t('将生成知识库文档（自动切片 + Embedding），可先用 AI 结合上下文一键起草标准答复。')}
+          </Typography.Text>
+          <Button
+            type="primary"
+            ghost
+            icon={<ThunderboltOutlined />}
+            loading={generatingDraft}
+            onClick={() => void onAiDraftFaq()}
+          >
+            {t('AI 生成标准答复')}
+          </Button>
+        </div>
         <Form form={draftForm} layout="vertical">
+          <Form.Item name="collection_id" label={t('目标知识集（可选）')}>
+            <Select
+              allowClear
+              placeholder={t('默认知识库（不指定知识集）')}
+              options={collections.map((c) => ({ value: c.id, label: c.name }))}
+            />
+          </Form.Item>
           <Form.Item name="title" label={t('标题')} rules={[{ required: true }]}>
             <Input maxLength={200} />
           </Form.Item>

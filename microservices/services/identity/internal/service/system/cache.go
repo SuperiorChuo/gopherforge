@@ -37,7 +37,14 @@ func InvalidatePermissionCacheForUsersContext(ctx context.Context, userIDs ...ui
 	// The console-session validation cache rides the same channel. It caches
 	// "this session is live and this account is enabled", which a disable or a
 	// delete falsifies — and both call this function.
-	return cacheService.DelConsoleSessionsForUsersContext(ctx, uniqueUserIDs)
+	if err := cacheService.DelConsoleSessionsForUsersContext(ctx, uniqueUserIDs); err != nil {
+		return err
+	}
+	// Evict any cached Personal Access Tokens owned by affected users across L1 & Redis L2.
+	for _, uid := range uniqueUserIDs {
+		cacheService.InvalidateUserPATsContext(ctx, uid)
+	}
+	return nil
 }
 
 func InvalidatePermissionCacheByRolesContext(ctx context.Context, store PermissionCacheStore, roleIDs ...uint) error {

@@ -28,6 +28,7 @@ import type { LoginLog } from '@/types'
 import { formatDateTime } from '@/utils/format'
 import { copyToClipboard } from '@/utils/clipboard'
 import { cleanupOldAvatars, uploadAvatar } from '@/api/system/file'
+import StepUpModal from '@/components/auth/StepUpModal'
 import SecurityCenterCards from './SecurityCenterCards'
 
 export default function ProfilePage() {
@@ -78,8 +79,6 @@ export default function ProfilePage() {
   const [enableCodeForm] = Form.useForm()
 
   const [disableTotpOpen, setDisableTotpOpen] = useState(false)
-  const [disableForm] = Form.useForm()
-  const [disableLoading, setDisableLoading] = useState(false)
 
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [regenOpen, setRegenOpen] = useState(false)
@@ -227,19 +226,14 @@ export default function ProfilePage() {
     else message.error(t('复制失败，请手动选择复制'))
   }
 
-  const handleDisableTotp = async () => {
-    const values = await disableForm.validateFields().catch(() => null)
-    if (!values) return
-    setDisableLoading(true)
+  const handleDisableTotpWithStepUp = async (stepUpToken: string) => {
     try {
-      const result = await dispatch(changeTotpStatus(false, values))
+      const result = await dispatch(changeTotpStatus(false, undefined, stepUpToken))
       if (!result) return
       message.success(t('TOTP 已禁用'))
       setDisableTotpOpen(false)
-    } catch {
-      message.error(t('操作失败'))
-    } finally {
-      setDisableLoading(false)
+    } catch (err: unknown) {
+      message.error(err instanceof Error ? err.message : t('操作失败'))
     }
   }
 
@@ -418,7 +412,7 @@ export default function ProfilePage() {
                   size="md"
                   material="tinted"
                   className="bg-red-600 text-white dark:bg-rose-600"
-                  onClick={() => { disableForm.resetFields(); setDisableTotpOpen(true) }}
+                  onClick={() => setDisableTotpOpen(true)}
                 >
                   {t('禁用 TOTP')}
                 </GlassButton>
@@ -537,31 +531,13 @@ export default function ProfilePage() {
         )}
       </Modal>
 
-      <Modal
-        title={t('禁用 TOTP')}
+      <StepUpModal
         open={disableTotpOpen}
-        onOk={handleDisableTotp}
+        scope="totp.disable"
+        actionLabel={t('禁用两步验证 (TOTP)')}
         onCancel={() => setDisableTotpOpen(false)}
-        confirmLoading={disableLoading}
-        destroyOnHidden
-      >
-        <Form form={disableForm} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item
-            name="code"
-            label={t('TOTP 验证码')}
-            rules={[{ required: true, message: t('请输入验证码') }]}
-          >
-            <Input maxLength={6} inputMode="numeric" />
-          </Form.Item>
-          <Form.Item
-            name="current_password"
-            label={t('当前密码')}
-            rules={[{ required: true, message: t('请输入当前密码') }]}
-          >
-            <Input.Password />
-          </Form.Item>
-        </Form>
-      </Modal>
+        onSuccess={handleDisableTotpWithStepUp}
+      />
 
       <Modal
         title={t('重新生成恢复码')}

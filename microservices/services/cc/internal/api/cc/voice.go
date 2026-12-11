@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 )
 
 const voiceFromExt = "notify"
+
+var voicePromptFileRe = regexp.MustCompile(`^vn[0-9]+\.wav$`)
 
 type createVoiceReq struct {
 	To      string `json:"to"`
@@ -61,16 +64,12 @@ func (s *Server) enqueueVoiceNotify(ctx context.Context, tenantID, operatorID ui
 	if err != nil {
 		return nil, http.StatusBadRequest, err.Error()
 	}
-	acc, err := s.Store.GetOrCreateAccount(ctx, tenantID)
-	if err != nil {
-		return nil, http.StatusInternalServerError, "load billing account failed"
-	}
-	if acc.Status == "frozen" {
-		return nil, http.StatusForbidden, "账户已冻结"
-	}
 	rate, err := s.Store.MatchRate(ctx, tenantID, req.To)
 	if err != nil {
 		return nil, http.StatusInternalServerError, "match rate failed"
+	}
+	if _, errStatus, errMsg := s.checkPrepaidAffordable(ctx, tenantID, rate); errStatus != 0 {
+		return nil, errStatus, errMsg
 	}
 	var ratePerMin int64
 	if rate != nil {
@@ -181,6 +180,7 @@ func (s *Server) RunVoiceNotifyLoop(ctx context.Context) {
 			} else if n > 0 {
 				log.Printf("cc voice notify: requeued %d stale jobs", n)
 			}
+			s.cleanupStaleVoicePrompts(ctx, time.Hour)
 		case <-ticker.C:
 		}
 		for {
@@ -238,6 +238,15 @@ func (s *Server) syncVoiceFromCall(ctx context.Context, event string, rec *store
 	case "call.hangup", "cdr.json":
 		answered := rec.AnsweredAt != nil || rec.DurationSec > 0
 		_, err = s.Store.ApplyVoiceHangup(ctx, voiceID, rec.CallID, rec.HangupCause, rec.DurationSec, answered)
+		// 挂机后异步清理该次语音通知临时上传的 vn{id}.wav 提示音，避免磁盘泄漏。
+		name := fmt.Sprintf("vn%d.wav", voiceID)
+		go func(id uint64, promptName string) {
+			cleanCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if s.deleteVoicePromptFile(cleanCtx, promptName) {
+				_ = s.Store.ClearVoiceNotifyPrompt(cleanCtx, id)
+			}
+		}(voiceID, name)
 	default:
 		return
 	}
@@ -252,59 +261,151 @@ func (s *Server) processVoiceNotify(ctx context.Context, job *store.CCVoiceNotif
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "match rate failed")
 		return
 	}
+	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, job.TenantID, rate)
+	if errStatus != 0 {
+		status := "denied"
+		if errStatus >= 500 {
+			status = "failed"
+		}
+		_ = s.Store.FinishVoiceNotify(ctx, job.ID, status, "", "", errMsg)
+		return
+	}
+	released := false
+	releaseOnce := func() {
+		if !released {
+			released = true
+			s.releasePrepaidReservation(job.TenantID, resID)
+		}
+	}
 	var ratePerMin int64
 	if rate != nil {
 		ratePerMin = rate.RatePerMin
 	}
 	d, err := s.evaluateOutboundRisk(ctx, job.TenantID, voiceFromExt, job.To, ratePerMin, true)
 	if err != nil {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "risk check failed")
 		return
 	}
 	if !d.Allow {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "denied", "", "", d.Reason)
 		return
 	}
 	if !s.FS.Enabled() {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "CC_FS_API_BASE is not configured")
 		return
 	}
 	if s.Speech == nil {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "TTS 未配置")
 		return
 	}
 	sp := s.Speech.Settings(ctx)
 	if sp.TTSURL == "" {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "TTS 未配置")
 		return
 	}
 	audio, err := s.synthesizeSpeech(ctx, sp, job.Text, sp.TTSVoice)
 	if err != nil {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "TTS 合成失败："+err.Error())
 		return
 	}
 	wav, err := transcodeTo8kWav(ctx, audio)
 	if err != nil {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "音频转码失败："+err.Error())
 		return
 	}
 	name := fmt.Sprintf("vn%d.wav", job.ID)
 	body, contentType, err := buildPromptMultipart(name, wav)
 	if err != nil {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", err.Error())
 		return
 	}
 	if _, err := s.FS.PostMultipart(ctx, "/v1/prompts", contentType, body); err != nil {
+		releaseOnce()
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "upload prompt: "+err.Error())
 		return
 	}
-	out, err := s.FS.Post(ctx, "/v1/calls/announce", gin.H{
+	announceBody := gin.H{
 		"to": job.To, "file": name, "gateway": job.Gateway, "tenant_id": job.TenantID, "voice_id": job.ID,
-	})
+	}
+	if maxSec > 0 {
+		announceBody["execute_on_answer"] = fmt.Sprintf("sched_hangup +%d alloted_timeout", maxSec)
+	}
+	out, err := s.FS.Post(ctx, "/v1/calls/announce", announceBody)
 	if err != nil {
-		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", name, "", err.Error())
+		releaseOnce()
+		promptStored := name
+		if s.deleteVoicePromptFile(ctx, name) {
+			promptStored = ""
+		}
+		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", promptStored, "", err.Error())
 		return
 	}
 	reply, _ := out["reply"].(string)
 	_ = s.Store.FinishVoiceNotify(ctx, job.ID, "queued", name, reply, "")
+}
+
+// deleteVoicePromptFile 向 control-api 删除单个临时语音通知提示音，404 视为已清理。
+func (s *Server) deleteVoicePromptFile(ctx context.Context, name string) bool {
+	if !s.FS.Enabled() || !voicePromptFileRe.MatchString(name) {
+		return false
+	}
+	if _, err := s.FS.Delete(ctx, "/v1/prompts/"+name); err != nil {
+		if strings.Contains(err.Error(), "status 404") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return true
+		}
+		log.Printf("cc voice notify: cleanup prompt %s failed: %v", name, err)
+		return false
+	}
+	return true
+}
+
+// cleanupStaleVoicePrompts 定期清理：1) 已终态但残留 prompt_file 的任务文件；
+// 2) 媒体面 prompts 目录下超过 maxAge 且无活跃任务占用的孤儿 vn*.wav 文件。
+func (s *Server) cleanupStaleVoicePrompts(ctx context.Context, maxAge time.Duration) {
+	if !s.FS.Enabled() {
+		return
+	}
+	if jobs, err := s.Store.ListTerminalVoiceNotifiesWithPrompt(ctx, 100); err == nil {
+		for _, job := range jobs {
+			if s.deleteVoicePromptFile(ctx, job.PromptFile) {
+				_ = s.Store.ClearVoiceNotifyPrompt(ctx, job.ID)
+			}
+		}
+	}
+	out, err := s.FS.Get(ctx, "/v1/prompts")
+	if err != nil {
+		return
+	}
+	rawList, ok := out["list"].([]any)
+	if !ok {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	for _, item := range rawList {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		name := strFrom(m["name"])
+		if !voicePromptFileRe.MatchString(name) {
+			continue
+		}
+		modStr := strFrom(m["modified_at"])
+		if modStr != "" {
+			if modAt, perr := time.Parse(time.RFC3339, modStr); perr == nil && modAt.After(cutoff) {
+				continue
+			}
+		}
+		if active, err := s.Store.HasActiveVoiceNotifyPrompt(ctx, name); err == nil && !active {
+			_ = s.deleteVoicePromptFile(ctx, name)
+		}
+	}
 }

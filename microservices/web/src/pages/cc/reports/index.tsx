@@ -6,14 +6,15 @@ import {
 } from 'antd'
 import {
   BarChartOutlined, ReloadOutlined, PhoneOutlined,
-  ClockCircleOutlined, DisconnectOutlined, TrophyOutlined,
+  ClockCircleOutlined, DisconnectOutlined, TrophyOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs, { type Dayjs } from 'dayjs'
 import { message } from '@/utils/feedback'
 import {
+  CC_DISPOSITION_META,
   getCcReportOverview,
-  type CcReportOverview, type CcReportAgentRow, type CcReportQueueRow,
+  type CcReportOverview, type CcReportAgentRow, type CcReportQueueRow, type CcReportAgentPresenceRow,
 } from '@/api/cc'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -91,6 +92,32 @@ export default function CcReportsPage() {
       dataIndex: 'abandoned',
       width: 100,
       render: (v: number) => (v > 0 ? <Tag color="volcano" variant="filled">{v}</Tag> : <span className="cell-dim">0</span>),
+    },
+  ]
+
+  const presenceColumns: ColumnsType<CcReportAgentPresenceRow> = [
+    { title: t('分机'), dataIndex: 'agent_ext', width: 100, render: (v: string) => <span className="cell-mono">{v}</span> },
+    { title: t('在线空闲'), dataIndex: 'available_sec', width: 110, render: (v: number) => fmtSec(v, t) },
+    { title: t('示忙小休'), dataIndex: 'break_sec', width: 110, render: (v: number) => fmtSec(v, t) },
+    { title: t('通话时长'), dataIndex: 'talk_sec', width: 110, render: (v: number) => fmtSec(v, t) },
+    {
+      title: t('通话占用率'),
+      dataIndex: 'occupancy_rate',
+      width: 110,
+      render: (v: number) => <Tag color={v >= 70 ? 'green' : v >= 40 ? 'blue' : 'default'}>{v.toFixed(1)}%</Tag>,
+    },
+    {
+      title: t('质检均分'),
+      dataIndex: 'avg_qc_score',
+      width: 120,
+      render: (v: number, row) =>
+        row.qc_count > 0 ? (
+          <Tag color={v >= 80 ? 'green' : v >= 60 ? 'orange' : 'red'}>
+            {t('{{n}} 分', { n: v })} ({row.qc_count})
+          </Tag>
+        ) : (
+          <span className="cell-dim">—</span>
+        ),
     },
   ]
 
@@ -232,6 +259,68 @@ export default function CcReportsPage() {
               pagination={false}
               locale={{ emptyText: <GlassEmpty text="该时段无队列话务" compact /> }}
             />
+          </Card>
+        </Col>
+      </Row>
+
+      {/* 坐席状态时长与质检效能 + 话后小结分布 */}
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={15}>
+          <Card
+            variant="borderless"
+            title={t('坐席状态时长与质检效能榜')}
+            loading={loading}
+            extra={
+              data?.qc_summary && data.qc_summary.total_reviewed > 0 ? (
+                <Space size={8} wrap>
+                  <Tag color="green" icon={<SafetyCertificateOutlined />}>
+                    {t('质检均分 {{n}} · 达标率 {{r}}%', {
+                      n: data.qc_summary.avg_score,
+                      r: data.qc_summary.pass_rate,
+                    })}
+                  </Tag>
+                  {data.qc_summary.pending_appeals > 0 && (
+                    <Tag color="volcano">{t('待复核申诉 {{n}} 条', { n: data.qc_summary.pending_appeals })}</Tag>
+                  )}
+                </Space>
+              ) : null
+            }
+          >
+            <Table
+              rowKey="agent_ext"
+              scroll={{ x: 'max-content' }}
+              size="small"
+              columns={presenceColumns}
+              dataSource={data?.agent_presence ?? []}
+              pagination={false}
+              locale={{ emptyText: <GlassEmpty text="该时段暂无坐席在线或质检数据" compact /> }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={9}>
+          <Card variant="borderless" title={t('话后小结分类分布')} loading={loading}>
+            {(data?.disposition_breakdown ?? []).length === 0 ? (
+              <GlassEmpty text="该时段暂无话后小结记录" compact />
+            ) : (
+              <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                {(data?.disposition_breakdown ?? []).map((item) => {
+                  const meta = CC_DISPOSITION_META[item.disposition]
+                  return (
+                    <div key={item.disposition} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <Tag color={meta?.color || 'default'} variant="filled" style={{ minWidth: 82, textAlign: 'center' }}>
+                        {meta ? t(meta.label) : item.disposition}
+                      </Tag>
+                      <div style={{ flex: 1, height: 8, borderRadius: 4, background: 'rgba(148,163,184,0.18)', overflow: 'hidden' }}>
+                        <div style={{ width: `${Math.min(100, item.ratio)}%`, height: '100%', background: 'var(--c-primary)', borderRadius: 4 }} />
+                      </div>
+                      <Text style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', minWidth: 74, textAlign: 'right' }}>
+                        {item.count} ({item.ratio}%)
+                      </Text>
+                    </div>
+                  )
+                })}
+              </Space>
+            )}
           </Card>
         </Col>
       </Row>

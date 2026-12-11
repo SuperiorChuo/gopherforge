@@ -4,21 +4,39 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	jwtlib "github.com/golang-jwt/jwt/v5"
-	goredis "github.com/redis/go-redis/v9"
 	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
 )
+
+// ParsePreviousSecrets splits a comma-separated list of previous JWT signing secrets.
+func ParsePreviousSecrets(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 
 // JWTConfig 供 SetConfig 注入（替代各服务 config.Cfg.JWT）。
 type JWTConfig struct {
-	Secret                string
-	Issuer                string
-	AccessTokenExpire     int
-	RefreshTokenExpire    int
+	Secret               string
+	PreviousSecrets      []string
+	Issuer               string
+	AccessTokenExpire    int
+	RefreshTokenExpire   int
 	RefreshTokenRotation bool
 }
 
@@ -32,7 +50,25 @@ func SetConfig(cfg JWTConfig) func() {
 	jwtCfgMu.Lock()
 	previous := jwtCfg
 	if cfg.Secret != "" {
-		jwtCfg = cfg
+		next := cfg
+		if len(cfg.PreviousSecrets) > 0 {
+			cleaned := make([]string, 0, len(cfg.PreviousSecrets))
+			seen := map[string]struct{}{cfg.Secret: {}}
+			for _, sec := range cfg.PreviousSecrets {
+				if sec == "" {
+					continue
+				}
+				if _, dup := seen[sec]; dup {
+					continue
+				}
+				seen[sec] = struct{}{}
+				cleaned = append(cleaned, sec)
+			}
+			next.PreviousSecrets = cleaned
+		} else {
+			next.PreviousSecrets = nil
+		}
+		jwtCfg = next
 	}
 	jwtCfgMu.Unlock()
 	return func() { jwtCfgMu.Lock(); jwtCfg = previous; jwtCfgMu.Unlock() }
@@ -103,7 +139,67 @@ type Claims struct {
 	TenantID      uint   `json:"tenant_id"`
 	PlatformAdmin bool   `json:"platform_admin"`
 	TokenType     string `json:"token_type"`
+	FamilyID      string `json:"fid,omitempty"`
 	jwtlib.RegisteredClaims
+}
+
+func familyBlacklistID(familyID string) string {
+	return "fid:" + familyID
+}
+
+// RevokeFamilyContext revokes every token (access and refresh) minted under familyID.
+func RevokeFamilyContext(ctx context.Context, familyID string, expireTime time.Duration) error {
+	if familyID == "" {
+		return ErrInvalidToken
+	}
+	if expireTime <= 0 {
+		expireTime = DefaultRefreshTTL()
+	}
+	return blacklistTokenIDWithBase(ctx, familyBlacklistID(familyID), expireTime)
+}
+
+// DefaultRefreshTTL returns the configured refresh token TTL (falling back to 24h).
+func DefaultRefreshTTL() time.Duration {
+	cfg := currentJWTConfig()
+	ttl := time.Duration(cfg.RefreshTokenExpire) * time.Second
+	if ttl <= 0 {
+		return 24 * time.Hour
+	}
+	return ttl
+}
+
+// RevokeRefreshFamilyOnReplayContext checks whether refreshToken is a valid-signature,
+// unexpired refresh token whose JTI was already rotated/revoked. When refresh token
+// rotation is enabled, it revokes the entire token family and returns (claims, true).
+func RevokeRefreshFamilyOnReplayContext(ctx context.Context, refreshToken string) (*Claims, bool) {
+	cfg := currentJWTConfig()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	claims, err := parseToken(ctx, refreshToken, false)
+	if err != nil || claims.TokenType != RefreshTokenType {
+		return nil, false
+	}
+	familyID := claims.FamilyID
+	if familyID == "" {
+		familyID = claims.ID
+	}
+	if familyID == "" {
+		return claims, false
+	}
+	if !IsTokenIDBlacklistedContext(ctx, claims.ID) {
+		return claims, false
+	}
+	if cfg.RefreshTokenRotation {
+		familyTTL := DefaultRefreshTTL()
+		if claims.ExpiresAt != nil {
+			if rem := time.Until(claims.ExpiresAt.Time); rem > familyTTL {
+				familyTTL = rem
+			}
+		}
+		_ = blacklistTokenIDWithBase(ctx, familyBlacklistID(familyID), familyTTL)
+	}
+	return claims, true
 }
 
 // NormalizeTenantID maps zero/empty tenant to default tenant (id=1).
@@ -162,12 +258,14 @@ func GenerateTokenWithTenantPlatformAndAccessTTL(userID uint, username string, t
 		accessTTL = time.Duration(cfg.AccessTokenExpire) * time.Second
 	}
 
+	familyID := uuid.NewString()
 	accessClaims := Claims{
 		UserID:        userID,
 		Username:      username,
 		TenantID:      tenantID,
 		PlatformAdmin: platformAdmin,
 		TokenType:     AccessTokenType,
+		FamilyID:      familyID,
 		RegisteredClaims: jwtlib.RegisteredClaims{
 			ExpiresAt: jwtlib.NewNumericDate(now.Add(accessTTL)),
 			IssuedAt:  jwtlib.NewNumericDate(now),
@@ -189,6 +287,7 @@ func GenerateTokenWithTenantPlatformAndAccessTTL(userID uint, username string, t
 		TenantID:      tenantID,
 		PlatformAdmin: platformAdmin,
 		TokenType:     RefreshTokenType,
+		FamilyID:      familyID,
 		RegisteredClaims: jwtlib.RegisteredClaims{
 			ExpiresAt: jwtlib.NewNumericDate(now.Add(time.Duration(cfg.RefreshTokenExpire) * time.Second)),
 			IssuedAt:  jwtlib.NewNumericDate(now),
@@ -298,31 +397,58 @@ func TokenID(tokenString string) (string, error) {
 	return claims.ID, nil
 }
 
+func parseTokenWithSecrets(tokenString string, secrets []string) (*Claims, error) {
+	var lastErr error
+	for _, sec := range secrets {
+		if sec == "" {
+			continue
+		}
+		token, err := jwtlib.ParseWithClaims(tokenString, &Claims{}, func(token *jwtlib.Token) (any, error) {
+			if _, ok := token.Method.(*jwtlib.SigningMethodHMAC); !ok {
+				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+			}
+			return []byte(sec), nil
+		})
+		if err == nil {
+			claims, ok := token.Claims.(*Claims)
+			if !ok || !token.Valid {
+				return nil, ErrInvalidToken
+			}
+			return claims, nil
+		}
+		lastErr = err
+		// Only fall back to previous keys when signature validation failed.
+		if !errors.Is(err, jwtlib.ErrTokenSignatureInvalid) {
+			break
+		}
+	}
+	if lastErr != nil && (errors.Is(lastErr, jwtlib.ErrTokenExpired) || lastErr.Error() == "token is expired") {
+		return nil, ErrExpiredToken
+	}
+	return nil, ErrInvalidToken
+}
+
 func parseToken(ctx context.Context, tokenString string, checkRevocation bool) (*Claims, error) {
 	cfg := currentJWTConfig()
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
-	token, err := jwtlib.ParseWithClaims(tokenString, &Claims{}, func(token *jwtlib.Token) (any, error) {
-		if _, ok := token.Method.(*jwtlib.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return []byte(cfg.Secret), nil
-	})
-	if err != nil {
-		if errors.Is(err, jwtlib.ErrTokenExpired) || err.Error() == "token is expired" {
-			return nil, ErrExpiredToken
-		}
-		return nil, ErrInvalidToken
-	}
+	secrets := make([]string, 0, 1+len(cfg.PreviousSecrets))
+	secrets = append(secrets, cfg.Secret)
+	secrets = append(secrets, cfg.PreviousSecrets...)
 
-	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
-		return nil, ErrInvalidToken
+	claims, err := parseTokenWithSecrets(tokenString, secrets)
+	if err != nil {
+		return nil, err
 	}
-	if checkRevocation && IsTokenIDBlacklistedContext(ctx, claims.ID) {
-		return nil, ErrRevokedToken
+	if checkRevocation {
+		if IsTokenIDBlacklistedContext(ctx, claims.ID) {
+			return nil, ErrRevokedToken
+		}
+		if claims.FamilyID != "" && IsTokenIDBlacklistedContext(ctx, familyBlacklistID(claims.FamilyID)) {
+			return nil, ErrRevokedToken
+		}
 	}
 	return claims, nil
 }
@@ -341,12 +467,36 @@ func refreshTokenWithBase(ctx context.Context, refreshToken string) (accessToken
 		ctx = context.Background()
 	}
 
-	claims, err := parseToken(ctx, refreshToken, true)
+	// Validate signature, expiry and token type first so we can distinguish a
+	// rotated-token replay from a forged/expired token and revoke the entire family.
+	claims, err := parseToken(ctx, refreshToken, false)
 	if err != nil {
 		return "", "", err
 	}
 	if claims.TokenType != RefreshTokenType {
 		return "", "", ErrWrongTokenType
+	}
+
+	familyID := claims.FamilyID
+	if familyID == "" {
+		familyID = claims.ID
+	}
+	familyTTL := DefaultRefreshTTL()
+	if claims.ExpiresAt != nil {
+		if rem := time.Until(claims.ExpiresAt.Time); rem > familyTTL {
+			familyTTL = rem
+		}
+	}
+	if familyID != "" && IsTokenIDBlacklistedContext(ctx, familyBlacklistID(familyID)) {
+		return "", "", ErrRevokedToken
+	}
+	if IsTokenIDBlacklistedContext(ctx, claims.ID) {
+		// Replay of an already-rotated/revoked refresh token: revoke the entire token
+		// family so both the attacker's rotated pair and any sibling tokens are invalidated.
+		if cfg.RefreshTokenRotation && familyID != "" {
+			_ = blacklistTokenIDWithBase(ctx, familyBlacklistID(familyID), familyTTL)
+		}
+		return "", "", ErrRevokedToken
 	}
 
 	now := time.Now()
@@ -356,6 +506,7 @@ func refreshTokenWithBase(ctx context.Context, refreshToken string) (accessToken
 		TenantID:      NormalizeTenantID(claims.TenantID),
 		PlatformAdmin: claims.PlatformAdmin,
 		TokenType:     AccessTokenType,
+		FamilyID:      familyID,
 		RegisteredClaims: jwtlib.RegisteredClaims{
 			ExpiresAt: jwtlib.NewNumericDate(now.Add(time.Duration(cfg.AccessTokenExpire) * time.Second)),
 			IssuedAt:  jwtlib.NewNumericDate(now),
@@ -382,6 +533,7 @@ func refreshTokenWithBase(ctx context.Context, refreshToken string) (accessToken
 		TenantID:      NormalizeTenantID(claims.TenantID),
 		PlatformAdmin: claims.PlatformAdmin,
 		TokenType:     RefreshTokenType,
+		FamilyID:      familyID,
 		RegisteredClaims: jwtlib.RegisteredClaims{
 			ExpiresAt: jwtlib.NewNumericDate(now.Add(time.Duration(cfg.RefreshTokenExpire) * time.Second)),
 			IssuedAt:  jwtlib.NewNumericDate(now),
@@ -399,13 +551,17 @@ func refreshTokenWithBase(ctx context.Context, refreshToken string) (accessToken
 
 	// Atomically claim the old refresh token. A concurrent request may have
 	// passed the revocation read above before this point; SETNX-backed consume
-	// ensures only one of them can mint a rotated pair successfully.
+	// ensures only one of them can mint a rotated pair successfully, and any
+	// concurrent replay invalidates the whole session family.
 	expireTime := time.Until(claims.ExpiresAt.Time)
 	consumed, err := ConsumeTokenID(ctx, claims.ID, expireTime)
 	if err != nil {
 		return "", "", err
 	}
 	if !consumed {
+		if familyID != "" {
+			_ = blacklistTokenIDWithBase(ctx, familyBlacklistID(familyID), familyTTL)
+		}
 		return "", "", ErrRevokedToken
 	}
 

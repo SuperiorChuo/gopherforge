@@ -426,6 +426,8 @@ func templateSet(tplType, targetSvc, module string) []tplEntry {
 		{fmt.Sprintf("microservices/services/%s/internal/api/%s/%s.go", targetSvc, targetSvc, module), tplLayeredAPI},
 		{fmt.Sprintf("microservices/web/src/api/%s.ts", module), webAPI},
 		{fmt.Sprintf("microservices/web/src/pages/system/%s/index.tsx", module), page},
+		{fmt.Sprintf("microservices/web/e2e/%s-flow.spec.ts", module), tplE2ESpec},
+		{fmt.Sprintf("microservices/web/src/i18n/locales/%s.codegen.json", module), tplI18nSnippet},
 		{fmt.Sprintf("microservices/services/monitor/migrations/000000_codegen_%s.sql", module), tplPermissionMigration},
 	}
 	if targetSvc != "system" {

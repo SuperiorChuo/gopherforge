@@ -36,6 +36,8 @@ import DefinitionEditor from './definition-editor'
 import AgentApprovalsPanel from './approvals-panel'
 import AgentSessionsPanel from './sessions-panel'
 import AgentToolsPanel from './tools-panel'
+import AgentTriggersPanel from './triggers-panel'
+import AgentEvalsPanel from './evals-panel'
 import { canRunDefinition } from './definition-form'
 import { canCancelRun, defStatusMeta, runStatusMeta } from './_shared'
 
@@ -52,7 +54,7 @@ export default function AgentKernelPage() {
   const canWrite = hasPerm('ai:agent:write')
   const canRun = hasPerm('ai:agent:run')
   const canApprove = hasPerm('ai:agent:approve')
-  const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'sessions' | 'tools'>('agents')
+  const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'sessions' | 'tools' | 'triggers' | 'evals'>('agents')
   const [pendingApprovals, setPendingApprovals] = useState(0)
 
   const refreshPendingCount = useCallback(async () => {
@@ -400,6 +402,8 @@ export default function AgentKernelPage() {
           },
           { key: 'sessions', label: t('多轮会话') },
           { key: 'tools', label: t('MCP 与自定义工具') },
+          { key: 'triggers', label: t('定时与 Webhook 触发') },
+          { key: 'evals', label: t('评测集回归') },
         ]}
       />
 
@@ -414,6 +418,24 @@ export default function AgentKernelPage() {
 
       {activeTab === 'sessions' && (
         <AgentSessionsPanel onSelectRun={openRunDrawer} />
+      )}
+
+      {activeTab === 'triggers' && (
+        <AgentTriggersPanel
+          agents={agents}
+          canWrite={canWrite}
+          canRun={canRun}
+          onSelectRun={openRunDrawer}
+        />
+      )}
+
+      {activeTab === 'evals' && (
+        <AgentEvalsPanel
+          agents={agents}
+          canWrite={canWrite}
+          canRun={canRun}
+          onSelectRun={openRunDrawer}
+        />
       )}
 
       {activeTab === 'tools' && (

@@ -52,6 +52,9 @@ const seqAllocRetries = 5
 // 往返数：4（SELECT FOR UPDATE + MAX(seq) + INSERT + UPDATE）→ 2（UPDATE
 // RETURNING + INSERT），带 client_msg_id 的幂等写多一次去重 SELECT。
 func (s *Store) CreateMessage(m *model.Message) error {
+	if strings.TrimSpace(m.Visibility) == "" {
+		m.Visibility = "public"
+	}
 	// 幂等：widget 重试/断线重发同一 client_msg_id 时返回首次落库的消息，
 	// 不再自增 seq、不再刷会话预览
 	if prev, err := s.findReplayedMessage(m); err != nil {
@@ -62,11 +65,12 @@ func (s *Store) CreateMessage(m *model.Message) error {
 		return nil
 	}
 	preview := MessagePreview(m)
+	updatePreview := m.Visibility != "internal"
 
 	var lastErr error
 	for attempt := 0; attempt < seqAllocRetries; attempt++ {
 		now := time.Now()
-		seq, err := s.bumpConversationSeq(m.ConversationID, preview, now)
+		seq, err := s.bumpConversationSeq(m.ConversationID, preview, updatePreview, now)
 		if err != nil {
 			return err
 		}
@@ -110,13 +114,21 @@ func (s *Store) findReplayedMessage(m *model.Message) (*model.Message, error) {
 	return nil, err
 }
 
-// bumpConversationSeq 原子自增会话 seq 计数器并同时刷新预览，返回本条消息的 seq。
+// bumpConversationSeq 原子自增会话 seq 计数器并可选刷新预览，返回本条消息的 seq。
 // 会话不存在时返回 gorm.ErrRecordNotFound（与旧的 First 行为一致）。
-func (s *Store) bumpConversationSeq(conversationID uint64, preview string, now time.Time) (int64, error) {
+func (s *Store) bumpConversationSeq(conversationID uint64, preview string, updatePreview bool, now time.Time) (int64, error) {
 	var seqs []int64
-	err := s.db.Raw(`UPDATE im_conversations
+	var err error
+	if updatePreview {
+		err = s.db.Raw(`UPDATE im_conversations
 		SET last_seq = last_seq + 1, last_message_at = ?, last_message_preview = ?, updated_at = ?
 		WHERE id = ? RETURNING last_seq`, now, preview, now, conversationID).Scan(&seqs).Error
+	} else {
+		// 内部备注（Whisper）只占号推进 last_seq，不覆盖面向访客/会话列表的最后一条可见预览
+		err = s.db.Raw(`UPDATE im_conversations
+		SET last_seq = last_seq + 1, updated_at = ?
+		WHERE id = ? RETURNING last_seq`, now, conversationID).Scan(&seqs).Error
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -140,8 +152,20 @@ func (s *Store) resyncConversationLastSeq(conversationID uint64) error {
 // 导出给 ws 发送路径复用：写完消息后本地更新会话字段，省掉一次会话重读。
 // 系统事件仍会轻量更新最后一条预览。
 func MessagePreview(m *model.Message) string {
+	if m.Visibility == "internal" {
+		return "[内部备注] " + previewFromContent(m.Content)
+	}
 	if m.MsgType == "event" {
 		return "[系统] " + eventName(m.Content)
+	}
+	if m.MsgType == "card" {
+		var o map[string]any
+		if json.Unmarshal([]byte(m.Content), &o) == nil {
+			if title, ok := o["title"].(string); ok && strings.TrimSpace(title) != "" {
+				return "[卡片] " + truncate(title, 60)
+			}
+		}
+		return "[卡片]"
 	}
 	return previewFromContent(m.Content)
 }
@@ -269,14 +293,146 @@ func (s *Store) AgentUnreadCounts(conversationIDs []uint64) (map[uint64]int64, e
 }
 
 func (s *Store) ListMessages(conversationID uint64, afterSeq int64, limit int) ([]model.Message, error) {
+	return s.ListMessagesVisible(conversationID, afterSeq, limit, true)
+}
+
+// ListMessagesVisible 按可见性拉取会话消息；includeInternal=false 用于访客端，严格过滤坐席内部备注。
+func (s *Store) ListMessagesVisible(conversationID uint64, afterSeq int64, limit int, includeInternal bool) ([]model.Message, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	q := s.db.Where("conversation_id = ?", conversationID)
+	if !includeInternal {
+		q = q.Where("(visibility IS NULL OR visibility = '' OR visibility <> 'internal')")
+	}
 	if afterSeq > 0 {
 		q = q.Where("seq > ?", afterSeq)
 	}
 	var list []model.Message
 	err := q.Order("seq ASC").Limit(limit).Find(&list).Error
 	return list, err
+}
+
+// ListMessagesPage 支持向上翻页（beforeSeq > 0）及首屏最新 N 条拉取，返回按 seq 升序的消息列表与 hasMore。
+func (s *Store) ListMessagesPage(conversationID uint64, beforeSeq int64, limit int, includeInternal bool) ([]model.Message, bool, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	q := s.db.Where("conversation_id = ?", conversationID)
+	if !includeInternal {
+		q = q.Where("(visibility IS NULL OR visibility = '' OR visibility <> 'internal')")
+	}
+	if beforeSeq > 0 {
+		q = q.Where("seq < ?", beforeSeq)
+	}
+	var desc []model.Message
+	if err := q.Order("seq DESC").Limit(limit + 1).Find(&desc).Error; err != nil {
+		return nil, false, err
+	}
+	hasMore := len(desc) > limit
+	if hasMore {
+		desc = desc[:limit]
+	}
+	// 反转为按 seq 升序
+	for i, j := 0, len(desc)-1; i < j; i, j = i+1, j-1 {
+		desc[i], desc[j] = desc[j], desc[i]
+	}
+	return desc, hasMore, nil
+}
+
+// LastVisitorWaitingTimes 批量返回会话中「最后一条未获坐席回复的访客消息时间」，供坐席台 SLA 等待计时使用。
+func (s *Store) LastVisitorWaitingTimes(conversationIDs []uint64) (map[uint64]time.Time, error) {
+	out := make(map[uint64]time.Time, len(conversationIDs))
+	ids := dedupIDs(conversationIDs)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	type row struct {
+		ConversationID uint64
+		SenderType     string
+		CreatedAt      time.Time
+		Seq            int64
+	}
+	// 读取这些会话最近的消息按 seq DESC 扫描，单次查询算出每条会话的等待起点
+	var rows []row
+	err := s.db.Model(&model.Message{}).
+		Select("conversation_id, sender_type, created_at, seq").
+		Where("conversation_id IN ? AND msg_type <> ? AND (visibility IS NULL OR visibility <> ?)", ids, "event", "internal").
+		Order("conversation_id ASC, seq DESC").
+		Limit(len(ids) * 10).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	seenConv := make(map[uint64]bool, len(ids))
+	for _, r := range rows {
+		if seenConv[r.ConversationID] {
+			continue
+		}
+		if r.SenderType == "visitor" {
+			out[r.ConversationID] = r.CreatedAt
+		}
+		seenConv[r.ConversationID] = true
+	}
+	return out, nil
+}
+
+// SetMessageFeedback 记录访客对机器人消息的点赞/点踩（up | down）。
+func (s *Store) SetMessageFeedback(conversationID, messageID uint64, feedback string) (*model.Message, error) {
+	fb := strings.ToLower(strings.TrimSpace(feedback))
+	if fb != "up" && fb != "down" {
+		return nil, errors.New("feedback must be up or down")
+	}
+	var m model.Message
+	if err := s.db.Where("id = ? AND conversation_id = ?", messageID, conversationID).First(&m).Error; err != nil {
+		return nil, err
+	}
+	if m.SenderType != "bot" {
+		return nil, errors.New("feedback is only supported on bot messages")
+	}
+	m.Feedback = fb
+	if err := s.db.Model(&m).Update("feedback", fb).Error; err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// FindPrecedingVisitorQuestion 找到指定消息之前最近的一条访客文本提问（用于点踩回流 KB Miss）。
+func (s *Store) FindPrecedingVisitorQuestion(conversationID uint64, beforeSeq int64) string {
+	var m model.Message
+	err := s.db.Where("conversation_id = ? AND sender_type = ? AND seq < ?", conversationID, "visitor", beforeSeq).
+		Order("seq DESC").First(&m).Error
+	if err != nil {
+		return ""
+	}
+	var payload map[string]any
+	if json.Unmarshal([]byte(m.Content), &payload) == nil {
+		if t, ok := payload["text"].(string); ok {
+			return strings.TrimSpace(t)
+		}
+	}
+	return ""
+}
+
+// CountConsecutiveKBMisses 统计会话中最近连续未命中知识库的机器人回复次数。
+func (s *Store) CountConsecutiveKBMisses(conversationID uint64) (int, error) {
+	var msgs []model.Message
+	err := s.db.Where("conversation_id = ? AND sender_type = ? AND msg_type = ?", conversationID, "bot", "text").
+		Order("seq DESC").Limit(10).Find(&msgs).Error
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, m := range msgs {
+		var payload map[string]any
+		if json.Unmarshal([]byte(m.Content), &payload) != nil {
+			break
+		}
+		if mode, _ := payload["kb_mode"].(string); mode == "miss" {
+			count++
+		} else {
+			break
+		}
+	}
+	return count, nil
 }

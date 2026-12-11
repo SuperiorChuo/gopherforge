@@ -17,7 +17,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/captcha"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
-	"golang.org/x/crypto/bcrypt"
+	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
@@ -26,11 +26,18 @@ type UserService struct {
 	userDAO      auth.UserDAO
 	inviteDAO    *auth.InviteDAO
 	policyReader runtimeconfig.SecurityPolicyReader
+	redis        goredis.Cmdable
 }
 
 // NewUserServiceWithDB builds a UserService backed by an injected database handle.
 func NewUserServiceWithDB(db *gorm.DB) UserService {
 	return UserService{userDAO: *auth.NewUserDAO(db), inviteDAO: auth.NewInviteDAO(db)}
+}
+
+// WithRedis attaches an explicit Redis client (used for TOTP replay tracking).
+func (s UserService) WithRedis(client goredis.Cmdable) UserService {
+	s.redis = client
+	return s
 }
 
 // LoginRequest is the login request payload.
@@ -206,8 +213,16 @@ func (s *UserService) LoginPasswordWithTenantContext(ctx context.Context, userna
 		return nil, ErrUserDisabled
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password)); err != nil {
+	if err := VerifyPasswordHash(user.Password, password); err != nil {
 		return nil, ErrInvalidCredentials
+	}
+	// Transparently upgrade verified bcrypt hashes when Argon2id is enabled.
+	if NeedsPasswordRehash(user.Password) {
+		if upgraded, hashErr := HashPassword(password); hashErr == nil {
+			if upErr := s.userDAO.UpdatePasswordHashContext(ctx, user.ID, user.Password, upgraded); upErr == nil {
+				user.Password = upgraded
+			}
+		}
 	}
 	tenantID := user.TenantID
 	if tenantID == 0 {
@@ -288,7 +303,7 @@ func (s *UserService) RegisterContext(ctx context.Context, req RegisterRequest) 
 		return nil, err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcryptCost)
+	hashedPassword, err := HashPassword(req.Password)
 	if err != nil {
 		return nil, errors.New("password hashing failed")
 	}
@@ -297,7 +312,7 @@ func (s *UserService) RegisterContext(ctx context.Context, req RegisterRequest) 
 	user := &model.User{
 		TenantID:           tenantID,
 		Username:           req.Username,
-		Password:           string(hashedPassword),
+		Password:           hashedPassword,
 		Email:              req.Email,
 		Status:             1,
 		MustChangePassword: true, // force password change on first login
@@ -351,7 +366,7 @@ func (s *UserService) ChangePasswordContext(ctx context.Context, userID uint, re
 		return ErrUserNotFound
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.OldPassword)); err != nil {
+	if err := VerifyPasswordHash(user.Password, req.OldPassword); err != nil {
 		return ErrOldPasswordIncorrect
 	}
 
@@ -364,14 +379,14 @@ func (s *UserService) ChangePasswordContext(ctx context.Context, userID uint, re
 		return err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcryptCost)
+	hashedPassword, err := HashPassword(req.NewPassword)
 	if err != nil {
 		return err
 	}
 
 	now := time.Now()
 	previousHash := user.Password
-	err = s.userDAO.UpdatePasswordWithHistoryContext(ctx, user.ID, previousHash, string(hashedPassword), now, historyCount)
+	err = s.userDAO.UpdatePasswordWithHistoryContext(ctx, user.ID, previousHash, hashedPassword, now, historyCount)
 	if err != nil {
 		return mapPasswordUpdateError(err)
 	}
@@ -483,7 +498,7 @@ func hasDefaultAdminPassword(user *model.User) bool {
 	if username == "" {
 		username = "admin"
 	}
-	return user.Username == username && bcrypt.CompareHashAndPassword([]byte(user.Password), []byte("admin123")) == nil
+	return user.Username == username && VerifyPasswordHash(user.Password, "admin123") == nil
 }
 
 func isPasswordExpired(user *model.User, now time.Time, maxAgeDays int) bool {
@@ -501,7 +516,7 @@ func (s *UserService) ensurePasswordNotRecentlyUsed(ctx context.Context, user *m
 	if user == nil {
 		return ErrUserNotFound
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(newPassword)) == nil {
+	if VerifyPasswordHash(user.Password, newPassword) == nil {
 		return ErrPasswordRecentlyUsed
 	}
 	if historyCount <= 0 {
@@ -513,7 +528,7 @@ func (s *UserService) ensurePasswordNotRecentlyUsed(ctx context.Context, user *m
 		return err
 	}
 	for _, item := range history {
-		if bcrypt.CompareHashAndPassword([]byte(item.PasswordHash), []byte(newPassword)) == nil {
+		if VerifyPasswordHash(item.PasswordHash, newPassword) == nil {
 			return ErrPasswordRecentlyUsed
 		}
 	}
@@ -561,8 +576,8 @@ func ValidatePasswordStrength(password string) error {
 	if len(password) < 8 {
 		return PasswordValidationError{Message: "password must be at least 8 characters"}
 	}
-	if len(password) > 32 {
-		return PasswordValidationError{Message: "password must be no more than 32 characters"}
+	if len(password) > 128 {
+		return PasswordValidationError{Message: "password must be no more than 128 characters"}
 	}
 
 	hasUpper := false

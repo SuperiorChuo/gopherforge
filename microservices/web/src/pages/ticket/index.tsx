@@ -6,6 +6,7 @@ import {
   Checkbox,
   Col,
   DatePicker,
+  Dropdown,
   Form,
   Input,
   Modal,
@@ -17,37 +18,63 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, UserSwitchOutlined, CheckCircleOutlined } from '@ant-design/icons'
+import {
+  AppstoreOutlined,
+  BarChartOutlined,
+  CheckCircleOutlined,
+  DownloadOutlined,
+  PlusOutlined,
+  ProjectOutlined,
+  ReloadOutlined,
+  RobotOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  StarFilled,
+  TagOutlined,
+  UserSwitchOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { message } from '@/utils/feedback'
 import {
-  assignTicket,
+  aiTriageTicket,
+  batchTickets,
   changeTicketStatus,
   createTicket,
+  exportTicketsCsv,
   getTicketSLAPolicy,
   getTicketStats,
   listTickets,
+  listTicketTemplates,
   PRIORITY_META,
   SOURCE_META,
   STATUS_META,
+  TICKET_CATEGORIES,
   type Ticket,
   type TicketSLAPolicy,
   type TicketStats,
+  type TicketStatus,
+  type TicketTemplate,
 } from '@/api/ticket'
 import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
 import TicketGovernanceModal from './TicketGovernanceModal'
+import TicketKanbanBoard from './TicketKanbanBoard'
+import TicketAnalyticsPanel from './TicketAnalyticsPanel'
 import { isTicketOverdue, notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
-import { useUserNameMap } from '@/hooks/useUserNameMap'
+import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDateTime } from '@/utils/format'
-import { downloadCsv } from '@/utils/exportCsv'
+import '@/styles/ticket.css'
 
 const { Text } = Typography
 
 interface SearchParams {
+  view?: string
   status?: string
   priority?: string
+  category?: string
+  tag?: string
   source?: string
   scope?: string
   keyword?: string
@@ -78,6 +105,10 @@ export default function TicketPage() {
     () => Object.entries(SOURCE_META).map(([value, label]) => ({ value, label: t(label) })),
     [t],
   )
+  const categoryOptions = useMemo(
+    () => TICKET_CATEGORIES.map((c) => ({ value: c, label: c })),
+    [],
+  )
   const scopeOptions = useMemo(
     () => [
       { value: 'all', label: t('全部') },
@@ -92,13 +123,16 @@ export default function TicketPage() {
     if (h % 24 === 0) return t('{{n}} 天', { n: h / 24 })
     return t('{{n}} 小时', { n: h })
   }
+
   const [list, setList] = useState<Ticket[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [stats, setStats] = useState<TicketStats | null>(null)
   const [sla, setSla] = useState<TicketSLAPolicy | null>(null)
+  const [templates, setTemplates] = useState<TicketTemplate[]>([])
   const [params, setParams] = useUrlParams<SearchParams>({ page: 1, page_size: 12 })
 
+  const activeView = params.view === 'kanban' ? 'kanban' : params.view === 'analytics' ? 'analytics' : 'cards'
   const detailId = params.id ? Number(params.id) : null
   const detailOpen = !!(detailId && detailId > 0)
 
@@ -107,26 +141,50 @@ export default function TicketPage() {
   const [createForm] = Form.useForm()
   const [searchForm] = Form.useForm()
   const userMap = useUserNameMap()
+  const userOptions = useMemo(
+    () => Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name })),
+    [userMap],
+  )
+
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [batchLoading, setBatchLoading] = useState(false)
   const [batchAssignOpen, setBatchAssignOpen] = useState(false)
   const [batchAssigneeId, setBatchAssigneeId] = useState<number | undefined>(undefined)
+  const [batchTagsOpen, setBatchTagsOpen] = useState(false)
+  const [batchTags, setBatchTags] = useState<string[]>([])
+  const [exporting, setExporting] = useState(false)
+
+  // AI triage state inside Create Modal
+  const [triaging, setTriaging] = useState(false)
+  const [triageHint, setTriageHint] = useState<string>('')
 
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
-  const handleBatchClose = async () => {
-    if (selectedIds.length === 0) return
+  const toggleSelectAll = () => {
+    if (selectedIds.length === list.length && list.length > 0) {
+      setSelectedIds([])
+    } else {
+      setSelectedIds(list.map((x) => x.id))
+    }
+  }
+
+  const runBatchAction = async (
+    payload: Parameters<typeof batchTickets>[0],
+    successText: (n: number) => string,
+  ) => {
+    if (payload.ids.length === 0) return
     setBatchLoading(true)
     try {
-      const results = await Promise.allSettled(selectedIds.map((id) => changeTicketStatus(id, 'closed', '批量关闭')))
-      const ok = results.filter((r) => r.status === 'fulfilled').length
-      message.success(t('已批量关闭 {{n}} 条工单', { n: ok }))
+      const res = await batchTickets(payload)
+      message.success(successText(res.updated))
       setSelectedIds([])
       notifyTicketStatsRefresh()
       void fetchList(params)
       void fetchStats()
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('批量操作失败'))
     } finally {
       setBatchLoading(false)
     }
@@ -137,51 +195,71 @@ export default function TicketPage() {
       message.warning(t('请选择指派目标处理人'))
       return
     }
-    setBatchLoading(true)
-    try {
-      const results = await Promise.allSettled(selectedIds.map((id) => assignTicket(id, batchAssigneeId)))
-      const ok = results.filter((r) => r.status === 'fulfilled').length
-      message.success(t('已批量指派 {{n}} 条工单', { n: ok }))
-      setSelectedIds([])
-      setBatchAssignOpen(false)
-      setBatchAssigneeId(undefined)
-      notifyTicketStatsRefresh()
-      void fetchList(params)
-      void fetchStats()
-    } finally {
-      setBatchLoading(false)
-    }
+    await runBatchAction(
+      { ids: selectedIds, action: 'assign', assignee_user_id: batchAssigneeId },
+      (n) => t('已批量指派 {{n}} 条工单', { n }),
+    )
+    setBatchAssignOpen(false)
+    setBatchAssigneeId(undefined)
   }
 
-  const handleExportCsv = () => {
-    downloadCsv(
-      'tickets.csv',
-      [
-        { header: t('工单号'), value: (r) => r.ticket_no },
-        { header: t('标题'), value: (r) => r.title },
-        { header: t('状态'), value: (r) => t(STATUS_META[r.status]?.label || r.status) },
-        { header: t('优先级'), value: (r) => t(PRIORITY_META[r.priority]?.label || r.priority) },
-        { header: t('来源'), value: (r) => t(SOURCE_META[r.source] || r.source) },
-        { header: t('处理人'), value: (r) => (r.assignee_user_id ? (userMap[r.assignee_user_id] || `#${r.assignee_user_id}`) : t('未指派')) },
-        { header: t('截止时间'), value: (r) => (r.due_at ? formatDateTime(r.due_at) : '') },
-        { header: t('创建时间'), value: (r) => formatDateTime(r.created_at) },
-      ],
-      list,
+  const handleBatchTags = async () => {
+    if (selectedIds.length === 0 || batchTags.length === 0) {
+      message.warning(t('请至少输入一个标签'))
+      return
+    }
+    await runBatchAction(
+      { ids: selectedIds, action: 'add_tags', tags: batchTags },
+      (n) => t('已为 {{n}} 条工单追加标签', { n }),
     )
+    setBatchTagsOpen(false)
+    setBatchTags([])
+  }
+
+  const handleExportCsv = async () => {
+    setExporting(true)
+    try {
+      const blob = await exportTicketsCsv({
+        status: params.status,
+        priority: params.priority,
+        category: params.category,
+        tag: params.tag,
+        source: params.source,
+        keyword: params.keyword,
+        overdue: params.overdue === '1' ? '1' : undefined,
+        scope: params.scope === 'all' ? undefined : params.scope,
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `tickets-${dayjs().format('YYYYMMDD-HHmm')}.csv`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      message.success(t('工单 CSV 已导出'))
+    } catch {
+      message.error(t('导出失败'))
+    } finally {
+      setExporting(false)
+    }
   }
 
   const fetchList = async (p: SearchParams) => {
     setLoading(true)
     try {
+      const effectiveSize = p.view === 'kanban' ? 60 : p.page_size
       const res = await listTickets({
-        status: p.status,
+        status: p.view === 'kanban' ? undefined : p.status,
         priority: p.priority,
+        category: p.category,
+        tag: p.tag,
         source: p.source,
         keyword: p.keyword,
         overdue: p.overdue === '1' ? '1' : undefined,
         scope: p.scope === 'all' ? undefined : p.scope,
-        page: p.page,
-        page_size: p.page_size,
+        page: p.view === 'kanban' ? 1 : p.page,
+        page_size: effectiveSize,
       })
       setList(res.list ?? [])
       setTotal(res.total ?? 0)
@@ -201,22 +279,46 @@ export default function TicketPage() {
     }
   }
 
-  // 逐字段列举比整个 params 更精确（fetchList 身份不稳定）；刻意细粒度依赖。
+  const fetchTemplates = async () => {
+    try {
+      const res = await listTicketTemplates(true)
+      setTemplates(res.list ?? [])
+    } catch {
+      /* ignore */
+    }
+  }
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    void fetchList(params)
-  }, [params.page, params.page_size, params.status, params.priority, params.source, params.scope, params.keyword, params.overdue])
+    if (activeView !== 'analytics') {
+      void fetchList(params)
+    }
+  }, [
+    params.view,
+    params.page,
+    params.page_size,
+    params.status,
+    params.priority,
+    params.category,
+    params.tag,
+    params.source,
+    params.scope,
+    params.keyword,
+    params.overdue,
+  ])
 
-  // 挂载时初始化一次统计/SLA/表单回填；params 初始值即所求，刻意不进依赖。
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     void fetchStats()
+    void fetchTemplates()
     getTicketSLAPolicy()
       .then(setSla)
       .catch(() => {})
     searchForm.setFieldsValue({
       status: params.status,
       priority: params.priority,
+      category: params.category,
+      tag: params.tag,
       source: params.source,
       scope: params.scope || 'all',
       keyword: params.keyword,
@@ -234,6 +336,44 @@ export default function TicketPage() {
     setParams(next)
   }
 
+  function applyTemplateToCreateForm(tplId: number) {
+    const tpl = templates.find((x) => x.id === tplId)
+    if (!tpl) return
+    createForm.setFieldsValue({
+      title: tpl.default_title || createForm.getFieldValue('title'),
+      description: tpl.default_body || createForm.getFieldValue('description'),
+      priority: tpl.default_priority || 'normal',
+      category: tpl.default_category || undefined,
+      tags: tpl.default_tags ?? [],
+      assignee_user_id: tpl.default_assignee_id || undefined,
+    })
+    message.success(t('已套用模板「{{name}}」', { name: tpl.name }))
+  }
+
+  async function onAITriage() {
+    const title = String(createForm.getFieldValue('title') || '').trim()
+    const description = String(createForm.getFieldValue('description') || '').trim()
+    if (!title && !description) {
+      message.warning(t('请先填写标题或描述再执行 AI 定级'))
+      return
+    }
+    setTriaging(true)
+    try {
+      const res = await aiTriageTicket(title, description)
+      createForm.setFieldsValue({
+        priority: res.priority,
+        category: res.category,
+        tags: res.tags,
+      })
+      setTriageHint(res.reason)
+      message.success(t('AI 已推荐优先级与分类标签'))
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('AI 智能定级失败'))
+    } finally {
+      setTriaging(false)
+    }
+  }
+
   async function onCreate() {
     const values = await createForm.validateFields()
     try {
@@ -245,7 +385,10 @@ export default function TicketPage() {
         title: values.title,
         description: values.description,
         priority: values.priority || 'normal',
+        category: values.category,
+        tags: values.tags || [],
         source: values.source || 'manual',
+        assignee_user_id: values.assignee_user_id || 0,
         contact_name: values.contact_name,
         contact_phone: values.contact_phone,
         customer_id: values.customer_id,
@@ -257,6 +400,7 @@ export default function TicketPage() {
           : t('已创建 {{n}}', { n: tk.ticket_no }),
       )
       setCreateOpen(false)
+      setTriageHint('')
       createForm.resetFields()
       void fetchList(params)
       void fetchStats()
@@ -273,11 +417,24 @@ export default function TicketPage() {
       page: 1,
       status: v.status || undefined,
       priority: v.priority || undefined,
+      category: v.category || undefined,
+      tag: v.tag || undefined,
       source: v.source || undefined,
       scope: v.scope && v.scope !== 'all' ? v.scope : undefined,
       keyword: v.keyword || undefined,
       overdue: v.overdue === '1' || v.overdue === true ? '1' : undefined,
     })
+  }
+
+  const handleKanbanMove = async (ticketId: number, toStatus: TicketStatus) => {
+    try {
+      await changeTicketStatus(ticketId, toStatus, t('看板拖拽推进'))
+      message.success(t('状态已更新'))
+      void fetchList(params)
+      void fetchStats()
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('状态流转失败'))
+    }
   }
 
   const cards = useMemo(() => list, [list])
@@ -300,7 +457,7 @@ export default function TicketPage() {
             variant="borderless"
             hoverable
             className={`stat-card ticket-kpi-card${params.status === 'open' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
-            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: params.status === 'open' && !params.overdue ? undefined : 'open', overdue: undefined })}
+            onClick={() => setParams({ ...params, view: activeView === 'analytics' ? 'cards' : params.view, page: 1, scope: undefined, status: params.status === 'open' && !params.overdue ? undefined : 'open', overdue: undefined })}
           >
             <Statistic title={t('待处理')} value={stats?.open ?? 0} styles={{ content: { color: 'var(--c-primary)' } }} />
           </Card>
@@ -311,7 +468,7 @@ export default function TicketPage() {
             variant="borderless"
             hoverable
             className={`stat-card ticket-kpi-card${params.status === 'in_progress' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
-            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: params.status === 'in_progress' && !params.overdue ? undefined : 'in_progress', overdue: undefined })}
+            onClick={() => setParams({ ...params, view: activeView === 'analytics' ? 'cards' : params.view, page: 1, scope: undefined, status: params.status === 'in_progress' && !params.overdue ? undefined : 'in_progress', overdue: undefined })}
           >
             <Statistic title={t('处理中')} value={stats?.in_progress ?? 0} styles={{ content: { color: 'var(--c-orange)' } }} />
           </Card>
@@ -322,7 +479,7 @@ export default function TicketPage() {
             variant="borderless"
             hoverable
             className={`stat-card ticket-kpi-card${params.overdue === '1' && !params.scope ? ' is-selected' : ''}`}
-            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: undefined, overdue: params.overdue === '1' && !params.scope ? undefined : '1' })}
+            onClick={() => setParams({ ...params, view: activeView === 'analytics' ? 'cards' : params.view, page: 1, scope: undefined, status: undefined, overdue: params.overdue === '1' && !params.scope ? undefined : '1' })}
           >
             <Statistic title={t('已超时')} value={stats?.overdue ?? 0} styles={{ content: { color: 'var(--c-error)' } }} />
           </Card>
@@ -333,7 +490,7 @@ export default function TicketPage() {
             variant="borderless"
             hoverable
             className={`stat-card ticket-kpi-card${params.scope === 'mine' && !params.overdue ? ' is-selected' : ''}`}
-            onClick={() => setParams({ ...params, page: 1, scope: params.scope === 'mine' && !params.overdue ? undefined : 'mine', status: undefined, overdue: undefined })}
+            onClick={() => setParams({ ...params, view: activeView === 'analytics' ? 'cards' : params.view, page: 1, scope: params.scope === 'mine' && !params.overdue ? undefined : 'mine', status: undefined, overdue: undefined })}
           >
             <Statistic title={t('我的未结')} value={stats?.mine_open ?? 0} styles={{ content: { color: 'var(--c-purple)' } }} />
           </Card>
@@ -343,10 +500,10 @@ export default function TicketPage() {
             size="small"
             variant="borderless"
             hoverable
-            className={`stat-card ticket-kpi-card${params.scope === 'mine' && params.overdue === '1' ? ' is-selected' : ''}`}
-            onClick={() => setParams({ ...params, page: 1, scope: params.scope === 'mine' && params.overdue === '1' ? undefined : 'mine', overdue: params.scope === 'mine' && params.overdue === '1' ? undefined : '1', status: undefined })}
+            className={`stat-card ticket-kpi-card${params.status === 'resolved' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, view: activeView === 'analytics' ? 'cards' : params.view, page: 1, scope: undefined, status: params.status === 'resolved' ? undefined : 'resolved', overdue: undefined })}
           >
-            <Statistic title={t('我的超时')} value={stats?.mine_overdue ?? 0} styles={{ content: { color: 'var(--c-error-strong)' } }} />
+            <Statistic title={t('已解决')} value={stats?.resolved ?? 0} styles={{ content: { color: 'var(--c-success)' } }} />
           </Card>
         </Col>
         <Col xs={12} sm={8} md={4}>
@@ -354,10 +511,15 @@ export default function TicketPage() {
             size="small"
             variant="borderless"
             hoverable
-            className={`stat-card ticket-kpi-card${params.status === 'resolved' && !params.overdue && !params.scope ? ' is-selected' : ''}`}
-            onClick={() => setParams({ ...params, page: 1, scope: undefined, status: params.status === 'resolved' ? undefined : 'resolved', overdue: undefined })}
+            className={`stat-card ticket-kpi-card${activeView === 'analytics' ? ' is-selected' : ''}`}
+            onClick={() => setParams({ ...params, view: activeView === 'analytics' ? 'cards' : 'analytics' })}
           >
-            <Statistic title={t('已解决')} value={stats?.resolved ?? 0} styles={{ content: { color: 'var(--c-success)' } }} />
+            <Statistic
+              title={t('平均满意度')}
+              value={stats?.avg_rating != null ? stats.avg_rating.toFixed(1) : '—'}
+              suffix={stats?.rated_count ? `/ 5` : undefined}
+              styles={{ content: { color: '#d97706' } }}
+            />
           </Card>
         </Col>
       </Row>
@@ -365,191 +527,341 @@ export default function TicketPage() {
       <Card
         className="list-main-card"
         variant="borderless"
-        title={t('工单中心')}
+        title={
+          <Space size={12} wrap>
+            <span>{t('工单中心')}</span>
+            <GlassSegmented
+              size="sm"
+              aria-label={t('工单视图切换')}
+              value={activeView}
+              onChange={(v) => setParams({ ...params, view: String(v), page: 1 })}
+              options={[
+                { value: 'cards', label: <Space size={4}><AppstoreOutlined />{t('卡片')}</Space> },
+                { value: 'kanban', label: <Space size={4}><ProjectOutlined />{t('看板')}</Space> },
+                { value: 'analytics', label: <Space size={4}><BarChartOutlined />{t('统计分析')}</Space> },
+              ]}
+            />
+          </Space>
+        }
         extra={
           <Space wrap>
-            {selectedIds.length > 0 && (
+            <Button icon={<SettingOutlined />} onClick={() => setGovernanceOpen(true)}>
+              {t('治理与模板')}
+            </Button>
+            {activeView !== 'analytics' && (
               <>
-                <Button icon={<UserSwitchOutlined />} loading={batchLoading} onClick={() => setBatchAssignOpen(true)}>
-                  {t('批量指派')} ({selectedIds.length})
+                <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void handleExportCsv()}>
+                  {t('导出 CSV')}
                 </Button>
-                <Popconfirm
-                  title={t('确认批量关闭选中的 {{n}} 条工单？', { n: selectedIds.length })}
-                  onConfirm={() => void handleBatchClose()}
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => {
+                    void fetchList(params)
+                    void fetchStats()
+                  }}
                 >
-                  <Button danger icon={<CheckCircleOutlined />} loading={batchLoading}>
-                    {t('批量关闭')} ({selectedIds.length})
-                  </Button>
-                </Popconfirm>
+                  {t('刷新')}
+                </Button>
               </>
             )}
-            <Button icon={<SettingOutlined />} onClick={() => setGovernanceOpen(true)}>
-              {t('SLA 与分单')}
-            </Button>
-            <Button icon={<DownloadOutlined />} disabled={list.length === 0} onClick={handleExportCsv}>
-              {t('导出')}
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={() => {
-                void fetchList(params)
-                void fetchStats()
-              }}
-            >
-              {t('刷新')}
-            </Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
               {t('新建工单')}
             </Button>
           </Space>
         }
       >
-        {slaHint ? (
-          <Text type="secondary" className="ticket-sla-banner">
-            {slaHint}
-          </Text>
-        ) : null}
-
-        <Form form={searchForm} layout="inline" className="list-filter-form" style={{ marginBottom: 16, rowGap: 8 }} onFinish={() => void onSearch()}>
-          <Form.Item name="keyword">
-            <Input allowClear placeholder={t('单号/标题/联系人')} prefix={<SearchOutlined />} style={{ width: 200 }} />
-          </Form.Item>
-          <Form.Item name="status">
-            <Select allowClear placeholder={t('状态')} options={statusOptions} style={{ width: 120 }} />
-          </Form.Item>
-          <Form.Item name="priority">
-            <Select allowClear placeholder={t('优先级')} options={priorityOptions} style={{ width: 110 }} />
-          </Form.Item>
-          <Form.Item name="source">
-            <Select allowClear placeholder={t('来源')} options={sourceOptions} style={{ width: 120 }} />
-          </Form.Item>
-          <Form.Item name="scope" initialValue="all">
-            <Select options={scopeOptions} style={{ width: 110 }} />
-          </Form.Item>
-          <Form.Item name="overdue">
-            <Select
-              allowClear
-              placeholder={t('超时筛选')}
-              style={{ width: 110 }}
-              options={[{ value: '1', label: t('仅超时') }]}
-            />
-          </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit">
-              {t('查询')}
-            </Button>
-          </Form.Item>
-        </Form>
-
-        {loading && cards.length === 0 ? (
-          <GlassEmpty text="加载中…" />
-        ) : cards.length === 0 ? (
-          <GlassEmpty text="暂无工单，可从 IM 坐席台一键转入或点右上角新建" />
+        {activeView === 'analytics' ? (
+          <TicketAnalyticsPanel userMap={userMap} />
         ) : (
-          <Row gutter={[16, 16]}>
-            {cards.map((card) => {
-              const sm = STATUS_META[card.status] || { label: card.status, color: 'default' }
-              const pm = PRIORITY_META[card.priority] || { label: card.priority, color: 'default' }
-              const overdue = isTicketOverdue(card)
-              return (
-                <Col key={card.id} xs={24} sm={12} lg={8} xl={6} style={{ display: 'flex' }}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    className={`ticket-card${overdue ? ' ticket-card-overdue' : ''}`}
-                    onClick={() => openDetail(card)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        openDetail(card)
-                      }
+          <>
+            {slaHint ? (
+              <Text type="secondary" className="ticket-sla-banner">
+                {slaHint}
+              </Text>
+            ) : null}
+
+            <Form
+              form={searchForm}
+              layout="inline"
+              className="list-filter-form"
+              style={{ marginBottom: 14, rowGap: 8 }}
+              onFinish={() => void onSearch()}
+            >
+              <Form.Item name="keyword">
+                <Input allowClear placeholder={t('单号/标题/联系人/标签')} prefix={<SearchOutlined />} style={{ width: 200 }} />
+              </Form.Item>
+              {activeView === 'cards' && (
+                <Form.Item name="status">
+                  <Select allowClear placeholder={t('状态')} options={statusOptions} style={{ width: 110 }} />
+                </Form.Item>
+              )}
+              <Form.Item name="priority">
+                <Select allowClear placeholder={t('优先级')} options={priorityOptions} style={{ width: 100 }} />
+              </Form.Item>
+              <Form.Item name="category">
+                <Select allowClear placeholder={t('分类')} options={categoryOptions} style={{ width: 115 }} />
+              </Form.Item>
+              <Form.Item name="tag">
+                <Input allowClear placeholder={t('按标签筛选')} style={{ width: 115 }} />
+              </Form.Item>
+              <Form.Item name="source">
+                <Select allowClear placeholder={t('来源')} options={sourceOptions} style={{ width: 105 }} />
+              </Form.Item>
+              <Form.Item name="scope" initialValue="all">
+                <Select options={scopeOptions} style={{ width: 95 }} />
+              </Form.Item>
+              <Form.Item name="overdue">
+                <Select
+                  allowClear
+                  placeholder={t('超时筛选')}
+                  style={{ width: 100 }}
+                  options={[{ value: '1', label: t('仅超时') }]}
+                />
+              </Form.Item>
+              <Form.Item>
+                <Button type="primary" htmlType="submit">
+                  {t('查询')}
+                </Button>
+              </Form.Item>
+            </Form>
+
+            {activeView === 'cards' && selectedIds.length > 0 && (
+              <div className="ticket-bulk-bar">
+                <Space wrap>
+                  <Checkbox
+                    checked={selectedIds.length === list.length && list.length > 0}
+                    indeterminate={selectedIds.length > 0 && selectedIds.length < list.length}
+                    onChange={toggleSelectAll}
+                  >
+                    {t('已选 {{n}} 条工单', { n: selectedIds.length })}
+                  </Checkbox>
+                  <Button size="small" type="link" onClick={() => setSelectedIds([])}>
+                    {t('清空选择')}
+                  </Button>
+                </Space>
+                <Space wrap>
+                  <Button size="small" icon={<UserSwitchOutlined />} loading={batchLoading} onClick={() => setBatchAssignOpen(true)}>
+                    {t('批量指派')}
+                  </Button>
+                  <Dropdown
+                    menu={{
+                      items: priorityOptions.map((o) => ({
+                        key: o.value,
+                        label: o.label,
+                        onClick: () =>
+                          void runBatchAction(
+                            { ids: selectedIds, action: 'priority', priority: o.value },
+                            (n) => t('已批量调整 {{n}} 条工单优先级', { n }),
+                          ),
+                      })),
                     }}
                   >
-                    <div
-                      className="ticket-card-bar"
-                      style={{
-                        background: overdue
-                          ? 'linear-gradient(90deg, #ef4444, #f87171)'
-                          : STATUS_GRADIENT[card.status] || STATUS_GRADIENT.open,
-                      }}
-                    />
-                    <div className="ticket-card-body">
-                      <Space orientation="vertical" size={6} style={{ width: '100%', flex: 1 }}>
-                        <Space wrap>
-                          <Checkbox
-                            checked={selectedIds.includes(card.id)}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => toggleSelect(card.id)}
-                          />
-                          <Text code>{card.ticket_no}</Text>
-                          <Tag color={sm.color}>{t(sm.label)}</Tag>
-                          <Tag color={pm.color}>{t(pm.label)}</Tag>
-                          {overdue ? <Tag color="red">{t('超时')}</Tag> : null}
-                        </Space>
-                        <Text strong ellipsis>
-                          {card.title}
-                        </Text>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {t(SOURCE_META[card.source] ?? '') || card.source}
-                          {card.contact_name ? ` · ${card.contact_name}` : ''}
-                          {card.contact_phone ? ` · ${card.contact_phone}` : ''}
-                        </Text>
-                        <Text type="secondary" className="cell-time" style={{ fontSize: 12, color: overdue ? 'var(--c-error)' : undefined }}>
-                          {formatDateTime(card.created_at)}
-                          {card.due_at ? ` · ${t('截止')} ${formatDateTime(card.due_at)}` : ''}
-                        </Text>
-                      </Space>
-                    </div>
-                  </div>
-                </Col>
-              )
-            })}
-          </Row>
-        )}
+                    <Button size="small" loading={batchLoading}>{t('批量改优先级')}</Button>
+                  </Dropdown>
+                  <Button size="small" icon={<TagOutlined />} loading={batchLoading} onClick={() => setBatchTagsOpen(true)}>
+                    {t('批量加标签')}
+                  </Button>
+                  <Button
+                    size="small"
+                    loading={batchLoading}
+                    onClick={() =>
+                      void runBatchAction(
+                        { ids: selectedIds, action: 'status', status: 'resolved', note: t('批量标记已解决') },
+                        (n) => t('已批量解决 {{n}} 条工单', { n }),
+                      )
+                    }
+                  >
+                    {t('批量解决')}
+                  </Button>
+                  <Popconfirm
+                    title={t('确认批量关闭选中的 {{n}} 条工单？', { n: selectedIds.length })}
+                    onConfirm={() =>
+                      void runBatchAction(
+                        { ids: selectedIds, action: 'status', status: 'closed', note: t('批量关闭') },
+                        (n) => t('已批量关闭 {{n}} 条工单', { n }),
+                      )
+                    }
+                  >
+                    <Button size="small" danger icon={<CheckCircleOutlined />} loading={batchLoading}>
+                      {t('批量关闭')}
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              </div>
+            )}
 
-        <div className="ticket-pagination">
-          <Space>
-            <Text type="secondary">{t('共 {{n}} 条', { n: total })}</Text>
-            <Button
-              disabled={params.page <= 1}
-              onClick={() => setParams({ ...params, page: params.page - 1 })}
-            >
-              {t('上一页')}
-            </Button>
-            <Text>
-              {params.page} / {Math.max(1, Math.ceil(total / (params.page_size || 12)))}
-            </Text>
-            <Button
-              disabled={params.page * (params.page_size || 12) >= total}
-              onClick={() => setParams({ ...params, page: params.page + 1 })}
-            >
-              {t('下一页')}
-            </Button>
-          </Space>
-        </div>
+            {activeView === 'kanban' ? (
+              <TicketKanbanBoard
+                tickets={cards}
+                userMap={userMap}
+                onOpenDetail={openDetail}
+                onMoveStatus={handleKanbanMove}
+              />
+            ) : loading && cards.length === 0 ? (
+              <GlassEmpty text={t('加载中…')} />
+            ) : cards.length === 0 ? (
+              <GlassEmpty text={t('暂无工单，可从 IM 坐席台一键转入或点右上角新建')} />
+            ) : (
+              <>
+                <Row gutter={[16, 16]}>
+                  {cards.map((card) => {
+                    const sm = STATUS_META[card.status] || { label: card.status, color: 'default' }
+                    const pm = PRIORITY_META[card.priority] || { label: card.priority, color: 'default' }
+                    const overdue = isTicketOverdue(card)
+                    return (
+                      <Col key={card.id} xs={24} sm={12} lg={8} xl={6} style={{ display: 'flex' }}>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          className={`ticket-card${overdue ? ' ticket-card-overdue' : ''}`}
+                          onClick={() => openDetail(card)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              openDetail(card)
+                            }
+                          }}
+                        >
+                          <div
+                            className="ticket-card-bar"
+                            style={{
+                              background: overdue
+                                ? 'linear-gradient(90deg, #ef4444, #f87171)'
+                                : STATUS_GRADIENT[card.status] || STATUS_GRADIENT.open,
+                            }}
+                          />
+                          <div className="ticket-card-body">
+                            <Space orientation="vertical" size={6} style={{ width: '100%', flex: 1 }}>
+                              <Space wrap>
+                                <Checkbox
+                                  checked={selectedIds.includes(card.id)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={() => toggleSelect(card.id)}
+                                />
+                                <Text code>{card.ticket_no}</Text>
+                                <Tag color={sm.color}>{t(sm.label)}</Tag>
+                                <Tag color={pm.color}>{t(pm.label)}</Tag>
+                                {overdue ? <Tag color="red">{t('超时')}</Tag> : null}
+                                {card.rating_score ? (
+                                  <Tag color="gold" variant="filled">
+                                    <StarFilled /> {card.rating_score}
+                                  </Tag>
+                                ) : null}
+                              </Space>
+                              <Text strong ellipsis>
+                                {card.title}
+                              </Text>
+                              {(card.category || (card.tags && card.tags.length > 0)) && (
+                                <Space size={4} wrap>
+                                  {card.category ? <Tag color="purple" variant="filled">{card.category}</Tag> : null}
+                                  {(card.tags || []).slice(0, 3).map((tg) => (
+                                    <Tag key={tg} variant="filled">{tg}</Tag>
+                                  ))}
+                                </Space>
+                              )}
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                {card.assignee_user_id ? displayUserName(userMap, card.assignee_user_id) : t('未指派')}
+                                {' · '}
+                                {t(SOURCE_META[card.source] ?? '') || card.source}
+                                {card.contact_name ? ` · ${card.contact_name}` : ''}
+                              </Text>
+                              <Text type="secondary" className="cell-time" style={{ fontSize: 12, color: overdue ? 'var(--c-error)' : undefined }}>
+                                {formatDateTime(card.created_at)}
+                                {card.due_at ? ` · ${t('截止')} ${formatDateTime(card.due_at)}` : ''}
+                              </Text>
+                            </Space>
+                          </div>
+                        </div>
+                      </Col>
+                    )
+                  })}
+                </Row>
+
+                <div className="ticket-pagination">
+                  <Space>
+                    <Text type="secondary">{t('共 {{n}} 条', { n: total })}</Text>
+                    <Button
+                      disabled={params.page <= 1}
+                      onClick={() => setParams({ ...params, page: params.page - 1 })}
+                    >
+                      {t('上一页')}
+                    </Button>
+                    <Text>
+                      {params.page} / {Math.max(1, Math.ceil(total / (params.page_size || 12)))}
+                    </Text>
+                    <Button
+                      disabled={params.page * (params.page_size || 12) >= total}
+                      onClick={() => setParams({ ...params, page: params.page + 1 })}
+                    >
+                      {t('下一页')}
+                    </Button>
+                  </Space>
+                </div>
+              </>
+            )}
+          </>
+        )}
       </Card>
 
       <Modal
         title={t('新建工单')}
         open={createOpen}
-        onCancel={() => setCreateOpen(false)}
+        onCancel={() => {
+          setCreateOpen(false)
+          setTriageHint('')
+        }}
         onOk={() => void onCreate()}
         destroyOnHidden
-        width={560}
+        width={620}
       >
         <Form form={createForm} layout="vertical" initialValues={{ priority: 'normal', source: 'manual' }}>
+          {templates.length > 0 && (
+            <Form.Item label={t('快速套用模板')}>
+              <Select
+                allowClear
+                placeholder={t('选择工单模板自动填充字段…')}
+                options={templates.map((tpl) => ({ value: tpl.id, label: tpl.name }))}
+                onChange={(v) => { if (v) applyTemplateToCreateForm(v) }}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="title" label={t('标题')} rules={[{ required: true, message: t('请填写标题') }]}>
             <Input maxLength={200} placeholder={t('简要描述问题')} />
           </Form.Item>
-          <Form.Item name="description" label={t('描述')}>
+          <Form.Item
+            name="description"
+            label={
+              <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                <span>{t('描述')}</span>
+                <Button
+                  size="small"
+                  type="link"
+                  icon={<RobotOutlined />}
+                  loading={triaging}
+                  style={{ padding: 0 }}
+                  onClick={() => void onAITriage()}
+                >
+                  {t('AI 智能定级与分类')}
+                </Button>
+              </Space>
+            }
+          >
             <Input.TextArea rows={4} placeholder={t('现象、复现步骤、客户诉求…')} />
           </Form.Item>
+          {triageHint ? (
+            <Text type="secondary" style={{ display: 'block', marginTop: -12, marginBottom: 12, fontSize: 12 }}>
+              <RobotOutlined /> {t('AI 建议理由')}：{triageHint}
+            </Text>
+          ) : null}
           <Space wrap style={{ width: '100%' }} size="middle">
             <Form.Item name="priority" label={t('优先级')} style={{ marginBottom: 0 }}>
-              <Select options={priorityOptions} style={{ width: 120 }} />
+              <Select options={priorityOptions} style={{ width: 110 }} />
+            </Form.Item>
+            <Form.Item name="category" label={t('分类')} style={{ marginBottom: 0 }}>
+              <Select allowClear options={categoryOptions} placeholder={t('选择分类')} style={{ width: 130 }} />
             </Form.Item>
             <Form.Item name="source" label={t('来源')} style={{ marginBottom: 0 }}>
-              <Select options={sourceOptions} style={{ width: 120 }} />
+              <Select options={sourceOptions} style={{ width: 110 }} />
             </Form.Item>
             <Form.Item
               name="due_at"
@@ -560,9 +872,15 @@ export default function TicketPage() {
               <DatePicker />
             </Form.Item>
           </Space>
-          <Space wrap style={{ width: '100%', marginTop: 12 }} size="middle">
+          <Form.Item name="tags" label={t('标签')} style={{ marginTop: 12 }}>
+            <Select mode="tags" placeholder={t('输入标签后回车')} />
+          </Form.Item>
+          <Space wrap style={{ width: '100%' }} size="middle">
+            <Form.Item name="assignee_user_id" label={t('指派处理人')} style={{ marginBottom: 0 }}>
+              <Select allowClear showSearch optionFilterProp="label" placeholder={t('留空走自动分单')} style={{ width: 150 }} options={userOptions} />
+            </Form.Item>
             <Form.Item name="contact_name" label={t('联系人')} style={{ marginBottom: 0 }}>
-              <Input style={{ width: 140 }} />
+              <Input style={{ width: 130 }} />
             </Form.Item>
             <Form.Item name="contact_phone" label={t('电话')} style={{ marginBottom: 0 }}>
               <Input style={{ width: 140 }} />
@@ -586,7 +904,24 @@ export default function TicketPage() {
           placeholder={t('请选择处理人')}
           value={batchAssigneeId}
           onChange={(v) => setBatchAssigneeId(v)}
-          options={Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name }))}
+          options={userOptions}
+        />
+      </Modal>
+
+      <Modal
+        title={t('批量追加标签 ({{n}} 条)', { n: selectedIds.length })}
+        open={batchTagsOpen}
+        onOk={() => void handleBatchTags()}
+        onCancel={() => setBatchTagsOpen(false)}
+        confirmLoading={batchLoading}
+        destroyOnHidden
+      >
+        <Select
+          mode="tags"
+          style={{ width: '100%', marginTop: 12 }}
+          placeholder={t('输入标签后回车添加')}
+          value={batchTags}
+          onChange={(v) => setBatchTags(v)}
         />
       </Modal>
 
@@ -594,6 +929,7 @@ export default function TicketPage() {
         open={detailOpen}
         ticketId={detailId && detailId > 0 ? detailId : null}
         onClose={closeDetail}
+        onOpenTicket={(id) => setParams({ ...params, id: String(id) })}
         onChanged={() => {
           void fetchList(params)
           void fetchStats()
@@ -602,6 +938,7 @@ export default function TicketPage() {
 
       <TicketGovernanceModal
         open={governanceOpen}
+        onCatalogChanged={() => void fetchTemplates()}
         onClose={() => {
           setGovernanceOpen(false)
           getTicketSLAPolicy()

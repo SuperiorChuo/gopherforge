@@ -29,19 +29,25 @@ func (s *Server) ListTickets(c *gin.Context) {
 	assignee, _ := strconv.ParseUint(c.Query("assignee_user_id"), 10, 64)
 	creator, _ := strconv.ParseUint(c.Query("creator_user_id"), 10, 64)
 	customer, _ := strconv.ParseUint(c.Query("customer_id"), 10, 64)
+	parentID, _ := strconv.ParseUint(c.Query("parent_ticket_id"), 10, 64)
 	overdue := c.Query("overdue") == "1" || strings.EqualFold(c.Query("overdue"), "true")
+	includeMerged := c.Query("include_merged") == "1" || strings.EqualFold(c.Query("include_merged"), "true")
 	list, total, err := s.Store.ListTickets(u.TenantID, store.TicketFilter{
 		Status:             c.Query("status"),
 		Priority:           c.Query("priority"),
+		Category:           c.Query("category"),
+		Tag:                c.Query("tag"),
 		Source:             c.Query("source"),
 		AssigneeUserID:     assignee,
 		CreatorUserID:      creator,
 		CustomerID:         customer,
+		ParentTicketID:     parentID,
 		ConversationPublic: c.Query("conversation_public_id"),
 		Keyword:            c.Query("keyword"),
 		Scope:              c.Query("scope"),
 		Me:                 u.UserID,
 		OverdueOnly:        overdue,
+		IncludeMerged:      includeMerged,
 		Page:               pageOf(c),
 	})
 	if err != nil {
@@ -52,18 +58,20 @@ func (s *Server) ListTickets(c *gin.Context) {
 }
 
 type createReq struct {
-	Title                string  `json:"title"`
-	Description          string  `json:"description"`
-	Priority             string  `json:"priority"`
-	Category             string  `json:"category"`
-	Source               string  `json:"source"`
-	AssigneeUserID       uint64  `json:"assignee_user_id"`
-	CustomerID           uint64  `json:"customer_id"`
-	ConversationPublicID string  `json:"conversation_public_id"`
-	IMVisitorID          uint64  `json:"im_visitor_id"`
-	ContactName          string  `json:"contact_name"`
-	ContactPhone         string  `json:"contact_phone"`
-	DueAt                *string `json:"due_at"` // RFC3339
+	Title                string   `json:"title"`
+	Description          string   `json:"description"`
+	Priority             string   `json:"priority"`
+	Category             string   `json:"category"`
+	Tags                 []string `json:"tags"`
+	Source               string   `json:"source"`
+	AssigneeUserID       uint64   `json:"assignee_user_id"`
+	CustomerID           uint64   `json:"customer_id"`
+	ParentTicketID       uint64   `json:"parent_ticket_id"`
+	ConversationPublicID string   `json:"conversation_public_id"`
+	IMVisitorID          uint64   `json:"im_visitor_id"`
+	ContactName          string   `json:"contact_name"`
+	ContactPhone         string   `json:"contact_phone"`
+	DueAt                *string  `json:"due_at"` // RFC3339
 }
 
 func parseDue(s *string) (*time.Time, error) {
@@ -105,10 +113,12 @@ func (s *Server) CreateTicket(c *gin.Context) {
 		Description:          req.Description,
 		Priority:             req.Priority,
 		Category:             req.Category,
+		Tags:                 req.Tags,
 		Source:               source,
 		CreatorUserID:        u.UserID,
 		AssigneeUserID:       req.AssigneeUserID,
 		CustomerID:           req.CustomerID,
+		ParentTicketID:       req.ParentTicketID,
 		ConversationPublicID: req.ConversationPublicID,
 		IMVisitorID:          req.IMVisitorID,
 		ContactName:          req.ContactName,
@@ -141,17 +151,37 @@ func (s *Server) GetTicket(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	ok(c, gin.H{"ticket": tk, "events": events})
+	children, _ := s.Store.ListChildTickets(id, u.TenantID)
+	var parent *model.Ticket
+	if tk.ParentTicketID > 0 {
+		if p, perr := s.Store.GetTicket(tk.ParentTicketID, u.TenantID); perr == nil {
+			parent = p
+		}
+	}
+	var mergedInto *model.Ticket
+	if tk.MergedIntoID > 0 {
+		if m, merr := s.Store.GetTicket(tk.MergedIntoID, u.TenantID); merr == nil {
+			mergedInto = m
+		}
+	}
+	ok(c, gin.H{
+		"ticket":      tk,
+		"events":      events,
+		"children":    children,
+		"parent":      parent,
+		"merged_into": mergedInto,
+	})
 }
 
 type updateReq struct {
-	Title        *string `json:"title"`
-	Description  *string `json:"description"`
-	Priority     *string `json:"priority"`
-	Category     *string `json:"category"`
-	CustomerID   *uint64 `json:"customer_id"`
-	ContactName  *string `json:"contact_name"`
-	ContactPhone *string `json:"contact_phone"`
+	Title        *string   `json:"title"`
+	Description  *string   `json:"description"`
+	Priority     *string   `json:"priority"`
+	Category     *string   `json:"category"`
+	Tags         *[]string `json:"tags"`
+	CustomerID   *uint64   `json:"customer_id"`
+	ContactName  *string   `json:"contact_name"`
+	ContactPhone *string   `json:"contact_phone"`
 	// DueAt: omit = no change; empty string = clear; RFC3339/date = set
 	DueAt *string `json:"due_at"`
 }
@@ -171,7 +201,7 @@ func (s *Server) UpdateTicket(c *gin.Context) {
 		return
 	}
 	in := store.UpdateTicketInput{
-		Title: req.Title, Description: req.Description, Priority: req.Priority, Category: req.Category,
+		Title: req.Title, Description: req.Description, Priority: req.Priority, Category: req.Category, Tags: req.Tags,
 		CustomerID: req.CustomerID, ContactName: req.ContactName, ContactPhone: req.ContactPhone,
 		ByUserID: u.UserID,
 	}

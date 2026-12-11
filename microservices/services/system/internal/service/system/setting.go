@@ -17,6 +17,7 @@ import (
 type SettingService struct {
 	settingDAO         systemdao.SettingDAO
 	tenantSettingDAO   systemdao.TenantSettingDAO
+	snapshotDAO        *systemdao.SettingSnapshotDAO
 	runtimeInvalidator runtimeconfig.SecurityPolicyInvalidator
 	emailInvalidator   runtimeconfig.EmailNotificationInvalidator
 }
@@ -27,6 +28,7 @@ func NewSettingServiceWithDB(db *gorm.DB) SettingService {
 	return SettingService{
 		settingDAO:       *systemdao.NewSettingDAO(db),
 		tenantSettingDAO: *systemdao.NewTenantSettingDAO(db),
+		snapshotDAO:      systemdao.NewSettingSnapshotDAO(db),
 	}
 }
 
@@ -326,8 +328,8 @@ func (s *SettingService) refreshRuntimeConfigIfNeeded(ctx context.Context, key s
 		defer cancel()
 		_ = invalidator.Refresh(refreshCtx)
 		_ = runtimeconfig.PublishInvalidation(refreshCtx, key)
-	case runtimeconfig.AIProviderSettingKey:
-		// AI 配置由 ai-service 消费，这里只负责把变更广播出去。
+	case runtimeconfig.AIProviderSettingKey, runtimeconfig.WebAuthnSettingKey, runtimeconfig.LegacyWebAuthnSettingKey:
+		// AI / WebAuthn 配置由下游服务（ai/auth）消费，这里负责将变更即时广播出去。
 		refreshCtx, cancel := runtimeConfigInvalidationContext(ctx)
 		defer cancel()
 		_ = runtimeconfig.PublishInvalidation(refreshCtx, key)

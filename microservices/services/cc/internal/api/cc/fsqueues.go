@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -137,6 +138,8 @@ func (s *Server) FSSetAgentStatus(c *gin.Context) {
 		fail(c, http.StatusBadGateway, err.Error())
 		return
 	}
+	// 记录坐席状态时长流水（失败不阻断状态切换）
+	_, _ = s.Store.RecordAgentStatus(c.Request.Context(), agent.TenantID, body.Ext, agent.UserID, body.Status)
 	ok(c, out)
 }
 
@@ -147,7 +150,7 @@ func (s *Server) FSMonitor(c *gin.Context) {
 	if !authorized {
 		return
 	}
-	if agent.TenantID == 1 {
+	if isPlatformAdmin(agent) {
 		s.fsProxyGetAuthed(c, "/v1/cc-monitor")
 		return
 	}
@@ -195,6 +198,70 @@ func (s *Server) FSMonitor(c *gin.Context) {
 			}
 		}
 		out["agents"] = kept
+	}
+	if rawQueues, ok := out["queues"].([]any); ok {
+		keptQueues := make([]any, 0)
+		for _, item := range rawQueues {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			var queueAgents []string
+			var tenantAgents []string
+			if rawQA, ok := m["agents"].([]any); ok {
+				for _, a := range rawQA {
+					if ext := strings.TrimSpace(strFrom(a)); ext != "" {
+						queueAgents = append(queueAgents, ext)
+						if exts[ext] {
+							tenantAgents = append(tenantAgents, ext)
+						}
+					}
+				}
+			}
+			exclusivelyOwned := len(queueAgents) > 0 && len(tenantAgents) == len(queueAgents)
+
+			keptMembers := make([]any, 0)
+			longestWait := 0
+			if rawMembers, ok := m["members"].([]any); ok {
+				for _, mem := range rawMembers {
+					mm, ok := mem.(map[string]any)
+					if !ok {
+						continue
+					}
+					uuid := strFrom(mm["uuid"])
+					serving := strFrom(mm["serving_agent"])
+					if exclusivelyOwned || (uuid != "" && callIDs[uuid]) || (serving != "" && exts[serving]) {
+						clonedMem := make(map[string]any, len(mm))
+						for k, v := range mm {
+							clonedMem[k] = v
+						}
+						clonedMem["position"] = len(keptMembers) + 1
+						if w := int(uintFrom(mm["wait_sec"])); w > longestWait {
+							longestWait = w
+						}
+						keptMembers = append(keptMembers, clonedMem)
+					}
+				}
+			}
+			if len(tenantAgents) == 0 && len(keptMembers) == 0 {
+				continue
+			}
+			clonedQ := make(map[string]any, len(m))
+			for k, v := range m {
+				clonedQ[k] = v
+			}
+			clonedQ["members"] = keptMembers
+			clonedQ["longest_wait_sec"] = longestWait
+			if _, hasAgents := m["agents"]; hasAgents {
+				clonedQ["agents"] = tenantAgents
+			}
+			if !exclusivelyOwned {
+				clonedQ["calls_answered"] = 0
+				clonedQ["calls_abandoned"] = 0
+			}
+			keptQueues = append(keptQueues, clonedQ)
+		}
+		out["queues"] = keptQueues
 	}
 	ok(c, out)
 }

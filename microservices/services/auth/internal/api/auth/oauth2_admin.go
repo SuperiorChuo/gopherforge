@@ -13,12 +13,20 @@ import (
 // OAuth2AdminAPI hosts the tenant-scoped application/token management endpoints
 // (console UI). All responses use the repo's wrapped envelope.
 type OAuth2AdminAPI struct {
-	clients      authsvc.OAuth2ClientService
-	auditService systemsvc.AuditLogService
+	clients       authsvc.OAuth2ClientService
+	auditService  systemsvc.AuditLogService
+	stepUpService *authsvc.StepUpService
 }
 
 func NewOAuth2AdminAPI(clients authsvc.OAuth2ClientService, audit systemsvc.AuditLogService) *OAuth2AdminAPI {
 	return &OAuth2AdminAPI{clients: clients, auditService: audit}
+}
+
+func (a *OAuth2AdminAPI) WithStepUpService(svc *authsvc.StepUpService) *OAuth2AdminAPI {
+	if a != nil {
+		a.stepUpService = svc
+	}
+	return a
 }
 
 type clientRequestBody struct {
@@ -148,6 +156,9 @@ func (a *OAuth2AdminAPI) UpdateClient(c *gin.Context) {
 
 // ResetSecret POST /oauth2/clients/:id/reset-secret — returns the new secret once.
 func (a *OAuth2AdminAPI) ResetSecret(c *gin.Context) {
+	if !requireStepUpToken(c, a.stepUpService, &a.auditService, authsvc.StepUpScopeOAuth2ClientRotateSec) {
+		return
+	}
 	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
 	secret, client, err := a.clients.ResetSecret(c.Request.Context(), uint(id))
 	if err != nil {

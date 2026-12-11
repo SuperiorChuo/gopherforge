@@ -158,7 +158,7 @@ func (s *Server) failJob(ctx context.Context, job *store.CCTranscribeJob, cause 
 	// 终态才覆盖转写留档；重试中保留 pending 语义，避免前端看到闪烁的 failed。
 	if !willRetry {
 		_ = s.Store.UpsertTranscript(ctx, &store.CCTranscript{
-			TenantID: job.TenantID, CallID: job.CallID, Status: "failed",
+			TenantID: job.TenantID, CallID: job.CallID, Segments: "[]", Status: "failed",
 			Error: truncateErr([]byte(cause.Error())),
 		})
 	}

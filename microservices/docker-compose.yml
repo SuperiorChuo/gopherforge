@@ -172,9 +172,18 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_DB: ${REDIS_DB:-0}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
+      JWT_PREVIOUS_SECRETS: ${JWT_PREVIOUS_SECRETS:-}
       JWT_REFRESH_TOKEN_ROTATION: ${JWT_REFRESH_TOKEN_ROTATION:-true}
       PASSWORD_MAX_AGE_DAYS: ${PASSWORD_MAX_AGE_DAYS:-90}
       PASSWORD_HISTORY_COUNT: ${PASSWORD_HISTORY_COUNT:-5}
+      PASSWORD_HASH_ALGORITHM: ${PASSWORD_HASH_ALGORITHM:-argon2id}
+      AUTH_SECRET_KEY_ID: ${AUTH_SECRET_KEY_ID:-v1}
+      AUTH_SECRET_ENCRYPTION_KEY: ${AUTH_SECRET_ENCRYPTION_KEY:-}
+      AUTH_SECRET_PREVIOUS_KEYS: ${AUTH_SECRET_PREVIOUS_KEYS:-}
+      WEBAUTHN_ENABLED: ${WEBAUTHN_ENABLED:-true}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      WEBAUTHN_RP_DISPLAY_NAME: ${WEBAUTHN_RP_DISPLAY_NAME:-GopherForge}
+      WEBAUTHN_RP_ORIGINS: ${WEBAUTHN_RP_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000}
       GITHUB_OAUTH_ENABLED: ${GITHUB_OAUTH_ENABLED:-false}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
@@ -694,8 +703,20 @@ services:
       CC_RECORDING_PUBLIC_BASE: ${CC_RECORDING_PUBLIC_BASE:-}
       # mod_json_cdr 话单直投 Basic 凭据（user:pass，与 FS 侧 CC_CDR_CRED 一致）
       CC_CDR_AUTH: ${CC_CDR_AUTH:-}
+      # mod_cidlookup 来显反查凭据（user:pass 或共享 token；空时生产回落 CC_CDR_AUTH）
+      CC_CID_AUTH: ${CC_CID_AUTH:-}
+      AUTH_API_BASE: ${AUTH_API_BASE:-http://go-admin-kit-auth:8082}
+      CC_WS_ALLOWED_ORIGINS: ${CC_WS_ALLOWED_ORIGINS:-}
+      CC_SIP_DOMAIN: ${CC_SIP_DOMAIN:-}
+      CC_SIP_WSS_URL: ${CC_SIP_WSS_URL:-}
+      CC_ICE_SERVERS_JSON: ${CC_ICE_SERVERS_JSON:-}
       CC_INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
+      AI_API_BASE: ${AI_API_BASE:-http://ai-service:8087}
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
       # 提示音库 TTS 预生成（OpenAI 兼容 /v1/audio/speech）；CC_TTS_URL 为空=禁用 TTS
       CC_TTS_URL: ${CC_TTS_URL:-}
       CC_TTS_KEY: ${CC_TTS_KEY:-}
@@ -705,6 +726,12 @@ services:
       CC_ASR_URL: ${CC_ASR_URL:-}
       CC_ASR_KEY: ${CC_ASR_KEY:-}
       CC_ASR_MODEL: ${CC_ASR_MODEL:-}
+      CC_TRANSCRIBE_CONCURRENCY: ${CC_TRANSCRIBE_CONCURRENCY:-1}
+      CC_AUTO_QC_ENABLED: ${CC_AUTO_QC_ENABLED:-false}
+      CC_QC_LLM_PROVIDER: ${CC_QC_LLM_PROVIDER:-}
+      CC_QC_LLM_URL: ${CC_QC_LLM_URL:-}
+      CC_QC_LLM_API_KEY: ${CC_QC_LLM_API_KEY:-}
+      CC_QC_LLM_MODEL: ${CC_QC_LLM_MODEL:-}
       # 余额预警：notify 内调站内信（每小时扫可用额≤阈值租户，按天去重）；Base 为空=禁用
       CC_NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       CC_NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
@@ -724,12 +751,13 @@ services:
       traefik.http.routers.cc.entrypoints: web,websecure
       traefik.http.routers.cc.priority: "100"
       traefik.http.routers.cc.middlewares: auth-chain
-      # webhook（HMAC 验签）、cdr（Basic）、cid（mod_cidlookup 直连，裸文本）、
-      # ws（浏览器 WS 握手带不了 Authorization 头，端点内 ?token= 自校验）与
-      # 健康检查不走 ForwardAuth，优先级更高
+      # webhook（HMAC 验签）、cdr（Basic）、cid（Basic/Token 认证，裸文本）、
+      # ws（一次性票据或经 auth-service /internal/verify 核验）与健康检查不走 ForwardAuth，
+      # 优先级更高，但必须挂 auth-sanitize 清除客户端伪造的 X-Auth-* 身份头。
       traefik.http.routers.cc-open.rule: "Path(`/api/v1/cc/webhook`) || Path(`/api/v1/cc/cdr`) || Path(`/api/v1/cc/cid`) || Path(`/api/v1/cc/ws`) || PathPrefix(`/api/v1/cc/health`) || Path(`/api/v1/cc/internal/risk-check`) || Path(`/api/v1/cc/internal/early-media/classify`)"
       traefik.http.routers.cc-open.entrypoints: web,websecure
       traefik.http.routers.cc-open.priority: "110"
+      traefik.http.routers.cc-open.middlewares: auth-sanitize
       traefik.http.services.cc.loadbalancer.server.port: "8089"
     depends_on:
       migrate:
@@ -772,6 +800,8 @@ services:
       # 超时工单推站内信（notify-service internal/send）
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8087}
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${TICKET_SERVICE_PORT:-8094}:8094"
@@ -963,12 +993,13 @@ services:
       # auth-service 已迁 swarm，定义不能跟着走，否则两边 provider 都找不到
       traefik.enable: "true"
       traefik.http.middlewares.auth-verify.forwardauth.address: "http://go-admin-kit-auth:8082/internal/verify"
-      traefik.http.middlewares.auth-verify.forwardauth.authResponseHeaders: "X-Auth-User-ID,X-Auth-Username,X-Auth-Tenant-ID,X-Auth-Platform-Admin,X-Auth-Permissions"
+      traefik.http.middlewares.auth-verify.forwardauth.authResponseHeaders: "X-Auth-User-ID,X-Auth-Username,X-Auth-Tenant-ID,X-Auth-Platform-Admin,X-Auth-Permissions,X-Auth-Token-Type"
       traefik.http.middlewares.auth-sanitize.headers.customRequestHeaders.X-Auth-User-ID: ""
       traefik.http.middlewares.auth-sanitize.headers.customRequestHeaders.X-Auth-Username: ""
       traefik.http.middlewares.auth-sanitize.headers.customRequestHeaders.X-Auth-Tenant-ID: ""
       traefik.http.middlewares.auth-sanitize.headers.customRequestHeaders.X-Auth-Platform-Admin: ""
       traefik.http.middlewares.auth-sanitize.headers.customRequestHeaders.X-Auth-Permissions: ""
+      traefik.http.middlewares.auth-sanitize.headers.customRequestHeaders.X-Auth-Token-Type: ""
       traefik.http.middlewares.auth-chain.chain.middlewares: "auth-sanitize,auth-verify"
       # 网关层全局限流：挂在 entrypoint（web）上，覆盖全部 15 个服务，一处配置。
       # average/burst 可按部署规模调；Traefik 是令牌桶，平均速率 + 突发上限。

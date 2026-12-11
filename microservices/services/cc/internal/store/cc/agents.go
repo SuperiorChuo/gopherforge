@@ -11,12 +11,13 @@ import (
 )
 
 // Agent binds a Go Admin Kit user to a SIP extension（设计文档 §6.4 身份映射：
-// user_id ↔ extension）。话单归因与来电弹屏都依赖这张表。
+// user_id ↔ extension）。FreeSWITCH 共享单一全局分机命名空间，故 extension 全局唯一，
+// 防止租户 B 绑定租户 A 已占用的分机导致 SIP 密码/监听/话单越权。
 type Agent struct {
 	ID          uint64    `gorm:"primaryKey" json:"id"`
-	TenantID    uint64    `gorm:"not null;default:1;uniqueIndex:ux_cc_agents_tenant_user;uniqueIndex:ux_cc_agents_tenant_ext" json:"tenant_id"`
+	TenantID    uint64    `gorm:"not null;default:1;uniqueIndex:ux_cc_agents_tenant_user" json:"tenant_id"`
 	UserID      uint64    `gorm:"not null;uniqueIndex:ux_cc_agents_tenant_user" json:"user_id"`
-	Extension   string    `gorm:"size:32;not null;uniqueIndex:ux_cc_agents_tenant_ext" json:"extension"`
+	Extension   string    `gorm:"size:32;not null;uniqueIndex:ux_cc_agents_extension" json:"extension"`
 	DisplayName string    `gorm:"size:64" json:"display_name"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -24,7 +25,7 @@ type Agent struct {
 
 func (Agent) TableName() string { return "cc_agents" }
 
-// ErrExtensionTaken 表示分机已绑定到同租户的另一个用户。
+// ErrExtensionTaken 表示分机已被其他坐席或租户占用（全局唯一）。
 var ErrExtensionTaken = errors.New("extension already bound to another user")
 
 func (s *Store) ListAgents(ctx context.Context, tenantID uint64) ([]Agent, error) {
@@ -34,16 +35,16 @@ func (s *Store) ListAgents(ctx context.Context, tenantID uint64) ([]Agent, error
 }
 
 // BindAgent 为 user_id 建立或更新分机绑定（按 tenant+user 幂等 upsert）。
-// 分机被同租户其他用户占用时返回 ErrExtensionTaken。
+// 分机已被任意租户的其他用户占用时返回 ErrExtensionTaken（全局唯一）。
 func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
 	a.TenantID = EnsureTenant(a.TenantID)
 	a.Extension = strings.TrimSpace(a.Extension)
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var owner Agent
-		err := tx.Where("tenant_id = ? AND extension = ?", a.TenantID, a.Extension).First(&owner).Error
+		err := tx.Where("extension = ?", a.Extension).First(&owner).Error
 		switch {
-		case err == nil && owner.UserID != a.UserID:
+		case err == nil && (owner.TenantID != a.TenantID || owner.UserID != a.UserID):
 			return ErrExtensionTaken
 		case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
 			return err
@@ -53,15 +54,27 @@ func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
 		err = tx.Where("tenant_id = ? AND user_id = ?", a.TenantID, a.UserID).First(&existing).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			return tx.Create(a).Error
+			if cerr := tx.Create(a).Error; cerr != nil {
+				if isUniqueViolation(cerr) {
+					return ErrExtensionTaken
+				}
+				return cerr
+			}
+			return nil
 		case err != nil:
 			return err
 		}
-		return tx.Model(&Agent{}).Where("id = ?", existing.ID).Updates(map[string]any{
+		if uerr := tx.Model(&Agent{}).Where("id = ?", existing.ID).Updates(map[string]any{
 			"extension":    a.Extension,
 			"display_name": a.DisplayName,
 			"updated_at":   time.Now(),
-		}).Error
+		}).Error; uerr != nil {
+			if isUniqueViolation(uerr) {
+				return ErrExtensionTaken
+			}
+			return uerr
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

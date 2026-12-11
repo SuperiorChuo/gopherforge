@@ -17,6 +17,7 @@ import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
+import StepUpModal from '@/components/auth/StepUpModal'
 import { FluidToggle } from '@/components/dinggao'
 import { formatDateTime } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
@@ -28,6 +29,7 @@ const GRANT_LABELS: Record<string, string> = {
   authorization_code: '授权码',
   refresh_token: '刷新令牌',
   client_credentials: '客户端凭证',
+  'urn:ietf:params:oauth:grant-type:device_code': '设备授权',
 }
 
 function CompactTagList({
@@ -232,10 +234,13 @@ function ClientsTab() {
     }
   }
 
-  const handleResetSecret = async (record: OAuth2Client) => {
+  const [resetStepUpTarget, setResetStepUpTarget] = useState<OAuth2Client | null>(null)
+
+  const handleResetSecretWithStepUp = async (record: OAuth2Client, stepUpToken: string) => {
     try {
-      const res = await OAuth2API.resetOAuth2ClientSecret(record.id)
+      const res = await OAuth2API.resetOAuth2ClientSecret(record.id, stepUpToken)
       setSecret(res.client_secret)
+      setResetStepUpTarget(null)
       message.success(t('已重置，原有令牌全部失效'))
     } catch (err) {
       message.error(err instanceof Error ? err.message : t('重置失败'))
@@ -277,7 +282,7 @@ function ClientsTab() {
             </Tooltip>
           )}
           {hasPerm('system:oauth2-client:reset-secret') && record.client_type === CLIENT_TYPE.CONFIDENTIAL && (
-            <Popconfirm title={t('重置密钥？现有令牌将全部失效')} onConfirm={() => handleResetSecret(record)}>
+            <Popconfirm title={t('重置密钥？现有令牌将全部失效')} onConfirm={() => setResetStepUpTarget(record)}>
               <Tooltip title={t('重置密钥')}>
                 <Button type="text" size="small" aria-label={t('重置 OAuth2 客户端密钥')} icon={<KeyOutlined />} />
               </Tooltip>
@@ -426,6 +431,16 @@ function ClientsTab() {
       </Modal>
 
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
+      <StepUpModal
+        open={Boolean(resetStepUpTarget)}
+        scope="oauth2.client.rotate_secret"
+        actionLabel={t('重置 OAuth2 客户端密钥 ({{name}})', { name: resetStepUpTarget?.name ?? '' })}
+        onCancel={() => setResetStepUpTarget(null)}
+        onSuccess={async (stepUpToken) => {
+          if (!resetStepUpTarget) return
+          await handleResetSecretWithStepUp(resetStepUpTarget, stepUpToken)
+        }}
+      />
     </>
   )
 }

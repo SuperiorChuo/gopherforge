@@ -3,6 +3,8 @@ import type { Invitation, Inviter, Registerer, Session, UserAgent } from 'sip.js
 import i18n from '@/i18n/init'
 import { message } from '@/utils/feedback'
 import { getWebPhoneConfig, type WebPhoneConfig } from '@/api/cc'
+import { onAuthSessionReset } from '@/utils/authLifecycle'
+import { ACT_TENANT_CHANGE_EVENT, AUTH_SESSION_CLEARED_EVENT } from '@/utils/request'
 
 export type PhoneState = 'unregistered' | 'registering' | 'idle' | 'ringing' | 'calling' | 'incall'
 
@@ -19,22 +21,74 @@ export type WebPhoneSnapshot = {
   configLoaded: boolean
 }
 
+type RuntimeConfigWindow = typeof window & {
+  __GAK_RUNTIME_CONFIG__?: {
+    ccSipWsUrl?: unknown
+    ccIceServers?: unknown
+  }
+}
+
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ]
+
+function parseIceServersValue(raw: unknown): RTCIceServer[] | null {
+  if (Array.isArray(raw)) {
+    return raw as RTCIceServer[]
+  }
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        return parsed as RTCIceServer[]
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/**
+ * 解析 WebRTC ICE 服务器列表（支持后端显式下发 `[]` 关闭公共 STUN，适用于纯内网部署）：
+ * 1. 后端 `/api/v1/cc/webphone/config` 下发的 `ice_servers`（任意数组，含空数组）
+ * 2. 运行时注入 `window.__GAK_RUNTIME_CONFIG__.ccIceServers`
+ * 3. 构建期 `VITE_CC_ICE_SERVERS_JSON`
+ * 4. 兜底多服务商 STUN（不再单一硬编码且无法覆盖）
+ */
+export function resolveIceServers(cfg?: WebPhoneConfig | null): RTCIceServer[] {
+  if (cfg && Array.isArray(cfg.ice_servers)) {
+    return cfg.ice_servers
+  }
+  if (typeof window !== 'undefined') {
+    const runtimeConfig = (window as RuntimeConfigWindow).__GAK_RUNTIME_CONFIG__
+    const runtimeIce = parseIceServersValue(runtimeConfig?.ccIceServers)
+    if (runtimeIce !== null) {
+      return runtimeIce
+    }
+  }
+  const envIce = parseIceServersValue(
+    (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_CC_ICE_SERVERS_JSON,
+  )
+  if (envIce !== null) {
+    return envIce
+  }
+  return DEFAULT_ICE_SERVERS
+}
 
 function resolveWsServer(overrideUrl?: string): { server: string; error?: string } {
   const fsHost = window.location.hostname
-  const runtimeConfig = (window as typeof window & {
-    __GAK_RUNTIME_CONFIG__?: { ccSipWsUrl?: unknown }
-  }).__GAK_RUNTIME_CONFIG__
+  const runtimeConfig = (window as RuntimeConfigWindow).__GAK_RUNTIME_CONFIG__
   const runtimeWsServer = typeof runtimeConfig?.ccSipWsUrl === 'string'
     ? runtimeConfig.ccSipWsUrl.trim()
     : ''
+  const envWsServer = (
+    (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_CC_SIP_WS_URL || ''
+  ).trim()
   const configuredWsServer =
     (overrideUrl || '').trim() ||
     runtimeWsServer ||
-    import.meta.env.VITE_CC_SIP_WS_URL?.trim() ||
+    envWsServer ||
     ''
   const isHttps = window.location.protocol === 'https:'
   // HTTPS 默认指向 FreeSWITCH WSS 端口 :7443，HTTP 指向 WS :5066
@@ -58,7 +112,7 @@ function holdInviteOptions(hold: boolean) {
   return { sessionDescriptionHandlerOptions: { hold } } as unknown as Parameters<Session['invite']>[0]
 }
 
-class WebPhoneStore {
+export class WebPhoneStore {
   private snap: WebPhoneSnapshot = {
     state: 'unregistered',
     ext: '',
@@ -80,6 +134,22 @@ class WebPhoneStore {
   private audioEl: HTMLAudioElement | null = null
   private sipMod: typeof import('sip.js') | null = null
   private activeDomain = ''
+  private registerSeq = 0
+
+  constructor(options?: { bindAuthEvents?: boolean }) {
+    if (options?.bindAuthEvents !== false) {
+      onAuthSessionReset(() => {
+        void this.resetSession()
+      })
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        const handleReset = () => {
+          void this.resetSession()
+        }
+        window.addEventListener(AUTH_SESSION_CLEARED_EVENT, handleReset)
+        window.addEventListener(ACT_TENANT_CHANGE_EVENT, handleReset)
+      }
+    }
+  }
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
@@ -123,6 +193,7 @@ class WebPhoneStore {
     this.session = session
     this.update({ peer: remote })
     session.stateChange.addListener((s) => {
+      if (this.session !== session) return
       if (s === SessionState.Established) {
         this.update({ state: 'incall' })
         this.attachRemoteAudio(session)
@@ -139,6 +210,37 @@ class WebPhoneStore {
     })
   }
 
+  private async teardownTransport() {
+    const consult = this.consult
+    const session = this.session
+    const registerer = this.registerer
+    const ua = this.ua
+    this.consult = null
+    this.session = null
+    this.registerer = null
+    this.ua = null
+    if (this.audioEl) {
+      this.audioEl.srcObject = null
+    }
+    try {
+      await consult?.bye?.().catch(() => {})
+      await session?.bye?.().catch(() => {})
+      await registerer?.unregister().catch(() => {})
+      await ua?.stop().catch(() => {})
+    } finally {
+      this.update({
+        state: 'unregistered',
+        ext: '',
+        peer: '',
+        muted: false,
+        held: false,
+        dtmfSent: '',
+        consultActive: false,
+        consultPeer: '',
+      })
+    }
+  }
+
   async loadConfig(force = false): Promise<WebPhoneConfig | null> {
     if (this.snap.configLoaded && !force) return this.snap.config
     try {
@@ -153,8 +255,18 @@ class WebPhoneStore {
 
   async register(values: { ext: string; password: string }) {
     const t = i18n.t.bind(i18n)
+    const seq = ++this.registerSeq
+
+    // 重复注册前先优雅注销并停止旧 UserAgent，避免后台残留僵尸注册与重复响铃。
+    if (this.ua || this.registerer || this.session || this.consult) {
+      await this.teardownTransport()
+      if (seq !== this.registerSeq) return
+    }
+
     this.update({ state: 'registering' })
-    const cfg = this.snap.config
+    const cfg = this.snap.configLoaded ? this.snap.config : await this.loadConfig()
+    if (seq !== this.registerSeq) return
+
     const ws = resolveWsServer(cfg?.wss_url)
     if (ws.error) {
       this.update({ state: 'unregistered' })
@@ -162,12 +274,16 @@ class WebPhoneStore {
       throw new Error(ws.error)
     }
     const domain = (cfg?.sip_domain || '').trim() || window.location.hostname
-    const iceServers = cfg?.ice_servers?.length ? cfg.ice_servers : DEFAULT_ICE_SERVERS
+    const iceServers = resolveIceServers(cfg)
+    let ua: UserAgent | null = null
+    let registerer: Registerer | null = null
     try {
       const sip = this.sipMod ?? (await import('sip.js'))
       this.sipMod = sip
+      if (seq !== this.registerSeq) return
+
       const { UserAgent, Registerer, RegistererState, SessionState } = sip
-      const ua = new UserAgent({
+      ua = new UserAgent({
         uri: UserAgent.makeURI(`sip:${values.ext}@${domain}`),
         transportOptions: { server: ws.server },
         authorizationUsername: values.ext,
@@ -179,6 +295,7 @@ class WebPhoneStore {
         },
         delegate: {
           onInvite: (invitation: Invitation) => {
+            if (this.ua !== ua) return
             const from = invitation.remoteIdentity.uri.user ?? t('未知')
             this.wireSession(invitation, from, SessionState)
             this.update({ state: 'ringing' })
@@ -187,8 +304,17 @@ class WebPhoneStore {
         },
       })
       await ua.start()
-      const registerer = new Registerer(ua)
-      registerer.stateChange.addListener((s) => {
+      if (seq !== this.registerSeq) {
+        await ua.stop().catch(() => {})
+        return
+      }
+      registerer = new Registerer(ua)
+      const activeRegisterer = registerer
+      this.ua = ua
+      this.registerer = activeRegisterer
+      this.activeDomain = domain
+      activeRegisterer.stateChange.addListener((s) => {
+        if (this.registerer !== activeRegisterer) return
         if (s === RegistererState.Registered) {
           this.update({ state: 'idle' })
           message.success(t('分机 {{ext}} 已上线，切换页面不断线', { ext: values.ext }))
@@ -196,40 +322,43 @@ class WebPhoneStore {
           this.update({ state: 'unregistered' })
         }
       })
-      await registerer.register()
-      this.ua = ua
-      this.registerer = registerer
-      this.activeDomain = domain
+      await activeRegisterer.register()
+      if (seq !== this.registerSeq) {
+        await activeRegisterer.unregister().catch(() => {})
+        await ua.stop().catch(() => {})
+        return
+      }
       this.update({ ext: values.ext })
     } catch (e) {
-      this.update({ state: 'unregistered' })
-      message.error(t('注册失败：{{err}}（确认 {{ws}} 可达）', { err: (e as Error).message, ws: ws.server }))
+      if (this.registerer === registerer) this.registerer = null
+      if (this.ua === ua) this.ua = null
+      await registerer?.unregister().catch(() => {})
+      await ua?.stop().catch(() => {})
+      if (seq === this.registerSeq) {
+        this.update({ state: 'unregistered' })
+        message.error(t('注册失败：{{err}}（确认 {{ws}} 可达）', { err: (e as Error).message, ws: ws.server }))
+      }
       throw e
     }
   }
 
   async unregister() {
-    try {
-      await this.consult?.bye?.().catch(() => {})
-      await this.session?.bye?.().catch(() => {})
-      await this.registerer?.unregister().catch(() => {})
-      await this.ua?.stop()
-    } finally {
-      this.ua = null
-      this.registerer = null
-      this.session = null
-      this.consult = null
-      this.update({
-        state: 'unregistered',
-        ext: '',
-        peer: '',
-        muted: false,
-        held: false,
-        dtmfSent: '',
-        consultActive: false,
-        consultPeer: '',
-      })
-    }
+    this.registerSeq++
+    await this.teardownTransport()
+  }
+
+  /**
+   * 账号登出或切换账号/租户时调用：注销当前 SIP UA 并清空配置缓存，
+   * 防止下一个账号复用上一账号的分机注册与缓存凭据。
+   */
+  async resetSession() {
+    this.registerSeq++
+    await this.teardownTransport()
+    this.activeDomain = ''
+    this.update({
+      config: null,
+      configLoaded: false,
+    })
   }
 
   async dial(to: string) {
@@ -293,6 +422,9 @@ class WebPhoneStore {
     try {
       await session.invite(holdInviteOptions(next))
       this.update({ held: next })
+      if (!next) {
+        this.attachRemoteAudio(session)
+      }
       message.success(next ? t('已保持通话') : t('已恢复通话'))
     } catch (e) {
       message.error(t('保持操作失败：{{err}}', { err: (e as Error).message }))
@@ -347,12 +479,17 @@ class WebPhoneStore {
       })
       this.consult = consult
       consult.stateChange.addListener((s) => {
+        if (this.consult !== consult) return
         if (s === SessionState.Established) {
           this.update({ consultActive: true })
           this.attachRemoteAudio(consult)
         } else if (s === SessionState.Terminated) {
           this.consult = null
           this.update({ consultActive: false, consultPeer: '' })
+          // 咨询腿先挂断且主通话未保持时，把 <audio> 切回主通话远端流。
+          if (this.session && this.session.state === SessionState.Established && !this.snap.held) {
+            this.attachRemoteAudio(this.session)
+          }
         }
       })
       this.update({ consultPeer: to })
@@ -379,12 +516,20 @@ class WebPhoneStore {
     const main = this.session
     try {
       if (consult && this.sipMod) {
-        if (consult.state === this.sipMod.SessionState.Established) await consult.bye()
-        else if ('cancel' in consult) await (consult as Inviter).cancel()
+        try {
+          if (consult.state === this.sipMod.SessionState.Established) await consult.bye()
+          else if ('cancel' in consult) await (consult as Inviter).cancel()
+        } catch {
+          /* 咨询腿可能已由对端挂断，不阻断恢复主通话 */
+        }
       }
       if (main && this.snap.held) {
         await main.invite(holdInviteOptions(false))
         this.update({ held: false })
+      }
+      // 恢复主通话时必须把 <audio>.srcObject 重新绑定回主通话远端流，否则保持恢复后无声音。
+      if (main && this.sipMod && main.state === this.sipMod.SessionState.Established) {
+        this.attachRemoteAudio(main)
       }
     } catch {
       /* ignore */

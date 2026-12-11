@@ -27,9 +27,21 @@ type chatRequest struct {
 	CollectionID     *uint           `json:"collection_id"`
 	ModelID          uint64          `json:"model_id"`
 	Model            string          `json:"model"`
+	Mode             string          `json:"mode"`
+	EnableTools      bool            `json:"enable_tools"`
+	Tools            []string        `json:"tools"`
+	ImageModelID     uint64          `json:"image_model_id"`
+	ImageSize        string          `json:"image_size"`
 	Temperature      *float64        `json:"temperature"`
 	MaxTokens        *int            `json:"max_tokens"`
 	ResponseFormat   json.RawMessage `json:"response_format"`
+}
+
+// ListChatTools returns the tools available to the current user in AI Assistant.
+// GET /api/v1/ai/chat/tools
+func (h *Handler) ListChatTools(c *gin.Context) {
+	tools := h.chat.ListAvailableTools(c.Request.Context())
+	response.Success(c, gin.H{"list": tools})
 }
 
 // Chat streams one chat turn as Server-Sent Events. The stream carries
@@ -76,7 +88,7 @@ func (h *Handler) Chat(c *gin.Context) {
 	}
 
 	startedAt := time.Now()
-	result, err := h.chat.StreamChat(c.Request.Context(), aisvc.ChatRequest{
+	result, err := h.chat.StreamChatWithEvents(c.Request.Context(), aisvc.ChatRequest{
 		ConversationID:   req.ConversationID,
 		UserID:           userID,
 		Message:          req.Message,
@@ -84,31 +96,48 @@ func (h *Handler) Chat(c *gin.Context) {
 		CollectionID:     req.CollectionID,
 		ModelID:          req.ModelID,
 		Model:            req.Model,
+		Mode:             req.Mode,
+		EnableTools:      req.EnableTools,
+		Tools:            req.Tools,
+		ImageModelID:     req.ImageModelID,
+		ImageSize:        req.ImageSize,
 		Options: aiclient.ChatOptions{
 			Temperature:    req.Temperature,
 			MaxTokens:      req.MaxTokens,
 			ResponseFormat: req.ResponseFormat,
 		},
-	}, func(delta aiclient.ChatDelta) error {
-		if delta.Done || delta.Content == "" {
-			return nil
+	}, func(ev aisvc.ChatStreamEvent) error {
+		switch ev.Type {
+		case "tool_call", "tool_result":
+			if ev.ToolCall == nil {
+				return nil
+			}
+			return writeEvent(gin.H{"type": ev.Type, "tool_call": ev.ToolCall})
+		default:
+			if ev.Done || ev.Content == "" {
+				return nil
+			}
+			return writeEvent(gin.H{"type": "delta", "content": ev.Content})
 		}
-		return writeEvent(gin.H{"type": "delta", "content": delta.Content})
 	})
 	latencyMs := int(time.Since(startedAt).Milliseconds())
+	op := localmodel.AIOperationChat
+	if req.Mode == "image" {
+		op = localmodel.AIOperationImage
+	}
 	if err != nil {
 		message := "chat completion failed"
-		if errors.Is(err, aisvc.ErrConversationNotFound) || errors.Is(err, aisvc.ErrModelNotFound) || errors.Is(err, aisvc.ErrModelUnavailable) {
+		if req.Mode == "image" || errors.Is(err, aisvc.ErrConversationNotFound) || errors.Is(err, aisvc.ErrModelNotFound) || errors.Is(err, aisvc.ErrModelUnavailable) {
 			message = err.Error()
 		}
 		// 记录失败的调用
-		h.recordUsageOp(c, userID, localmodel.AIOperationChat, req.Model, nil, 0, latencyMs, err)
+		h.recordUsageOp(c, userID, op, req.Model, nil, 0, latencyMs, err)
 		_ = writeEvent(gin.H{"type": "error", "message": message})
 		return
 	}
 
 	// 记录成功的调用
-	h.recordUsageOp(c, userID, localmodel.AIOperationChat, result.ModelName, result.Usage, 0, latencyMs, nil)
+	h.recordUsageOp(c, userID, op, result.ModelName, result.Usage, result.ImageCount, latencyMs, nil)
 
 	_ = writeEvent(gin.H{
 		"type":            "done",
@@ -116,6 +145,7 @@ func (h *Handler) Chat(c *gin.Context) {
 		"message_id":      result.MessageID,
 		"model":           result.ModelName,
 		"citations":       result.Citations,
+		"tool_calls":      result.ToolCalls,
 	})
 }
 

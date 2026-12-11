@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -6,6 +6,7 @@ import {
   Card,
   Form,
   Input,
+  Modal,
   Select,
   Space,
   Table,
@@ -15,8 +16,9 @@ import {
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import type {
+  AlertAckStatus,
   AlertEventListParams,
   AlertMetricDefinition,
   AlertSeverity,
@@ -28,6 +30,7 @@ import StatusPill from '@/components/common/StatusPill'
 import TableToolbar from '@/components/common/TableToolbar'
 import { formatDateTime } from '@/utils/format'
 import {
+  ACK_STATUS_META,
   defaultEventParams,
   formatMetricValue,
   NOTIFY_META,
@@ -51,6 +54,7 @@ interface EventsTabProps {
   onParamsChange: (next: AlertEventListParams) => void
   onRefresh: () => void
   onRetry?: (event: MonitorAlertEvent) => Promise<void>
+  onAck?: (event: MonitorAlertEvent, ackStatus: AlertAckStatus, ackNote: string) => Promise<void>
   retryingID?: number | null
 }
 
@@ -67,11 +71,16 @@ export default function EventsTab({
   onParamsChange,
   onRefresh,
   onRetry,
+  onAck,
   renderEventAction,
   retryingID,
 }: EventsTabProps) {
   const { t } = useTranslation()
   const { hasPerm } = usePermission()
+  const [ackTarget, setAckTarget] = useState<MonitorAlertEvent | null>(null)
+  const [ackStatus, setAckStatus] = useState<AlertAckStatus>('acked')
+  const [ackNote, setAckNote] = useState('')
+  const [ackSaving, setAckSaving] = useState(false)
 
   const desktopEventColumns: ColumnsType<MonitorAlertEvent> = [
     {
@@ -129,9 +138,41 @@ export default function EventsTab({
       ),
     },
     {
+      title: t('处置认领'),
+      dataIndex: 'ack_status',
+      width: 140,
+      responsive: ['md'],
+      render: (status: string | undefined, event) => {
+        const key = status || 'unacked'
+        const meta = ACK_STATUS_META[key] ?? ACK_STATUS_META.unacked
+        return (
+          <Space size={4} wrap>
+            <Tooltip title={event.ack_note || (event.ack_by_name ? t('值班人：{{n}}', { n: event.ack_by_name }) : undefined)}>
+              <Tag color={meta.color}>{t(meta.label)}</Tag>
+            </Tooltip>
+            {onAck && hasPerm('system:alert:update') && (
+              <Button
+                type="link"
+                size="small"
+                icon={<CheckCircleOutlined />}
+                style={{ padding: 0 }}
+                onClick={() => {
+                  setAckTarget(event)
+                  setAckStatus((key === 'unacked' ? 'acked' : key) as AlertAckStatus)
+                  setAckNote(event.ack_note || '')
+                }}
+              >
+                {key === 'unacked' ? t('认领') : t('更新')}
+              </Button>
+            )}
+          </Space>
+        )
+      },
+    },
+    {
       title: t('事件内容'),
       dataIndex: 'message',
-      width: 300,
+      width: 260,
       ellipsis: { showTitle: false },
       responsive: ['lg'],
       render: (value: string) => <Tooltip title={value} placement="topLeft"><span>{value}</span></Tooltip>,
@@ -212,6 +253,13 @@ export default function EventsTab({
               options={Object.entries(NOTIFY_META).map(([value, meta]) => ({ value, label: t(meta.label) }))}
             />
           </Form.Item>
+          <Form.Item name="ack_status">
+            <Select
+              placeholder={t('认领状态')}
+              allowClear
+              options={Object.entries(ACK_STATUS_META).map(([value, meta]) => ({ value, label: t(meta.label) }))}
+            />
+          </Form.Item>
           <Form.Item className="list-filter-actions">
             <Space>
               <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
@@ -279,6 +327,49 @@ export default function EventsTab({
           }}
         />
       </Card>
+      <Modal
+        title={t('告警事件认领与处置：{{name}}', { name: ackTarget?.rule_name ?? '' })}
+        open={!!ackTarget}
+        confirmLoading={ackSaving}
+        okText={t('保存处置')}
+        onCancel={() => setAckTarget(null)}
+        onOk={async () => {
+          if (!ackTarget || !onAck) return
+          setAckSaving(true)
+          try {
+            await onAck(ackTarget, ackStatus, ackNote.trim())
+            setAckTarget(null)
+          } finally {
+            setAckSaving(false)
+          }
+        }}
+        destroyOnHidden
+      >
+        <Space orientation="vertical" size={12} style={{ width: '100%', marginTop: 8 }}>
+          <div>
+            <div style={{ marginBottom: 4, fontSize: 13 }}>{t('处置状态')}</div>
+            <Select
+              style={{ width: '100%' }}
+              value={ackStatus}
+              onChange={(v) => setAckStatus(v as AlertAckStatus)}
+              options={Object.entries(ACK_STATUS_META).map(([value, meta]) => ({
+                value,
+                label: t(meta.label),
+              }))}
+            />
+          </div>
+          <div>
+            <div style={{ marginBottom: 4, fontSize: 13 }}>{t('值班处置备注')}</div>
+            <Input.TextArea
+              rows={3}
+              maxLength={1000}
+              placeholder={t('记录根因定位、临时止损动作或关联变更单号（选填）')}
+              value={ackNote}
+              onChange={(e) => setAckNote(e.target.value)}
+            />
+          </div>
+        </Space>
+      </Modal>
     </>
   )
 }

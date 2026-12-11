@@ -72,3 +72,69 @@ export interface AIModelTestResult {
 // 实时连通性探针
 export const testAIModel = (id: number, prompt?: string) =>
   request.post<unknown, AIModelTestResult>(`/api/v1/ai/models/${id}/test`, prompt ? { prompt } : {})
+
+// 上游模型发现（GET /v1/models 等）
+export interface DiscoverAIModelsRequest {
+  provider?: string
+  base_url?: string
+  api_key?: string
+  api_version?: string
+  model_id?: number
+}
+
+export interface DiscoveredAIModel {
+  id: string
+  display_name: string
+  owned_by?: string
+  capabilities: string[]
+  is_hybrid: boolean
+  already_configured: boolean
+  configured_id?: number
+  configured_status?: number
+  configured_capabilities?: string[]
+}
+
+export interface DiscoverAIModelsResponse {
+  provider: string
+  base_url: string
+  total: number
+  models: DiscoveredAIModel[]
+}
+
+export const discoverAIModels = (data: DiscoverAIModelsRequest) =>
+  request.post<unknown, DiscoverAIModelsResponse>('/api/v1/ai/models/discover', data, {
+    timeout: 25000,
+  })
+
+// 批量导入上游发现的模型（支持混合能力与混合启停状态）
+export interface BatchImportAIModelItem {
+  name: string
+  display_name?: string
+  capabilities?: string[]
+  status?: number
+  sort?: number
+  cost_per_1k_input?: number
+  cost_per_1k_output?: number
+  cost_per_image?: number
+  description?: string
+  model_config?: Record<string, unknown>
+}
+
+export interface BatchImportAIModelsRequest {
+  provider?: string
+  base_url?: string
+  api_key?: string
+  source_model_id?: number
+  update_existing?: boolean
+  models: BatchImportAIModelItem[]
+}
+
+export interface BatchImportAIModelsResult {
+  created: number
+  updated: number
+  skipped: number
+  errors?: string[]
+}
+
+export const batchImportAIModels = (data: BatchImportAIModelsRequest) =>
+  request.post<unknown, BatchImportAIModelsResult>('/api/v1/ai/models/batch', data)

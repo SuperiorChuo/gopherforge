@@ -68,6 +68,25 @@ func (d OAuth2ApprovalDAO) DeleteByClientContext(ctx context.Context, clientID s
 		Delete(&localmodel.OAuth2Approval{}).Error
 }
 
+// ListByUserContext returns active (non-expired) consents granted by userID (bounded to 100 rows).
+func (d OAuth2ApprovalDAO) ListByUserContext(ctx context.Context, userID uint) ([]localmodel.OAuth2Approval, error) {
+	var list []localmodel.OAuth2Approval
+	err := d.dbWithContext(ctx).
+		Where("user_id = ? AND expires_at > ?", userID, time.Now()).
+		Order("updated_at DESC, id DESC").
+		Limit(100).
+		Find(&list).Error
+	return list, err
+}
+
+// DeleteByUserClientContext removes a single user's consent for one OAuth2 client.
+func (d OAuth2ApprovalDAO) DeleteByUserClientContext(ctx context.Context, userID uint, clientID string) (int64, error) {
+	res := d.dbWithContext(ctx).
+		Where("user_id = ? AND client_id = ?", userID, clientID).
+		Delete(&localmodel.OAuth2Approval{})
+	return res.RowsAffected, res.Error
+}
+
 func unionScopes(existing, incoming []string) []string {
 	seen := make(map[string]bool, len(existing))
 	result := make([]string, 0, len(existing)+len(incoming))

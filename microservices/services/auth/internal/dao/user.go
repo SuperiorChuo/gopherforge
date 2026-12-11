@@ -79,6 +79,30 @@ func (d *UserDAO) GetUserByEmailContext(ctx context.Context, email string) (*mod
 	return &user, result.Error
 }
 
+// GetUserByTenantEmailContext looks up a user by email scoped to one tenant (case-insensitive).
+func (d *UserDAO) GetUserByTenantEmailContext(ctx context.Context, tenantID uint, email string) (*model.User, error) {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	var user model.User
+	result := d.dbWithContext(ctx).
+		Where("tenant_id = ? AND LOWER(email) = LOWER(?)", tenantID, email).
+		First(&user)
+	return &user, result.Error
+}
+
+// GetUserByTenantPhoneContext looks up a user by phone scoped to one tenant.
+func (d *UserDAO) GetUserByTenantPhoneContext(ctx context.Context, tenantID uint, phone string) (*model.User, error) {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	var user model.User
+	result := d.dbWithContext(ctx).
+		Where("tenant_id = ? AND phone = ?", tenantID, phone).
+		First(&user)
+	return &user, result.Error
+}
+
 func (d *UserDAO) CreateUserContext(ctx context.Context, user *model.User) error {
 	return d.dbWithContext(ctx).Create(user).Error
 }

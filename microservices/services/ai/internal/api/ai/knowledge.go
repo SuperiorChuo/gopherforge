@@ -151,12 +151,13 @@ func (h *Handler) UploadDocumentFile(c *gin.Context) {
 }
 
 type importURLRequest struct {
-	URL          string   `json:"url" binding:"required"`
-	Title        string   `json:"title"`
-	CollectionID *uint    `json:"collection_id"`
-	Tags         []string `json:"tags"`
-	ChunkSize    int      `json:"chunk_size"`
-	ChunkOverlap int      `json:"chunk_overlap"`
+	URL                 string   `json:"url" binding:"required"`
+	Title               string   `json:"title"`
+	CollectionID        *uint    `json:"collection_id"`
+	Tags                []string `json:"tags"`
+	ChunkSize           int      `json:"chunk_size"`
+	ChunkOverlap        int      `json:"chunk_overlap"`
+	SyncIntervalMinutes int      `json:"sync_interval_minutes"`
 }
 
 // ImportDocumentURL fetches a public web page with SSRF guards and ingests it.
@@ -187,15 +188,16 @@ func (h *Handler) ImportDocumentURL(c *gin.Context) {
 
 	startedAt := time.Now()
 	result, err := h.knowledge.CreateDocumentWithOptions(c.Request.Context(), aisvc.CreateDocumentOptions{
-		Title:        title,
-		Content:      parsed.Content,
-		UploaderID:   userID,
-		CollectionID: req.CollectionID,
-		SourceType:   localmodel.AIDocSourceURL,
-		SourceURI:    strings.TrimSpace(req.URL),
-		Tags:         req.Tags,
-		ChunkSize:    req.ChunkSize,
-		ChunkOverlap: req.ChunkOverlap,
+		Title:               title,
+		Content:             parsed.Content,
+		UploaderID:          userID,
+		CollectionID:        req.CollectionID,
+		SourceType:          localmodel.AIDocSourceURL,
+		SourceURI:           strings.TrimSpace(req.URL),
+		Tags:                req.Tags,
+		ChunkSize:           req.ChunkSize,
+		ChunkOverlap:        req.ChunkOverlap,
+		SyncIntervalMinutes: req.SyncIntervalMinutes,
 	})
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
@@ -487,10 +489,11 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 
 // internalSearchRequest is the body for service-to-service KB search (IM bot RAG).
 type internalSearchRequest struct {
-	Query    string `json:"query" binding:"required"`
-	TopK     int    `json:"top_k"`
-	TenantID uint   `json:"tenant_id"`
-	Mode     string `json:"mode"`
+	Query        string `json:"query" binding:"required"`
+	TopK         int    `json:"top_k"`
+	TenantID     uint   `json:"tenant_id"`
+	Mode         string `json:"mode"`
+	CollectionID *uint  `json:"collection_id"`
 }
 
 // InternalSearchDocuments is called by im-service over the docker network.
@@ -503,9 +506,6 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 	}
 	if c.GetHeader("X-Internal-Token") != expected {
 		response.Unauthorized(c, "invalid internal token")
-		return
-	}
-	if !h.requireConfigured(c) {
 		return
 	}
 	var req internalSearchRequest
@@ -525,10 +525,22 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 		tenantID = 1
 	}
 	ctx := context.WithValue(c.Request.Context(), middleware.TenantIDContextKey, tenantID)
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	skipVector := false
+	if mode == "" || mode == "hybrid" {
+		skipVector = !h.status(ctx).Configured && (h.router == nil || !h.router.HasConfiguredModel(ctx, localmodel.AIOperationEmbed))
+	} else if mode == "vector" {
+		c.Request = c.Request.WithContext(ctx)
+		if !h.requireConfigured(c) {
+			return
+		}
+	}
 	res, err := h.knowledge.SearchWithOptions(ctx, aisvc.HybridSearchRequest{
-		Query: req.Query,
-		TopK:  req.TopK,
-		Mode:  req.Mode,
+		Query:        req.Query,
+		TopK:         req.TopK,
+		Mode:         req.Mode,
+		SkipVector:   skipVector,
+		CollectionID: req.CollectionID,
 	})
 	if err != nil {
 		writeAIServiceError(c, "knowledge base search failed", err)
@@ -655,7 +667,36 @@ func (h *Handler) Image(c *gin.Context) {
 		writeAIServiceError(c, "image generation failed", err)
 		return
 	}
-	response.Success(c, gin.H{"urls": result.URLs, "b64": result.B64, "model": modelName})
+	urls := result.URLs
+	b64 := result.B64
+	if h.images != nil && (len(result.B64) > 0 || len(result.URLs) > 0) {
+		if persisted := h.images.PersistImageResult(c.Request.Context(), optionalUserID(c), 0, modelName, req.Prompt, result); len(persisted) > 0 {
+			urls = persisted
+			b64 = nil
+		}
+	}
+	response.Success(c, gin.H{"urls": urls, "b64": b64, "model": modelName})
+}
+
+// GetGeneratedImage serves a persisted tenant-scoped AI generated image.
+// GET /api/v1/ai/images/:id
+func (h *Handler) GetGeneratedImage(c *gin.Context) {
+	if h.images == nil {
+		response.NotFound(c, "generated image not found")
+		return
+	}
+	img, err := h.images.GetImage(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		if errors.Is(err, aisvc.ErrImageNotFound) {
+			response.NotFound(c, "generated image not found")
+			return
+		}
+		internalServerError(c, "load generated image failed", err)
+		return
+	}
+	c.Header("Cache-Control", "private, max-age=86400")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, img.MimeType, img.Data)
 }
 
 func optionalUserID(c *gin.Context) uint {
@@ -703,4 +744,71 @@ func internalServerError(c *gin.Context, message string, err error) {
 		logger.Error(message, logger.Err(err))
 	}
 	response.InternalServerErrorWithCode(c, response.ErrorCodeAIProviderError, message)
+}
+
+// DebugSearchDocuments runs a 3-way RAG recall & ranking diagnostic comparing
+// keyword (BM25), vector, hybrid RRF fusion, and rerank scores plus stage timings.
+func (h *Handler) DebugSearchDocuments(c *gin.Context) {
+	var req aisvc.DebugRetrievalRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Query) == "" {
+		response.BadRequest(c, "query is required")
+		return
+	}
+	if !h.hasProviderConfigured(c.Request.Context()) {
+		req.SkipVector = true
+	}
+	res, err := h.knowledge.DebugRetrieval(c.Request.Context(), req)
+	if err != nil {
+		writeAIServiceError(c, "debug retrieval failed", err)
+		return
+	}
+	response.Success(c, res)
+}
+
+func (h *Handler) hasProviderConfigured(ctx context.Context) bool {
+	if h.status != nil && h.status(ctx).Configured {
+		return true
+	}
+	if h.router != nil && h.router.HasConfiguredModel(ctx, localmodel.AIOperationEmbed) {
+		return true
+	}
+	return false
+}
+
+// SyncDocumentURL incrementally re-fetches a URL-sourced document and skips
+// re-embedding when the SHA-256 content hash is unchanged (unless force=true).
+func (h *Handler) SyncDocumentURL(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	documentID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Force               bool `json:"force"`
+		SyncIntervalMinutes *int `json:"sync_interval_minutes"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	if req.SyncIntervalMinutes != nil {
+		if err := h.knowledge.UpdateDocumentSyncInterval(c.Request.Context(), documentID, *req.SyncIntervalMinutes); err != nil {
+			writeAIServiceError(c, "update sync interval failed", err)
+			return
+		}
+	}
+	policy := webhookx.Policy{AllowHTTP: true, AllowPrivate: false}
+	startedAt := time.Now()
+	res, err := h.knowledge.SyncURLDocument(c.Request.Context(), documentID, policy, req.Force)
+	if err == nil && res != nil && res.Changed {
+		h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, int(time.Since(startedAt).Milliseconds()), nil)
+	}
+	if err != nil {
+		writeAIServiceError(c, "sync url document failed", err)
+		return
+	}
+	response.Success(c, res)
 }

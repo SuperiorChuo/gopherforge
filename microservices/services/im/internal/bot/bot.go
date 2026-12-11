@@ -221,6 +221,57 @@ func WantsHuman(text string) bool {
 	return false
 }
 
+// HasNegativeSentiment 检测明显负面情绪/投诉升级信号，供机器人自动升级转人工。
+func HasNegativeSentiment(text string) bool {
+	t := strings.TrimSpace(strings.ToLower(text))
+	if t == "" {
+		return false
+	}
+	keys := []string{
+		"投诉", "举报", "骗子", "垃圾客服", "太差了", "差评", "气死了",
+		"找你们领导", "找主管", "消协", "12315", "马上退款", "全额退款",
+		"complaint", "scam", "terrible service", "speak to manager",
+	}
+	for _, k := range keys {
+		if strings.Contains(t, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// IntentRoutingRule 定义一条意图关键词到技能组的路由规则。
+type IntentRoutingRule struct {
+	Keywords     []string `json:"keywords"`
+	SkillGroupID uint64   `json:"skill_group_id"`
+}
+
+// MatchIntentSkillGroup 按站点配置的 JSON 路由规则匹配目标技能组 ID。
+func MatchIntentSkillGroup(rulesJSON, text string) *uint64 {
+	raw := strings.TrimSpace(rulesJSON)
+	t := strings.TrimSpace(strings.ToLower(text))
+	if raw == "" || t == "" {
+		return nil
+	}
+	var rules []IntentRoutingRule
+	if err := json.Unmarshal([]byte(raw), &rules); err != nil {
+		return nil
+	}
+	for _, r := range rules {
+		if r.SkillGroupID == 0 {
+			continue
+		}
+		for _, kw := range r.Keywords {
+			k := strings.TrimSpace(strings.ToLower(kw))
+			if k != "" && strings.Contains(t, k) {
+				id := r.SkillGroupID
+				return &id
+			}
+		}
+	}
+	return nil
+}
+
 // ExtractText 从消息内容 JSON 或原始文本中提取 text 字段。
 func ExtractText(content string) string {
 	var m map[string]any

@@ -62,11 +62,12 @@ const (
 	OnRejectBackToStart = "back_to_start" // M2：节点拒绝 → 退回发起人重新提交
 )
 
-// 超时动作（收官项，设计文档 Q3 落地）。
+// 超时动作（收官项，设计文档 Q3 落地；Phase 4 新增 escalate 超时升级转交）。
 const (
 	TimeoutRemind     = "remind"      // 缺省：仅站内信提醒
 	TimeoutAutoPass   = "auto_pass"   // 到期自动通过（记系统操作）
 	TimeoutAutoReject = "auto_reject" // 到期自动拒绝（记系统操作）
+	TimeoutEscalate   = "escalate"    // 到期自动升级转交指定人（主管/接管人）
 )
 
 // MaxNodes 整树节点数上限（含分支子链，防御异常定义）。
@@ -93,10 +94,11 @@ type Node struct {
 	MultiMode    string        `json:"multiMode,omitempty"` // AND|OR|SEQ，缺省按 OR
 	OnReject     string        `json:"onReject,omitempty"`  // reject|back_to_start，缺省按 reject
 	TimeoutHours int           `json:"timeoutHours,omitempty"`
-	// TimeoutAction 到期动作：remind（缺省）|auto_pass|auto_reject；
-	// 非 remind 时 TimeoutHours 必须 >0（发布校验强制）
-	TimeoutAction string `json:"timeoutAction,omitempty"`
-	AllowBackPrev bool   `json:"allowBackPrev,omitempty"`
+	// TimeoutAction 到期动作：remind（缺省）|auto_pass|auto_reject|escalate；
+	// 非 remind 时 TimeoutHours 必须 >0（发布校验强制）；escalate 时需配 TimeoutEscalateUserID
+	TimeoutAction         string `json:"timeoutAction,omitempty"`
+	TimeoutEscalateUserID uint64 `json:"timeoutEscalateUserId,omitempty"`
+	AllowBackPrev         bool   `json:"allowBackPrev,omitempty"`
 	// FieldPerms 表单字段权限（M1 仅 "hidden"；键须在定义的 form_schema 内，
 	// 发布时经 form.ValidateFieldPerms 校验）——该节点任务详情按此过滤快照
 	FieldPerms map[string]string `json:"fieldPerms,omitempty"`
@@ -536,6 +538,13 @@ func validateApproval(n *Node) error {
 	case TimeoutAutoPass, TimeoutAutoReject:
 		if n.TimeoutHours <= 0 {
 			return fmt.Errorf("审批节点 %s：配置超时自动动作需同时设置超时小时数", n.Name)
+		}
+	case TimeoutEscalate:
+		if n.TimeoutHours <= 0 {
+			return fmt.Errorf("审批节点 %s：配置超时升级需同时设置超时小时数", n.Name)
+		}
+		if n.TimeoutEscalateUserID == 0 {
+			return fmt.Errorf("审批节点 %s：配置超时升级需指定升级接收人", n.Name)
 		}
 	default:
 		return fmt.Errorf("审批节点 %s：超时动作未知: %s", n.Name, n.TimeoutAction)

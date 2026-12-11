@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
+	"github.com/go-admin-kit/services/ticket/internal/aiclient"
 	"github.com/go-admin-kit/services/ticket/internal/authjwt"
 	"github.com/go-admin-kit/services/ticket/internal/store/ticket"
 )
@@ -20,6 +21,8 @@ type Server struct {
 	Secret string
 	// Notify optional inbox push (指派/超时由 cron 另跑)；nil = disabled.
 	Notify *notifyclient.Client
+	// AI optional ai-service copilot client; nil = rule-based fallback.
+	AI *aiclient.Client
 }
 
 func ok(c *gin.Context, data any) {

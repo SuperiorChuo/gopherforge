@@ -49,8 +49,10 @@ export interface ApprovalNode extends BaseNode {
   onReject: 'reject' | 'back_to_start'
   /** 超时阈值（小时），空=不启用超时 */
   timeoutHours?: number
-  /** 到期动作：remind（缺省提醒）| auto_pass | auto_reject（收官项 Q3） */
-  timeoutAction?: 'remind' | 'auto_pass' | 'auto_reject'
+  /** 到期动作：remind（缺省提醒）| auto_pass | auto_reject | escalate（超时升级转交） */
+  timeoutAction?: 'remind' | 'auto_pass' | 'auto_reject' | 'escalate'
+  /** timeoutAction=escalate 时的升级接收人 ID */
+  timeoutEscalateUserId?: number
   /** 依次(SEQ)时是否允许当前人退回上一审批人 */
   allowBackPrev?: boolean
   /** 表单字段权限：hidden（隐藏）/ readonly（只读）/ editable（审批可改） */

@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type Key } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, Card, Drawer, Space, Table, Tag, Typography } from 'antd'
-import { AuditOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Badge, Button, Card, Drawer, Input, Modal, Space, Table, Tag, Typography } from 'antd'
+import {
+  AuditOutlined,
+  CheckOutlined,
+  CloseOutlined,
+  EyeOutlined,
+  PrinterOutlined,
+  ReloadOutlined,
+  UserSwitchOutlined,
+} from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
+import { message } from '@/utils/feedback'
 import {
   BPM_TASK_STATUS_META,
+  batchHandleTasks,
   getTask,
   listDoneTasks,
   listMyCc,
@@ -14,7 +24,9 @@ import {
   type BpmCcRecord,
   type BpmTask,
 } from '@/api/bpm'
+import BpmDelegationDrawer from '@/components/bpm/BpmDelegationDrawer'
 import BpmInstanceTimeline from '@/components/bpm/BpmInstanceTimeline'
+import BpmPrintModal from '@/components/bpm/BpmPrintModal'
 import BpmTaskActions from '@/components/bpm/BpmTaskActions'
 import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
@@ -46,6 +58,14 @@ export default function BpmTasksPage() {
   // 站内信深链：/bpm/tasks?taskId=<id> 直接打开任务抽屉
   const [searchParams, setSearchParams] = useSearchParams()
   const [deepTask, setDeepTask] = useState<{ task: BpmTask; actions?: string[] } | null>(null)
+  // 批量审批（待我审批 Tab）
+  const [selectedTaskIds, setSelectedTaskIds] = useState<number[]>([])
+  const [batchModal, setBatchModal] = useState<'approve' | 'reject' | null>(null)
+  const [batchComment, setBatchComment] = useState('')
+  const [batchSubmitting, setBatchSubmitting] = useState(false)
+  // 审批代理人设置抽屉 + 审批单打印弹窗
+  const [delegationOpen, setDelegationOpen] = useState(false)
+  const [printInstanceId, setPrintInstanceId] = useState<number | null>(null)
   const userMap = useUserNameMap()
 
   const tab = params.tab === 'done' ? 'done' : params.tab === 'cc' ? 'cc' : 'todo'
@@ -119,8 +139,38 @@ export default function BpmTasksPage() {
   }, [searchParams, setSearchParams])
 
   const refresh = () => {
+    setSelectedTaskIds([])
     void reload()
     refreshUnread()
+  }
+
+  const onBatchSubmit = async () => {
+    if (!batchModal || selectedTaskIds.length === 0) return
+    if (batchModal === 'reject' && !batchComment.trim()) {
+      message.warning(t('批量拒绝必须填写审批意见'))
+      return
+    }
+    setBatchSubmitting(true)
+    try {
+      const res = await batchHandleTasks(selectedTaskIds, batchModal, batchComment.trim() || undefined)
+      if (res.failed.length > 0) {
+        message.warning(
+          t('批量处理完成：成功 {{ok}} 条，跳过/失败 {{fail}} 条', {
+            ok: res.succeeded,
+            fail: res.failed.length,
+          }),
+        )
+      } else {
+        message.success(t('已批量处理 {{n}} 条待办任务', { n: res.succeeded }))
+      }
+      setBatchModal(null)
+      setBatchComment('')
+      refresh()
+    } catch {
+      // 拦截器提示
+    } finally {
+      setBatchSubmitting(false)
+    }
   }
 
   // 查看抄送：打开实例详情抽屉并自动标已读
@@ -285,6 +335,51 @@ export default function BpmTasksPage() {
 
   const taskTable = (
     <Card className="list-main-card" variant="borderless">
+      {tab === 'todo' && selectedTaskIds.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '10px 14px',
+            marginBottom: 12,
+            borderRadius: 10,
+            background: 'var(--c-surface-2, rgba(37, 99, 235, 0.06))',
+            border: '1px solid var(--c-border)',
+          }}
+        >
+          <Text strong>{t('已选择 {{n}} 条待办任务', { n: selectedTaskIds.length })}</Text>
+          <Space size={8}>
+            <Button
+              type="primary"
+              size="small"
+              icon={<CheckOutlined />}
+              onClick={() => {
+                setBatchComment('')
+                setBatchModal('approve')
+              }}
+            >
+              {t('批量同意')}
+            </Button>
+            <Button
+              danger
+              size="small"
+              icon={<CloseOutlined />}
+              onClick={() => {
+                setBatchComment('')
+                setBatchModal('reject')
+              }}
+            >
+              {t('批量拒绝')}
+            </Button>
+            <Button size="small" onClick={() => setSelectedTaskIds([])}>
+              {t('清空选择')}
+            </Button>
+          </Space>
+        </div>
+      )}
       <Table<BpmTask>
         rowKey="id"
         className="list-table"
@@ -292,6 +387,21 @@ export default function BpmTasksPage() {
         dataSource={taskList}
         loading={loading}
         scroll={{ x: 'max-content' }}
+        rowSelection={
+          tab === 'todo'
+            ? {
+                selectedRowKeys: selectedTaskIds,
+                onChange: (keys: Key[]) => setSelectedTaskIds(keys.map(Number)),
+                getCheckboxProps: (row) => {
+                  const acts = actionsMap[row.id]
+                  const disabled = Boolean(
+                    row.delegated_by || (acts && !acts.includes('approve') && !acts.includes('reject')),
+                  )
+                  return { disabled }
+                },
+              }
+            : undefined
+        }
         locale={{
           emptyText: (
             <GlassEmpty text={tab === 'done' ? '暂无已处理的审批' : '暂无待审批任务'} compact />
@@ -348,14 +458,22 @@ export default function BpmTasksPage() {
             glow="rgba(37, 99, 235, 0.4)"
             description="待我审批、我已处理与抄送我的审批；展开行可查看流转时间线"
             extra={
-              <Button icon={<ReloadOutlined />} onClick={refresh}>
-                {t('刷新')}
-              </Button>
+              <Space>
+                <Button icon={<UserSwitchOutlined />} onClick={() => setDelegationOpen(true)}>
+                  {t('审批代理设置')}
+                </Button>
+                <Button icon={<ReloadOutlined />} onClick={refresh}>
+                  {t('刷新')}
+                </Button>
+              </Space>
             }
           />
         )}
         activeKey={tab}
-        onChange={(key) => setParams({ ...params, tab: key, page: 1 })}
+        onChange={(key) => {
+          setSelectedTaskIds([])
+          setParams({ ...params, tab: key, page: 1 })
+        }}
         items={[
           { key: 'todo', label: t('待我审批'), children: taskTable },
           { key: 'done', label: t('我已处理'), children: taskTable },
@@ -377,6 +495,17 @@ export default function BpmTasksPage() {
         onClose={() => setCcDetail(null)}
         width={520}
         destroyOnHidden
+        extra={
+          ccDetail ? (
+            <Button
+              size="small"
+              icon={<PrinterOutlined />}
+              onClick={() => setPrintInstanceId(ccDetail.instance_id)}
+            >
+              {t('打印归档')}
+            </Button>
+          ) : null
+        }
       >
         {ccDetail && <BpmInstanceTimeline instanceId={ccDetail.instance_id} showHeader showForm />}
       </Drawer>
@@ -388,20 +517,70 @@ export default function BpmTasksPage() {
         width={560}
         destroyOnHidden
         extra={
-          deepTask && deepTask.task.status === 'pending' ? (
-            <BpmTaskActions
-              task={deepTask.task}
-              actions={deepTask.actions}
-              onDone={() => {
-                setDeepTask(null)
-                refresh()
-              }}
-            />
+          deepTask ? (
+            <Space size={8}>
+              <Button
+                size="small"
+                icon={<PrinterOutlined />}
+                onClick={() => setPrintInstanceId(deepTask.task.instance_id)}
+              >
+                {t('打印归档')}
+              </Button>
+              {deepTask.task.status === 'pending' && (
+                <BpmTaskActions
+                  task={deepTask.task}
+                  actions={deepTask.actions}
+                  onDone={() => {
+                    setDeepTask(null)
+                    refresh()
+                  }}
+                />
+              )}
+            </Space>
           ) : null
         }
       >
         {deepTask && <BpmInstanceTimeline instanceId={deepTask.task.instance_id} showHeader showForm />}
       </Drawer>
+
+      <Modal
+        title={
+          batchModal === 'reject'
+            ? t('批量拒绝（已选 {{n}} 条）', { n: selectedTaskIds.length })
+            : t('批量同意（已选 {{n}} 条）', { n: selectedTaskIds.length })
+        }
+        open={batchModal !== null}
+        okText={batchModal === 'reject' ? t('确认批量拒绝') : t('确认批量同意')}
+        okButtonProps={{ danger: batchModal === 'reject', loading: batchSubmitting }}
+        onOk={() => void onBatchSubmit()}
+        onCancel={() => {
+          setBatchModal(null)
+          setBatchComment('')
+        }}
+        destroyOnHidden
+      >
+        <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+          <Text type="secondary">
+            {batchModal === 'reject'
+              ? t('将对已选中的待办任务逐条执行拒绝动作并记录统一意见。')
+              : t('将对已选中的待办任务逐条执行同意并推进各自流程。')}
+          </Text>
+          <Input.TextArea
+            rows={3}
+            maxLength={300}
+            placeholder={batchModal === 'reject' ? t('请填写统一的拒绝意见（必填）') : t('统一审批意见（选填）')}
+            value={batchComment}
+            onChange={(e) => setBatchComment(e.target.value)}
+          />
+        </Space>
+      </Modal>
+
+      <BpmDelegationDrawer open={delegationOpen} onClose={() => setDelegationOpen(false)} />
+      <BpmPrintModal
+        instanceId={printInstanceId}
+        open={printInstanceId !== null}
+        onClose={() => setPrintInstanceId(null)}
+      />
     </>
   )
 }

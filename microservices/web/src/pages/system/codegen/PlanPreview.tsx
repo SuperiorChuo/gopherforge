@@ -5,10 +5,12 @@ import {
   CheckCircleOutlined,
   CloudDownloadOutlined,
   CloseCircleOutlined,
+  CopyOutlined,
   SaveOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
 import type { CodegenArtifact, CodegenCapabilities, CodegenPlan } from '@/api/system/codegen'
+import { message } from '@/utils/feedback'
 
 type Props = {
   plan: CodegenPlan
@@ -19,6 +21,16 @@ type Props = {
 }
 
 type ArtifactGroup = { key: string; label: string; artifacts: CodegenArtifact[] }
+
+function artifactBadge(path: string, t: (key: string) => string): { label: string; color: string } {
+  if (path.endsWith('.spec.ts')) return { label: t('E2E 测试'), color: 'purple' }
+  if (path.endsWith('.codegen.json')) return { label: t('i18n 词条'), color: 'cyan' }
+  if (path.endsWith('.sql')) return { label: t('SQL 迁移'), color: 'orange' }
+  if (path.endsWith('.go')) return { label: t('Go 后端'), color: 'blue' }
+  if (path.endsWith('.tsx') || path.endsWith('.ts')) return { label: t('React 前端'), color: 'geekblue' }
+  if (path.endsWith('.yml')) return { label: t('网关路由'), color: 'gold' }
+  return { label: t('产物'), color: 'default' }
+}
 
 function artifactStatus(artifact: CodegenArtifact, t: (key: string) => string) {
   if (artifact.status === 'ready') return <Tag icon={<CheckCircleOutlined />} color="success">{t('就绪')}</Tag>
@@ -31,16 +43,40 @@ function ArtifactViewer({ artifacts }: { artifacts: CodegenArtifact[] }) {
   const [selectedPath, setSelectedPath] = useState(artifacts[0]?.path)
   const selected = artifacts.find((artifact) => artifact.path === selectedPath) || artifacts[0]
   if (!selected) return null
+  const textContent = selected.operation === 'patch' ? (selected.diff || '') : (selected.content || '')
+  const badge = artifactBadge(selected.path, t)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(textContent)
+      message.success(t('已复制到剪贴板'))
+    } catch {
+      message.error(t('复制失败'))
+    }
+  }
+
   return (
     <div style={{ minWidth: 0 }}>
       <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 12 }} wrap>
         <Select
           value={selected.path}
-          options={artifacts.map((artifact) => ({ label: artifact.path, value: artifact.path }))}
+          options={artifacts.map((artifact) => {
+            const b = artifactBadge(artifact.path, t)
+            return {
+              label: `[${b.label}] ${artifact.path}`,
+              value: artifact.path,
+            }
+          })}
           onChange={setSelectedPath}
           style={{ width: 620, maxWidth: '100%' }}
         />
-        {artifactStatus(selected, t)}
+        <Space size={6}>
+          <Tag color={badge.color} variant="filled">{badge.label}</Tag>
+          {artifactStatus(selected, t)}
+          <Button size="small" icon={<CopyOutlined />} onClick={() => void handleCopy()}>
+            {t('复制代码')}
+          </Button>
+        </Space>
       </Space>
       <pre style={{
         height: 420,
@@ -56,7 +92,7 @@ function ArtifactViewer({ artifacts }: { artifacts: CodegenArtifact[] }) {
         lineHeight: 1.55,
         whiteSpace: 'pre',
       }}>
-        {selected.operation === 'patch' ? selected.diff : selected.content}
+        {textContent}
       </pre>
     </div>
   )
@@ -68,11 +104,14 @@ export default function PlanPreview({ plan, capabilities, loading, onDownload, o
   const [confirmation, setConfirmation] = useState('')
   const groups = useMemo<ArtifactGroup[]>(() => {
     const conflicts = plan.artifacts.filter((artifact) => artifact.status !== 'ready')
-    const createCount = plan.artifacts.filter((artifact) => artifact.operation === 'create' && artifact.status === 'ready').length
-    const patchCount = plan.artifacts.filter((artifact) => artifact.operation === 'patch' && artifact.status === 'ready').length
+    const readyCreates = plan.artifacts.filter((artifact) => artifact.operation === 'create' && artifact.status === 'ready')
+    const testAndI18n = readyCreates.filter((a) => a.path.endsWith('.spec.ts') || a.path.endsWith('.codegen.json') || a.path.endsWith('_test.go'))
+    const codeCreates = readyCreates.filter((a) => !testAndI18n.includes(a))
+    const patches = plan.artifacts.filter((artifact) => artifact.operation === 'patch' && artifact.status === 'ready')
     return [
-      { key: 'create', label: t('新增文件 {{n}}', { n: createCount }), artifacts: plan.artifacts.filter((artifact) => artifact.operation === 'create' && artifact.status === 'ready') },
-      { key: 'patch', label: t('接入修改 {{n}}', { n: patchCount }), artifacts: plan.artifacts.filter((artifact) => artifact.operation === 'patch' && artifact.status === 'ready') },
+      { key: 'create', label: t('业务代码 {{n}}', { n: codeCreates.length }), artifacts: codeCreates },
+      { key: 'quality', label: t('测试与 i18n {{n}}', { n: testAndI18n.length }), artifacts: testAndI18n },
+      { key: 'patch', label: t('接入修改 {{n}}', { n: patches.length }), artifacts: patches },
       { key: 'conflict', label: t('冲突 {{n}}', { n: conflicts.length }), artifacts: conflicts },
     ].filter((group) => group.artifacts.length > 0)
   }, [plan.artifacts, t])
@@ -132,6 +171,7 @@ export default function PlanPreview({ plan, capabilities, loading, onDownload, o
         cancelText={t('取消')}
         confirmLoading={loading}
         okButtonProps={{ disabled: confirmation !== plan.request.module }}
+        destroyOnHidden
         onCancel={() => { setConfirmOpen(false); setConfirmation('') }}
         onOk={async () => {
           await onWrite(confirmation)

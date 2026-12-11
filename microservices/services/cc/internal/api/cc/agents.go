@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
@@ -54,7 +55,7 @@ func (s *Server) BindAgent(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "extension must be 2-32 chars of [0-9A-Za-z._-]")
 		return
 	}
-	if len(req.DisplayName) > 64 {
+	if utf8.RuneCountInString(req.DisplayName) > 64 {
 		fail(c, http.StatusBadRequest, "display_name too long")
 		return
 	}

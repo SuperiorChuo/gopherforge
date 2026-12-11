@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/notify/internal/channel"
+	"github.com/go-admin-kit/services/notify/internal/model"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
 	"gorm.io/gorm"
 )
@@ -725,8 +726,68 @@ func (s *Server) enqueueExternalDeliveries(tenantID uint64, refType, refID strin
 		Content:      res.Rendered.Content,
 		Link:         res.Rendered.Link,
 	}
+	uids := make([]uint64, 0, len(res.Recipients))
+	for _, rec := range res.Recipients {
+		uids = append(uids, rec.UserID)
+	}
+	var prefs map[uint64]store.UserPreferenceDTO
+	if s.Store != nil {
+		prefs = s.Store.GetUserPreferencesMap(tenantID, uids)
+	}
+	now := time.Now()
+	isUrgentAlert := strings.EqualFold(res.Rendered.Code, "ops_alert")
+	msgType := strings.ToLower(strings.TrimSpace(res.Rendered.Type))
+
+	var skippedLogs []model.DeliveryLog
 	jobs := make([]outboxJob, 0, len(res.Recipients))
 	for _, rec := range res.Recipients {
+		pref, hasPref := prefs[rec.UserID]
+		allowed := extChannels
+		if hasPref && !isUrgentAlert {
+			inDnd := store.IsInQuietHours(pref, now)
+			typeMuted := false
+			for _, mt := range pref.MutedTypes {
+				if mt == msgType {
+					typeMuted = true
+					break
+				}
+			}
+			disabledSet := make(map[string]bool, len(pref.DisabledChannels))
+			for _, dc := range pref.DisabledChannels {
+				disabledSet[dc] = true
+			}
+			filtered := make([]string, 0, len(extChannels))
+			for _, ch := range extChannels {
+				var skipReason string
+				switch {
+				case disabledSet[ch]:
+					skipReason = "user_channel_muted"
+				case typeMuted:
+					skipReason = "user_type_muted"
+				case inDnd:
+					skipReason = "user_dnd_quiet_hours"
+				}
+				if skipReason != "" {
+					skippedLogs = append(skippedLogs, model.DeliveryLog{
+						TenantID:     tenantID,
+						UserID:       rec.UserID,
+						MessageID:    rec.MessageID,
+						TemplateCode: res.Rendered.Code,
+						Channel:      ch,
+						Status:       "skipped",
+						Detail:       skipReason,
+						RefType:      refType,
+						RefID:        refID,
+					})
+					continue
+				}
+				filtered = append(filtered, ch)
+			}
+			allowed = filtered
+		}
+		if len(allowed) == 0 {
+			continue
+		}
 		jobs = append(jobs, outboxJob{
 			tenantID:  tenantID,
 			userID:    rec.UserID,
@@ -734,10 +795,16 @@ func (s *Server) enqueueExternalDeliveries(tenantID uint64, refType, refID strin
 			code:      res.Rendered.Code,
 			refType:   refType,
 			refID:     refID,
-			channels:  extChannels,
+			channels:  allowed,
 			contact:   rec.Contact,
 			payload:   payload,
 		})
+	}
+	if len(skippedLogs) > 0 && s.Store != nil {
+		s.Store.SaveDeliveryLogsBatch(skippedLogs)
+	}
+	if len(jobs) == 0 {
+		return 0, 0
 	}
 	return s.Outbox.EnqueueBatch(jobs)
 }

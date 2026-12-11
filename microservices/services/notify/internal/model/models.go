@@ -86,3 +86,20 @@ type OutboxJob struct {
 }
 
 func (OutboxJob) TableName() string { return "notify_outbox_jobs" }
+
+// UserPreference stores per-user notification channel opt-outs, muted categories, and DND quiet hours.
+type UserPreference struct {
+	ID                   uint64    `gorm:"primaryKey" json:"id"`
+	TenantID             uint64    `gorm:"not null;default:1;uniqueIndex:ux_notify_user_pref_tenant_user,priority:1" json:"tenant_id"`
+	UserID               uint64    `gorm:"not null;uniqueIndex:ux_notify_user_pref_tenant_user,priority:2" json:"user_id"`
+	MutedTypesJSON       string    `gorm:"type:text;not null;default:'[]'" json:"muted_types_json"`
+	DisabledChannelsJSON string    `gorm:"type:text;not null;default:'[]'" json:"disabled_channels_json"`
+	DndEnabled           bool      `gorm:"not null;default:false" json:"dnd_enabled"`
+	DndStart             string    `gorm:"size:8;not null;default:'22:00'" json:"dnd_start"`
+	DndEnd               string    `gorm:"size:8;not null;default:'08:00'" json:"dnd_end"`
+	DndTimezone          string    `gorm:"size:64;not null;default:'Asia/Shanghai'" json:"dnd_timezone"`
+	CreatedAt            time.Time `json:"created_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
+}
+
+func (UserPreference) TableName() string { return "notify_user_preferences" }

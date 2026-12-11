@@ -48,21 +48,21 @@ func TestLookupAggregates(t *testing.T) {
 		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
 	}
 	contact, _ := data["contact"].(map[string]any)
-	if contact == nil || contact["name"] != "老王" {
-		t.Fatalf("contact = %v, want name 老王", data["contact"])
+	if contact == nil || contact["name"] != "老王" || contact["remark"] != "VIP" {
+		t.Fatalf("contact = %v, want name=老王 remark=VIP", data["contact"])
 	}
 	recent, _ := data["recent_calls"].([]any)
 	if len(recent) != 1 {
 		t.Fatalf("recent_calls = %d, want 1", len(recent))
 	}
 
-	// 2) 号码只有联系人、无历史
+	// 2) 号码只有联系人、无历史（remark 为空串）
 	if _, err := srv.Store.UpsertContact(context.Background(), &store.Contact{TenantID: 1, Number: "13900000000", Name: "小李"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 	_, data = authGet(t, r, "/api/v1/cc/lookup?number=13900000000")
-	if contact, _ := data["contact"].(map[string]any); contact == nil || contact["name"] != "小李" {
-		t.Fatalf("contact = %v", data["contact"])
+	if contact, _ := data["contact"].(map[string]any); contact == nil || contact["name"] != "小李" || contact["remark"] != "" {
+		t.Fatalf("contact = %v, want name=小李 remark=\"\"", data["contact"])
 	}
 
 	// 3) 完全陌生号码：全空

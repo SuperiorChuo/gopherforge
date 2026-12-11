@@ -104,6 +104,16 @@ func (d *AuthUserOps[U]) MarkPasswordChangeRequiredContext(ctx context.Context, 
 		Update("must_change_password", true).Error
 }
 
+// UpdatePasswordHashContext atomically upgrades a stored password hash in place
+// (e.g. bcrypt -> argon2id on login) without altering password age or history.
+func (d *AuthUserOps[U]) UpdatePasswordHashContext(ctx context.Context, userID uint, previousHash, newHash string) error {
+	var u U
+	return d.dbWithContext(ctx).
+		Model(&u).
+		Where("id = ? AND password = ?", userID, previousHash).
+		Update("password", newHash).Error
+}
+
 func (d *AuthUserOps[U]) UpdatePasswordWithHistoryContext(
 	ctx context.Context,
 	userID uint,

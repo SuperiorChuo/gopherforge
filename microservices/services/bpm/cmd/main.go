@@ -301,7 +301,7 @@ func scanTimeoutDue(ctx context.Context, srv *api.Server, st *store.Store, notif
 			continue
 		}
 		switch outcome {
-		case engine.TimeoutOutcomePass, engine.TimeoutOutcomeReject:
+		case engine.TimeoutOutcomePass, engine.TimeoutOutcomeReject, engine.TimeoutOutcomeEscalate:
 			acted++
 			srv.ApplyEffects(eff)
 			continue

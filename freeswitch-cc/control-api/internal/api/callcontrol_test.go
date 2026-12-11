@@ -291,3 +291,33 @@ func TestAnnounceSkipsDisabledGateway(t *testing.T) {
 		t.Fatalf("disabled: code=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+func TestAnnounceExecuteOnAnswerValidation(t *testing.T) {
+	eslc := fakeESL(t, func(cmd string) string {
+		if !strings.Contains(cmd, ",execute_on_answer='sched_hangup +120 alloted_timeout'") {
+			t.Errorf("missing execute_on_answer in cmd = %q", cmd)
+		}
+		return "+OK Job-UUID: ann-eoa"
+	})
+	r := newAnnounceServer(eslc, []store.Gateway{{
+		Name: "gw1", DialPrefix: "1", CallerNumber: "0211000",
+	}})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/calls/announce",
+		strings.NewReader(`{"to":"13800138000","file":"vn10.wav","execute_on_answer":"sched_hangup +120 alloted_timeout"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("valid eoa: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Disallowed execute_on_answer command rejected with 400.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/calls/announce",
+		strings.NewReader(`{"to":"13800138000","file":"vn10.wav","execute_on_answer":"system rm -rf /"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("malicious eoa: code=%d, want 400", w.Code)
+	}
+}

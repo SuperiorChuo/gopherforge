@@ -186,9 +186,7 @@ func (s *Store) FailTranscribeJob(ctx context.Context, id uint64, reason string)
 	if err := s.db.WithContext(ctx).First(&job, id).Error; err != nil {
 		return false, err
 	}
-	if len(reason) > 500 {
-		reason = reason[:500]
-	}
+	reason = TruncateRunes(reason, 500)
 	now := time.Now()
 	updates := map[string]any{"error": reason, "updated_at": now}
 	willRetry := job.Attempts < job.MaxAttempts

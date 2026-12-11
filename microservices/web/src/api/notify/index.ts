@@ -228,3 +228,59 @@ export function saveNotifyWebhookChannels(body: NotifyWebhookChannels) {
 export function testNotifyWebhookChannel(channel: string) {
   return request.post(`/api/v1/notify/webhook-channels/${channel}/test`) as Promise<{ channel: string; target: string; status: string }>
 }
+
+export interface NotifyUserPreference {
+  user_id?: number
+  muted_types: string[]
+  disabled_channels: string[]
+  dnd_enabled: boolean
+  dnd_start: string
+  dnd_end: string
+  dnd_timezone: string
+}
+
+export function getMyNotifyPreference() {
+  return request.get('/api/v1/notify/preferences') as Promise<NotifyUserPreference>
+}
+
+export function saveMyNotifyPreference(body: Omit<NotifyUserPreference, 'user_id'>) {
+  return request.put('/api/v1/notify/preferences', body) as Promise<NotifyUserPreference>
+}
+
+export interface NotifyChannelAnalytics {
+  channel: string
+  sent: number
+  failed: number
+  skipped: number
+  success_rate: number
+}
+
+export interface NotifyTemplateAnalytics {
+  template_code: string
+  total: number
+  sent: number
+  failed: number
+}
+
+export interface NotifyDailyTrend {
+  date: string
+  sent: number
+  failed: number
+}
+
+export interface NotifyDeliveryAnalytics {
+  days: number
+  total_sent: number
+  total_failed: number
+  total_skipped: number
+  success_rate: number
+  pending_outbox: number
+  dead_outbox: number
+  by_channel: NotifyChannelAnalytics[]
+  by_template: NotifyTemplateAnalytics[]
+  daily_trend: NotifyDailyTrend[]
+}
+
+export function getNotifyAnalytics(days = 7) {
+  return request.get('/api/v1/notify/analytics', { params: { days } }) as Promise<NotifyDeliveryAnalytics>
+}

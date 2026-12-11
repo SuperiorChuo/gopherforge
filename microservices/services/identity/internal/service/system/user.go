@@ -11,8 +11,8 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/authz"
 	authsvc "github.com/go-admin-kit/services/identity/internal/service/auth"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/passwordhash"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -172,7 +172,7 @@ func (s *UserService) CreateUserContext(ctx context.Context, req CreateUserReque
 		return nil, err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	hashedPassword, err := passwordhash.HashArgon2id(req.Password, passwordhash.DefaultParams())
 	if err != nil {
 		return nil, errors.New("password hashing failed")
 	}
@@ -215,7 +215,7 @@ func (s *UserService) CreateUserContext(ctx context.Context, req CreateUserReque
 	user := &localmodel.User{
 		TenantID:           tenantID,
 		Username:           req.Username,
-		Password:           string(hashedPassword),
+		Password:           hashedPassword,
 		Nickname:           req.Nickname,
 		Email:              req.Email,
 		Phone:              req.Phone,
@@ -360,12 +360,12 @@ func (s *UserService) ResetUserPasswordContext(ctx context.Context, id uint, req
 	if err := authsvc.ValidatePasswordStrength(req.Password); err != nil {
 		return err
 	}
-	hashed, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	hashed, err := passwordhash.HashArgon2id(req.Password, passwordhash.DefaultParams())
 	if err != nil {
 		return errors.New("password hashing failed")
 	}
 	now := time.Now()
-	user.Password = string(hashed)
+	user.Password = hashed
 	user.PasswordChangedAt = &now
 	user.MustChangePassword = req.MustChange == nil || *req.MustChange
 	if err := s.userDAO.UpdateUserContext(ctx, user); err != nil {

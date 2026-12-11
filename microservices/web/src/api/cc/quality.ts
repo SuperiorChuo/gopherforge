@@ -76,7 +76,14 @@ export type SpeakerAnalysis = {
   turns?: SpeakerTurn[]
 }
 
-// 质检结果行（联 call 带主叫/被叫/坐席/录音 + 可选 LLM 语义质检）
+export type QcScorecard = {
+  greeting: number
+  discovery: number
+  solution: number
+  compliance: number
+}
+
+// 质检结果行（联 call 带主叫/被叫/坐席/录音 + 可选 LLM 语义质检 + 人工复核/申诉）
 export type QcResult = {
   id: number
   call_id: string
@@ -86,6 +93,15 @@ export type QcResult = {
   llm_score?: number
   llm_summary?: string
   speaker_analysis?: string // JSON 串，前端解析成 SpeakerAnalysis
+  review_status?: 'unreviewed' | 'confirmed' | 'appealed' | 'adjusted' | string
+  manual_score?: number
+  scorecard?: string
+  review_comment?: string
+  reviewed_by?: number
+  reviewed_at?: string
+  appeal_reason?: string
+  appealed_by?: number
+  appealed_at?: string
   caller: string
   callee: string
   agent_ext: string
@@ -124,10 +140,27 @@ export function listQcResults(params: {
   min_score?: number
   max_score?: number
   qc_mode?: string
+  review_status?: string
 }) {
   return request.get('/api/v1/cc/qc/results', { params }) as Promise<{
     list: QcResult[]; total: number; page: number; page_size: number
   }>
+}
+
+export function reviewQcResult(
+  callId: string,
+  payload: {
+    manual_score?: number
+    scorecard?: QcScorecard
+    review_comment?: string
+    review_status?: 'confirmed' | 'adjusted'
+  },
+) {
+  return request.post(`/api/v1/cc/qc/results/${encodeURIComponent(callId)}/review`, payload) as Promise<QcResult>
+}
+
+export function appealQcResult(callId: string, reason: string) {
+  return request.post(`/api/v1/cc/qc/results/${encodeURIComponent(callId)}/appeal`, { reason }) as Promise<QcResult>
 }
 
 // 基于已有转写重跑关键词 + LLM 语义质检

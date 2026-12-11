@@ -22,18 +22,22 @@ import (
 	"github.com/go-admin-kit/services/cc/internal/fsclient"
 	"github.com/go-admin-kit/services/cc/internal/hub"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	"github.com/go-admin-kit/services/shared/pkg/wsticket"
 )
 
 type Server struct {
-	Store         *store.Store
-	FS            *fsclient.Client
-	Secret        string // JWT secret（auth-service 同源）
-	WebhookSecret string // HMAC secret（freeswitch-cc 同源）
-	CDRAuth       string // mod_json_cdr Basic 凭据 "user:pass"；空=不鉴权（dev）
-	// ProductionMode 生产环境标记。为 true 时，上面两个密钥缺失的端点直接
+	Store            *store.Store
+	FS               *fsclient.Client
+	Secret           string // JWT secret（auth-service 同源）
+	WebhookSecret    string // HMAC secret（freeswitch-cc 同源）
+	CDRAuth          string // mod_json_cdr Basic 凭据 "user:pass"；空=不鉴权（dev）
+	CIDAuth          string // mod_cidlookup 凭据（"user:pass" 或 token）；空时生产回落 CDRAuth，均空 fail closed
+	AuthVerifier     *authjwt.Verifier
+	WSAllowedOrigins []string
+	// ProductionMode 生产环境标记。为 true 时，上面几个密钥缺失的端点直接
 	// 拒绝请求（fail closed），不再沿用开发环境"空密钥即免鉴权"的便利——
-	// 否则少配一个变量就等于把写话单/写账的入口开放给任何人。
+	// 否则少配一个变量就等于把写话单/写账/查通讯录的入口开放给任何人。
 	ProductionMode bool
 
 	// Hub 把话务事件实时推坐席浏览器（来电弹屏底座）。为空时推送静默跳过，
@@ -43,6 +47,10 @@ type Server struct {
 	// Speech TTS/ASR 运行时配置：system_settings（cc.tts/cc.asr）热生效，
 	// CC_TTS_*/CC_ASR_* 环境变量兜底（控制台「系统设置→呼叫中心」页配置）。
 	Speech *config.SpeechReader
+	// QCLLM 语义质检 LLM 热配置读取器（system_settings cc.qc_llm → CC_QC_LLM_* → ai.provider）。
+	QCLLM *config.QCLLMReader
+	// WebPhone 软电话热配置读取器（system_settings cc.webphone → CC_SIP_*/CC_ICE_SERVERS_JSON）。
+	WebPhone *config.WebPhoneReader
 	// InternalToken 给 notify-service 调语音通知内部端点（X-Internal-Token）。
 	// 空=内部端点 503，拒绝裸奔。
 	InternalToken string
@@ -57,6 +65,8 @@ type Server struct {
 	// WSTickets 签发与单次消费 /api/v1/cc/ws 握手票据（避免长期 JWT 暴露在 URL Query 中）。
 	WSTickets     *wsticket.Store
 	wsTicketsOnce sync.Once
+	prepaidState  *prepaidLedger
+	prepaidOnce   sync.Once
 }
 
 func (s *Server) wsTicketStore() *wsticket.Store {
@@ -227,6 +237,9 @@ func (s *Server) Webhook(c *gin.Context) {
 	if env.Event == "recording.ready" {
 		s.maybeEnqueueVoiceQC(c.Request.Context(), saved)
 	}
+	if env.Event == "call.hangup" && strings.EqualFold(saved.Direction, "outbound") {
+		s.consumePrepaidReservation(store.EnsureTenant(saved.TenantID))
+	}
 	// 入库成功后推 WS（毫秒弹屏）。仅推 ringing/answered/hangup 三类实时事件，
 	// recording.ready 等非坐席关心的不推。推送异步、失败不影响 webhook 响应。
 	if pushType := realtimeEventType(env.Event); pushType != "" {
@@ -293,18 +306,17 @@ func (s *Server) pushCallEvent(eventType string, rec *store.Call) {
 	}()
 }
 
-// ---- admin endpoints (网关头优先，JWT 兜底；与 im-service 相同约定) ----
+// ---- admin endpoints (网关头优先，JWT 兜底；与核心服务同源) ----
 
 func (s *Server) requireAgent(c *gin.Context) (*authjwt.AgentClaims, bool) {
-	if uid := c.GetHeader("X-Auth-User-ID"); uid != "" {
-		id, err := strconv.ParseUint(uid, 10, 64)
-		if err == nil && id > 0 {
-			return &authjwt.AgentClaims{
-				UserID:   id,
-				Username: c.GetHeader("X-Auth-Username"),
-				TenantID: tenantFromHeader(c),
-			}, true
-		}
+	if id, ok := gatewayauth.IdentityFromGinContext(c); ok {
+		return &authjwt.AgentClaims{
+			UserID:        uint64(id.UserID),
+			Username:      id.Username,
+			TenantID:      authjwt.NormalizeTenantID(uint64(id.TenantID)),
+			PlatformAdmin: id.PlatformAdmin,
+			TokenType:     "access",
+		}, true
 	}
 	tok := bearer(c)
 	if tok == "" {
@@ -319,6 +331,12 @@ func (s *Server) requireAgent(c *gin.Context) (*authjwt.AgentClaims, bool) {
 	return claims, true
 }
 
+// isPlatformAdmin 严格以 auth-service 颁发的 PlatformAdmin 标识判定平台管理员，
+// 绝不把平台租户（tenant=1）内的普通坐席误当成平台管理员。
+func isPlatformAdmin(agent *authjwt.AgentClaims) bool {
+	return agent != nil && agent.PlatformAdmin
+}
+
 // ListCalls handles GET /api/v1/cc/calls.
 func (s *Server) ListCalls(c *gin.Context) {
 	agent, authorized := s.requireAgent(c)
@@ -328,13 +346,14 @@ func (s *Server) ListCalls(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	list, total, err := s.Store.ListCalls(c.Request.Context(), store.ListCallsQuery{
-		TenantID: agent.TenantID,
-		Status:   c.Query("status"),
-		Caller:   c.Query("caller"),
-		AgentExt: c.Query("agent_ext"),
-		Number:   c.Query("number"),
-		Page:     page,
-		PageSize: pageSize,
+		TenantID:    agent.TenantID,
+		Status:      c.Query("status"),
+		Caller:      c.Query("caller"),
+		AgentExt:    c.Query("agent_ext"),
+		Disposition: c.Query("disposition"),
+		Number:      c.Query("number"),
+		Page:        page,
+		PageSize:    pageSize,
 	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "list calls failed")
@@ -388,15 +407,6 @@ func bearer(c *gin.Context) string {
 		return strings.TrimPrefix(h, "Bearer ")
 	}
 	return ""
-}
-
-func tenantFromHeader(c *gin.Context) uint64 {
-	if v := c.GetHeader("X-Auth-Tenant-ID"); v != "" {
-		if id, err := strconv.ParseUint(v, 10, 64); err == nil {
-			return authjwt.NormalizeTenantID(id)
-		}
-	}
-	return 1
 }
 
 func strFrom(v any) string {

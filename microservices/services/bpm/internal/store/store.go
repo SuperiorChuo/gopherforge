@@ -52,7 +52,7 @@ func NewWithDB(db *gorm.DB) (*Store, error) {
 	if err := db.AutoMigrate(
 		&model.ProcessDefinition{}, &model.ProcessInstance{},
 		&model.Task{}, &model.CcRecord{}, &model.ProcessLog{}, &model.CallbackJob{},
-		&model.IdempotencyRecord{},
+		&model.IdempotencyRecord{}, &model.DelegationRule{},
 	); err != nil {
 		return nil, err
 	}
@@ -106,6 +106,8 @@ func indexStatements() []string {
 		`CREATE INDEX IF NOT EXISTS idx_bpm_cc_tenant_id ON bpm_cc_record (tenant_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bpm_log_inst_id ON bpm_process_log (instance_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bpm_callback_due ON bpm_callback_jobs (status, next_at, id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bpm_delegation_lookup ON bpm_delegation_rule (tenant_id, principal_user_id, enabled, start_at, end_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_bpm_delegation_proxy ON bpm_delegation_rule (tenant_id, proxy_user_id)`,
 	}
 }
 
@@ -603,6 +605,7 @@ type TaskView struct {
 	NodeName       string     `json:"node_name"`
 	Round          int        `json:"round"`
 	AssigneeID     uint64     `json:"assignee_id"`
+	OriginAssignee uint64     `json:"origin_assignee,omitempty"`
 	MultiMode      string     `json:"multi_mode"`
 	Status         string     `json:"status"`
 	Comment        string     `json:"comment,omitempty"`
@@ -621,7 +624,7 @@ type TaskView struct {
 func (s *Store) taskViewQ(tenantID uint64) *gorm.DB {
 	return s.db.Table("bpm_task").
 		Select(`bpm_task.id, bpm_task.instance_id, bpm_task.node_id, bpm_task.node_name,
-			bpm_task.round, bpm_task.assignee_id, bpm_task.multi_mode, bpm_task.status,
+			bpm_task.round, bpm_task.assignee_id, bpm_task.origin_assignee, bpm_task.multi_mode, bpm_task.status,
 			bpm_task.comment, bpm_task.timeout_at, bpm_task.acted_at, bpm_task.created_at,
 			bpm_task.add_sign_by, bpm_task.delegated_by,
 			i.title AS instance_title, i.status AS instance_status,
@@ -876,26 +879,71 @@ type DefStatsItem struct {
 	AvgHours      float64 `json:"avg_hours"` // 已结束实例平均时长（小时）
 }
 
-// NodeStatsItem 节点处理时长（瓶颈定位）。
+// NodeStatsItem 节点处理时长（瓶颈定位，含最长耗时、超时次数与当前积压）。
 type NodeStatsItem struct {
-	NodeName string  `json:"node_name"`
-	Acted    int64   `json:"acted"`
-	AvgHours float64 `json:"avg_hours"`
+	NodeName     string  `json:"node_name"`
+	Acted        int64   `json:"acted"`
+	AvgHours     float64 `json:"avg_hours"`
+	MaxHours     float64 `json:"max_hours"`
+	TimeoutCount int64   `json:"timeout_count"`
+	PendingCount int64   `json:"pending_count"`
+}
+
+// ApproverStatsItem 审批人处理效率排行。
+type ApproverStatsItem struct {
+	UserID       uint64  `json:"user_id"`
+	Handled      int64   `json:"handled"`
+	Approved     int64   `json:"approved"`
+	Rejected     int64   `json:"rejected"`
+	AvgHours     float64 `json:"avg_hours"`
+	TimeoutCount int64   `json:"timeout_count"`
+}
+
+// StatsSummary 审批总览核心指标。
+type StatsSummary struct {
+	Total                 int64   `json:"total"`
+	Approved              int64   `json:"approved"`
+	Rejected              int64   `json:"rejected"`
+	PassRate              float64 `json:"pass_rate"`
+	AvgCompletionHours    float64 `json:"avg_completion_hours"`
+	OverduePendingCount   int64   `json:"overdue_pending_count"`
+	ActiveDelegationCount int64   `json:"active_delegation_count"`
 }
 
 // BpmStats 审批统计总览。
 type BpmStats struct {
-	StatusCounts    map[string]int64 `json:"status_counts"`
-	Trend           []StatsTrendItem `json:"trend"`
-	Definitions     []DefStatsItem   `json:"definitions"`
-	NodeBottlenecks []NodeStatsItem  `json:"node_bottlenecks"`
+	Days            int                 `json:"days"`
+	Summary         StatsSummary        `json:"summary"`
+	StatusCounts    map[string]int64    `json:"status_counts"`
+	Trend           []StatsTrendItem    `json:"trend"`
+	Definitions     []DefStatsItem      `json:"definitions"`
+	NodeBottlenecks []NodeStatsItem     `json:"node_bottlenecks"`
+	Approvers       []ApproverStatsItem `json:"approvers"`
 }
 
-// Stats 聚合审批统计：状态分布 / 近 30 天发起趋势 / 按定义通过率与均时长 /
-// 节点瓶颈。平均时长已下推 SQL（AVG，全量精确，方言差异见 avgHoursExpr），
-// 日期分桶仍在 Go 端（趋势取数上限 5000，大库下为近似值）。
+// Stats 默认返回近 30 天窗口的审批统计（兼容既有调用）。
 func (s *Store) Stats(tenantID uint64) (*BpmStats, error) {
-	out := &BpmStats{StatusCounts: map[string]int64{}}
+	return s.StatsWithDays(tenantID, 30)
+}
+
+// StatsWithDays 聚合审批统计：核心总览 / 状态分布 / 近 N 天发起趋势 /
+// 按定义通过率与均时长 / 节点耗时与超时瓶颈 / 审批人效率排行。
+func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
+	if days < 7 {
+		days = 7
+	}
+	if days > 365 {
+		days = 365
+	}
+	now := time.Now()
+	out := &BpmStats{
+		Days:            days,
+		StatusCounts:    map[string]int64{},
+		Trend:           make([]StatsTrendItem, 0, days),
+		Definitions:     make([]DefStatsItem, 0),
+		NodeBottlenecks: make([]NodeStatsItem, 0),
+		Approvers:       make([]ApproverStatsItem, 0),
+	}
 
 	// 状态分布
 	type statusRow struct {
@@ -909,10 +957,37 @@ func (s *Store) Stats(tenantID uint64) (*BpmStats, error) {
 	}
 	for _, r := range statusRows {
 		out.StatusCounts[r.Status] = r.Cnt
+		out.Summary.Total += r.Cnt
+	}
+	out.Summary.Approved = out.StatusCounts[model.InstApproved]
+	out.Summary.Rejected = out.StatusCounts[model.InstRejected]
+	if finished := out.Summary.Approved + out.Summary.Rejected; finished > 0 {
+		out.Summary.PassRate = round1(float64(out.Summary.Approved) * 100 / float64(finished))
 	}
 
-	// 近 30 天发起趋势（Go 端按日分桶）
-	since := time.Now().AddDate(0, 0, -29)
+	// 全局平均完成耗时（小时）
+	type avgRow struct {
+		AvgHours float64
+		Cnt      int64
+	}
+	var globalAvg avgRow
+	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
+		Where("finished_at IS NOT NULL").
+		Select(avgHoursExpr(s.db, "created_at", "finished_at") + " AS avg_hours, COUNT(*) AS cnt").
+		Scan(&globalAvg).Error; err == nil && globalAvg.Cnt > 0 {
+		out.Summary.AvgCompletionHours = round1(globalAvg.AvgHours)
+	}
+
+	// 当前超时待办数 + 当前生效代理规则数
+	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+		Where("status = ? AND timeout_at IS NOT NULL AND timeout_at < ?", model.TaskPending, now).
+		Count(&out.Summary.OverduePendingCount).Error
+	_ = tenantQ(s.db.Model(&model.DelegationRule{}), tenantID).
+		Where("enabled = ? AND start_at <= ? AND end_at >= ?", true, now, now).
+		Count(&out.Summary.ActiveDelegationCount).Error
+
+	// 近 N 天发起趋势（Go 端按日分桶）
+	since := now.AddDate(0, 0, -(days - 1))
 	dayStart := time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
 	var createdAts []time.Time
 	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
@@ -924,12 +999,12 @@ func (s *Store) Stats(tenantID uint64) (*BpmStats, error) {
 	for _, ts := range createdAts {
 		byDay[ts.Format("2006-01-02")]++
 	}
-	for d := 0; d < 30; d++ {
+	for d := 0; d < days; d++ {
 		day := dayStart.AddDate(0, 0, d).Format("2006-01-02")
 		out.Trend = append(out.Trend, StatsTrendItem{Date: day, Count: byDay[day]})
 	}
 
-	// 按定义聚合：状态计数（SQL 分组）+ 平均时长（最近 1000 条已结束，Go 端算）
+	// 按定义聚合：状态计数 + 平均时长
 	type defRow struct {
 		DefinitionKey string
 		Status        string
@@ -958,7 +1033,6 @@ func (s *Store) Stats(tenantID uint64) (*BpmStats, error) {
 			item.Running += r.Cnt
 		}
 	}
-	// 平均时长下推 SQL（原实现是拉最近 1000 行进 Go 端累加）
 	type durRow struct {
 		DefinitionKey string
 		AvgHours      float64
@@ -977,13 +1051,12 @@ func (s *Store) Stats(tenantID uint64) (*BpmStats, error) {
 		durAvg[r.DefinitionKey] = r.AvgHours
 		durCnt[r.DefinitionKey] = r.Cnt
 	}
-	// 定义名映射（每 key 最新版本名）
 	var defs []model.ProcessDefinition
 	_ = tenantQ(s.db, tenantID).Order("id ASC").Limit(500).
 		Select("key, name").Find(&defs).Error
 	nameByKey := map[string]string{}
 	for _, d := range defs {
-		nameByKey[d.Key] = d.Name // 后写覆盖 → 留下最新版本名
+		nameByKey[d.Key] = d.Name
 	}
 	for key, item := range defItems {
 		if durCnt[key] > 0 {
@@ -996,31 +1069,135 @@ func (s *Store) Stats(tenantID uint64) (*BpmStats, error) {
 		return out.Definitions[i].Total > out.Definitions[j].Total
 	})
 
-	// 节点瓶颈：已处理任务的平均等待时长（创建→处理），同样下推 SQL
-	// （原实现是拉最近 2000 行进 Go 端累加）
+	// 节点瓶颈：已处理任务的平均/最长耗时（SQL 下推） + 超时与积压数（按节点聚合）
 	type taskRow struct {
 		NodeName string
 		AvgHours float64
+		MaxHours float64
 		Cnt      int64
 	}
 	var taskRows []taskRow
 	if err := tenantQ(s.db.Model(&model.Task{}), tenantID).
 		Where("acted_at IS NOT NULL").
-		Select("node_name, " + avgHoursExpr(s.db, "created_at", "acted_at") + " AS avg_hours, COUNT(*) AS cnt").
+		Select("node_name, " + avgHoursExpr(s.db, "created_at", "acted_at") + " AS avg_hours, " + maxHoursExpr(s.db, "created_at", "acted_at") + " AS max_hours, COUNT(*) AS cnt").
 		Group("node_name").Scan(&taskRows).Error; err != nil {
 		return nil, err
 	}
+	nodeMap := map[string]*NodeStatsItem{}
 	for _, r := range taskRows {
-		out.NodeBottlenecks = append(out.NodeBottlenecks, NodeStatsItem{
-			NodeName: r.NodeName, Acted: r.Cnt, AvgHours: round1(r.AvgHours),
-		})
+		nodeMap[r.NodeName] = &NodeStatsItem{
+			NodeName: r.NodeName,
+			Acted:    r.Cnt,
+			AvgHours: round1(r.AvgHours),
+			MaxHours: round1(r.MaxHours),
+		}
+	}
+	type nodeCntRow struct {
+		NodeName string
+		Cnt      int64
+	}
+	var pendingNodeRows []nodeCntRow
+	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+		Where("status = ?", model.TaskPending).
+		Select("node_name, COUNT(*) AS cnt").
+		Group("node_name").Scan(&pendingNodeRows).Error
+	for _, r := range pendingNodeRows {
+		item := nodeMap[r.NodeName]
+		if item == nil {
+			item = &NodeStatsItem{NodeName: r.NodeName}
+			nodeMap[r.NodeName] = item
+		}
+		item.PendingCount = r.Cnt
+	}
+	var timeoutNodeRows []nodeCntRow
+	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+		Where("timeout_at IS NOT NULL AND ((acted_at IS NOT NULL AND acted_at > timeout_at) OR (status = ? AND timeout_at < ?))", model.TaskPending, now).
+		Select("node_name, COUNT(*) AS cnt").
+		Group("node_name").Scan(&timeoutNodeRows).Error
+	for _, r := range timeoutNodeRows {
+		item := nodeMap[r.NodeName]
+		if item == nil {
+			item = &NodeStatsItem{NodeName: r.NodeName}
+			nodeMap[r.NodeName] = item
+		}
+		item.TimeoutCount = r.Cnt
+	}
+	for _, item := range nodeMap {
+		out.NodeBottlenecks = append(out.NodeBottlenecks, *item)
 	}
 	sort.Slice(out.NodeBottlenecks, func(i, j int) bool {
-		return out.NodeBottlenecks[i].AvgHours > out.NodeBottlenecks[j].AvgHours
+		if out.NodeBottlenecks[i].AvgHours != out.NodeBottlenecks[j].AvgHours {
+			return out.NodeBottlenecks[i].AvgHours > out.NodeBottlenecks[j].AvgHours
+		}
+		return out.NodeBottlenecks[i].TimeoutCount > out.NodeBottlenecks[j].TimeoutCount
 	})
 	if len(out.NodeBottlenecks) > 10 {
 		out.NodeBottlenecks = out.NodeBottlenecks[:10]
 	}
+
+	// 审批人效率排行（最近窗口内已处理任务，有界查询）
+	var actedTasks []model.Task
+	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+		Where("acted_at IS NOT NULL AND acted_at >= ? AND status IN ?", dayStart, []string{model.TaskApproved, model.TaskRejected}).
+		Select("assignee_id, status, created_at, acted_at, timeout_at").
+		Order("id DESC").Limit(5000).Find(&actedTasks).Error
+	type approverAcc struct {
+		Handled      int64
+		Approved     int64
+		Rejected     int64
+		TotalHours   float64
+		TimeoutCount int64
+	}
+	accByUser := map[uint64]*approverAcc{}
+	for i := range actedTasks {
+		tk := &actedTasks[i]
+		if tk.AssigneeID == 0 || tk.ActedAt == nil {
+			continue
+		}
+		acc := accByUser[tk.AssigneeID]
+		if acc == nil {
+			acc = &approverAcc{}
+			accByUser[tk.AssigneeID] = acc
+		}
+		acc.Handled++
+		if tk.Status == model.TaskApproved {
+			acc.Approved++
+		} else if tk.Status == model.TaskRejected {
+			acc.Rejected++
+		}
+		dur := tk.ActedAt.Sub(tk.CreatedAt).Hours()
+		if dur < 0 {
+			dur = 0
+		}
+		acc.TotalHours += dur
+		if tk.TimeoutAt != nil && tk.ActedAt.After(*tk.TimeoutAt) {
+			acc.TimeoutCount++
+		}
+	}
+	for uid, acc := range accByUser {
+		avg := 0.0
+		if acc.Handled > 0 {
+			avg = round1(acc.TotalHours / float64(acc.Handled))
+		}
+		out.Approvers = append(out.Approvers, ApproverStatsItem{
+			UserID:       uid,
+			Handled:      acc.Handled,
+			Approved:     acc.Approved,
+			Rejected:     acc.Rejected,
+			AvgHours:     avg,
+			TimeoutCount: acc.TimeoutCount,
+		})
+	}
+	sort.Slice(out.Approvers, func(i, j int) bool {
+		if out.Approvers[i].Handled != out.Approvers[j].Handled {
+			return out.Approvers[i].Handled > out.Approvers[j].Handled
+		}
+		return out.Approvers[i].AvgHours < out.Approvers[j].AvgHours
+	})
+	if len(out.Approvers) > 10 {
+		out.Approvers = out.Approvers[:10]
+	}
+
 	return out, nil
 }
 
@@ -1034,6 +1211,13 @@ func avgHoursExpr(db *gorm.DB, from, to string) string {
 		return fmt.Sprintf("AVG(EXTRACT(EPOCH FROM (%s - %s)) / 3600.0)", to, from)
 	}
 	return fmt.Sprintf("AVG((julianday(%s) - julianday(%s)) * 24.0)", to, from)
+}
+
+func maxHoursExpr(db *gorm.DB, from, to string) string {
+	if db.Name() == "postgres" {
+		return fmt.Sprintf("MAX(EXTRACT(EPOCH FROM (%s - %s)) / 3600.0)", to, from)
+	}
+	return fmt.Sprintf("MAX((julianday(%s) - julianday(%s)) * 24.0)", to, from)
 }
 
 // CanView 实例可见性（M1 从简）：发起人 ∪ 任务参与者（含转办转出人 M2、

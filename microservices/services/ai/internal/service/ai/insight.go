@@ -163,6 +163,12 @@ func (s *InsightService) ComposeWithModel(ctx context.Context, req ComposeReques
 	case "social_post":
 		// 社媒多平台 kind:按 Platform 切风格。
 		system = platformSystemPrompt(req.Platform)
+	case "kb_faq":
+		// 智能客服未命中问题回流知识库的标准 FAQ 撰写。
+		system = "你是企业智能客服知识库专家。请根据访客问题与可选的会话背景，撰写一篇适合 RAG 知识库检索与客户自助阅读的标准问答文档。" +
+			"严格以 JSON 对象输出，格式为：" +
+			`{"title":"简洁明确的问题标题(不超过40字)","content":"结构化标准答案，包含【适用场景】、【标准答复】、【排查/处理步骤】或【注意事项】，不要编造未提供的价格或内部承诺"}。` +
+			"直接输出 JSON，不要添加 Markdown 代码块或任何额外解释。"
 	default:
 		system = "你是企业内部管理系统的写作助手。请根据用户的要求撰写内容,直接输出正文,不要添加解释。"
 	}

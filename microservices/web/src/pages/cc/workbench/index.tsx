@@ -13,6 +13,7 @@ import { message } from '@/utils/feedback'
 import { useAppSelector } from '@/hooks/store'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import WebPhone from '../console/WebPhone'
+import CcCampaignPanel from './CcCampaignPanel'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
@@ -62,6 +63,7 @@ export default function CcWorkbenchPage() {
   const [myAnswered, setMyAnswered] = useState<number | null>(null)
   const [myAvgSec, setMyAvgSec] = useState<number | null>(null)
   const [myCalls, setMyCalls] = useState<CcCall[]>([])
+  const [viewMode, setViewMode] = useState<'desk' | 'campaigns'>('desk')
 
   const myExt = agent?.extension || ''
   const lastRingRef = useRef<string>('')
@@ -175,14 +177,20 @@ export default function CcWorkbenchPage() {
     if (!userId) { message.error(t('未取到当前用户')); return }
     setBinding(true)
     try {
-      const a = await bindCcAgent(userId, ext, userInfo?.nickname || userInfo?.username)
+      const a = await bindCcAgent(userId, ext, userInfo?.nickname || userInfo?.username, { silent: true })
       setAgent(a)
       setOptimisticPresence(null)
       localStorage.setItem(AGENT_EXT_KEY, ext)
       message.success(t('已绑定分机 {{ext}}', { ext }))
       void loadQueues()
     } catch (e) {
-      message.error((e as Error)?.message || t('绑定失败'))
+      const err = e as { response?: { status?: number; data?: { message?: string } }; message?: string }
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      if (err?.response?.status === 409 || serverMsg.includes('already bound')) {
+        message.error(t('该分机已被其他坐席或租户绑定，请更换分机号'))
+      } else {
+        message.error(serverMsg || t('绑定失败'))
+      }
     } finally {
       setBinding(false)
     }
@@ -257,6 +265,29 @@ export default function CcWorkbenchPage() {
 
   return (
     <div className="page-list cc-workbench-page">
+      <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <GlassSegmented<'desk' | 'campaigns'>
+          size="sm"
+          aria-label={t('坐席工作台视图')}
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'desk', label: t('话务坐席台') },
+            { value: 'campaigns', label: t('外呼任务批次') },
+          ]}
+        />
+      </div>
+
+      {viewMode === 'campaigns' ? (
+        <CcCampaignPanel
+          agentExt={myExt}
+          onDialNumber={(phone) => {
+            setDialNumber(phone)
+            setViewMode('desk')
+            void runLookup(phone)
+          }}
+        />
+      ) : (
       <Row gutter={[16, 16]}>
         {/* 左栏：操作台（分机状态 + WebPhone） */}
         <Col xs={24} lg={12}>
@@ -375,6 +406,7 @@ export default function CcWorkbenchPage() {
                   <Space wrap>
                     <Text strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{lookupNumber}</Text>
                     {lookup.contact && <Tag color="blue" variant="filled">{t('备注：{{name}}', { name: lookup.contact.name })}</Tag>}
+                    {lookup.contact?.remark && <Tag variant="filled">{lookup.contact.remark}</Tag>}
                     {!lookup.contact && <Tag variant="filled">{t('陌生号码')}</Tag>}
                   </Space>
 
@@ -425,6 +457,7 @@ export default function CcWorkbenchPage() {
           </Card>
         </Col>
       </Row>
+      )}
     </div>
   )
 }

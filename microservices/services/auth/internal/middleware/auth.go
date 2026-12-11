@@ -55,6 +55,11 @@ func PlatformAdminMiddleware() gin.HandlerFunc {
 	return sharedmw.PlatformAdminMiddleware()
 }
 
+// RejectPATMiddleware blocks Personal Access Tokens on high-sensitivity account security endpoints.
+func RejectPATMiddleware() gin.HandlerFunc {
+	return sharedmw.RejectPATMiddleware()
+}
+
 // PermissionMiddleware allows the request when the current user has any required permission.
 func PermissionMiddleware(requiredPermissions ...string) gin.HandlerFunc {
 	return sharedmw.NewPermissionMiddleware(authOptions, requiredPermissions...)

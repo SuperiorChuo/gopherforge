@@ -214,7 +214,7 @@ func parseASRResponse(resp *http.Response) (string, string, error) {
 	if strings.TrimSpace(parsed.Text) == "" {
 		return "", "", fmt.Errorf("ASR 返回空文本")
 	}
-	var segments string
+	segments := "[]"
 	if len(parsed.Segments) > 0 {
 		if raw, err := json.Marshal(parsed.Segments); err == nil {
 			segments = string(raw)
@@ -255,10 +255,11 @@ func (s *Server) QcResults(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	filter := store.QcResultFilter{
-		Keyword:  c.Query("keyword"),
-		QcMode:   c.Query("qc_mode"),
-		Page:     page,
-		PageSize: pageSize,
+		Keyword:      c.Query("keyword"),
+		QcMode:       c.Query("qc_mode"),
+		ReviewStatus: c.Query("review_status"),
+		Page:         page,
+		PageSize:     pageSize,
 	}
 	if raw := strings.TrimSpace(c.Query("min_score")); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {

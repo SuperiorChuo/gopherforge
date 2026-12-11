@@ -437,8 +437,22 @@ export default function NodeConfigPanel({
           },
           {
             key: 'timeout',
-            label: t('超时提醒'),
-            children: approval.timeoutHours ? t('{{n}} 小时', { n: approval.timeoutHours }) : t('不提醒'),
+            label: t('超时治理'),
+            children: approval.timeoutHours
+              ? `${t('{{n}} 小时', { n: approval.timeoutHours })} · ${
+                  approval.timeoutAction === 'auto_pass'
+                    ? t('自动通过')
+                    : approval.timeoutAction === 'auto_reject'
+                      ? t('自动拒绝')
+                      : approval.timeoutAction === 'escalate'
+                        ? t('超时升级给 {{name}}', {
+                            name: approval.timeoutEscalateUserId
+                              ? userNameOf(approval.timeoutEscalateUserId)
+                              : '-',
+                          })
+                        : t('仅提醒')
+                }`
+              : t('不提醒'),
           },
         ]}
       />
@@ -685,8 +699,8 @@ export default function NodeConfigPanel({
           onChange={(v) =>
             onChange({
               timeoutHours: v ?? undefined,
-              // 关闭超时时联动清掉自动动作（发布校验要求二者成对）
-              ...(v ? {} : { timeoutAction: undefined }),
+              // 关闭超时时联动清掉自动动作与升级接收人（发布校验要求成对）
+              ...(v ? {} : { timeoutAction: undefined, timeoutEscalateUserId: undefined }),
             })
           }
         />
@@ -694,7 +708,7 @@ export default function NodeConfigPanel({
           <div style={{ marginTop: 8 }}>
             <Text type="secondary">{t('到期动作')}</Text>
             <div style={{ marginTop: 4 }}>
-              <GlassSegmented<'remind' | 'auto_pass' | 'auto_reject'>
+              <GlassSegmented<'remind' | 'auto_pass' | 'auto_reject' | 'escalate'>
                 size="sm"
                 block
                 disabled={readOnly}
@@ -704,10 +718,12 @@ export default function NodeConfigPanel({
                   { label: t('仅提醒'), value: 'remind' },
                   { label: t('自动通过'), value: 'auto_pass' },
                   { label: t('自动拒绝'), value: 'auto_reject' },
+                  { label: t('超时升级'), value: 'escalate' },
                 ]}
                 onChange={(v) =>
                   onChange({
                     timeoutAction: v === 'remind' ? undefined : v,
+                    ...(v === 'escalate' ? {} : { timeoutEscalateUserId: undefined }),
                   })
                 }
               />
@@ -718,6 +734,24 @@ export default function NodeConfigPanel({
                   action: approval.timeoutAction === 'auto_pass' ? t('通过') : t('拒绝'),
                 })}
               </Text>
+            )}
+            {approval.timeoutAction === 'escalate' && (
+              <div style={{ marginTop: 8 }}>
+                <Text type="secondary">{t('超时升级接收人（到期自动转交）')}</Text>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  style={{ width: '100%', marginTop: 4 }}
+                  disabled={readOnly}
+                  placeholder={t('选择上级或接管审批人')}
+                  value={approval.timeoutEscalateUserId}
+                  options={users.map((u) => ({ value: u.id, label: u.nickname || u.username }))}
+                  onChange={(v: number) => onChange({ timeoutEscalateUserId: v || undefined })}
+                />
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+                  {t('待办超期未处理时自动转交给指定接管人并发送站内通知')}
+                </Text>
+              </div>
             )}
           </div>
         )}

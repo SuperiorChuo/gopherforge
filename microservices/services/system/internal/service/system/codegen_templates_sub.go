@@ -63,6 +63,7 @@ export function remove{{.Entity}}(id: number) {
 `)
 
 var tplSubPage = mustTplJSX("sub_page", `import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Button, Card, Form, Input, Modal, Popconfirm, Space, Table,
 [[- if .HasNumberInput]]  InputNumber,
@@ -93,6 +94,7 @@ interface SearchParams {
 }
 
 export default function [[.ModuleType]]Page() {
+  const { t } = useTranslation()
   const { hasPerm } = usePermission()
   const [list, setList] = useState<[[.Entity]][]>([])
   const [total, setTotal] = useState(0)
@@ -148,7 +150,7 @@ export default function [[.ModuleType]]Page() {
       setList(res.list ?? [])
       setTotal(res.total ?? 0)
     } catch {
-      message.error('获取数据失败')
+      message.error(t('获取数据失败'))
     } finally {
       setLoading(false)
     }
@@ -171,7 +173,7 @@ export default function [[.ModuleType]]Page() {
         const detail = await get[[.Entity]](row.id)
         setItems(detail.items ?? [])
       } catch {
-        message.error('获取子表明细失败')
+        message.error(t('获取子表明细失败'))
         setItems([])
       }
     } else {
@@ -188,22 +190,22 @@ export default function [[.ModuleType]]Page() {
     try {
       if (editing) await update[[.Entity]](editing.id, { ...values, items })
       else await create[[.Entity]]({ ...values, items })
-      message.success('已保存')
+      message.success(t('已保存'))
       setEditing(null)
       setCreating(false)
       void fetchList(params)
     } catch (e: unknown) {
-      message.error(e instanceof Error ? e.message : '保存失败')
+      message.error(e instanceof Error ? e.message : t('保存失败'))
     }
   }
 
   async function onDelete(id: number) {
     try {
       await remove[[.Entity]](id)
-      message.success('已删除')
+      message.success(t('已删除'))
       void fetchList(params)
     } catch (e: unknown) {
-      message.error(e instanceof Error ? e.message : '删除失败')
+      message.error(e instanceof Error ? e.message : t('删除失败'))
     }
   }
 
@@ -218,7 +220,7 @@ export default function [[.ModuleType]]Page() {
     { title: '[[.Label]]', dataIndex: '[[.Name]]' },
 [[- end]]
 [[- end]]
-    { title: '创建时间', dataIndex: 'created_at', width: 165, render: formatDateTime },
+    { title: t('创建时间'), dataIndex: 'created_at', width: 165, render: formatDateTime },
 [[- range .M2Ms]]
     {
       title: '[[.Label]]', dataIndex: '[[.Name]]_ids', width: 200,
@@ -233,15 +235,15 @@ export default function [[.ModuleType]]Page() {
     },
 [[- end]]
     {
-      title: '操作', width: 140,
+      title: t('操作'), width: 140,
       render: (_, row) => (
         <Space size={0}>
           {hasPerm('system:[[.Module]]:update') && (
-            <Button type="link" size="small" onClick={() => void openEditor(row)}>编辑</Button>
+            <Button type="link" size="small" onClick={() => void openEditor(row)}>{t('编辑')}</Button>
           )}
           {hasPerm('system:[[.Module]]:delete') && (
-            <Popconfirm title="确认删除？（子表行一并删除）" onConfirm={() => void onDelete(row.id)}>
-              <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
+            <Popconfirm title={t('确认删除？（子表行一并删除）')} onConfirm={() => void onDelete(row.id)}>
+              <Button type="link" size="small" danger icon={<DeleteOutlined />}>{t('删除')}</Button>
             </Popconfirm>
           )}
         </Space>
@@ -277,7 +279,7 @@ export default function [[.ModuleType]]Page() {
 [[- end]]
 [[- end]]
     {
-      title: '操作', width: 60,
+      title: t('操作'), width: 60,
       render: (_, __, idx) => (
         <Button type="link" size="small" danger icon={<DeleteOutlined />}
           onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))} />
@@ -287,34 +289,34 @@ export default function [[.ModuleType]]Page() {
 
   return (
     <div className="page-list">
-      <Card className="list-filter-card" bordered={false}>
+      <Card className="list-filter-card" variant="borderless">
         <Form form={searchForm} layout="inline" className="list-filter-form" initialValues={params}
           onFinish={(v) => setParams({ ...params, page: 1, ...v })}>
           <Form.Item name="keyword">
-            <Input placeholder="关键字" prefix={<SearchOutlined />} allowClear style={{ width: 200 }} />
+            <Input placeholder={t('关键字')} prefix={<SearchOutlined />} allowClear style={{ width: 200 }} />
           </Form.Item>
           <Form.Item>
             <Space>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => { searchForm.resetFields(); setParams({ page: 1, page_size: 10 }) }}>重置</Button>
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>{t('查询')}</Button>
+              <Button icon={<ReloadOutlined />} onClick={() => { searchForm.resetFields(); setParams({ page: 1, page_size: 10 }) }}>{t('重置')}</Button>
             </Space>
           </Form.Item>
         </Form>
       </Card>
 
-      <Card className="list-main-card" bordered={false}>
+      <Card className="list-main-card" variant="borderless">
         <TableToolbar title="[[.Title]]" total={total}
-          extra={hasPerm('system:[[.Module]]:create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void openEditor(null)}>新建</Button> : null} />
+          extra={hasPerm('system:[[.Module]]:create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void openEditor(null)}>{t('新建')}</Button> : null} />
         <Table rowKey="id" className="list-table" columns={columns} dataSource={list} loading={loading}
           locale={{ emptyText: <GlassEmpty text="暂无数据" compact /> }}
           pagination={{
             total, current: params.page, pageSize: params.page_size,
-            showSizeChanger: true, showTotal: (t) => `+"`共 ${t} 条`"+`,
+            showSizeChanger: true, showTotal: (n) => t('共 {{n}} 条', { n }),
             onChange: (page, page_size) => setParams({ ...params, page, page_size }),
           }} />
       </Card>
 
-      <Modal title={editing ? '编辑' : '新建'} open={creating || !!editing} width={860}
+      <Modal title={editing ? t('编辑') : t('新建')} open={creating || !!editing} width={860}
         onCancel={() => { setEditing(null); setCreating(false) }} onOk={() => void onSave()} destroyOnHidden>
         <Form form={form} layout="vertical">
 [[- range .FormFields]]
@@ -343,13 +345,13 @@ export default function [[.ModuleType]]Page() {
 [[- end]]
         </Form>
         <div style={{ margin: '8px 0' }}>
-          <strong>子表明细</strong>
-          <span style={{ marginLeft: 8, color: '#999', fontSize: 12 }}>保存时按当前行全量替换</span>
+          <strong>{t('子表明细')}</strong>
+          <span style={{ marginLeft: 8, color: '#999', fontSize: 12 }}>{t('保存时按当前行全量替换')}</span>
         </div>
         <Table rowKey={(_, i) => i ?? 0} size="small" columns={itemColumns} dataSource={items}
           pagination={false} locale={{ emptyText: <GlassEmpty text="暂无明细" compact /> }} />
         <Button type="dashed" block style={{ marginTop: 8 }} icon={<PlusOutlined />}
-          onClick={() => setItems((prev) => [...prev, {}])}>添加一行</Button>
+          onClick={() => setItems((prev) => [...prev, {}])}>{t('添加一行')}</Button>
       </Modal>
     </div>
   )

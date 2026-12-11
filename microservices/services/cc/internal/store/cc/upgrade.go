@@ -1,0 +1,496 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ---------- 话后小结（Call Wrap-Up） ----------
+
+type CallWrapUpInput struct {
+	Disposition string
+	WrapUpNote  string
+	Tags        []string
+	CallbackAt  *time.Time
+	OperatorID  uint64
+}
+
+func (s *Store) SaveCallWrapUp(ctx context.Context, tenantID uint64, callID string, in CallWrapUpInput) (*Call, error) {
+	tid := EnsureTenant(tenantID)
+	var call Call
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&call).Error; err != nil {
+		return nil, err
+	}
+	cleanTags := make([]string, 0, len(in.Tags))
+	seen := make(map[string]struct{}, len(in.Tags))
+	for _, raw := range in.Tags {
+		t := strings.TrimSpace(raw)
+		if t == "" || len(cleanTags) >= 12 {
+			continue
+		}
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		cleanTags = append(cleanTags, TruncateRunes(t, 32))
+	}
+	tagsBytes, _ := json.Marshal(cleanTags)
+	now := time.Now()
+	updates := map[string]any{
+		"disposition":  strings.TrimSpace(in.Disposition),
+		"wrap_up_note": TruncateRunes(strings.TrimSpace(in.WrapUpNote), 2000),
+		"tags_json":    string(tagsBytes),
+		"callback_at":  in.CallbackAt,
+		"wrap_up_by":   in.OperatorID,
+		"wrap_up_at":   now,
+		"updated_at":   now,
+	}
+	if err := s.db.WithContext(ctx).Model(&Call{}).Where("id = ?", call.ID).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.WithContext(ctx).First(&call, call.ID).Error; err != nil {
+		return nil, err
+	}
+	return &call, nil
+}
+
+// ---------- 质检人工复核打分卡 & 坐席申诉 ----------
+
+type QcReviewInput struct {
+	ManualScore   *int
+	ScorecardJSON string
+	ReviewComment string
+	ReviewStatus  string // confirmed | adjusted
+	ReviewerID    uint64
+}
+
+func (s *Store) ReviewQcResult(ctx context.Context, tenantID uint64, callID string, in QcReviewInput) (*CCQcResult, error) {
+	tid := EnsureTenant(tenantID)
+	var res CCQcResult
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
+		return nil, err
+	}
+	sc := strings.TrimSpace(in.ScorecardJSON)
+	if sc == "" {
+		sc = "{}"
+	}
+	status := strings.TrimSpace(in.ReviewStatus)
+	if status != "confirmed" && status != "adjusted" {
+		if in.ManualScore != nil && *in.ManualScore != res.Score {
+			status = "adjusted"
+		} else {
+			status = "confirmed"
+		}
+	}
+	now := time.Now()
+	updates := map[string]any{
+		"review_status":  status,
+		"scorecard_json": sc,
+		"review_comment": TruncateRunes(strings.TrimSpace(in.ReviewComment), 2000),
+		"reviewed_by":    in.ReviewerID,
+		"reviewed_at":    now,
+	}
+	if in.ManualScore != nil {
+		score := *in.ManualScore
+		if score < 0 {
+			score = 0
+		}
+		if score > 100 {
+			score = 100
+		}
+		updates["manual_score"] = score
+		updates["score"] = score
+	}
+	if err := s.db.WithContext(ctx).Model(&CCQcResult{}).Where("id = ?", res.ID).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.WithContext(ctx).First(&res, res.ID).Error; err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (s *Store) AppealQcResult(ctx context.Context, tenantID uint64, callID string, userID uint64, reason string) (*CCQcResult, error) {
+	tid := EnsureTenant(tenantID)
+	var res CCQcResult
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if err := s.db.WithContext(ctx).Model(&CCQcResult{}).Where("id = ?", res.ID).Updates(map[string]any{
+		"review_status": "appealed",
+		"appeal_reason": TruncateRunes(strings.TrimSpace(reason), 1000),
+		"appealed_by":   userID,
+		"appealed_at":   now,
+	}).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.WithContext(ctx).First(&res, res.ID).Error; err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// ---------- 外呼任务批次与名单拨号池 ----------
+
+type CCCampaign struct {
+	ID             uint64    `gorm:"primaryKey" json:"id"`
+	TenantID       uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	Name           string    `gorm:"size:128;not null" json:"name"`
+	Description    string    `gorm:"size:255;not null;default:''" json:"description"`
+	Script         string    `gorm:"type:text;not null;default:''" json:"script"`
+	CallerExt      string    `gorm:"size:32;not null;default:''" json:"caller_ext"`
+	Status         string    `gorm:"size:16;not null;default:'draft'" json:"status"` // draft | running | paused | completed
+	TotalLeads     int       `gorm:"not null;default:0" json:"total_leads"`
+	DialedCount    int       `gorm:"not null;default:0" json:"dialed_count"`
+	ConnectedCount int       `gorm:"not null;default:0" json:"connected_count"`
+	CreatedBy      uint64    `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+func (CCCampaign) TableName() string { return "cc_campaigns" }
+
+type CCCampaignLead struct {
+	ID             uint64     `gorm:"primaryKey" json:"id"`
+	TenantID       uint64     `gorm:"not null;default:1;index" json:"tenant_id"`
+	CampaignID     uint64     `gorm:"not null;uniqueIndex:ux_cc_campaign_leads_camp_phone;index" json:"campaign_id"`
+	Phone          string     `gorm:"size:64;not null;uniqueIndex:ux_cc_campaign_leads_camp_phone" json:"phone"`
+	CustomerName   string     `gorm:"size:128;not null;default:''" json:"customer_name"`
+	ExtraNote      string     `gorm:"size:255;not null;default:''" json:"extra_note"`
+	Status         string     `gorm:"size:16;not null;default:'pending';index" json:"status"` // pending | dialing | connected | no_answer | busy | failed | skipped
+	Disposition    string     `gorm:"size:32;not null;default:''" json:"disposition"`
+	Attempts       int        `gorm:"not null;default:0" json:"attempts"`
+	AssignedExt    string     `gorm:"size:32;not null;default:''" json:"assigned_ext"`
+	AssignedUserID uint64     `gorm:"not null;default:0" json:"assigned_user_id"`
+	LastCallID     string     `gorm:"size:64;not null;default:''" json:"last_call_id"`
+	LastDialedAt   *time.Time `json:"last_dialed_at,omitempty"`
+	Remark         string     `gorm:"type:text;not null;default:''" json:"remark"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+func (CCCampaignLead) TableName() string { return "cc_campaign_leads" }
+
+var (
+	ErrNoPendingLeads    = errors.New("该外呼批次暂无待呼号码")
+	ErrCampaignNotActive = errors.New("请先启动该外呼批次后再领号外呼")
+)
+
+func (s *Store) ListCampaigns(ctx context.Context, tenantID uint64, status string, page, pageSize int) ([]CCCampaign, int64, error) {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	q := s.db.WithContext(ctx).Model(&CCCampaign{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	if st := strings.TrimSpace(status); st != "" {
+		q = q.Where("status = ?", st)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []CCCampaign
+	err := q.Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error
+	return list, total, err
+}
+
+func (s *Store) GetCampaign(ctx context.Context, tenantID, id uint64) (*CCCampaign, error) {
+	var c CCCampaign
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&c).Error; err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (s *Store) CreateCampaign(ctx context.Context, c *CCCampaign) error {
+	c.TenantID = EnsureTenant(c.TenantID)
+	if c.Status == "" {
+		c.Status = "draft"
+	}
+	return s.db.WithContext(ctx).Create(c).Error
+}
+
+func (s *Store) UpdateCampaign(ctx context.Context, tenantID, id uint64, updates map[string]any) (*CCCampaign, error) {
+	tid := EnsureTenant(tenantID)
+	updates["updated_at"] = time.Now()
+	res := s.db.WithContext(ctx).Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tid, id).Updates(updates)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return s.GetCampaign(ctx, tid, id)
+}
+
+func (s *Store) DeleteCampaign(ctx context.Context, tenantID, id uint64) error {
+	tid := EnsureTenant(tenantID)
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND campaign_id = ?", tid, id).Delete(&CCCampaignLead{}).Error; err != nil {
+			return err
+		}
+		res := tx.Where("tenant_id = ? AND id = ?", tid, id).Delete(&CCCampaign{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+}
+
+func (s *Store) ListCampaignLeads(ctx context.Context, tenantID, campaignID uint64, status string, page, pageSize int) ([]CCCampaignLead, int64, error) {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 || pageSize > 200 {
+		pageSize = 20
+	}
+	q := s.db.WithContext(ctx).Model(&CCCampaignLead{}).
+		Where("tenant_id = ? AND campaign_id = ?", EnsureTenant(tenantID), campaignID)
+	if st := strings.TrimSpace(status); st != "" {
+		q = q.Where("status = ?", st)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []CCCampaignLead
+	err := q.Order("id ASC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error
+	return list, total, err
+}
+
+type ImportLeadItem struct {
+	Phone        string `json:"phone"`
+	CustomerName string `json:"customer_name"`
+	ExtraNote    string `json:"extra_note"`
+}
+
+// ImportCampaignLeads 批量导入外呼名单（同批次内按 phone 自动去重），并刷新批次 total_leads。
+func (s *Store) ImportCampaignLeads(ctx context.Context, tenantID, campaignID uint64, items []ImportLeadItem) (inserted int, skipped int, err error) {
+	tid := EnsureTenant(tenantID)
+	if _, err = s.GetCampaign(ctx, tid, campaignID); err != nil {
+		return 0, 0, err
+	}
+	seen := make(map[string]struct{}, len(items))
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, item := range items {
+			phone := strings.TrimSpace(item.Phone)
+			if phone == "" {
+				skipped++
+				continue
+			}
+			if _, dup := seen[phone]; dup {
+				skipped++
+				continue
+			}
+			seen[phone] = struct{}{}
+			lead := CCCampaignLead{
+				TenantID:     tid,
+				CampaignID:   campaignID,
+				Phone:        TruncateRunes(phone, 64),
+				CustomerName: TruncateRunes(strings.TrimSpace(item.CustomerName), 128),
+				ExtraNote:    TruncateRunes(strings.TrimSpace(item.ExtraNote), 255),
+				Status:       "pending",
+			}
+			res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&lead)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected > 0 {
+				inserted++
+			} else {
+				skipped++
+			}
+		}
+		return s.recalcCampaignCountersTx(tx, tid, campaignID)
+	})
+	return inserted, skipped, err
+}
+
+// ClaimNextCampaignLead 原子领取外呼批次下一条 pending 名单（支持 PG SKIP LOCKED + 乐观条件更新）。
+func (s *Store) ClaimNextCampaignLead(ctx context.Context, tenantID, campaignID, userID uint64, ext string) (*CCCampaign, *CCCampaignLead, error) {
+	tid := EnsureTenant(tenantID)
+	camp, err := s.GetCampaign(ctx, tid, campaignID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if camp.Status != "running" {
+		return nil, nil, ErrCampaignNotActive
+	}
+	var claimed CCCampaignLead
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q := tx.Where("tenant_id = ? AND campaign_id = ? AND status = ?", tid, campaignID, "pending").
+			Order("id ASC").Limit(1)
+		if tx.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		}
+		var rows []CCCampaignLead
+		if err := q.Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return ErrNoPendingLeads
+		}
+		lead := rows[0]
+		now := time.Now()
+		res := tx.Model(&CCCampaignLead{}).
+			Where("id = ? AND status = ?", lead.ID, "pending").
+			Updates(map[string]any{
+				"status":           "dialing",
+				"attempts":         gorm.Expr("attempts + 1"),
+				"assigned_ext":     strings.TrimSpace(ext),
+				"assigned_user_id": userID,
+				"last_dialed_at":   now,
+				"updated_at":       now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNoPendingLeads
+		}
+		return tx.First(&claimed, lead.ID).Error
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return camp, &claimed, nil
+}
+
+type LeadOutcomeInput struct {
+	Status      string // connected | no_answer | busy | failed | skipped | pending
+	Disposition string
+	Remark      string
+	CallID      string
+}
+
+// RecordCampaignLeadOutcome 回写外呼线索结果并刷新批次进度（无剩余 pending/dialing 时自动完结批次）。
+func (s *Store) RecordCampaignLeadOutcome(ctx context.Context, tenantID, campaignID, leadID uint64, in LeadOutcomeInput) (*CCCampaignLead, *CCCampaign, error) {
+	tid := EnsureTenant(tenantID)
+	var lead CCCampaignLead
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND campaign_id = ? AND id = ?", tid, campaignID, leadID).First(&lead).Error; err != nil {
+			return err
+		}
+		now := time.Now()
+		updates := map[string]any{
+			"status":      in.Status,
+			"disposition": strings.TrimSpace(in.Disposition),
+			"remark":      TruncateRunes(strings.TrimSpace(in.Remark), 1000),
+			"updated_at":  now,
+		}
+		if cid := strings.TrimSpace(in.CallID); cid != "" {
+			updates["last_call_id"] = TruncateRunes(cid, 64)
+		}
+		if err := tx.Model(&CCCampaignLead{}).Where("id = ?", lead.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&lead, lead.ID).Error; err != nil {
+			return err
+		}
+		return s.recalcCampaignCountersTx(tx, tid, campaignID)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	camp, err := s.GetCampaign(ctx, tid, campaignID)
+	return &lead, camp, err
+}
+
+func (s *Store) recalcCampaignCountersTx(tx *gorm.DB, tenantID, campaignID uint64) error {
+	var total, dialed, connected, remaining int64
+	base := tx.Model(&CCCampaignLead{}).Where("tenant_id = ? AND campaign_id = ?", tenantID, campaignID)
+	if err := base.Count(&total).Error; err != nil {
+		return err
+	}
+	_ = tx.Model(&CCCampaignLead{}).
+		Where("tenant_id = ? AND campaign_id = ? AND status NOT IN ?", tenantID, campaignID, []string{"pending", "dialing"}).
+		Count(&dialed).Error
+	_ = tx.Model(&CCCampaignLead{}).
+		Where("tenant_id = ? AND campaign_id = ? AND status = ?", tenantID, campaignID, "connected").
+		Count(&connected).Error
+	_ = tx.Model(&CCCampaignLead{}).
+		Where("tenant_id = ? AND campaign_id = ? AND status IN ?", tenantID, campaignID, []string{"pending", "dialing"}).
+		Count(&remaining).Error
+
+	updates := map[string]any{
+		"total_leads":     int(total),
+		"dialed_count":    int(dialed),
+		"connected_count": int(connected),
+		"updated_at":      time.Now(),
+	}
+	if total > 0 && remaining == 0 {
+		var camp CCCampaign
+		if err := tx.Select("status").Where("id = ?", campaignID).First(&camp).Error; err == nil && camp.Status == "running" {
+			updates["status"] = "completed"
+		}
+	}
+	return tx.Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tenantID, campaignID).Updates(updates).Error
+}
+
+// ---------- 坐席状态时长流水（签入/示忙/签出） ----------
+
+type CCAgentStatusLog struct {
+	ID          uint64     `gorm:"primaryKey" json:"id"`
+	TenantID    uint64     `gorm:"not null;default:1;index" json:"tenant_id"`
+	AgentExt    string     `gorm:"size:32;not null;index" json:"agent_ext"`
+	UserID      uint64     `gorm:"not null;default:0" json:"user_id"`
+	Status      string     `gorm:"size:24;not null" json:"status"` // available | on-break | logged-out
+	StartedAt   time.Time  `gorm:"not null;index" json:"started_at"`
+	EndedAt     *time.Time `json:"ended_at,omitempty"`
+	DurationSec int        `gorm:"not null;default:0" json:"duration_sec"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+func (CCAgentStatusLog) TableName() string { return "cc_agent_status_logs" }
+
+// RecordAgentStatus 关闭该分机上一条未封口的状态记录，并开启新状态时段。
+func (s *Store) RecordAgentStatus(ctx context.Context, tenantID uint64, ext string, userID uint64, status string) (*CCAgentStatusLog, error) {
+	tid := EnsureTenant(tenantID)
+	ext = strings.TrimSpace(ext)
+	status = strings.ToLower(strings.TrimSpace(status))
+	if ext == "" || status == "" {
+		return nil, errors.New("ext and status required")
+	}
+	now := time.Now()
+	var created CCAgentStatusLog
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var prev CCAgentStatusLog
+		err := tx.Where("tenant_id = ? AND agent_ext = ? AND ended_at IS NULL", tid, ext).
+			Order("id DESC").First(&prev).Error
+		if err == nil {
+			dur := int(now.Sub(prev.StartedAt).Seconds())
+			if dur < 0 {
+				dur = 0
+			}
+			if err := tx.Model(&CCAgentStatusLog{}).Where("id = ?", prev.ID).Updates(map[string]any{
+				"ended_at":     now,
+				"duration_sec": dur,
+			}).Error; err != nil {
+				return err
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		created = CCAgentStatusLog{
+			TenantID:  tid,
+			AgentExt:  ext,
+			UserID:    userID,
+			Status:    status,
+			StartedAt: now,
+		}
+		return tx.Create(&created).Error
+	})
+	return &created, err
+}

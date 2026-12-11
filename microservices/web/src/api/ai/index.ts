@@ -4,6 +4,9 @@ import type {
   PageRequest,
   PageResponse,
   AiStatus,
+  AiChatMode,
+  AiChatToolCall,
+  AiChatToolInfo,
   AiConversation,
   AiChatMessage,
   AiKbCollection,
@@ -12,6 +15,8 @@ import type {
   AiKbCitation,
   AiKbSearchMode,
   AiKbSearchResponse,
+  AiKbDebugRetrievalResponse,
+  AiKbSyncResult,
 } from '@/types'
 
 // ===== 状态 =====
@@ -28,11 +33,25 @@ export interface ChatRequest {
   collection_id?: number
   model_id?: number
   model?: string
+  mode?: AiChatMode
+  enable_tools?: boolean
+  tools?: string[]
+  image_model_id?: number
+  image_size?: string
 }
 
 export type ChatStreamEvent =
   | { type: 'delta'; content: string }
-  | { type: 'done'; conversation_id: number; message_id: number; model?: string; citations?: AiKbCitation[] }
+  | { type: 'tool_call'; tool_call: AiChatToolCall }
+  | { type: 'tool_result'; tool_call: AiChatToolCall }
+  | {
+      type: 'done'
+      conversation_id: number
+      message_id: number
+      model?: string
+      citations?: AiKbCitation[]
+      tool_calls?: AiChatToolCall[]
+    }
   | { type: 'error'; message: string }
 
 export const chatStream = (
@@ -41,6 +60,19 @@ export const chatStream = (
   signal?: AbortSignal,
 ) =>
   ssePost<ChatStreamEvent>({ url: '/api/v1/ai/chat', body: data, signal, onEvent })
+
+export const getChatTools = () =>
+  request.get<unknown, { list: AiChatToolInfo[] }>('/api/v1/ai/chat/tools', { silent: true })
+
+export const generateAiImage = (data: {
+  prompt: string
+  size?: string
+  model_id?: number
+  model?: string
+}) =>
+  request.post<unknown, { urls: string[]; b64?: string[]; model?: string }>('/api/v1/ai/image', data, {
+    timeout: 120000,
+  })
 
 export const getConversations = (params: PageRequest) =>
   request.get<unknown, PageResponse<AiConversation>>('/api/v1/ai/conversations', { params })
@@ -132,10 +164,21 @@ export const importKbDocumentUrl = (data: {
   tags?: string[]
   chunk_size?: number
   chunk_overlap?: number
+  sync_interval_minutes?: number
 }) =>
   request.post<unknown, { id: number; title?: string; chunk_count: number }>(
     '/api/v1/ai/kb/documents/import-url',
     data,
+    { timeout: 120000 },
+  )
+
+export const syncKbDocumentUrl = (
+  id: number,
+  data?: { force?: boolean; sync_interval_minutes?: number },
+) =>
+  request.post<unknown, AiKbSyncResult>(
+    `/api/v1/ai/kb/documents/${id}/sync`,
+    data ?? {},
     { timeout: 120000 },
   )
 
@@ -174,6 +217,13 @@ export const searchKb = (data: {
   use_reranker?: boolean
 }) => request.post<unknown, AiKbSearchResponse>('/api/v1/ai/kb/search', data)
 
+export const debugKbRetrieval = (data: {
+  query: string
+  top_k?: number
+  collection_id?: number
+  use_reranker?: boolean
+}) => request.post<unknown, AiKbDebugRetrievalResponse>('/api/v1/ai/kb/debug-retrieval', data)
+
 // ===== 日志洞察 / 文案生成 =====
 
 // AI 生成耗时明显长于普通接口，单独放宽超时
@@ -184,7 +234,12 @@ export const getLogsInsight = (data: { days?: number }) =>
     timeout: AI_GEN_TIMEOUT,
   })
 
-export const compose = (data: { kind: 'notice'; prompt: string; draft?: string }) =>
-  request.post<unknown, { content: string }>('/api/v1/ai/compose', data, {
+export const compose = (data: {
+  kind: 'notice' | 'kb_faq' | 'wechat_article' | 'social_post' | string
+  prompt: string
+  draft?: string
+  model_id?: number
+}) =>
+  request.post<unknown, { content: string; model?: string }>('/api/v1/ai/compose', data, {
     timeout: AI_GEN_TIMEOUT,
   })

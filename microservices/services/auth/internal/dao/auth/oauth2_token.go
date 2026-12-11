@@ -132,3 +132,68 @@ func (d OAuth2TokenDAO) ListAccessContext(ctx context.Context, clientID string, 
 		Find(&tokens).Error
 	return tokens, total, err
 }
+
+// LatestAccessCreatedByUserClientsContext returns the most recent access token creation time
+// per client_id for a user (used as last_used_at in user authorized-apps listing).
+func (d OAuth2TokenDAO) LatestAccessCreatedByUserClientsContext(ctx context.Context, userID uint, clientIDs []string) (map[string]time.Time, error) {
+	out := make(map[string]time.Time, len(clientIDs))
+	if len(clientIDs) == 0 || userID == 0 {
+		return out, nil
+	}
+	sqlRows, err := d.dbWithContext(ctx).
+		Model(&localmodel.OAuth2AccessToken{}).
+		Select("client_id, MAX(created_at) AS last_used").
+		Where("user_id = ? AND client_id IN ?", userID, clientIDs).
+		Group("client_id").
+		Limit(100).
+		Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer sqlRows.Close()
+	for sqlRows.Next() {
+		var clientID string
+		var lastUsed any
+		if scanErr := sqlRows.Scan(&clientID, &lastUsed); scanErr != nil {
+			continue
+		}
+		if ts, ok := parseDBTimestamp(lastUsed); ok && !ts.IsZero() {
+			out[clientID] = ts
+		}
+	}
+	return out, sqlRows.Err()
+}
+
+func parseDBTimestamp(v any) (time.Time, bool) {
+	switch tv := v.(type) {
+	case time.Time:
+		return tv, true
+	case *time.Time:
+		if tv != nil {
+			return *tv, true
+		}
+	case []byte:
+		return parseDBTimestampString(string(tv))
+	case string:
+		return parseDBTimestampString(tv)
+	}
+	return time.Time{}, false
+}
+
+func parseDBTimestampString(s string) (time.Time, bool) {
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.999999999-07:00",
+		"2006-01-02 15:04:05.999999999+00:00",
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05-07:00",
+		"2006-01-02 15:04:05",
+	} {
+		if ts, err := time.Parse(layout, s); err == nil {
+			return ts, true
+		}
+	}
+	return time.Time{}, false
+}

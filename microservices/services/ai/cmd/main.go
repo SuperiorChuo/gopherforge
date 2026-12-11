@@ -32,6 +32,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -39,6 +40,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/redis"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
 	tenantscope "github.com/go-admin-kit/services/shared/pkg/tenant"
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 )
 
 func main() {
@@ -49,7 +51,14 @@ func run(ctx context.Context) error {
 	if err := config.Load(); err != nil {
 		return fmt.Errorf("config load failed: %w", err)
 	}
-	jwt.SetConfig(jwt.JWTConfig{Secret: config.Cfg.JWT.Secret, Issuer: config.Cfg.JWT.Issuer, AccessTokenExpire: config.Cfg.JWT.AccessTokenExpire, RefreshTokenExpire: config.Cfg.JWT.RefreshTokenExpire, RefreshTokenRotation: config.Cfg.JWT.RefreshTokenRotation})
+	jwt.SetConfig(jwt.JWTConfig{
+		Secret:               config.Cfg.JWT.Secret,
+		PreviousSecrets:      jwt.ParsePreviousSecrets(envsecret.Get("JWT_PREVIOUS_SECRETS", "")),
+		Issuer:               config.Cfg.JWT.Issuer,
+		AccessTokenExpire:    config.Cfg.JWT.AccessTokenExpire,
+		RefreshTokenExpire:   config.Cfg.JWT.RefreshTokenExpire,
+		RefreshTokenRotation: config.Cfg.JWT.RefreshTokenRotation,
+	})
 
 	logCfg := config.Cfg.Logger
 	defer bootstrap.SetupLogger(logCfg.FilePath, logCfg.Level, logCfg.MaxSize, logCfg.MaxBackups, logCfg.MaxAge)()
@@ -227,6 +236,17 @@ func run(ctx context.Context) error {
 	}
 	knowledgeSvc := aisvc.NewKnowledgeServiceWithDB(database.DB, providers)
 	knowledgeSvc.SetModelRouter(modelRouter)
+	insightSvc := aisvc.NewInsightServiceWithDB(database.DB, providers)
+	insightSvc.SetModelRouter(modelRouter)
+	if err := database.DB.AutoMigrate(
+		&localmodel.AIGeneratedImage{},
+		&localmodel.AIAgentTrigger{},
+		&localmodel.AIAgentEvalSuite{},
+		&localmodel.AIAgentEvalRun{},
+	); err != nil {
+		logger.Warn("ai studio automigrate failed", logger.Err(err))
+	}
+	imageStore := aisvc.NewImageStore(database.DB)
 	handler := aihandler.NewHandler(
 		func(ctx context.Context) aihandler.StatusInfo {
 			s := aiSettingsReader.AIProviderSettings(ctx)
@@ -244,9 +264,10 @@ func run(ctx context.Context) error {
 		},
 		aisvc.NewChatServiceWithDB(database.DB, providers),
 		knowledgeSvc,
-		aisvc.NewInsightServiceWithDB(database.DB, providers),
+		insightSvc,
 	)
 	handler.SetModelRouter(modelRouter)
+	handler.SetImageStore(imageStore)
 	// Phase 3：ai 知识库检索 gRPC server（Consul 发现，供 im 机器人 RAG 调）。
 	go startAiGRPC(knowledgeSvc, configuredFunc)
 	if !aiSettingsReader.AIProviderSettings(ctx).Configured() {
@@ -357,7 +378,50 @@ func run(ctx context.Context) error {
 	if err := agentadapter.RegisterBPMStartProcess(agentTools, os.Getenv("BPM_API_BASE"), os.Getenv("BPM_INTERNAL_TOKEN")); err != nil {
 		return fmt.Errorf("agent bpm_start_process tool registration failed: %w", err)
 	}
+	generateAndPersistImage := func(ctx context.Context, in agentadapter.GenerateImageToolInput) (agentadapter.GenerateImageToolResult, error) {
+		explicitModel := in.ModelID > 0 || in.Model != ""
+		if !explicitModel && !modelRouter.HasConfiguredModel(ctx, localmodel.AIOperationImage) {
+			legacy := aiSettingsReader.AIProviderSettings(ctx)
+			if !legacy.Configured() || legacy.Provider == "anthropic" {
+				return agentadapter.GenerateImageToolResult{}, fmt.Errorf(
+					"当前未配置支持生图（image）能力的模型，请在「AI 模型配置」中启用生图模型（或为模型勾选混合 image 能力）",
+				)
+			}
+		}
+		imgRes, resolvedModel, err := insightSvc.GenerateImageWithModel(ctx, in.Prompt, aiclient.ImageOptions{
+			Size: in.Size,
+			N:    in.N,
+		}, in.ModelID, in.Model)
+		if err != nil {
+			return agentadapter.GenerateImageToolResult{}, err
+		}
+		meta := agentadapter.ChatConversationMetaFromContext(ctx)
+		if meta.UserID == 0 {
+			if execMeta, ok := agentcore.ToolExecutionMetaFromContext(ctx); ok {
+				meta.UserID = uint(execMeta.ActorID)
+			}
+		}
+		urls := imageStore.PersistImageResult(ctx, meta.UserID, meta.ConversationID, resolvedModel, in.Prompt, imgRes)
+		items := make([]agentadapter.GeneratedImageItem, 0, len(urls))
+		for _, u := range urls {
+			items = append(items, agentadapter.GeneratedImageItem{
+				URL:    u,
+				Prompt: in.Prompt,
+				Model:  resolvedModel,
+				Size:   in.Size,
+			})
+		}
+		return agentadapter.GenerateImageToolResult{
+			Images: items,
+			Model:  resolvedModel,
+		}, nil
+	}
+	if err := agentadapter.RegisterGenerateImage(agentTools, generateAndPersistImage); err != nil {
+		return fmt.Errorf("agent generate_image tool registration failed: %w", err)
+	}
 	agentTools.SetDynamicProvider(toolsService)
+	handler.SetToolRegistry(agentTools)
+	handler.SetChatImageGenerator(generateAndPersistImage)
 	agentModels := agentadapter.NewModelPort(
 		func(ctx context.Context, modelID uint64) (*agentadapter.ModelConfig, error) {
 			configuredModel, err := modelService.GetModel(ctx, modelID)
@@ -392,6 +456,42 @@ func run(ctx context.Context) error {
 	agentService := agentcore.NewService(agentRepository, agentModels, agentTools)
 	agentService.SetStreamHub(agentStreamHub)
 	handler.SetAgentService(agentService)
+	studioService := aisvc.NewAgentStudioService(database.DB, agentService)
+	handler.SetAgentStudioService(studioService)
+
+	// Background loop: periodic URL document incremental sync (every 5m)
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		policy := webhookx.Policy{AllowHTTP: true, AllowPrivate: false}
+		for {
+			select {
+			case <-lifecycleCtx.Done():
+				return
+			case <-ticker.C:
+				checked, synced := knowledgeSvc.SyncDueURLDocuments(lifecycleCtx, policy, 20)
+				if synced > 0 {
+					logger.Info("kb url auto-sync completed", logger.Int("checked", checked), logger.Int("synced", synced))
+				}
+			}
+		}
+	}()
+
+	// Background loop: Agent scheduled triggers (every 60s, optimistic fencing prevents duplicate fire across replicas)
+	go func() {
+		ticker := time.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-lifecycleCtx.Done():
+				return
+			case <-ticker.C:
+				if fired := studioService.FireDueScheduledTriggers(lifecycleCtx, 20); fired > 0 {
+					logger.Info("agent scheduled triggers fired", logger.Int("fired", fired))
+				}
+			}
+		}
+	}()
 	workerConcurrency := bootstrap.EnvInt("AGENT_WORKER_CONCURRENCY", 8)
 	if workerConcurrency < 1 {
 		workerConcurrency = 1

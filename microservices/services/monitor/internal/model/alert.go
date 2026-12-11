@@ -90,10 +90,15 @@ type MonitorAlertEvent struct {
 	Value             float64           `gorm:"not null" json:"value"`
 	Threshold         float64           `gorm:"not null" json:"threshold"`
 	Message           string            `gorm:"size:1000;not null" json:"message"`
-	NotifyStatus      string            `gorm:"size:16;not null;default:pending;index" json:"notify_status"`
-	NotifyError       string            `gorm:"size:1000;not null;default:''" json:"notify_error"`
-	NotifiedAt        *time.Time        `json:"notified_at"`
-	CreatedAt         time.Time         `gorm:"index" json:"created_at"`
+	NotifyStatus string     `gorm:"size:16;not null;default:pending;index" json:"notify_status"`
+	NotifyError  string     `gorm:"size:1000;not null;default:''" json:"notify_error"`
+	NotifiedAt   *time.Time `json:"notified_at"`
+	AckStatus    string     `gorm:"size:16;not null;default:unacked;index" json:"ack_status"`
+	AckBy        uint64     `gorm:"not null;default:0" json:"ack_by"`
+	AckByName    string     `gorm:"size:64;not null;default:''" json:"ack_by_name"`
+	AckAt        *time.Time `json:"ack_at"`
+	AckNote      string     `gorm:"type:text;not null;default:''" json:"ack_note"`
+	CreatedAt    time.Time  `gorm:"index" json:"created_at"`
 }
 
 func (MonitorAlertEvent) TableName() string {
@@ -101,11 +106,33 @@ func (MonitorAlertEvent) TableName() string {
 }
 
 type MonitorAlertSummary struct {
-	Total     int64     `json:"total"`
-	Enabled   int64     `json:"enabled"`
-	Firing    int64     `json:"firing"`
-	Pending   int64     `json:"pending"`
-	Error     int64     `json:"error"`
-	NoData    int64     `json:"no_data"`
-	CheckedAt time.Time `json:"checked_at"`
+	Total         int64     `json:"total"`
+	Enabled       int64     `json:"enabled"`
+	Firing        int64     `json:"firing"`
+	Pending       int64     `json:"pending"`
+	Error         int64     `json:"error"`
+	NoData        int64     `json:"no_data"`
+	UnackedFiring int64     `json:"unacked_firing"`
+	CheckedAt     time.Time `json:"checked_at"`
+}
+
+// MonitorAlertSilence stores a scheduled global maintenance silence window.
+type MonitorAlertSilence struct {
+	ID            uint      `gorm:"primaryKey" json:"id"`
+	Name          string    `gorm:"size:120;not null" json:"name"`
+	MetricPattern string    `gorm:"size:120;not null;default:''" json:"metric_pattern"`
+	TargetPattern string    `gorm:"size:160;not null;default:''" json:"target_pattern"`
+	Severity      string    `gorm:"size:16;not null;default:''" json:"severity"`
+	StartsAt      time.Time `gorm:"not null;index" json:"starts_at"`
+	EndsAt        time.Time `gorm:"not null;index" json:"ends_at"`
+	Comment       string    `gorm:"size:500;not null;default:''" json:"comment"`
+	Enabled       bool      `gorm:"not null;default:true;index" json:"enabled"`
+	CreatedBy     uint64    `gorm:"not null;default:0" json:"created_by"`
+	CreatedByName string    `gorm:"size:64;not null;default:''" json:"created_by_name"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+func (MonitorAlertSilence) TableName() string {
+	return "monitor_alert_silences"
 }

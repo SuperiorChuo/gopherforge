@@ -144,6 +144,66 @@ func FallbackModelIDsFromConfig(cfg map[string]any) []uint64 {
 	return ids
 }
 
+// ActiveModelsSummary reports the currently active enabled models grouped by
+// capability for hybrid routing status display.
+type ActiveModelsSummary struct {
+	Provider         string `json:"provider,omitempty"`
+	ChatModel        string `json:"chat_model,omitempty"`
+	ImageModel       string `json:"image_model,omitempty"`
+	ToolsModel       string `json:"tools_model,omitempty"`
+	EmbedModel       string `json:"embed_model,omitempty"`
+	RerankModel      string `json:"rerank_model,omitempty"`
+	EnabledCount     int    `json:"enabled_count"`
+	HybridModelCount int    `json:"hybrid_model_count"`
+	HybridMode       bool   `json:"hybrid_mode"`
+}
+
+// SummarizeActiveModels inspects enabled models in ai_models and returns the
+// highest-priority model per capability plus hybrid collaboration flags.
+func (r *ModelRouter) SummarizeActiveModels(ctx context.Context) ActiveModelsSummary {
+	var summary ActiveModelsSummary
+	if r == nil || r.models == nil {
+		return summary
+	}
+	enabled, err := r.models.ListEnabledDecryptedModels(ctx)
+	if err != nil {
+		return summary
+	}
+	capCoverage := map[string]bool{}
+	for _, m := range enabled {
+		if !ModelHasCredentials(m) {
+			continue
+		}
+		summary.EnabledCount++
+		if aiclient.IsHybridCapabilities(m.Capabilities) {
+			summary.HybridModelCount++
+		}
+		if summary.ChatModel == "" && ModelHasCapability(m, localmodel.AIOperationChat) {
+			summary.ChatModel = m.Name
+			summary.Provider = m.Provider
+			capCoverage["chat"] = true
+		}
+		if summary.ImageModel == "" && ModelHasCapability(m, localmodel.AIOperationImage) {
+			summary.ImageModel = m.Name
+			capCoverage["image"] = true
+		}
+		if summary.ToolsModel == "" && (ModelHasCapability(m, "tools") || ModelHasCapability(m, localmodel.AIOperationChat)) {
+			summary.ToolsModel = m.Name
+			capCoverage["tools"] = true
+		}
+		if summary.EmbedModel == "" && ModelHasCapability(m, localmodel.AIOperationEmbed) {
+			summary.EmbedModel = m.Name
+			capCoverage["embed"] = true
+		}
+		if summary.RerankModel == "" && ModelHasCapability(m, "rerank") {
+			summary.RerankModel = m.Name
+			capCoverage["rerank"] = true
+		}
+	}
+	summary.HybridMode = summary.HybridModelCount > 0 || len(capCoverage) >= 2
+	return summary
+}
+
 // HasConfiguredModel reports whether at least one enabled model in ai_models
 // has usable credentials for capability.
 func (r *ModelRouter) HasConfiguredModel(ctx context.Context, capability string) bool {
@@ -288,6 +348,36 @@ func (s *AIModelService) TestModelConnection(ctx context.Context, id uint64, pro
 		res.OK = true
 		if len(vecs) > 0 {
 			res.VectorDim = len(vecs[0])
+		}
+		return res, nil
+	}
+
+	imageOnly := ModelHasCapability(m, localmodel.AIOperationImage) && !ModelHasCapability(m, localmodel.AIOperationChat)
+	if imageOnly {
+		res.Capability = localmodel.AIOperationImage
+		apiVer := ""
+		if m.ModelConfig != nil {
+			apiVer, _ = m.ModelConfig["api_version"].(string)
+		}
+		discovered, discErr := aiclient.DiscoverModels(probeCtx, m.Provider, m.BaseURL, m.APIKey, apiVer)
+		res.LatencyMS = int(time.Since(started).Milliseconds())
+		if discErr != nil {
+			res.OK = false
+			res.Error = discErr.Error()
+			return res, nil
+		}
+		found := false
+		for _, dm := range discovered {
+			if strings.EqualFold(dm.ID, m.Name) {
+				found = true
+				break
+			}
+		}
+		res.OK = true
+		if found {
+			res.ReplyPreview = fmt.Sprintf("模型 %s 在上游目录中可用（共发现 %d 个模型）", m.Name, len(discovered))
+		} else {
+			res.ReplyPreview = fmt.Sprintf("端点连通正常（上游返回 %d 个模型）", len(discovered))
 		}
 		return res, nil
 	}

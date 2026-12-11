@@ -557,4 +557,251 @@
   height: 100%;
 }
 
+/* ===== 内部备注（Whisper）、富文本卡片与多行输入工具条 ===== */
+.im-msg-internal {
+  align-self: flex-end;
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px dashed rgba(245, 158, 11, 0.48);
+  border-top-left-radius: 12px;
+  border-top-right-radius: 4px;
+}
+
+.im-msg-streaming {
+  border-style: dashed;
+}
+
+.im-msg-typing-row {
+  opacity: 0.9;
+}
+
+.im-typing-preview {
+  font-size: 12.5px;
+  font-style: italic;
+  opacity: 0.8;
+  white-space: pre-wrap;
+}
+
+.im-msg-bot-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.im-rich-card {
+  min-width: 210px;
+  max-width: 300px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.28);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.im-rich-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.im-rich-card-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  opacity: 0.82;
+  line-height: 1.5;
+}
+
+.im-rich-card-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7dd3fc;
+}
+
+.im-desk-composer-wrap {
+  border-top: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background: rgba(10, 12, 22, 0.34);
+}
+
+.im-desk-composer-wrap.is-internal {
+  background: rgba(245, 158, 11, 0.08);
+  border-top-color: rgba(245, 158, 11, 0.35);
+}
+
+.im-desk-composer-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px 4px;
+}
+
+.im-desk-composer-wrap .im-desk-input {
+  border-top: none;
+  background: transparent;
+  padding-top: 6px;
+  align-items: flex-end;
+}
+
+.im-composer-shell {
+  flex: 1;
+}
+
+.im-composer-shell.is-internal {
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+
+.im-whisper-btn-active.ant-btn-primary {
+  background: #d97706 !important;
+  border-color: #d97706 !important;
+  color: #fff !important;
+}
+
+[data-theme='light'] .im-msg-internal {
+  color: #78350f;
+  background: rgba(254, 243, 199, 0.85);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+[data-theme='light'] .im-rich-card {
+  background: #fff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme='light'] .im-rich-card-link {
+  color: #2563eb;
+}
+
+[data-theme='light'] .im-desk-composer-wrap {
+  background: rgba(248, 250, 252, 0.82);
+  border-top-color: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme='light'] .im-desk-composer-wrap.is-internal {
+  background: rgba(254, 243, 199, 0.42);
+  border-top-color: rgba(217, 119, 6, 0.35);
+}
+
+/* ===== Phase 2: SLA 预警、AI 质检条、译文、趋势图与主管监控 ===== */
+.im-conv-visitor-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: rgba(226, 232, 240, 0.96);
+}
+
+[data-theme='light'] .im-conv-visitor-name {
+  color: #0f172a;
+}
+
+.im-conv-preview {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.im-conv-li.is-sla-breach {
+  border-inline-start-color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.im-desk-qa-bar {
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.im-desk-qa-bar.is-risk-medium {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.im-desk-qa-bar.is-risk-high {
+  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.im-msg-translation {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.28);
+  font-size: 12.5px;
+  opacity: 0.92;
+}
+
+.im-msg-translation-label {
+  font-weight: 600;
+  color: #38bdf8;
+}
+
+[data-theme='light'] .im-msg-translation-label {
+  color: #2563eb;
+}
+
+.im-trend-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 150px;
+  padding: 12px 4px 4px;
+  overflow-x: auto;
+}
+
+.im-trend-col {
+  flex: 1 0 24px;
+  min-width: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.im-trend-stack {
+  width: 100%;
+  max-width: 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-radius: 6px 6px 2px 2px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.im-trend-seg-bot {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  min-height: 2px;
+}
+
+.im-trend-seg-human {
+  background: linear-gradient(180deg, #818cf8, #4f46e5);
+  min-height: 2px;
+}
+
+.im-trend-day {
+  font-size: 11px;
+  color: var(--text-secondary, #94a3b8);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.im-sup-sg-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+  background: rgba(255, 255, 255, 0.02);
+}
+
+[data-theme='light'] .im-sup-sg-row {
+  background: rgba(248, 250, 252, 0.8);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
 /* AI Markdown、知识库检索结果与对话窄屏样式已拆至 styles/ai-content.css 与 styles/ai-chat.css。 */

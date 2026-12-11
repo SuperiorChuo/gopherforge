@@ -15,11 +15,13 @@ import {
   Typography,
 } from 'antd'
 import {
+  BarChartOutlined,
   BellOutlined,
   DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   PlayCircleOutlined,
+  PrinterOutlined,
   ReloadOutlined,
   RollbackOutlined,
   SolutionOutlined,
@@ -41,7 +43,9 @@ import {
   type BpmInstance,
 } from '@/api/bpm'
 import BpmInstanceTimeline from '@/components/bpm/BpmInstanceTimeline'
+import BpmPrintModal from '@/components/bpm/BpmPrintModal'
 import BpmResubmitModal from '@/components/bpm/BpmResubmitModal'
+import BpmStatsPanel from '@/components/bpm/BpmStatsPanel'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
@@ -85,6 +89,8 @@ export default function BpmInstancesPage() {
   // 识别手法：我的待办里落在这些实例上的任务，其详情动作列表含 resubmit（契约唯一权威信号）。
   const [resubmitable, setResubmitable] = useState<Record<number, boolean>>({})
   const [resubmitFor, setResubmitFor] = useState<number | null>(null)
+  const [printFor, setPrintFor] = useState<number | null>(null)
+  const [analyticsOpen, setAnalyticsOpen] = useState(false)
 
   const STATUS_OPTIONS = useMemo(
     () => Object.entries(BPM_INSTANCE_STATUS_META).map(([value, meta]) => ({
@@ -295,6 +301,12 @@ export default function BpmInstancesPage() {
               onClick: () => setDetail(row),
             },
             {
+              key: 'print',
+              label: t('打印'),
+              icon: <PrinterOutlined />,
+              onClick: () => setPrintFor(row.id),
+            },
+            {
               key: 'resubmit',
               label: t('重新提交'),
               icon: <EditOutlined />,
@@ -408,6 +420,11 @@ export default function BpmInstancesPage() {
               >
                 {t('导出')}
               </Button>
+              {isPlatform && (
+                <Button icon={<BarChartOutlined />} onClick={() => setAnalyticsOpen(true)}>
+                  {t('耗时瓶颈分析')}
+                </Button>
+              )}
               <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
                 {t('刷新')}
               </Button>
@@ -439,8 +456,11 @@ export default function BpmInstancesPage() {
         width={520}
         destroyOnHidden
         extra={
-          detail && (detail.status === 'running' || detail.status === 'suspended') ? (
+          detail ? (
             <Space size={8}>
+              <Button size="small" icon={<PrinterOutlined />} onClick={() => setPrintFor(detail.id)}>
+                {t('打印归档')}
+              </Button>
               {scope === 'my' && detail.status === 'running' && resubmitable[detail.id] && (
                 <Button
                   type="primary"
@@ -481,7 +501,7 @@ export default function BpmInstancesPage() {
                   {t('恢复')}
                 </Button>
               )}
-              {isPlatform && (
+              {isPlatform && (detail.status === 'running' || detail.status === 'suspended') && (
                 <Button
                   danger
                   size="small"
@@ -568,6 +588,21 @@ export default function BpmInstancesPage() {
           />
         </Space>
       </Modal>
+      <BpmPrintModal
+        instanceId={printFor}
+        open={printFor !== null}
+        onClose={() => setPrintFor(null)}
+      />
+
+      <Drawer
+        title={t('审批耗时瓶颈分析')}
+        open={analyticsOpen}
+        onClose={() => setAnalyticsOpen(false)}
+        width={880}
+        destroyOnHidden
+      >
+        {analyticsOpen && <BpmStatsPanel />}
+      </Drawer>
     </ListPageShell>
   )
 }

@@ -28,6 +28,9 @@ func TestPATLifecycleAndForwardAuthVerification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlite: %v", err)
 	}
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
 	if err := db.AutoMigrate(&model.User{}, &model.PersonalAccessToken{}); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}

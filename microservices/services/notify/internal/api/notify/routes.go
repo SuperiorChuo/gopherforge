@@ -24,6 +24,8 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/notify/messages/batch-delete", s.BatchDeleteMessages)
 	r.GET("/api/v1/notify/channels", s.ChannelStatus)
 	r.GET("/api/v1/notify/deliveries", s.ListMyDeliveryLogs)
+	r.GET("/api/v1/notify/preferences", s.GetMyPreference)
+	r.PUT("/api/v1/notify/preferences", s.SaveMyPreference)
 
 	// 模板与全量投递日志是管理面，动作级 RBAC 由网关注入权限头。
 	templateRead := gatewayauth.RequireAnyPermission("notify:template:read")
@@ -36,6 +38,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/notify/templates/:id/preview", templateWrite, s.PreviewTemplate)
 	r.POST("/api/v1/notify/templates/:id/test-send", templateWrite, s.TestSendTemplate)
 	r.GET("/api/v1/notify/deliveries/all", templateRead, s.AdminListDeliveryLogs)
+	r.GET("/api/v1/notify/analytics", templateRead, s.DeliveryAnalytics)
 
 	// Outbox DLQ 运维与重放
 	r.GET("/api/v1/notify/outbox", templateRead, s.ListOutboxJobs)

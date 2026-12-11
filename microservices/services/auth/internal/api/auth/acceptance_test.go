@@ -101,12 +101,11 @@ func TestUserAPI_Register(t *testing.T) {
 			if saved.Username != returned.Username || saved.Email != returned.Email || saved.TenantID != returned.TenantID || saved.Status != 1 || saved.IsPlatformAdmin || !saved.MustChangePassword {
 				t.Fatal("persisted registration identity or initial account policy differs from the response")
 			}
-			if err := bcrypt.CompareHashAndPassword([]byte(saved.Password), []byte(body["password"])); err != nil {
-				t.Fatal("registration did not persist a usable password hash")
+			if !strings.HasPrefix(saved.Password, "$argon2id$") {
+				t.Fatalf("registration password hash = %q, want argon2id PHC string", saved.Password)
 			}
-			cost, err := bcrypt.Cost([]byte(saved.Password))
-			if err != nil || cost != bcrypt.DefaultCost {
-				t.Fatal("registration password hash did not use the configured default cost")
+			if err := authsvc.VerifyPasswordHash(saved.Password, body["password"]); err != nil {
+				t.Fatal("registration did not persist a usable password hash")
 			}
 			var invite model.Invite
 			if err := f.db.First(&invite, f.invite.ID).Error; err != nil {

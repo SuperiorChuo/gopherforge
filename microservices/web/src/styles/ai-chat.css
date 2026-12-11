@@ -423,7 +423,219 @@
 }
 
 /* 窄屏：会话栏收起为顶部横排（置于文件末尾确保覆盖桌面 height/width，修复级联冲突） */
+/* 欢迎区快捷示例胶囊 */
+.ai-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.ai-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(226, 232, 240, 0.9);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.ai-quick-chip:hover {
+  border-color: rgba(56, 189, 248, 0.48);
+  background: rgba(56, 189, 248, 0.1);
+  transform: translateY(-1px);
+}
+
+[data-theme='light'] .ai-quick-chip {
+  border-color: rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  color: #334155;
+}
+
+[data-theme='light'] .ai-quick-chip:hover {
+  border-color: rgba(37, 99, 235, 0.42);
+  background: rgba(37, 99, 235, 0.06);
+  color: #1d4ed8;
+}
+
+/* 右侧分栏实时预览工作台（图片 / SVG / HTML / JS） */
+.ai-workbench-panel {
+  width: clamp(380px, 42%, 580px);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.16));
+  background: rgba(12, 15, 28, 0.94);
+}
+
+[data-theme='light'] .ai-workbench-panel {
+  border-left-color: rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+}
+
+.ai-workbench-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.14));
+}
+
+[data-theme='light'] .ai-workbench-header {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+}
+
+.ai-workbench-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ai-workbench-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.94);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+[data-theme='light'] .ai-workbench-title {
+  color: #0f172a;
+}
+
+.ai-workbench-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ai-workbench-frame-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  background: #ffffff;
+  overflow: auto;
+}
+
+.ai-workbench-frame-mobile {
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.ai-workbench-frame-mobile .ai-workbench-iframe {
+  width: 375px;
+  max-width: 100%;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+.ai-workbench-iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  border: 0;
+  background: #ffffff;
+}
+
+.ai-workbench-code {
+  flex: 1;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: rgba(226, 232, 240, 0.92);
+}
+
+[data-theme='light'] .ai-workbench-code {
+  color: #1e293b;
+  background: #ffffff;
+}
+
+.ai-workbench-image-stage {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-workbench-csv {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+}
+
+.ai-workbench-console {
+  flex-shrink: 0;
+}
+
+/* 工具箱弹窗内容 */
+.ai-tools-popover {
+  width: 320px;
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-tools-popover-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ai-tools-popover-item:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.ai-tools-popover-desc {
+  font-size: 11.5px;
+  color: var(--text-tertiary, #94a3b8);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+
+@media (max-width: 1100px) {
+  .ai-workbench-panel {
+    width: 44%;
+    min-width: 320px;
+  }
+}
+
 @media (max-width: 768px) {
+  .ai-workbench-panel {
+    width: 100%;
+    min-width: 0;
+    min-height: 380px;
+    border-left: 0;
+    border-top: 1px solid var(--border-hairline, rgba(148, 163, 184, 0.16));
+  }
+
   .ai-chat-page {
     height: auto;
   }

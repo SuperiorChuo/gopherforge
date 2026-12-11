@@ -14,6 +14,7 @@ type Config struct {
 	CORS          CORSConfig
 	Logger        LoggerConfig
 	OAuth         OAuthConfig
+	WebAuthn      WebAuthnConfig
 	Security      SecurityConfig
 	Observability ObservabilityConfig
 	NATS          NATSConfig
@@ -50,6 +51,7 @@ type RedisConfig struct {
 
 type JWTConfig struct {
 	Secret               string
+	PreviousSecrets      []string
 	AccessTokenExpire    int
 	RefreshTokenExpire   int
 	RefreshTokenRotation bool
@@ -89,6 +91,13 @@ type OAuthProviderConfig struct {
 	RedirectURI  string
 }
 
+type WebAuthnConfig struct {
+	Enabled       bool
+	RPID          string
+	RPDisplayName string
+	RPOrigins     []string
+}
+
 func (c OAuthProviderConfig) Ready() bool {
 	return c.Enabled &&
 		oauthConfigValueReady(c.ClientID) &&
@@ -97,13 +106,17 @@ func (c OAuthProviderConfig) Ready() bool {
 }
 
 type SecurityConfig struct {
-	TrustedProxies       []string
-	PasswordMaxAgeDays   int
-	PasswordHistoryCount int
-	Headers              SecurityHeaders
-	RateLimit            RateLimitConfig
-	LoginLimit           LoginLimitConfig
-	DefaultAdmin         DefaultAdminConfig
+	TrustedProxies          []string
+	PasswordMaxAgeDays      int
+	PasswordHistoryCount    int
+	PasswordHashAlgorithm   string
+	AuthSecretKeyID         string
+	AuthSecretEncryptionKey string
+	AuthSecretPreviousKeys  []string
+	Headers                 SecurityHeaders
+	RateLimit               RateLimitConfig
+	LoginLimit              LoginLimitConfig
+	DefaultAdmin            DefaultAdminConfig
 }
 
 type SecurityHeaders struct {

@@ -70,7 +70,7 @@ func NewWithDBAndIdentity(db *gorm.DB, defaultChannels, identityAPIBase, identit
 		identityPool:     grpcx.NewConnPool(resolver, "identity-service"),
 		identityBreaker:  resilience.NewBreaker(5, 10*time.Second),
 	}
-	if err := db.AutoMigrate(&model.Template{}, &model.Message{}, &model.DeliveryLog{}, &model.OutboxJob{}); err != nil {
+	if err := db.AutoMigrate(&model.Template{}, &model.Message{}, &model.DeliveryLog{}, &model.OutboxJob{}, &model.UserPreference{}); err != nil {
 		return nil, err
 	}
 	if err := s.ensureIndexes(); err != nil {

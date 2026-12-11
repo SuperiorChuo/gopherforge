@@ -38,10 +38,15 @@ func NewOAuth2ClientServiceWithDB(db *gorm.DB) OAuth2ClientService {
 	}
 }
 
-// supported scope/grant catalog (M1 static list).
+// supported scope/grant catalog.
 var (
 	supportedScopes = []string{"openid", "profile", "email"}
-	supportedGrants = []string{localmodel.GrantAuthorizationCode, localmodel.GrantRefreshToken, localmodel.GrantClientCredentials}
+	supportedGrants = []string{
+		localmodel.GrantAuthorizationCode,
+		localmodel.GrantRefreshToken,
+		localmodel.GrantClientCredentials,
+		localmodel.GrantDeviceCode,
+	}
 )
 
 // ClientMutation carries the create/update fields from the management API.

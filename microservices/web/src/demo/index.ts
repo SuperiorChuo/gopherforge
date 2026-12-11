@@ -86,6 +86,8 @@ const menuRows = [
   { id: 27, name: 'errcodes', title: '错误码管理', icon: 'warning', path: '/system/errcodes', component: 'system/errcodes/index', parent_id: 10, sort: 17, status: 1, hidden: 0, permission: 'system:errcode:list' },
   { id: 28, name: 'post', title: '岗位管理', icon: 'idcard', path: '/system/post', component: 'system/posts', parent_id: 10, sort: 18, status: 1, hidden: 0, permission: 'system:post:list' },
   { id: 29, name: 'tenant-packages', title: '租户套餐', icon: 'appstore', path: '/system/tenant-packages', component: 'system/tenant-packages', parent_id: 10, sort: 19, status: 1, hidden: 0, permission: 'system:tenant-package:list' },
+  { id: 43, name: 'oauth2', title: 'OAuth2 应用', icon: 'api', path: '/system/oauth2', component: 'system/oauth2', parent_id: 10, sort: 20, status: 1, hidden: 0, permission: 'system:oauth2-client:list' },
+  { id: 44, name: 'sso-providers', title: 'SSO 身份源', icon: 'safety', path: '/system/sso', component: 'system/sso', parent_id: 10, sort: 21, status: 1, hidden: 0, permission: 'system:sso-provider:list' },
   { id: 30, name: 'monitor', title: '系统监控', icon: 'chart-analytics', path: '/monitor', component: 'Layout', parent_id: 0, sort: 2, status: 1, hidden: 0 },
   { id: 31, name: 'monitor-job', title: '定时任务', icon: 'time', path: '/monitor/job', component: 'monitor/job/index', parent_id: 30, sort: 1, status: 1, hidden: 0, permission: 'system:job:list' },
   { id: 32, name: 'monitor-server', title: '服务器监控', icon: 'server', path: '/monitor/server', component: 'monitor/server/index', parent_id: 30, sort: 2, status: 1, hidden: 0, permission: 'system:monitor:server' },
@@ -441,6 +443,132 @@ const codegenPreview = (module: string) => ({
 
 /* --------------------------------- 路由表 --------------------------------- */
 
+const demoSsoPresets = [
+  { provider_type: 'oidc', label: '通用 OIDC / OAuth2', issuer_url: '', auth_url: '', token_url: '', userinfo_url: '', jwks_url: '', scopes: 'openid profile email', icon: 'safety', supports_oidc: true },
+  { provider_type: 'wecom', label: '企业微信', issuer_url: '', auth_url: 'https://login.work.weixin.qq.com/wwlogin/sso/login', token_url: 'https://qyapi.weixin.qq.com/cgi-bin/gettoken', userinfo_url: 'https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo', jwks_url: '', scopes: 'snsapi_base', icon: 'wechat', supports_oidc: false },
+  { provider_type: 'feishu', label: '飞书', issuer_url: '', auth_url: 'https://open.feishu.cn/open-apis/authen/v1/authorize', token_url: 'https://open.feishu.cn/open-apis/authen/v2/oauth/token', userinfo_url: 'https://open.feishu.cn/open-apis/authen/v1/user_info', jwks_url: '', scopes: 'contact:user.email:readonly', icon: 'send', supports_oidc: false },
+  { provider_type: 'dingtalk', label: '钉钉', issuer_url: '', auth_url: 'https://login.dingtalk.com/oauth2/auth', token_url: 'https://api.dingtalk.com/v1.0/oauth2/userAccessToken', userinfo_url: 'https://api.dingtalk.com/v1.0/contact/users/me', jwks_url: '', scopes: 'openid corpid', icon: 'message', supports_oidc: false },
+  { provider_type: 'github', label: 'GitHub', issuer_url: '', auth_url: 'https://github.com/login/oauth/authorize', token_url: 'https://github.com/login/oauth/access_token', userinfo_url: 'https://api.github.com/user', jwks_url: '', scopes: 'read:user user:email', icon: 'github', supports_oidc: false },
+  { provider_type: 'google', label: 'Google', issuer_url: 'https://accounts.google.com', auth_url: 'https://accounts.google.com/o/oauth2/v2/auth', token_url: 'https://oauth2.googleapis.com/token', userinfo_url: 'https://openidconnect.googleapis.com/v1/userinfo', jwks_url: 'https://www.googleapis.com/oauth2/v3/certs', scopes: 'openid profile email', icon: 'global', supports_oidc: true },
+  { provider_type: 'keycloak', label: 'Keycloak', issuer_url: '', auth_url: '', token_url: '', userinfo_url: '', jwks_url: '', scopes: 'openid profile email', icon: 'secured', supports_oidc: true },
+  { provider_type: 'okta', label: 'Okta', issuer_url: '', auth_url: '', token_url: '', userinfo_url: '', jwks_url: '', scopes: 'openid profile email', icon: 'safety', supports_oidc: true },
+]
+
+const demoSsoProviders = [
+  {
+    id: 1,
+    tenant_id: 1,
+    slug: 'corp-okta',
+    name: 'Okta 企业单点登录',
+    provider_type: 'okta',
+    enabled: true,
+    issuer_url: 'https://corp.okta.com/oauth2/default',
+    auth_url: 'https://corp.okta.com/oauth2/default/v1/authorize',
+    token_url: 'https://corp.okta.com/oauth2/default/v1/token',
+    userinfo_url: 'https://corp.okta.com/oauth2/default/v1/userinfo',
+    jwks_url: 'https://corp.okta.com/oauth2/default/v1/keys',
+    client_id: 'demo-okta-client-01',
+    has_client_secret: true,
+    scopes: 'openid profile email',
+    jit_enabled: true,
+    default_role_id: 2,
+    role_mapping_json: { 'platform-admins': 1, devops: 2 } as Record<string, number>,
+    icon: 'safety',
+    sort_order: 1,
+    created_at: daysAgo(15),
+    updated_at: daysAgo(2),
+  },
+  {
+    id: 2,
+    tenant_id: 1,
+    slug: 'feishu-corp',
+    name: '飞书工作台',
+    provider_type: 'feishu',
+    enabled: true,
+    issuer_url: '',
+    auth_url: 'https://open.feishu.cn/open-apis/authen/v1/authorize',
+    token_url: 'https://open.feishu.cn/open-apis/authen/v2/oauth/token',
+    userinfo_url: 'https://open.feishu.cn/open-apis/authen/v1/user_info',
+    jwks_url: '',
+    client_id: 'cli_demo_feishu_99',
+    has_client_secret: true,
+    scopes: 'contact:user.email:readonly',
+    jit_enabled: false,
+    default_role_id: 3,
+    role_mapping_json: {} as Record<string, number>,
+    icon: 'send',
+    sort_order: 2,
+    created_at: daysAgo(8),
+    updated_at: daysAgo(1),
+  },
+]
+
+const demoOAuth2Consents = [
+  {
+    client_id: 'gak_cli_demo_01',
+    client_name: 'GopherForge CLI',
+    logo: '',
+    description: '本地命令行工具与部署助手',
+    scopes: ['openid', 'profile', 'email'],
+    granted_at: daysAgo(12),
+    updated_at: daysAgo(3),
+    expires_at: daysAgo(-168),
+    last_used_at: daysAgo(0, 1),
+  },
+  {
+    client_id: 'gak_grafana_demo_02',
+    client_name: 'Grafana 监控大盘',
+    logo: '',
+    description: '统一可观测性仪表板 OIDC 登录',
+    scopes: ['openid', 'profile'],
+    granted_at: daysAgo(25),
+    updated_at: daysAgo(25),
+    expires_at: daysAgo(-155),
+    last_used_at: daysAgo(1, 5),
+  },
+]
+
+const demoPATs = [
+  {
+    id: 1,
+    name: 'CI/CD Pipeline',
+    token_prefix: 'gf_pat_demo01',
+    scopes: 'system:user:list,ai:agent:run',
+    expires_at: daysAgo(-60) as string | null,
+    last_used_at: daysAgo(0, 2) as string | null,
+    last_used_ip: '10.0.12.8',
+    revoked_at: null as string | null,
+    created_at: daysAgo(10),
+  },
+]
+
+const demoPasskeys = [
+  {
+    id: 1,
+    name: 'MacBook Pro Touch ID',
+    aaguid: '00000000-0000-0000-0000-000000000000',
+    transports: ['internal', 'hybrid'],
+    backup_eligible: true,
+    backup_state: true,
+    sign_count: 14,
+    clone_warning: false,
+    last_used_at: daysAgo(0, 1) as string | null,
+    created_at: daysAgo(18),
+  },
+  {
+    id: 2,
+    name: 'YubiKey 5C NFC',
+    aaguid: '2fc0579f-8113-47ea-b116-bb5a8db9202a',
+    transports: ['usb', 'nfc'],
+    backup_eligible: false,
+    backup_state: false,
+    sign_count: 7,
+    clone_warning: false,
+    last_used_at: daysAgo(3, 14) as string | null,
+    created_at: daysAgo(35),
+  },
+]
+
 type Handler = (m: RegExpMatchArray, body: Record<string, unknown>, query: URLSearchParams, cfg: InternalAxiosRequestConfig) => unknown
 
 const routes: Array<[string, RegExp, Handler]> = [
@@ -452,6 +580,218 @@ const routes: Array<[string, RegExp, Handler]> = [
   })],
   ['post', /^\/api\/v1\/refresh$/, () => ({ access_token: 'test-demo-access-token', refresh_token: 'test-demo-refresh-token' })],
   ['post', /^\/api\/v1\/logout$/, () => ({})],
+  ['post', /^\/api\/v1\/auth\/otp\/send$/, () => ({ expires_in: 300, cooldown_seconds: 60 })],
+  ['post', /^\/api\/v1\/auth\/otp\/login$/, () => ({
+    access_token: 'test-demo-access-token', refresh_token: 'test-demo-refresh-token',
+    user: demoUser(),
+  })],
+  ['post', /^\/api\/v1\/auth\/otp\/reset-password$/, () => ({})],
+  ['get', /^\/api\/v1\/auth\/passkeys\/status$/, () => {
+    const row = settings.find((s) => s.setting_key === 'security.webauthn')
+    const enabled = row?.value_json && typeof row.value_json.enabled === 'boolean' ? row.value_json.enabled : true
+    return { enabled }
+  }],
+  ['get', /^\/api\/v1\/auth\/passkeys$/, () => ({ list: [...demoPasskeys] })],
+  ['post', /^\/api\/v1\/auth\/passkeys\/register\/begin$/, () => ({
+    challenge_id: `demo-passkey-reg-${Date.now()}`,
+    options: { publicKey: { challenge: 'ZGVtby1jaGFsbGVuZ2U', rp: { id: 'localhost', name: 'GopherForge' } } },
+  })],
+  ['post', /^\/api\/v1\/auth\/passkeys\/register\/finish$/, (_m, body) => {
+    const item = {
+      id: nextID(),
+      name: String(body.name || 'Passkey'),
+      aaguid: '00000000-0000-0000-0000-000000000000',
+      transports: ['internal'],
+      backup_eligible: true,
+      backup_state: true,
+      sign_count: 1,
+      clone_warning: false,
+      last_used_at: null as string | null,
+      created_at: now(),
+    }
+    demoPasskeys.unshift(item)
+    return item
+  }],
+  ['patch', /^\/api\/v1\/auth\/passkeys\/(\d+)$/, (m, body) => {
+    const item = demoPasskeys.find((p) => p.id === Number(m[1]))
+    if (!item) throw new DemoError(404, 'Passkey not found')
+    item.name = String(body.name || item.name).trim()
+    return { id: item.id, name: item.name }
+  }],
+  ['delete', /^\/api\/v1\/auth\/passkeys\/(\d+)$/, (m) => {
+    const idx = demoPasskeys.findIndex((p) => p.id === Number(m[1]))
+    if (idx >= 0) demoPasskeys.splice(idx, 1)
+    return { deleted: true }
+  }],
+  ['post', /^\/api\/v1\/auth\/passkeys\/login\/begin$/, () => ({
+    challenge_id: `demo-passkey-login-${Date.now()}`,
+    options: { publicKey: { challenge: 'ZGVtby1jaGFsbGVuZ2U', rpId: 'localhost' } },
+  })],
+  ['post', /^\/api\/v1\/auth\/passkeys\/login\/finish$/, () => ({
+    access_token: 'test-demo-access-token',
+    refresh_token: 'test-demo-refresh-token',
+    user: demoUser(),
+  })],
+  ['post', /^\/api\/v1\/auth\/passkeys\/2fa\/begin$/, () => ({
+    ceremony_id: `demo-passkey-2fa-${Date.now()}`,
+    options: { publicKey: { challenge: 'ZGVtby1jaGFsbGVuZ2U', rpId: 'localhost' } },
+  })],
+  ['post', /^\/api\/v1\/auth\/passkeys\/2fa\/finish$/, () => ({
+    access_token: 'test-demo-access-token',
+    refresh_token: 'test-demo-refresh-token',
+    user: demoUser(),
+  })],
+  ['get', /^\/api\/v1\/auth\/step-up\/methods$/, () => ({
+    has_passkey: demoPasskeys.length > 0,
+    has_totp: false,
+    has_password: true,
+    methods: demoPasskeys.length > 0 ? ['passkey', 'password'] : ['password'],
+  })],
+  ['post', /^\/api\/v1\/auth\/step-up\/verify$/, (_m, body) => ({
+    step_up_token: `demo-step-up-token-${Date.now()}`,
+    scope: String(body.scope || ''),
+    method: 'password',
+    expires_in: 120,
+  })],
+  ['post', /^\/api\/v1\/auth\/step-up\/passkey\/begin$/, () => ({
+    ceremony_id: `demo-step-up-passkey-${Date.now()}`,
+    options: { publicKey: { challenge: 'ZGVtby1jaGFsbGVuZ2U', rpId: 'localhost' } },
+  })],
+  ['post', /^\/api\/v1\/auth\/step-up\/passkey\/finish$/, () => ({
+    step_up_token: `demo-step-up-passkey-token-${Date.now()}`,
+    scope: 'demo',
+    method: 'passkey',
+    expires_in: 120,
+  })],
+  ['get', /^\/api\/v1\/auth\/sso\/providers$/, () => ({
+    list: demoSsoProviders.filter((p) => p.enabled).map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      provider_type: p.provider_type,
+      icon: p.icon,
+      authorize_path: `/api/v1/auth/sso/${p.slug}/authorize`,
+    })),
+  })],
+  ['get', /^\/api\/v1\/auth\/sso\/([^/]+)\/authorize$/, (m) => ({
+    authorize_url: `/oauth/sso/callback?provider=${encodeURIComponent(m[1])}&code=demo-code&state=demo-state`,
+    state: 'demo-state',
+  })],
+  ['get', /^\/api\/v1\/auth\/sso\/([^/]+)\/callback$/, () => ({
+    access_token: 'test-demo-access-token',
+    refresh_token: 'test-demo-refresh-token',
+    user: demoUser(),
+  })],
+  ['get', /^\/api\/v1\/auth\/sso\/admin\/presets$/, () => ({ list: demoSsoPresets })],
+  ['get', /^\/api\/v1\/auth\/sso\/admin\/providers$/, (_m, _b, q) => {
+    const kw = (q.get('keyword') || '').trim().toLowerCase()
+    const filtered = kw
+      ? demoSsoProviders.filter((p) => p.name.toLowerCase().includes(kw) || p.slug.toLowerCase().includes(kw) || p.provider_type.toLowerCase().includes(kw))
+      : demoSsoProviders
+    return paged(filtered, q)
+  }],
+  ['post', /^\/api\/v1\/auth\/sso\/admin\/providers\/discover$/, (_m, body) => {
+    const issuer = String(body.issuer_url || 'https://idp.demo.example').replace(/\/+$/, '')
+    return {
+      issuer_url: issuer,
+      auth_url: `${issuer}/protocol/openid-connect/auth`,
+      token_url: `${issuer}/protocol/openid-connect/token`,
+      userinfo_url: `${issuer}/protocol/openid-connect/userinfo`,
+      jwks_url: `${issuer}/protocol/openid-connect/certs`,
+      scopes_supported: ['openid', 'profile', 'email', 'groups'],
+    }
+  }],
+  ['post', /^\/api\/v1\/auth\/sso\/admin\/providers$/, (_m, body) => {
+    const item = {
+      id: nextID(),
+      tenant_id: 1,
+      slug: String(body.slug || `idp-${Date.now()}`),
+      name: String(body.name || 'New SSO Provider'),
+      provider_type: String(body.provider_type || 'oidc'),
+      enabled: body.enabled !== false,
+      issuer_url: String(body.issuer_url || ''),
+      auth_url: String(body.auth_url || ''),
+      token_url: String(body.token_url || ''),
+      userinfo_url: String(body.userinfo_url || ''),
+      jwks_url: String(body.jwks_url || ''),
+      client_id: String(body.client_id || ''),
+      has_client_secret: Boolean(body.client_secret),
+      scopes: String(body.scopes || 'openid profile email'),
+      jit_enabled: Boolean(body.jit_enabled),
+      default_role_id: Number(body.default_role_id || 0),
+      role_mapping_json: (body.role_mapping_json as Record<string, number>) || {},
+      icon: String(body.icon || ''),
+      sort_order: Number(body.sort_order || 0),
+      created_at: now(),
+      updated_at: now(),
+    }
+    demoSsoProviders.unshift(item)
+    return item
+  }],
+  ['put', /^\/api\/v1\/auth\/sso\/admin\/providers\/(\d+)$/, (m, body) => {
+    const idx = demoSsoProviders.findIndex((p) => p.id === Number(m[1]))
+    if (idx < 0) throw new DemoError(404, 'SSO provider not found')
+    const cur = demoSsoProviders[idx]
+    const updated = {
+      ...cur,
+      ...body,
+      has_client_secret: body.clear_client_secret ? false : (Boolean(body.client_secret) || cur.has_client_secret),
+      updated_at: now(),
+    }
+    demoSsoProviders[idx] = updated
+    return updated
+  }],
+  ['delete', /^\/api\/v1\/auth\/sso\/admin\/providers\/(\d+)$/, (m) => {
+    const idx = demoSsoProviders.findIndex((p) => p.id === Number(m[1]))
+    if (idx >= 0) demoSsoProviders.splice(idx, 1)
+    return null
+  }],
+  ['get', /^\/api\/v1\/auth\/oauth2\/consents$/, () => ({ list: [...demoOAuth2Consents] })],
+  ['delete', /^\/api\/v1\/auth\/oauth2\/consents\/([^/]+)$/, (m) => {
+    const cid = decodeURIComponent(m[1])
+    const idx = demoOAuth2Consents.findIndex((c) => c.client_id === cid)
+    if (idx >= 0) demoOAuth2Consents.splice(idx, 1)
+    return null
+  }],
+  ['get', /^\/api\/v1\/oauth2\/device$/, (_m, _b, q) => ({
+    user_code: (q.get('user_code') || 'BCDF-GHJK').toUpperCase(),
+    client_id: 'gak_cli_demo_01',
+    client_name: 'GopherForge CLI',
+    logo: '',
+    description: '本地命令行工具与部署助手（演示设备授权）',
+    scopes: ['openid', 'profile', 'email'],
+    expires_at: new Date(Date.now() + 600_000).toISOString(),
+  })],
+  ['post', /^\/api\/v1\/oauth2\/device\/decision$/, (_m, body) => ({
+    client_id: 'gak_cli_demo_01',
+    decision: String(body.decision || 'approve'),
+  })],
+  ['get', /^\/api\/v1\/oauth\/providers$/, () => ({ providers: { github: false, wechat: false } })],
+  ['get', /^\/api\/v1\/oauth\/bindings$/, () => ({ list: [] })],
+  ['get', /^\/api\/v1\/user\/tokens$/, () => ({ list: [...demoPATs] })],
+  ['post', /^\/api\/v1\/user\/tokens$/, (_m, body) => {
+    const item = {
+      id: nextID(),
+      name: String(body.name || 'CLI Token'),
+      token_prefix: 'gf_pat_demo99',
+      scopes: Array.isArray(body.scopes) ? body.scopes.join(',') : '*',
+      expires_at: null,
+      last_used_at: null,
+      last_used_ip: '',
+      revoked_at: null,
+      created_at: now(),
+    }
+    demoPATs.unshift(item)
+    return { token: item, plain_token: 'gf_pat_demo99_placeholder_only_for_demo' }
+  }],
+  ['delete', /^\/api\/v1\/user\/tokens\/(\d+)$/, (m) => {
+    const item = demoPATs.find((t) => t.id === Number(m[1]))
+    if (item) item.revoked_at = now()
+    return { revoked: true }
+  }],
+  ['get', /^\/api\/v1\/user\/sessions$/, () => ({
+    list: [{ token_id: 'demo-session-current', ip: '127.0.0.1', location: '本地演示', browser: 'Chrome', os: 'macOS', login_time: now(), is_current: true }],
+    total: 1,
+  })],
   ['get', /^\/api\/v1\/user\/me$/, () => demoUser()],
   ['get', /^\/api\/v1\/user\/menus$/, () => menuTree()],
   ['put', /^\/api\/v1\/user\/profile$/, () => demoUser()],

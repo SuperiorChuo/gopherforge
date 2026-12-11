@@ -98,6 +98,8 @@ export type CodegenRequest = {
   table: string
   module: string
   title: string
+  target_service?: string
+  enable_data_scope?: boolean
   tpl_type: CodegenTplType
   tree?: CodegenTreeConfig
   sub?: CodegenSubConfig

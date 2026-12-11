@@ -160,9 +160,15 @@ export default function BpmInstanceTimeline({
         ? (log.detail!.fields as unknown[]).map(String)
         : []
     // 转办（M2）/ 委派 / 委派办结（M3+）：detail.target_user_id 为任务去向人，
-    // operator 为动作发出人（办结时渲染「受托人 → 委派人」，语义正确）
+    // 外出自动代理 / 超时自动升级：detail.from_user_id → detail.to_user_id
     const transferTarget = ['transfer', 'delegate', 'delegate_resolve'].includes(log.action)
       ? detailNumber(log.detail, 'target_user_id')
+      : undefined
+    const autoRouteFrom = ['auto_delegate', 'timeout_escalate'].includes(log.action)
+      ? detailNumber(log.detail, 'from_user_id')
+      : undefined
+    const autoRouteTo = ['auto_delegate', 'timeout_escalate'].includes(log.action)
+      ? detailNumber(log.detail, 'to_user_id')
       : undefined
     // 加签（M3+）：detail.target_user_ids 为新增审批人列表
     const addSignTargets =
@@ -187,6 +193,13 @@ export default function BpmInstanceTimeline({
             <div style={{ marginTop: 2 }}>
               <Text type="secondary">
                 {displayUserName(userMap, log.operator_id)} → {displayUserName(userMap, transferTarget)}
+              </Text>
+            </div>
+          ) : null}
+          {autoRouteFrom !== undefined && autoRouteTo !== undefined ? (
+            <div style={{ marginTop: 2 }}>
+              <Text type="secondary">
+                {displayUserName(userMap, autoRouteFrom)} → {displayUserName(userMap, autoRouteTo)}
               </Text>
             </div>
           ) : null}

@@ -29,6 +29,7 @@ func applyEnv(config *Config) {
 	config.Redis.DB = getEnvInt("REDIS_DB", config.Redis.DB)
 
 	config.JWT.Secret = getSecretString("JWT_SECRET", config.JWT.Secret)
+	config.JWT.PreviousSecrets = splitCSVSecrets(getSecretString("JWT_PREVIOUS_SECRETS", ""))
 	config.JWT.RefreshTokenRotation = getEnvBool("JWT_REFRESH_TOKEN_ROTATION", config.JWT.RefreshTokenRotation)
 	config.JWT.OIDCIssuerURL = getEnvString("OIDC_ISSUER_URL", config.JWT.OIDCIssuerURL)
 
@@ -38,6 +39,10 @@ func applyEnv(config *Config) {
 	config.Security.TrustedProxies = getEnvStringSlice("TRUSTED_PROXIES", config.Security.TrustedProxies)
 	config.Security.PasswordMaxAgeDays = getEnvInt("PASSWORD_MAX_AGE_DAYS", config.Security.PasswordMaxAgeDays)
 	config.Security.PasswordHistoryCount = getEnvInt("PASSWORD_HISTORY_COUNT", config.Security.PasswordHistoryCount)
+	config.Security.PasswordHashAlgorithm = strings.ToLower(strings.TrimSpace(getEnvString("PASSWORD_HASH_ALGORITHM", config.Security.PasswordHashAlgorithm)))
+	config.Security.AuthSecretKeyID = getEnvString("AUTH_SECRET_KEY_ID", config.Security.AuthSecretKeyID)
+	config.Security.AuthSecretEncryptionKey = getSecretString("AUTH_SECRET_ENCRYPTION_KEY", config.Security.AuthSecretEncryptionKey)
+	config.Security.AuthSecretPreviousKeys = splitCSVSecrets(getSecretString("AUTH_SECRET_PREVIOUS_KEYS", ""))
 	config.Security.Headers.Enabled = getEnvBool("SECURITY_HEADERS_ENABLED", config.Security.Headers.Enabled)
 	config.Security.Headers.HSTS = getEnvBool("SECURITY_HSTS_ENABLED", config.Security.Headers.HSTS)
 	config.Security.RateLimit.Enabled = getEnvBool("RATE_LIMIT_ENABLED", config.Security.RateLimit.Enabled)
@@ -69,6 +74,11 @@ func applyEnv(config *Config) {
 	config.OAuth.Wechat.ClientSecret = getSecretString("WECHAT_CLIENT_SECRET", config.OAuth.Wechat.ClientSecret)
 	config.OAuth.Wechat.RedirectURI = getEnvString("WECHAT_REDIRECT_URI", config.OAuth.Wechat.RedirectURI)
 
+	config.WebAuthn.Enabled = getEnvBool("WEBAUTHN_ENABLED", config.WebAuthn.Enabled)
+	config.WebAuthn.RPID = getEnvString("WEBAUTHN_RP_ID", config.WebAuthn.RPID)
+	config.WebAuthn.RPDisplayName = getEnvString("WEBAUTHN_RP_DISPLAY_NAME", config.WebAuthn.RPDisplayName)
+	config.WebAuthn.RPOrigins = getEnvStringSlice("WEBAUTHN_RP_ORIGINS", config.WebAuthn.RPOrigins)
+
 	config.NATS.URL = getEnvString("NATS_URL", config.NATS.URL)
 }
 
@@ -82,6 +92,21 @@ func getEnvString(key, fallback string) string {
 // getSecretString 读敏感配置：/run/secrets 优先于环境变量（Swarm secrets）。
 func getSecretString(key, fallback string) string {
 	return envsecret.Get(key, fallback)
+}
+
+func splitCSVSecrets(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func getEnvInt(key string, fallback int) int {

@@ -125,11 +125,12 @@ func (s *Server) originateCall(c *gin.Context) {
 }
 
 type announceReq struct {
-	To       string `json:"to" binding:"required"`
-	File     string `json:"file" binding:"required"`
-	Gateway  string `json:"gateway"`
-	TenantID uint64 `json:"tenant_id"`
-	VoiceID  uint64 `json:"voice_id"`
+	To              string `json:"to" binding:"required"`
+	File            string `json:"file" binding:"required"`
+	Gateway         string `json:"gateway"`
+	TenantID        uint64 `json:"tenant_id"`
+	VoiceID         uint64 `json:"voice_id"`
+	ExecuteOnAnswer string `json:"execute_on_answer"`
 }
 
 var announceFileRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}\.wav$`)
@@ -170,6 +171,13 @@ func (s *Server) announceCall(c *gin.Context) {
 		return
 	}
 	extra := ""
+	if req.ExecuteOnAnswer != "" {
+		if !eoaRe.MatchString(req.ExecuteOnAnswer) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid execute_on_answer"})
+			return
+		}
+		extra += fmt.Sprintf(",execute_on_answer='%s'", req.ExecuteOnAnswer)
+	}
 	if req.TenantID > 0 {
 		extra += fmt.Sprintf(",cc_tenant_id=%d", req.TenantID)
 	}

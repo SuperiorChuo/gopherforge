@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { Button, Card, Layout, Select, Space, Tag, Tooltip, Typography } from 'antd'
-import { FileAddOutlined, IdcardOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Card, Dropdown, Grid, Layout, Popconfirm, Select, Space, Tag, Tooltip, Typography } from 'antd'
+import {
+  DownloadOutlined,
+  FileAddOutlined,
+  IdcardOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  SwapOutlined,
+} from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import StatusPill from '@/components/common/StatusPill'
@@ -18,16 +25,20 @@ import {
   listSkillGroups,
   markAgentRead,
   recallMessage,
+  runConversationQA,
   sendAgentAttachment,
+  sendAgentCard,
   sendAgentMessage,
   setAgentPresence,
   setVisitorContact,
   summarizeConversation,
+  takeoverConversation,
   transferConversation,
   uploadImAttachment,
   type ImConversation,
   type ImMessage,
   type ImPresence,
+  type ImRichCardPayload,
   type ImSkillGroup,
   type ImVisitorCard,
 } from '@/api/im'
@@ -45,28 +56,46 @@ import {
   CreateTicketModal,
   SearchMessagesModal,
   TransferModal,
+  Visitor360InlinePanel,
   VisitorDrawer,
 } from './DeskModals'
-import { playDingSound, PRESENCE_PILL, type SavedContacts, type Scope } from './helpers'
+import {
+  exportConversationTranscript,
+  newClientMsgId,
+  playDingSound,
+  PRESENCE_PILL,
+  type SavedContacts,
+  type Scope,
+} from './helpers'
 import MessageStream from './MessageStream'
 import { useImDeskSocket } from './useImDeskSocket'
 
-const { Content } = Layout
+const { Content, Sider } = Layout
 const { Text } = Typography
 
 export default function ImDeskPage() {
   const { t } = useTranslation()
+  const screens = Grid.useBreakpoint()
+  const isWide360 = !!screens.xl
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkDone = useRef(false)
 
   const [list, setList] = useState<ImConversation[]>([])
   const [active, setActive] = useState<ImConversation | null>(null)
   const [messages, setMessages] = useState<ImMessage[]>([])
+  const [hasMoreMessages, setHasMoreMessages] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [qaLoading, setQaLoading] = useState(false)
+  const [show360Panel, setShow360Panel] = useState(true)
+  const [toggleInternalSeq, setToggleInternalSeq] = useState(0)
   const [scope, setScope] = useState<Scope>('all')
   const [presence, setPresence] = useState<string>('offline')
   const [myUserId, setMyUserId] = useState<number>(0)
+  const [myUsername, setMyUsername] = useState<string>('')
   const [queueSize, setQueueSize] = useState(0)
+  const [botStream, setBotStream] = useState({ typing: false, text: '' })
+  const [visitorTypingState, setVisitorTypingState] = useState({ typing: false, preview: '' })
   const [skillGroups, setSkillGroups] = useState<ImSkillGroup[]>([])
   const [filterSg, setFilterSg] = useState<number | undefined>()
   const [closeReason, setCloseReason] = useState('agent')
@@ -119,13 +148,24 @@ export default function ImDeskPage() {
   const loadMessages = useCallback(
     async (conv: ImConversation) => {
       try {
-        const data = await listMessages(conv.public_id)
+        const data = await listMessages(conv.public_id, { limit: 100 })
         setMessages(data.messages || [])
-        setActive(data.conversation || conv)
+        setHasMoreMessages(!!data.has_more)
+        setActive((prev) => ({
+          ...(prev && prev.public_id === conv.public_id ? prev : conv),
+          ...(data.conversation || conv),
+        }))
         try {
-          const card = await getConversationVisitor(conv.public_id)
+          const [card, hist] = await Promise.all([
+            getConversationVisitor(conv.public_id),
+            getVisitorHistory(conv.public_id).catch(() => ({ list: [] as ImConversation[] })),
+          ])
+          setVisitorCard(card)
+          setVisitorHistory(hist.list || [])
           applySavedFromVisitor(card.visitor)
         } catch {
+          setVisitorCard(null)
+          setVisitorHistory([])
           applySavedFromVisitor({})
         }
       } catch (e: unknown) {
@@ -134,6 +174,32 @@ export default function ImDeskPage() {
     },
     [applySavedFromVisitor, t],
   )
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!active || !hasMoreMessages || loadingOlder || messages.length === 0) return
+    const firstSeq = messages[0]?.seq
+    if (!firstSeq || firstSeq <= 1) {
+      setHasMoreMessages(false)
+      return
+    }
+    setLoadingOlder(true)
+    try {
+      const data = await listMessages(active.public_id, { beforeSeq: firstSeq, limit: 50 })
+      const older = data.messages || []
+      setHasMoreMessages(!!data.has_more)
+      if (older.length > 0) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id))
+          const fresh = older.filter((m) => !seen.has(m.id))
+          return [...fresh, ...prev]
+        })
+      }
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('加载更早消息失败'))
+    } finally {
+      setLoadingOlder(false)
+    }
+  }, [active, hasMoreMessages, loadingOlder, messages, t])
 
   const markRead = useCallback(async (publicId: string) => {
     try {
@@ -162,6 +228,7 @@ export default function ImDeskPage() {
         const me = await getAgentMe()
         if (!mounted) return
         setMyUserId(me.user_id)
+        setMyUsername(me.presence?.display_name || me.username || '')
         setPresence(me.presence?.status || 'offline')
         setSkillGroups(me.skill_groups_all || [])
       } catch {
@@ -200,7 +267,7 @@ export default function ImDeskPage() {
   }, [jumpToConversation, searchParams, setSearchParams])
 
   // 独立 WebSocket 连接管理
-  useImDeskSocket({
+  const { sendTyping } = useImDeskSocket({
     active,
     soundOn,
     refreshList,
@@ -208,6 +275,8 @@ export default function ImDeskPage() {
     playDing,
     setActive,
     setMessages,
+    onBotStream: setBotStream,
+    onVisitorTyping: setVisitorTypingState,
   })
 
   const openVisitorCard = useCallback(async () => {
@@ -309,12 +378,12 @@ export default function ImDeskPage() {
   )
 
   const onSendText = useCallback(
-    async (body: string) => {
+    async (body: string, opts?: { visibility?: 'public' | 'internal' }) => {
       if (!active) return
       try {
-        const m = await sendAgentMessage(active.public_id, body, crypto.randomUUID())
-        setMessages((prev) => [...prev, m])
-        if (active.status === 'queued') {
+        const m = await sendAgentMessage(active.public_id, body, newClientMsgId(), opts)
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+        if (opts?.visibility !== 'internal' && active.status === 'queued') {
           await refreshList()
           await loadMessages(active)
         }
@@ -325,12 +394,33 @@ export default function ImDeskPage() {
     [active, loadMessages, refreshList, t],
   )
 
+  const onSendCard = useCallback(
+    async (card: ImRichCardPayload) => {
+      if (!active) return
+      try {
+        const m = await sendAgentCard(active.public_id, card, newClientMsgId())
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      } catch (e: unknown) {
+        message.error(e instanceof Error ? e.message : t('发送卡片失败'))
+      }
+    },
+    [active, t],
+  )
+
+  const handleTypingChange = useCallback(
+    (typing: boolean) => {
+      if (!active) return
+      sendTyping(active.public_id, typing)
+    },
+    [active, sendTyping],
+  )
+
   const onPickFile = useCallback(
     async (file: File) => {
       if (!active) return false
       try {
         const att = await uploadImAttachment(file)
-        const m = await sendAgentAttachment(active.public_id, att, crypto.randomUUID())
+        const m = await sendAgentAttachment(active.public_id, att, newClientMsgId())
         setMessages((prev) => [...prev, m])
       } catch (e: unknown) {
         message.error(e instanceof Error ? e.message : t('上传失败'))
@@ -424,6 +514,64 @@ export default function ImDeskPage() {
       setLoading(false)
     }
   }
+
+  async function onRunQA() {
+    if (!active) return
+    setQaLoading(true)
+    try {
+      const data = await runConversationQA(active.public_id)
+      setActive((prev) => (prev ? { ...prev, ...data.conversation } : data.conversation))
+      message.success(t('AI 质检完成：{{score}} 分', { score: data.qa.score }))
+      void refreshList()
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('AI 质检失败'))
+    } finally {
+      setQaLoading(false)
+    }
+  }
+
+  async function onTakeover() {
+    if (!active) return
+    setLoading(true)
+    try {
+      const conv = await takeoverConversation(active.public_id, t('主管接管'))
+      setActive(conv)
+      message.success(t('已强接该会话'))
+      await refreshList()
+      await loadMessages(conv)
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('强接失败'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // 坐席高频快捷键：Alt+↑/↓ 切换会话，Alt+N 切换内部备注，Alt+E 结束当前会话
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (list.length === 0) return
+        e.preventDefault()
+        const idx = list.findIndex((c) => c.public_id === active?.public_id)
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? idx < 0
+              ? 0
+              : (idx + 1) % list.length
+            : idx <= 0
+              ? list.length - 1
+              : idx - 1
+        const nextConv = list[nextIdx]
+        if (nextConv) void onSelect(nextConv)
+      } else if (e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        setToggleInternalSeq((s) => s + 1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [active?.public_id, list, onSelect])
 
   const toggleSound = () => {
     setSoundOn((prev) => {
@@ -532,13 +680,21 @@ export default function ImDeskPage() {
                   {t('搜索')}
                 </Button>
               </Tooltip>
-              <Tooltip title={t('访客信息与备注')}>
+              <Tooltip title={isWide360 ? t('展开/收起右侧客户 360 面板') : t('访客信息与备注')}>
                 <Button
                   icon={<IdcardOutlined />}
-                  disabled={!active}
-                  onClick={() => void openVisitorCard()}
+                  type={isWide360 && show360Panel ? 'primary' : 'default'}
+                  ghost={isWide360 && show360Panel}
+                  disabled={!active && !isWide360}
+                  onClick={() => {
+                    if (isWide360) {
+                      setShow360Panel((v) => !v)
+                    } else {
+                      void openVisitorCard()
+                    }
+                  }}
                 >
-                  {t('访客')}
+                  {isWide360 ? t('客户360') : t('访客')}
                 </Button>
               </Tooltip>
               <Tooltip title={t('从队列手动接入')}>
@@ -550,6 +706,16 @@ export default function ImDeskPage() {
                   {t('接入')}
                 </Button>
               </Tooltip>
+              {active && active.status === 'assigned' && active.agent_user_id && active.agent_user_id !== myUserId ? (
+                <Popconfirm
+                  title={t('确认从当前坐席强接该会话？将记录主管接管事件')}
+                  onConfirm={() => void onTakeover()}
+                >
+                  <Button icon={<SwapOutlined />} loading={loading}>
+                    {t('强接')}
+                  </Button>
+                </Popconfirm>
+              ) : null}
               <Button
                 disabled={!active || active.status === 'closed'}
                 loading={loading}
@@ -562,6 +728,35 @@ export default function ImDeskPage() {
                   {t('小结')}
                 </Button>
               </Tooltip>
+              <Tooltip title={t('对当前会话执行 AI 自动质检打分与风险识别')}>
+                <Button
+                  icon={<SafetyCertificateOutlined />}
+                  disabled={!active}
+                  loading={qaLoading}
+                  onClick={() => void onRunQA()}
+                >
+                  {t('质检')}
+                </Button>
+              </Tooltip>
+              <Dropdown
+                disabled={!active || messages.length === 0}
+                menu={{
+                  items: [
+                    { key: 'md', label: t('导出 Markdown (.md)') },
+                    { key: 'txt', label: t('导出纯文本 (.txt)') },
+                    { key: 'json', label: t('导出 JSON (.json)') },
+                  ],
+                  onClick: ({ key }) => {
+                    if (active) {
+                      exportConversationTranscript(active, messages, key as 'md' | 'txt' | 'json')
+                    }
+                  },
+                }}
+              >
+                <Button icon={<DownloadOutlined />} disabled={!active || messages.length === 0}>
+                  {t('导出')}
+                </Button>
+              </Dropdown>
               <Tooltip title={t('将会话转为工单跟进（ticket）')}>
                 <Button
                   icon={<FileAddOutlined />}
@@ -597,8 +792,15 @@ export default function ImDeskPage() {
           <MessageStream
             active={active}
             messages={messages}
+            hasMore={hasMoreMessages}
+            loadingOlder={loadingOlder}
+            onLoadOlder={() => void loadOlderMessages()}
             savedContacts={savedContacts}
             savingContactKey={savingContactKey}
+            botTyping={botStream.typing}
+            botStreamText={botStream.text}
+            visitorTyping={visitorTypingState.typing}
+            visitorTypingPreview={visitorTypingState.preview}
             onQuickSaveContact={handleQuickSave}
             onRecall={handleRecall}
           />
@@ -606,13 +808,18 @@ export default function ImDeskPage() {
           <ComposerBar
             disabled={!active || active.status === 'closed'}
             conversationPublicId={active?.public_id}
+            visitorName={visitorCard?.visitor?.display_name}
+            agentName={myUsername}
+            siteName={visitorCard?.site_name}
+            toggleInternalSeq={toggleInternalSeq}
             onSendText={onSendText}
+            onSendCard={onSendCard}
             onPickFile={onPickFile}
+            onTypingChange={handleTypingChange}
           />
 
           <div className="im-desk-hint">
-            {t('提示：机器人接待中可点「小结」；访客「转人工」后进入排队，可一键转工单跟进。')}{' '}
-            ·{' '}
+            {t('快捷键：Alt+↑/↓ 切换会话 · Alt+N 切换内部备注 · Enter 发送 · Ctrl+V 粘贴截图')} ·{' '}
             <a href="/im/visitor" target="_blank" rel="noreferrer">
               {t('访客 H5')}
             </a>
@@ -622,6 +829,23 @@ export default function ImDeskPage() {
             </a>
           </div>
         </Content>
+
+        {isWide360 && show360Panel ? (
+          <Sider width={320} className="im-desk-360-sider" theme="light">
+            <Visitor360InlinePanel
+              active={active}
+              visitorCard={visitorCard}
+              visitorHistory={visitorHistory}
+              onRefresh={() => {
+                if (active) void loadMessages(active)
+              }}
+              onVisitorCardUpdated={(card) => setVisitorCard(card)}
+              onSavedContactsUpdated={(v) => applySavedFromVisitor(v)}
+              onOpenCreateTicket={openCreateTicket}
+              onJumpConversation={(pid) => void jumpToConversation(pid)}
+            />
+          </Sider>
+        ) : null}
       </Layout>
 
       <TransferModal

@@ -12,6 +12,7 @@ import (
 	systemDAO "github.com/go-admin-kit/services/auth/internal/dao/system"
 	"github.com/go-admin-kit/services/auth/internal/events"
 	"github.com/go-admin-kit/services/auth/internal/middleware"
+	"github.com/go-admin-kit/services/auth/internal/pkg/authsecret"
 	"github.com/go-admin-kit/services/auth/internal/pkg/runtimeconfig"
 	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
 	"github.com/go-admin-kit/services/shared/pkg/auditevents"
@@ -37,7 +38,22 @@ func run(ctx context.Context) error {
 	if err := config.Load(); err != nil {
 		return fmt.Errorf("config load failed: %w", err)
 	}
-	jwt.SetConfig(jwt.JWTConfig{Secret: config.Cfg.JWT.Secret, Issuer: config.Cfg.JWT.Issuer, AccessTokenExpire: config.Cfg.JWT.AccessTokenExpire, RefreshTokenExpire: config.Cfg.JWT.RefreshTokenExpire, RefreshTokenRotation: config.Cfg.JWT.RefreshTokenRotation})
+	jwt.SetConfig(jwt.JWTConfig{
+		Secret:               config.Cfg.JWT.Secret,
+		PreviousSecrets:      config.Cfg.JWT.PreviousSecrets,
+		Issuer:               config.Cfg.JWT.Issuer,
+		AccessTokenExpire:    config.Cfg.JWT.AccessTokenExpire,
+		RefreshTokenExpire:   config.Cfg.JWT.RefreshTokenExpire,
+		RefreshTokenRotation: config.Cfg.JWT.RefreshTokenRotation,
+	})
+	if err := authsecret.Configure(
+		config.Cfg.Security.AuthSecretKeyID,
+		config.Cfg.Security.AuthSecretEncryptionKey,
+		config.Cfg.Security.AuthSecretPreviousKeys,
+		config.Cfg.JWT.Secret,
+	); err != nil {
+		return fmt.Errorf("auth secretbox init failed: %w", err)
+	}
 
 	logCfg := config.Cfg.Logger
 	logger.InitLogger(logCfg.FilePath, logCfg.Level, logCfg.MaxSize, logCfg.MaxBackups, logCfg.MaxAge)
@@ -79,6 +95,7 @@ func run(ctx context.Context) error {
 	})
 	runtimeconfig.SetSecurityPolicyStore(systemDAO.NewSettingDAO(database.DB))
 	runtimeconfig.SetEmailNotificationStore(systemDAO.NewSettingDAO(database.DB))
+	runtimeconfig.SetWebAuthnStore(systemDAO.NewSettingDAO(database.DB))
 
 	sh.Register("database", func(ctx context.Context) error {
 		return database.Close()

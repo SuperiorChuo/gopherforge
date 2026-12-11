@@ -74,6 +74,9 @@ type AuditLogBreakdownSummary struct {
 }
 
 func (d *AuditLogDAO) CreateLogContext(ctx context.Context, log *localmodel.AuditLog) error {
+	if d == nil || d.db == nil {
+		return nil
+	}
 	if log != nil {
 		log.TenantID = auditTenantID(ctx, log.TenantID)
 	}

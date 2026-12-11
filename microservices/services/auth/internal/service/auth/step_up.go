@@ -110,7 +110,7 @@ func (s *EdgeCertificateExportStepUpService) VerifyAndIssueContext(
 	}
 	// Private-key export is restricted to accounts that have TOTP enabled, and
 	// every export requires a fresh code in addition to the password.
-	if !user.TOTPEnabled || user.TOTPSecret == "" || !validateTOTPCode(req.TOTPCode, user.TOTPSecret) {
+	if !user.TOTPEnabled || user.TOTPSecret == "" || !validateUserTOTPCodeContext(ctx, userID, req.TOTPCode, user.TOTPSecret, s.redis) {
 		return nil, ErrStepUpVerificationFailed
 	}
 

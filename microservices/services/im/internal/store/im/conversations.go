@@ -24,15 +24,16 @@ func (s *Store) CreateConversation(tenantID, siteID, visitorID uint64, channel, 
 		tenantID = 1
 	}
 	c := model.Conversation{
-		PublicID:     uuid.New(),
-		TenantID:     tenantID,
-		SiteID:       siteID,
-		Channel:      channel,
-		VisitorID:    visitorID,
-		SkillGroupID: skillGroupID,
-		Status:       status,
-		Context:      contextJSON,
-		QueuedAt:     queuedAt,
+		PublicID:         uuid.New(),
+		TenantID:         tenantID,
+		SiteID:           siteID,
+		Channel:          channel,
+		VisitorID:        visitorID,
+		SkillGroupID:     skillGroupID,
+		Status:           status,
+		HumanTransferred: !botEnabled,
+		Context:          contextJSON,
+		QueuedAt:         queuedAt,
 	}
 	if c.Channel == "" {
 		c.Channel = "h5"
@@ -79,6 +80,11 @@ func (s *Store) ListAgentConversations(tenantID, agentUserID uint64, scope strin
 		}
 	case "bot":
 		q = q.Where("status = ?", "bot_serving")
+	case "offline":
+		q = q.Where("has_offline_message = ?", true)
+		if skillGroupID > 0 {
+			q = q.Where("skill_group_id = ?", skillGroupID)
+		}
 	case "closed": // 历史会话（含评分），最近关闭在前
 		q = q.Where("status = ?", "closed")
 		if skillGroupID > 0 {
@@ -132,6 +138,7 @@ func (s *Store) TransferToHuman(c *model.Conversation, reason string) error {
 	now := time.Now()
 	c.Status = "queued"
 	c.QueuedAt = &now
+	c.HumanTransferred = true
 	c.AgentUserID = nil
 	c.AssignedAt = nil
 	if err := s.db.Save(c).Error; err != nil {
@@ -150,10 +157,109 @@ func (s *Store) SaveSummary(c *model.Conversation, summary string) error {
 	return s.db.Model(c).Update("summary", summary).Error
 }
 
+// MarkFirstAgentReply 记录坐席首次公开回复时间（仅首次生效，用于 FRT 计算）。
+func (s *Store) MarkFirstAgentReply(conversationID uint64, at time.Time) {
+	if conversationID == 0 {
+		return
+	}
+	_ = s.db.Model(&model.Conversation{}).
+		Where("id = ? AND first_agent_reply_at IS NULL", conversationID).
+		Update("first_agent_reply_at", at).Error
+}
+
+// MarkHasOfflineMessage 标记会话包含离线留言。
+func (s *Store) MarkHasOfflineMessage(conversationID uint64) {
+	if conversationID == 0 {
+		return
+	}
+	_ = s.db.Model(&model.Conversation{}).
+		Where("id = ?", conversationID).
+		Update("has_offline_message", true).Error
+}
+
+// SaveQAResult 持久化 AI 自动质检评分、风险等级与报告 JSON。
+func (s *Store) SaveQAResult(conversationID uint64, score int16, riskLevel, reportJSON string) error {
+	return s.db.Model(&model.Conversation{}).Where("id = ?", conversationID).Updates(map[string]any{
+		"qa_score":      score,
+		"qa_risk_level": riskLevel,
+		"qa_report":     reportJSON,
+	}).Error
+}
+
+// ForceTakeover 主管强接会话（将已分配或排队中的会话直接转由 supervisorID 接管）。
+func (s *Store) ForceTakeover(c *model.Conversation, supervisorID uint64, note string) error {
+	if c.Status == "closed" {
+		return errors.New("conversation already closed")
+	}
+	var prevAgent uint64
+	if c.AgentUserID != nil {
+		prevAgent = *c.AgentUserID
+	}
+	now := time.Now()
+	c.AgentUserID = &supervisorID
+	c.Status = "assigned"
+	c.HumanTransferred = true
+	c.AssignedAt = &now
+	if err := s.db.Save(c).Error; err != nil {
+		return err
+	}
+	_ = s.AppendSystemEvent(c.ID, "supervisor_takeover", map[string]any{
+		"from_agent_user_id": prevAgent,
+		"to_agent_user_id":   supervisorID,
+		"note":               note,
+	})
+	return nil
+}
+
+// QAFilter AI 自动质检会话分页过滤条件。
+type QAFilter struct {
+	RiskLevel string
+	MaxScore  int
+	Days      int
+	Page      int
+	PageSize  int
+}
+
+// ListQAConversations 列出已生成 AI 质检报告的会话，高风险与低分优先。
+func (s *Store) ListQAConversations(tenantID uint64, f QAFilter) ([]model.Conversation, int64, error) {
+	if tenantID == 0 {
+		tenantID = 1
+	}
+	days := f.Days
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	page, ps := f.Page, f.PageSize
+	if page <= 0 {
+		page = 1
+	}
+	if ps <= 0 || ps > 50 {
+		ps = 20
+	}
+	since := time.Now().AddDate(0, 0, -days)
+	q := s.db.Model(&model.Conversation{}).
+		Where("tenant_id = ? AND qa_score IS NOT NULL AND updated_at >= ?", tenantID, since)
+	if f.RiskLevel != "" {
+		q = q.Where("qa_risk_level = ?", f.RiskLevel)
+	}
+	if f.MaxScore > 0 && f.MaxScore <= 100 {
+		q = q.Where("qa_score <= ?", f.MaxScore)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []model.Conversation
+	err := q.Order("CASE qa_risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC, qa_score ASC, updated_at DESC").
+		Offset((page - 1) * ps).Limit(ps).Find(&list).Error
+	return list, total, err
+}
+
 func (s *Store) AssignConversation(c *model.Conversation, agentUserID uint64) error {
 	now := time.Now()
 	c.AgentUserID = &agentUserID
 	c.Status = "assigned"
+	c.HumanTransferred = true
 	c.AssignedAt = &now
 	return s.db.Save(c).Error
 }

@@ -47,7 +47,7 @@ func TestCidLookupReturnsBareText(t *testing.T) {
 
 func TestReportsOverviewAggregates(t *testing.T) {
 	srv, r := newTestServer(t, "")
-	base := time.Date(2026, 7, 17, 10, 0, 0, 0, time.Local)
+	base := time.Date(2026, 7, 17, 10, 0, 0, 0, store.AsiaShanghai())
 	answered := base.Add(15 * time.Second)
 	ended := base.Add(75 * time.Second)
 	// 呼入接通（等待 15s，通话 60s，坐席 1001，队列 sales）

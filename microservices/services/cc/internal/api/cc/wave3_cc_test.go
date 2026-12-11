@@ -83,6 +83,15 @@ func TestWave3WebPhoneConfigAndTenantFSFilter(t *testing.T) {
 		t.Fatalf("webphone config: code=%d body=%s", w.Code, w.Body.String())
 	}
 
+	// Explicit ICEServersJSON="[]" overrides default STUN (LAN deployment)
+	fsTestSrv.ICEServersJSON = "[]"
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, asTenantAgent(httptest.NewRequest(http.MethodGet, "/api/v1/cc/webphone/config", nil), "2"))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ice_servers":[]`) {
+		t.Fatalf("webphone empty ice override: code=%d body=%s", w.Code, w.Body.String())
+	}
+	fsTestSrv.ICEServersJSON = ""
+
 	// FSExtensions for tenant 2 returns ONLY 2001 and strips password
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, asTenantAgent(httptest.NewRequest(http.MethodGet, "/api/v1/cc/fs/extensions", nil), "2"))

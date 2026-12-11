@@ -95,7 +95,12 @@ func (d *AIModelDAO) Delete(ctx context.Context, id uint64) error {
 // ListEnabled 查询所有启用的模型（用于下拉选择）
 func (d *AIModelDAO) ListEnabled(ctx context.Context) ([]*localmodel.AIModel, error) {
 	return fullread.All[*localmodel.AIModel](d.db.WithContext(ctx).
-		Where("status = ?", localmodel.AIModelStatusEnabled).Order("sort ASC"))
+		Where("status = ?", localmodel.AIModelStatusEnabled).Order("sort ASC, id ASC"))
+}
+
+// ListAll 查询所有已配置的模型（用于上游发现去重与混合状态匹配）
+func (d *AIModelDAO) ListAll(ctx context.Context) ([]*localmodel.AIModel, error) {
+	return fullread.All[*localmodel.AIModel](d.db.WithContext(ctx).Order("sort ASC, id ASC"))
 }
 
 // AIUsageLogDAO 调用记录数据访问

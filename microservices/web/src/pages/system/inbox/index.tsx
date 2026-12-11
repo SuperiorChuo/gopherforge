@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Form, Popconfirm, Select, Space, Table, Tag, Typography, Grid } from 'antd'
-import { CheckOutlined, DeleteOutlined, EyeOutlined, MailOutlined, ReloadOutlined } from '@ant-design/icons'
+import { BellOutlined, CheckOutlined, DeleteOutlined, EyeOutlined, MailOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -26,6 +26,7 @@ import { useTableQuery } from '@/hooks/useTableQuery'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 import { message } from '@/utils/feedback'
+import NotifyPreferenceDrawer from './NotifyPreferenceDrawer'
 
 interface Params {
   unread?: string
@@ -49,6 +50,7 @@ export default function InboxPage() {
   const [deliveries, setDeliveries] = useState<NotifyDelivery[]>([])
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [batchLoading, setBatchLoading] = useState(false)
+  const [prefOpen, setPrefOpen] = useState(false)
   const [params, setParams] = useUrlParams<Params>({ page: 1, page_size: 20 })
   const [searchForm] = Form.useForm()
   const screens = Grid.useBreakpoint()
@@ -253,6 +255,9 @@ export default function InboxPage() {
                   : t('关')}
               </Tag>
               <Tag color={unread ? 'blue' : 'default'}>{t('未读')} {unread}</Tag>
+              <Button icon={<BellOutlined />} onClick={() => setPrefOpen(true)}>
+                {t('偏好与免打扰')}
+              </Button>
               <Button type="link" onClick={() => navigate('/system/notify-templates')}>
                 {t('通知模板')}
               </Button>
@@ -409,6 +414,7 @@ export default function InboxPage() {
              scroll={{ x: 960 }} />
           </div>
         )}
+        <NotifyPreferenceDrawer open={prefOpen} onClose={() => setPrefOpen(false)} />
     </ListPageShell>
   )
 }

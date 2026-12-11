@@ -367,7 +367,7 @@ export default function MobileTicketsPage() {
         confirmLoading={creating}
         destroyOnHidden
       >
-        <Space direction="vertical" size={10} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={10} style={{ width: '100%' }}>
           <Input placeholder={t('工单标题（必填）')} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
           <Select
             style={{ width: '100%' }}

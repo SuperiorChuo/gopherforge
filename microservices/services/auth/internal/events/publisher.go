@@ -30,6 +30,10 @@ const (
 	LoginTypeConsole     = "console"
 	LoginTypeOAuthGithub = "oauth:github"
 	LoginTypeOAuthWechat = "oauth:wechat"
+	LoginTypeSSO         = "sso"
+	LoginTypeOTP         = "otp"
+	LoginTypePasskey     = "passkey"
+	LoginTypePasskey2FA  = "passkey:2fa"
 )
 
 const publishTimeout = 2 * time.Second

@@ -7,6 +7,7 @@ import (
 	"github.com/go-admin-kit/services/monitor/internal/config"
 	"github.com/go-admin-kit/services/monitor/internal/gateway"
 	"github.com/go-admin-kit/services/monitor/internal/middleware"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
 )
@@ -43,8 +44,11 @@ func SetupRoutesWithGateway(router *gin.Engine, deps sharedapi.Dependencies, gat
 func configureRuntimeJWT(deps sharedapi.Dependencies) func() {
 	cfg := config.Cfg.JWT
 	restore := jwt.SetConfig(jwt.JWTConfig{
-		Secret: cfg.Secret, Issuer: cfg.Issuer,
-		AccessTokenExpire: cfg.AccessTokenExpire, RefreshTokenExpire: cfg.RefreshTokenExpire,
+		Secret:               cfg.Secret,
+		PreviousSecrets:      jwt.ParsePreviousSecrets(envsecret.Get("JWT_PREVIOUS_SECRETS", "")),
+		Issuer:               cfg.Issuer,
+		AccessTokenExpire:    cfg.AccessTokenExpire,
+		RefreshTokenExpire:   cfg.RefreshTokenExpire,
 		RefreshTokenRotation: cfg.RefreshTokenRotation,
 	})
 	if deps.Redis != nil {

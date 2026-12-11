@@ -77,7 +77,50 @@ type anthropicChatRequest struct {
 
 type anthropicChatMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
+}
+
+func buildAnthropicMessageContent(text string, images []string) any {
+	if len(images) == 0 {
+		return text
+	}
+	blocks := make([]map[string]any, 0, len(images)+1)
+	for _, img := range images {
+		u := strings.TrimSpace(img)
+		if u == "" {
+			continue
+		}
+		if strings.HasPrefix(u, "data:") {
+			if semi := strings.Index(u, ";base64,"); semi > 5 {
+				mediaType := u[5:semi]
+				b64Data := u[semi+len(";base64,"):]
+				if mediaType != "" && b64Data != "" {
+					blocks = append(blocks, map[string]any{
+						"type": "image",
+						"source": map[string]any{
+							"type":       "base64",
+							"media_type": mediaType,
+							"data":       b64Data,
+						},
+					})
+					continue
+				}
+			}
+		}
+		if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+			blocks = append(blocks, map[string]any{
+				"type": "image",
+				"source": map[string]any{
+					"type": "url",
+					"url":  u,
+				},
+			})
+		}
+	}
+	if strings.TrimSpace(text) != "" || len(blocks) == 0 {
+		blocks = append(blocks, map[string]any{"type": "text", "text": text})
+	}
+	return blocks
 }
 
 type anthropicStreamEvent struct {
@@ -124,7 +167,10 @@ func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelt
 			systemParts = append(systemParts, m.Content)
 			continue
 		}
-		payload.Messages = append(payload.Messages, anthropicChatMessage(m))
+		payload.Messages = append(payload.Messages, anthropicChatMessage{
+			Role:    m.Role,
+			Content: buildAnthropicMessageContent(m.Content, m.Images),
+		})
 	}
 	if len(opts.ResponseFormat) > 0 {
 		systemParts = append(systemParts, "Respond strictly with valid JSON matching this schema specification: "+string(opts.ResponseFormat))

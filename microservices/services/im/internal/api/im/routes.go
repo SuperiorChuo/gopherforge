@@ -26,6 +26,8 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/im/conversations/:public_id/read", s.limitWrites(), s.VisitorMarkRead)
 	r.POST("/api/v1/im/conversations/:public_id/rating", s.limitWrites(), s.VisitorRateConversation)
 	r.POST("/api/v1/im/conversations/:public_id/messages/:id/recall", s.limitWrites(), s.RecallMessage)
+	r.POST("/api/v1/im/conversations/:public_id/messages/:id/feedback", s.limitWrites(), s.VisitorMessageFeedback)
+	r.POST("/api/v1/im/offline-message", s.limitWrites(), s.VisitorOfflineMessage)
 
 	// 坐席（M1 + M3 + M4）
 	agent := r.Group("/api/v1/im/agent", gatewayauth.RequireAnyPermission("im:agent:access", "im:admin:manage"))
@@ -37,19 +39,26 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	agent.GET("/online", s.AgentOnlineList)
 	agent.POST("/conversations/:public_id/accept", s.AgentAccept)
 	agent.POST("/conversations/:public_id/transfer", s.AgentTransfer)
+	agent.POST("/conversations/:public_id/takeover", s.AgentTakeover)
 	agent.POST("/conversations/:public_id/close", s.AgentClose)
 	agent.POST("/conversations/:public_id/summary", s.AgentSummary)
+	agent.POST("/conversations/:public_id/qa", s.AgentRunQA)
 	agent.POST("/conversations/:public_id/suggest-reply", s.AgentSuggestReply)
 	agent.POST("/conversations/:public_id/read", s.AgentMarkRead)
+	agent.POST("/translate", s.AgentTranslateText)
 
-	// 坐席访客名片 + 快捷回复（M5）
+	// 坐席访客名片 + 标签 + 快捷回复（M5）
 	agent.GET("/conversations/:public_id/visitor", s.AgentGetVisitor)
 	agent.PUT("/conversations/:public_id/visitor-note", s.AgentSetVisitorNote)
 	agent.PUT("/conversations/:public_id/visitor-contact", s.AgentSetVisitorContact)
+	agent.PUT("/conversations/:public_id/visitor-tags", s.AgentSetVisitorTags)
 
-	// 坐席统计 + 访客禁言（M6）+ 低分质检列表
+	// 坐席统计 + 访客禁言（M6）+ 低分/AI 质检列表 + 主管实时监控
 	agent.GET("/stats", s.AgentStats)
+	agent.GET("/stats/export", s.AgentStatsExport)
 	agent.GET("/low-ratings", s.AgentLowRatings)
+	agent.GET("/qa-reports", s.AgentListQAReports)
+	agent.GET("/supervisor/overview", s.AgentSupervisorOverview)
 	agent.PUT("/conversations/:public_id/visitor-ban", s.AgentSetVisitorBan)
 
 	// 坐席访客历史 + 消息搜索（M7）
@@ -72,6 +81,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	admin.GET("/sites", s.AdminListSites)
 	admin.POST("/sites", s.AdminCreateSite)
 	admin.PUT("/sites/:id", s.AdminUpdateSite)
+	admin.GET("/sites/:id/secret", s.AdminGetSiteSecret)
 
 	// admin sensitive words（控制台词库，热生效）
 	admin.GET("/sensitive-words", s.AdminListSensitiveWords)

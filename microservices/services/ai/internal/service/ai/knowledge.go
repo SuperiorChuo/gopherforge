@@ -196,15 +196,16 @@ func (s *KnowledgeService) DeleteCollection(ctx context.Context, id uint) error 
 
 // CreateDocumentOptions configures extended document ingestion metadata.
 type CreateDocumentOptions struct {
-	Title        string
-	Content      string
-	UploaderID   uint
-	CollectionID *uint
-	SourceType   string
-	SourceURI    string
-	Tags         []string
-	ChunkSize    int
-	ChunkOverlap int
+	Title               string
+	Content             string
+	UploaderID          uint
+	CollectionID        *uint
+	SourceType          string
+	SourceURI           string
+	Tags                []string
+	ChunkSize           int
+	ChunkOverlap        int
+	SyncIntervalMinutes int
 }
 
 // CreateDocumentResult reports the stored document and its chunk count.
@@ -255,20 +256,35 @@ func (s *KnowledgeService) CreateDocumentWithOptions(ctx context.Context, opts C
 	tags := cleanTags(opts.Tags)
 
 	now := time.Now()
+	syncInterval := opts.SyncIntervalMinutes
+	if syncInterval < 0 {
+		syncInterval = 0
+	}
+	var lastSynced *time.Time
+	syncStatus := ""
+	if sourceType == localmodel.AIDocSourceURL {
+		tNow := now
+		lastSynced = &tNow
+		syncStatus = "synced"
+	}
 	document := &localmodel.AIDocument{
-		TenantID:     tenant.FromContextOrDefault(ctx),
-		CollectionID: opts.CollectionID,
-		Title:        strings.TrimSpace(opts.Title),
-		Content:      opts.Content,
-		SourceType:   sourceType,
-		SourceURI:    strings.TrimSpace(opts.SourceURI),
-		Tags:         tags,
-		Status:       localmodel.AIDocStatusIndexing,
-		ChunkSize:    cSize,
-		ChunkOverlap: cOverlap,
-		UploaderID:   opts.UploaderID,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		TenantID:            tenant.FromContextOrDefault(ctx),
+		CollectionID:        opts.CollectionID,
+		Title:               strings.TrimSpace(opts.Title),
+		Content:             opts.Content,
+		SourceType:          sourceType,
+		SourceURI:           strings.TrimSpace(opts.SourceURI),
+		Tags:                tags,
+		Status:              localmodel.AIDocStatusIndexing,
+		ChunkSize:           cSize,
+		ChunkOverlap:        cOverlap,
+		SyncIntervalMinutes: syncInterval,
+		LastSyncedAt:        lastSynced,
+		ContentHash:         ComputeContentHash(opts.Content),
+		SyncStatus:          syncStatus,
+		UploaderID:          opts.UploaderID,
+		CreatedAt:           now,
+		UpdatedAt:           now,
 	}
 	if err := s.documents.CreateContext(ctx, document); err != nil {
 		return nil, err

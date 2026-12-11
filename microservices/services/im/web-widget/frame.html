@@ -5,13 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>在线客服</title>
   <style>
-    :root { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; }
+    :root {
+      --primary: #4f46e5;
+      --primary-grad: linear-gradient(135deg, #4f46e5, #7c3aed);
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+    }
     * { box-sizing: border-box; }
     body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #f8fafc; }
     header {
       display: flex; align-items: center; justify-content: space-between;
       padding: 12px 14px; color: #fff;
-      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      background: var(--primary-grad);
       font-weight: 600; font-size: 15px;
     }
     header button {
@@ -19,32 +24,69 @@
       width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-size: 16px;
     }
     #log { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .msg { max-width: 82%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-    .me { align-self: flex-end; background: #4f46e5; color: #fff; border-bottom-right-radius: 4px; }
+    .msg { max-width: 84%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+    .me { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; }
     .them { align-self: flex-start; background: #e2e8f0; border-bottom-left-radius: 4px; }
-    .bot { align-self: flex-start; background: #ede9fe; border-bottom-left-radius: 4px; }
-    .sys { align-self: center; color: #64748b; font-size: 12px; background: transparent; }
+    .bot { align-self: flex-start; background: #ede9fe; border: 1px solid #ddd6fe; border-bottom-left-radius: 4px; }
+    .bot.streaming { border-style: dashed; }
+    .sys { align-self: center; color: #64748b; font-size: 12px; background: transparent; text-align: center; }
+    .msg-fb { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(99,102,241,.22); font-size: 12px; color: #64748b; }
+    .msg-fb button { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 6px; padding: 2px 7px; font-size: 12px; cursor: pointer; }
+    .msg-fb button.is-active { border-color: var(--primary); color: var(--primary); font-weight: 600; background: #eef2ff; }
+    .msg-fb .handoff-link { border-color: #f97316; color: #ea580c; background: #fff7ed; }
+    .im-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; color: #0f172a; min-width: 190px; }
+    .im-card-badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #e0e7ff; color: #3730a3; margin-bottom: 4px; font-weight: 600; }
+    .im-card-title { font-size: 13.5px; font-weight: 600; line-height: 1.4; }
+    .im-card-desc { font-size: 12px; color: #475569; margin-top: 4px; line-height: 1.45; }
+    .im-card-link { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--primary); font-weight: 600; text-decoration: none; }
+    #quick-qs { display: none; flex-wrap: wrap; gap: 6px; padding: 8px 12px 2px; }
+    #quick-qs.has-items { display: flex; }
+    .qq-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+    .qq-chip:hover { border-color: var(--primary); color: var(--primary); }
+    #typing-bar { display: none; font-size: 12px; color: #64748b; padding: 2px 12px 4px; }
     form#f { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e2e8f0; background: #fff; }
     form#f input { flex: 1; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; font-size: 14px; }
-    button.send { border: 0; background: #4f46e5; color: #fff; border-radius: 10px; padding: 0 14px; cursor: pointer; font-weight: 600; }
-    #meta { font-size: 11px; color: #94a3b8; padding: 0 12px 8px; }
-    #contact {
+    button.send { border: 0; background: var(--primary); color: #fff; border-radius: 10px; padding: 0 14px; cursor: pointer; font-weight: 600; }
+    #meta { font-size: 11px; color: #94a3b8; padding: 0 12px 8px; display: flex; justify-content: space-between; align-items: center; }
+    #contact, #offline-box {
       display: none; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; background: #fff;
       gap: 8px; flex-wrap: wrap; align-items: center;
     }
-    #contact.is-open { display: flex; }
-    #contact input {
+    #contact.is-open, #offline-box.is-open { display: flex; }
+    #contact input, #offline-box input, #offline-box textarea {
       flex: 1; min-width: 100px; border: 1px solid #cbd5e1; border-radius: 8px;
-      padding: 7px 10px; font-size: 13px;
+      padding: 7px 10px; font-size: 13px; font-family: inherit;
     }
-    #contact button {
-      border: 0; background: #4f46e5; color: #fff; border-radius: 8px;
+    #offline-box textarea { width: 100%; flex-basis: 100%; resize: vertical; }
+    #contact button, #offline-box button {
+      border: 0; background: var(--primary); color: #fff; border-radius: 8px;
       padding: 7px 12px; font-size: 13px; cursor: pointer; font-weight: 600;
     }
-    #contact .tip { width: 100%; font-size: 11px; color: #64748b; margin: 0; }
-    #contact-toggle {
-      border: 0; background: transparent; color: #4f46e5; font-size: 12px;
-      cursor: pointer; padding: 0 12px 6px; text-align: left;
+    #contact .tip, #offline-box .tip { width: 100%; font-size: 11px; color: #64748b; margin: 0; }
+    .top-actions { display: flex; justify-content: space-between; padding: 2px 12px 6px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+    .top-link { border: 0; background: transparent; color: var(--primary); font-size: 12px; cursor: pointer; padding: 2px 0; }
+    #prechat-overlay {
+      display: none; flex: 1; padding: 18px 16px; background: #f8fafc;
+      flex-direction: column; justify-content: center; gap: 10px;
+    }
+    #prechat-overlay.is-active { display: flex; }
+    .prechat-card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.06);
+    }
+    .prechat-title { font-size: 15px; font-weight: 600; color: #0f172a; }
+    .prechat-sub { font-size: 12px; color: #64748b; line-height: 1.5; }
+    .prechat-card input, .prechat-card textarea {
+      width: 100%; border: 1px solid #cbd5e1; border-radius: 9px; padding: 9px 11px; font-size: 13.5px; font-family: inherit;
+    }
+    .prechat-actions { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+    .prechat-submit {
+      flex: 1; border: 0; background: var(--primary); color: #fff; border-radius: 9px;
+      padding: 9px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    }
+    .prechat-skip {
+      border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 9px;
+      padding: 9px 12px; font-size: 13px; cursor: pointer;
     }
   </style>
 </head>
@@ -62,13 +104,38 @@
     <input id="cphone" type="tel" placeholder="联系电话" maxlength="20" autocomplete="tel" />
     <button type="button" id="csave">保存</button>
   </div>
-  <button type="button" id="contact-toggle">📞 留下联系方式</button>
+  <div id="offline-box">
+    <p class="tip" id="offline-tip">当前为非工作时间或坐席离线，请留下问题与联系方式，我们将第一时间联系您</p>
+    <input id="off-name" type="text" placeholder="您的称呼" maxlength="32" />
+    <input id="off-phone" type="tel" placeholder="手机号/邮箱" maxlength="64" />
+    <textarea id="off-content" rows="2" placeholder="请描述您遇到的问题…" maxlength="1000"></textarea>
+    <button type="button" id="off-submit">提交离线留言</button>
+  </div>
+  <div class="top-actions">
+    <button type="button" id="contact-toggle" class="top-link">📞 留下联系方式</button>
+    <button type="button" id="offline-toggle" class="top-link">📝 离线留言</button>
+  </div>
+  <div id="quick-qs"></div>
+  <div id="prechat-overlay">
+    <div class="prechat-card">
+      <div class="prechat-title">开始咨询前，请填写基础信息</div>
+      <div class="prechat-sub">留下称呼与联系方式，方便客服更准确地为您提供专属服务或回访。</div>
+      <input id="pc-name" type="text" placeholder="您的称呼 *" maxlength="32" autocomplete="name" />
+      <input id="pc-contact" type="text" placeholder="手机号或邮箱 *" maxlength="64" />
+      <textarea id="pc-question" rows="2" placeholder="想咨询什么问题？（选填）" maxlength="500"></textarea>
+      <div class="prechat-actions">
+        <button type="button" id="pc-submit" class="prechat-submit">开始咨询</button>
+        <button type="button" id="pc-skip" class="prechat-skip">跳过</button>
+      </div>
+    </div>
+  </div>
   <div id="log"></div>
-  <div id="meta">连接中…</div>
+  <div id="typing-bar">客服正在输入…</div>
+  <div id="meta"><span id="meta-text">连接中…</span></div>
   <form id="f">
     <input id="file" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.mp4,.mp3" style="display:none" />
-    <button class="send" type="button" id="attach" title="发送图片/文件" style="background:#e2e8f0;color:#0f172a">📎</button>
-    <input id="text" placeholder="输入消息…（可说转人工）" autocomplete="off" />
+    <button class="send" type="button" id="attach" title="发送图片/文件（支持 Ctrl+V 粘贴截图）" style="background:#e2e8f0;color:#0f172a">📎</button>
+    <input id="text" placeholder="输入消息…（支持发图识别，可说转人工）" autocomplete="off" />
     <button class="send" type="submit">发送</button>
   </form>
   <script>
@@ -76,15 +143,28 @@
       var params = new URLSearchParams(location.search);
       var APP_KEY = params.get('app_key') || 'demo';
       var PARENT_ORIGIN = params.get('parent_origin') || '';
-      var API = ''; // same origin as frame (gateway or im-service)
+      var API = '';
       var logEl = document.getElementById('log');
-      var meta = document.getElementById('meta');
+      var meta = document.getElementById('meta-text');
+      var typingBar = document.getElementById('typing-bar');
       var extraContext = {};
-      // Seed page source from query (parent injects on iframe src) then postMessage overrides.
+      var extraIdentity = null;
+      var parentOpen = true;
+      var unreadCount = 0;
+      var prechatOverlay = document.getElementById('prechat-overlay');
+      var formEl = document.getElementById('f');
+      function setPrechatVisible(show) {
+        prechatOverlay.classList.toggle('is-active', !!show);
+        logEl.style.display = show ? 'none' : 'flex';
+        formEl.style.display = show ? 'none' : 'flex';
+      }
       if (params.get('page_url')) extraContext.page_url = params.get('page_url');
       if (params.get('page_title')) extraContext.page_title = params.get('page_title');
       if (params.get('referrer')) extraContext.referrer = params.get('referrer');
       if (PARENT_ORIGIN) extraContext.parent_origin = PARENT_ORIGIN;
+
+      function isSafeUrl(u) { return /^(\/(?!\/)|https?:)/i.test((u || '').trim()); }
+      function isImageURL(u) { return /\.(jpe?g|png|gif|webp)$/i.test(u || ''); }
 
       function add(cls, text) {
         var d = document.createElement('div');
@@ -94,13 +174,110 @@
         logEl.scrollTop = logEl.scrollHeight;
         return d;
       }
-      function isImageURL(u) { return /\.(jpe?g|png|gif|webp)$/i.test(u || ''); }
-      function addRich(cls, content) {
+
+      var streamEl = null;
+      function updateStreamBubble(text, show) {
+        if (!show) {
+          if (streamEl && streamEl.parentNode) streamEl.parentNode.removeChild(streamEl);
+          streamEl = null;
+          return;
+        }
+        if (!streamEl) {
+          streamEl = document.createElement('div');
+          streamEl.className = 'msg bot streaming';
+          logEl.appendChild(streamEl);
+        }
+        streamEl.textContent = text || '智能客服正在思考…';
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function attachBotFeedback(el, msgObj) {
+        if (!el || !msgObj || !msgObj.id || msgObj.sender_type !== 'bot' || msgObj.msg_type === 'event') return;
+        var fbBar = document.createElement('div');
+        fbBar.className = 'msg-fb';
+        var upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.textContent = '👍 有帮助';
+        var downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.textContent = '👎 没解决';
+        var handoffBtn = document.createElement('button');
+        handoffBtn.type = 'button';
+        handoffBtn.className = 'handoff-link';
+        handoffBtn.textContent = '转人工处理';
+        handoffBtn.style.display = msgObj.feedback === 'down' ? 'inline-block' : 'none';
+        handoffBtn.onclick = function () { triggerHumanTransfer('bot_feedback_down'); };
+
+        function paint(fb) {
+          upBtn.classList.toggle('is-active', fb === 'up');
+          downBtn.classList.toggle('is-active', fb === 'down');
+          handoffBtn.style.display = fb === 'down' ? 'inline-block' : 'none';
+        }
+        paint(msgObj.feedback || '');
+
+        function submit(fb) {
+          if (!convId || !guestToken) return;
+          api('/api/v1/im/conversations/' + convId + '/messages/' + msgObj.id + '/feedback', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + guestToken },
+            body: JSON.stringify({ feedback: fb }),
+          }).then(function (r) {
+            if (r.code === 200) {
+              paint(fb);
+              if (fb === 'down') logEl.scrollTop = logEl.scrollHeight;
+            }
+          }).catch(function () {});
+        }
+        upBtn.onclick = function () { submit('up'); };
+        downBtn.onclick = function () { submit('down'); };
+        fbBar.appendChild(upBtn);
+        fbBar.appendChild(downBtn);
+        fbBar.appendChild(handoffBtn);
+        el.appendChild(fbBar);
+      }
+
+      function addRich(cls, content, msgObj) {
         var o = null;
         try { o = typeof content === 'string' ? JSON.parse(content) : content; } catch (e) { /* plain text */ }
         if (o && o.event === 'recalled') return add('sys', '（对方撤回了一条消息）');
         if (o && o.event === 'offline_notice') return add('sys', o.text || '坐席暂时不在线，欢迎留言');
+        if (o && o.event === 'offline_message') return add('sys', '离线留言已提交，我们将尽快回复');
         if (o && o.event) return add('sys', '[' + o.event + ']');
+        var isCard = (msgObj && msgObj.msg_type === 'card') || (o && o.title && !o.text && (o.description || o.url || o.badge));
+        if (isCard && o) {
+          var dCard = add(cls, '');
+          dCard.textContent = '';
+          var box = document.createElement('div');
+          box.className = 'im-card';
+          if (o.badge) {
+            var b = document.createElement('span');
+            b.className = 'im-card-badge';
+            b.textContent = String(o.badge);
+            box.appendChild(b);
+          }
+          var t = document.createElement('div');
+          t.className = 'im-card-title';
+          t.textContent = String(o.title || '卡片消息');
+          box.appendChild(t);
+          if (o.description) {
+            var desc = document.createElement('div');
+            desc.className = 'im-card-desc';
+            desc.textContent = String(o.description);
+            box.appendChild(desc);
+          }
+          if (o.url && isSafeUrl(o.url)) {
+            var lnk = document.createElement('a');
+            lnk.className = 'im-card-link';
+            lnk.href = String(o.url);
+            lnk.target = '_blank';
+            lnk.rel = 'noreferrer';
+            lnk.textContent = (o.action_text || '查看详情') + ' →';
+            box.appendChild(lnk);
+          }
+          dCard.appendChild(box);
+          logEl.scrollTop = logEl.scrollHeight;
+          return dCard;
+        }
         if (o && o.url) {
           var d = add(cls, '');
           d.textContent = '';
@@ -120,10 +297,11 @@
           logEl.scrollTop = logEl.scrollHeight;
           return d;
         }
-        return add(cls, (o && o.text) || String(content));
+        var el = add(cls, (o && o.text) || String(content));
+        attachBotFeedback(el, msgObj);
+        return el;
       }
 
-      // —— 已读回执：跟踪自己最后一条消息 + 坐席读游标 ——
       var agentReadSeq = 0, lastMineSeq = 0, lastMineEl = null, readMark = null;
       function noteMine(el, seq) {
         if (el) lastMineEl = el;
@@ -157,7 +335,6 @@
       var convId = '';
       var ws;
 
-      // —— 满意度评价：会话关闭且未评价时展示一次 ——
       var rated = false, ratingEl = null;
       function showRating() {
         if (rated || ratingEl || !convId || !guestToken) return;
@@ -177,7 +354,7 @@
         var submit = document.createElement('button');
         submit.type = 'button';
         submit.textContent = '提交评价';
-        submit.style.cssText = 'display:none;margin-top:8px;border:0;background:#4f46e5;color:#fff;border-radius:8px;padding:6px 14px;cursor:pointer';
+        submit.style.cssText = 'display:none;margin-top:8px;border:0;background:var(--primary);color:#fff;border-radius:8px;padding:6px 14px;cursor:pointer';
         function paint() {
           stars.textContent = '';
           for (var i = 1; i <= 5; i++) {
@@ -227,18 +404,12 @@
         return 'them';
       }
 
-      document.getElementById('close').onclick = function () {
-        if (window.parent) {
-          window.parent.postMessage({ type: 'goadmin-im-close' }, PARENT_ORIGIN || '*');
-        }
-      };
-
-      document.getElementById('human').onclick = function () {
+      function triggerHumanTransfer(reason) {
         if (!convId || !guestToken) return;
         api('/api/v1/im/conversations/' + convId + '/transfer_human', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + guestToken },
-          body: JSON.stringify({ reason: 'visitor' }),
+          body: JSON.stringify({ reason: reason || 'visitor' }),
         }).then(function (r) {
           if (r.code === 200) {
             add('sys', '已请求转人工');
@@ -247,7 +418,14 @@
             add('sys', r.message || '转人工失败');
           }
         });
+      }
+
+      document.getElementById('close').onclick = function () {
+        if (window.parent) {
+          window.parent.postMessage({ type: 'goadmin-im-close' }, PARENT_ORIGIN || '*');
+        }
       };
+      document.getElementById('human').onclick = function () { triggerHumanTransfer('visitor'); };
 
       window.addEventListener('message', function (ev) {
         if (PARENT_ORIGIN && ev.origin !== PARENT_ORIGIN) return;
@@ -255,18 +433,37 @@
         if (data.type === 'goadmin-im-context') {
           extraContext = Object.assign({}, extraContext, data.context || {});
         }
+        if (data.type === 'goadmin-im-identify' && data.identity) {
+          extraIdentity = data.identity;
+        }
+        if (data.type === 'goadmin-im-open') {
+          parentOpen = true;
+          unreadCount = 0;
+          if (window.parent) {
+            window.parent.postMessage({ type: 'goadmin-im-unread', count: 0 }, PARENT_ORIGIN || '*');
+          }
+          markReadUpTo(0);
+        }
+        if (data.type === 'goadmin-im-closed') {
+          parentOpen = false;
+        }
       });
-
-      // Ask parent for latest page_url / referrer as early as possible.
       if (window.parent) {
         window.parent.postMessage({ type: 'goadmin-im-need-context' }, PARENT_ORIGIN || '*');
       }
 
       var contactBar = document.getElementById('contact');
       var contactToggle = document.getElementById('contact-toggle');
+      var offlineBox = document.getElementById('offline-box');
+      var offlineToggle = document.getElementById('offline-toggle');
+
       contactToggle.onclick = function () {
         var open = contactBar.classList.toggle('is-open');
         contactToggle.textContent = open ? '收起联系方式' : '📞 留下联系方式';
+      };
+      offlineToggle.onclick = function () {
+        var open = offlineBox.classList.toggle('is-open');
+        offlineToggle.textContent = open ? '收起离线留言' : '📝 离线留言';
       };
 
       function setContactSummary(name, phone) {
@@ -306,11 +503,41 @@
         }).catch(function () { add('sys', '保存失败'); });
       };
 
+      document.getElementById('off-submit').onclick = function () {
+        if (!guestToken) return;
+        var content = (document.getElementById('off-content').value || '').trim();
+        var name = (document.getElementById('off-name').value || '').trim();
+        var contact = (document.getElementById('off-phone').value || '').trim();
+        if (!content) {
+          add('sys', '请填写您的留言内容');
+          return;
+        }
+        var payload = {
+          conversation_public_id: convId || '',
+          contact_name: name,
+          content: content,
+        };
+        if (contact.indexOf('@') > 0) payload.contact_email = contact;
+        else if (contact) payload.contact_phone = contact;
+        api('/api/v1/im/offline-message', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + guestToken },
+          body: JSON.stringify(payload),
+        }).then(function (r) {
+          if (r.code === 200) {
+            document.getElementById('off-content').value = '';
+            offlineBox.classList.remove('is-open');
+            offlineToggle.textContent = '📝 离线留言';
+            add('sys', '离线留言已提交，客服上线后将尽快与您联系');
+          } else {
+            add('sys', (r && r.message) || '提交失败');
+          }
+        }).catch(function () { add('sys', '提交失败'); });
+      };
+
       async function api(path, opts) {
         opts = opts || {};
-        opts.headers = Object.assign({
-          'Content-Type': 'application/json',
-        }, opts.headers || {});
+        opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
         if (PARENT_ORIGIN) opts.headers['X-Parent-Origin'] = PARENT_ORIGIN;
         var res = await fetch(API + path, opts);
         return res.json();
@@ -328,132 +555,51 @@
         return Object.assign(pageCtx, extraContext);
       }
 
-      async function boot() {
-        var cfg = await api('/api/v1/im/widget/config?app_key=' + encodeURIComponent(APP_KEY) +
-          (PARENT_ORIGIN ? '&parent_origin=' + encodeURIComponent(PARENT_ORIGIN) : ''));
-        if (cfg.code !== 200) throw new Error(cfg.message || 'config failed');
-        document.getElementById('title').textContent = (cfg.data && cfg.data.name) || '在线客服';
-
-        var savedName = localStorage.getItem('im_display_name_' + APP_KEY) || '';
-        var sess = await api('/api/v1/im/visitor/session', {
-          method: 'POST',
-          body: JSON.stringify({
-            app_key: APP_KEY,
-            guest_key: guestKey || undefined,
-            display_name: savedName || '网站访客',
-            parent_origin: PARENT_ORIGIN || undefined,
-          }),
-        });
-        if (sess.code !== 200) throw new Error(sess.message || 'session failed');
-        guestToken = sess.data.guest_token;
-        guestKey = sess.data.guest_key;
-        localStorage.setItem('im_guest_token_' + APP_KEY, guestToken);
-        localStorage.setItem('im_guest_key_' + APP_KEY, guestKey);
-        if (sess.data.welcome_text) add('sys', sess.data.welcome_text);
-
-        if (sess.data.display_name) {
-          document.getElementById('cname').value = sess.data.display_name === '网站访客' ? '' : sess.data.display_name;
-          localStorage.setItem('im_display_name_' + APP_KEY, sess.data.display_name);
-        }
-        if (sess.data.phone) {
-          document.getElementById('cphone').value = sess.data.phone;
-        }
-        setContactSummary(sess.data.display_name, sess.data.phone);
-        // First-time visitors: expand contact form lightly
-        if (!sess.data.phone) {
-          contactBar.classList.add('is-open');
-          contactToggle.textContent = '收起联系方式';
-        }
-
-        var pageCtx = buildPageContext();
-
-        var conv = await api('/api/v1/im/conversations', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + guestToken },
-          body: JSON.stringify({ channel: 'web_widget', context: pageCtx }),
-        });
-        if (conv.code !== 200) throw new Error(conv.message || 'conv failed');
-        convId = conv.data.public_id;
-        meta.textContent = '会话 ' + convId.slice(0, 8) + '…';
-        if (conv.data.status === 'queued' && conv.data.queue_position > 0) {
-          add('sys', '正在排队，您前面还有 ' + (conv.data.queue_position - 1) + ' 位');
-        }
-
-        var hist = await api('/api/v1/im/conversations/' + convId + '/messages', {
-          headers: { Authorization: 'Bearer ' + guestToken },
-        });
-        if (hist.code === 200) {
-          agentReadSeq = (hist.data.conversation && hist.data.conversation.agent_last_read_seq) || 0;
-          (hist.data.messages || []).forEach(function (m) {
-            var el = addRich(bubbleClass(m.sender_type), m.content);
-            if (m.sender_type === 'visitor') noteMine(el, m.seq);
+      function sendTextMessage(text) {
+        if (!text || !convId) return;
+        noteMine(add('me', text), 0);
+        emitTyping(false, '');
+        var client_msg_id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({
+            type: 'message.send',
+            request_id: client_msg_id,
+            payload: {
+              conversation_public_id: convId,
+              client_msg_id: client_msg_id,
+              msg_type: 'text',
+              content: { text: text },
+            },
+          }));
+        } else {
+          api('/api/v1/im/conversations/' + convId + '/messages', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + guestToken },
+            body: JSON.stringify({ client_msg_id: client_msg_id, msg_type: 'text', content: { text: text } }),
+          }).then(function (r2) {
+            if (r2.code === 200 && r2.data && r2.data.seq) noteMine(null, r2.data.seq);
           });
-          markReadUpTo(0); // 打开面板即读到最新
-          var hc = hist.data.conversation;
-          if (hc && hc.status === 'closed' && !hc.rating_score) showRating();
         }
-
-        var wsBase = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-        var wsAttempt = 0;
-        var wsPingTimer = null;
-        var wsReconnectTimer = null;
-        var connectWS = function () {
-          if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
-          if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null; }
-          ws = new WebSocket(wsBase + '/im/ws?token=' + encodeURIComponent(guestToken));
-          ws.onopen = function () {
-            wsAttempt = 0;
-            ws.send(JSON.stringify({ type: 'conversation.subscribe', payload: { conversation_public_id: convId } }));
-            meta.textContent = '已连接 · ' + convId.slice(0, 8) + '…';
-            wsPingTimer = setInterval(function () {
-              if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
-            }, 25000);
-            if (window.parent) window.parent.postMessage({ type: 'goadmin-im-ready' }, PARENT_ORIGIN || '*');
-          };
-          ws.onmessage = function (ev) {
-            var msg = JSON.parse(ev.data);
-            if (msg.type === 'message.new') {
-              var m = msg.payload.message;
-              if (m.sender_type === 'visitor') return;
-              addRich(bubbleClass(m.sender_type), m.content);
-              markReadUpTo(m.seq); // 面板开着即已读
-            }
-            if (msg.type === 'message.ack' && msg.payload && msg.payload.seq) {
-              noteMine(null, msg.payload.seq);
-            }
-            if (msg.type === 'conversation.read' && msg.payload && msg.payload.reader === 'agent') {
-              agentReadSeq = Math.max(agentReadSeq, msg.payload.seq || 0);
-              updateReadMark();
-            }
-            if (msg.type === 'message.recalled' && msg.payload && msg.payload.message) {
-              add('sys', '（对方撤回了一条消息）');
-            }
-            if (msg.type === 'conversation.updated' && msg.payload && msg.payload.status) {
-              meta.textContent = '会话 ' + convId.slice(0, 8) + '… · ' + msg.payload.status;
-              if (msg.payload.status === 'closed' && !msg.payload.rating_score) showRating();
-            }
-          };
-          ws.onclose = function () {
-            if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null; }
-            var delay = Math.min(1500 * Math.pow(2, wsAttempt), 30000);
-            wsAttempt = Math.min(wsAttempt + 1, 6);
-            meta.textContent = '连接已断开，正在重连…';
-            wsReconnectTimer = setTimeout(connectWS, delay);
-          };
-          ws.onerror = function () {
-            if (ws) ws.close();
-          };
-        };
-        connectWS();
       }
 
-      document.getElementById('attach').onclick = function () {
-        if (!convId || !guestToken) return;
-        document.getElementById('file').click();
-      };
-      document.getElementById('file').onchange = function () {
-        var f = this.files && this.files[0];
-        this.value = '';
+      var lastTypingSent = 0;
+      var typingOffTimer = null;
+      function emitTyping(isTyping, preview) {
+        if (!ws || ws.readyState !== 1 || !convId) return;
+        var now = Date.now();
+        if (isTyping && now - lastTypingSent < 400) return;
+        lastTypingSent = now;
+        ws.send(JSON.stringify({
+          type: 'typing',
+          payload: {
+            conversation_public_id: convId,
+            typing: !!isTyping,
+            preview: isTyping ? (preview || '').slice(0, 120) : '',
+          },
+        }));
+      }
+
+      function uploadAndSendFile(f) {
         if (!f || !convId || !guestToken) return;
         if (f.size > 10 * 1024 * 1024) { add('sys', '文件不能超过 10MB'); return; }
         var fd = new FormData();
@@ -479,36 +625,267 @@
             if (r2.code === 200 && r2.data && r2.data.seq) noteMine(null, r2.data.seq);
           });
         }).catch(function () { add('sys', '上传失败'); });
+      }
+
+      async function boot() {
+        var cfg = await api('/api/v1/im/widget/config?app_key=' + encodeURIComponent(APP_KEY) +
+          (PARENT_ORIGIN ? '&parent_origin=' + encodeURIComponent(PARENT_ORIGIN) : ''));
+        if (cfg.code !== 200) throw new Error(cfg.message || 'config failed');
+        document.getElementById('title').textContent = (cfg.data && cfg.data.name) || '在线客服';
+
+        // 应用站点主题色、快捷问题与会话前留资配置
+        var preChatEnabled = false;
+        if (cfg.data && cfg.data.widget_config) {
+          try {
+            var wcfg = typeof cfg.data.widget_config === 'string' ? JSON.parse(cfg.data.widget_config) : cfg.data.widget_config;
+            if (wcfg && wcfg.primary_color && /^#[0-9a-fA-F]{3,8}$/.test(wcfg.primary_color)) {
+              document.documentElement.style.setProperty('--primary', wcfg.primary_color);
+              document.documentElement.style.setProperty('--primary-grad', wcfg.primary_color);
+            }
+            if (wcfg && wcfg.pre_chat_enabled) {
+              preChatEnabled = true;
+            }
+            if (wcfg && Array.isArray(wcfg.quick_questions) && wcfg.quick_questions.length > 0) {
+              var qqBox = document.getElementById('quick-qs');
+              qqBox.classList.add('has-items');
+              wcfg.quick_questions.slice(0, 6).forEach(function (q) {
+                var chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'qq-chip';
+                chip.textContent = String(q);
+                chip.onclick = function () { sendTextMessage(String(q)); };
+                qqBox.appendChild(chip);
+              });
+            }
+          } catch (e) { /* ignore */ }
+        }
+        if (cfg.data && cfg.data.in_business_hours === false) {
+          if (cfg.data.off_notice) {
+            document.getElementById('offline-tip').textContent = cfg.data.off_notice;
+          }
+          offlineBox.classList.add('is-open');
+          offlineToggle.textContent = '收起离线留言';
+        }
+
+        var savedName = localStorage.getItem('im_display_name_' + APP_KEY) || '';
+        var sessBody = {
+          app_key: APP_KEY,
+          guest_key: guestKey || undefined,
+          display_name: (extraIdentity && extraIdentity.name) || savedName || '网站访客',
+          parent_origin: PARENT_ORIGIN || undefined,
+        };
+        if (extraIdentity && extraIdentity.user_id) {
+          sessBody.external_user_id = String(extraIdentity.user_id);
+          if (extraIdentity.signature) sessBody.user_signature = String(extraIdentity.signature);
+          if (extraIdentity.phone) sessBody.phone = String(extraIdentity.phone);
+          if (extraIdentity.email) sessBody.email = String(extraIdentity.email);
+        }
+        var sess = await api('/api/v1/im/visitor/session', {
+          method: 'POST',
+          body: JSON.stringify(sessBody),
+        });
+        if (sess.code !== 200) throw new Error(sess.message || 'session failed');
+        guestToken = sess.data.guest_token;
+        guestKey = sess.data.guest_key;
+        localStorage.setItem('im_guest_token_' + APP_KEY, guestToken);
+        localStorage.setItem('im_guest_key_' + APP_KEY, guestKey);
+        if (sess.data.welcome_text) add('sys', sess.data.welcome_text);
+
+        if (sess.data.display_name) {
+          document.getElementById('cname').value = sess.data.display_name === '网站访客' ? '' : sess.data.display_name;
+          document.getElementById('off-name').value = sess.data.display_name === '网站访客' ? '' : sess.data.display_name;
+          document.getElementById('pc-name').value = sess.data.display_name === '网站访客' ? '' : sess.data.display_name;
+          localStorage.setItem('im_display_name_' + APP_KEY, sess.data.display_name);
+        }
+        if (sess.data.phone) {
+          document.getElementById('cphone').value = sess.data.phone;
+          document.getElementById('off-phone').value = sess.data.phone;
+          document.getElementById('pc-contact').value = sess.data.phone;
+        }
+        setContactSummary(sess.data.display_name, sess.data.phone);
+
+        if (preChatEnabled && !sess.data.phone && !sess.data.email && localStorage.getItem('im_prechat_done_' + APP_KEY) !== '1') {
+          setPrechatVisible(true);
+        }
+        document.getElementById('pc-skip').onclick = function () {
+          localStorage.setItem('im_prechat_done_' + APP_KEY, '1');
+          setPrechatVisible(false);
+        };
+        document.getElementById('pc-submit').onclick = function () {
+          var pName = (document.getElementById('pc-name').value || '').trim();
+          var pContact = (document.getElementById('pc-contact').value || '').trim();
+          var pQ = (document.getElementById('pc-question').value || '').trim();
+          if (!pName && !pContact) {
+            document.getElementById('pc-name').focus();
+            return;
+          }
+          var pBody = {};
+          if (pName) pBody.display_name = pName;
+          if (pContact.indexOf('@') > 0) pBody.email = pContact;
+          else if (pContact) pBody.phone = pContact;
+          api('/api/v1/im/visitor/profile', {
+            method: 'PUT',
+            headers: { Authorization: 'Bearer ' + guestToken },
+            body: JSON.stringify(pBody),
+          }).then(function (r) {
+            if (r.code === 200 && r.data && r.data.visitor) {
+              setContactSummary(r.data.visitor.display_name || pName, r.data.visitor.phone || '');
+              if (pName) localStorage.setItem('im_display_name_' + APP_KEY, pName);
+            }
+          }).catch(function () {}).finally(function () {
+            localStorage.setItem('im_prechat_done_' + APP_KEY, '1');
+            setPrechatVisible(false);
+            if (pQ) sendTextMessage(pQ);
+          });
+        };
+
+        var conv = await api('/api/v1/im/conversations', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + guestToken },
+          body: JSON.stringify({ channel: 'web_widget', context: buildPageContext() }),
+        });
+        if (conv.code !== 200) throw new Error(conv.message || 'conv failed');
+        convId = conv.data.public_id;
+        meta.textContent = '会话 ' + convId.slice(0, 8) + '…';
+        if (conv.data.status === 'queued' && conv.data.queue_position > 0) {
+          add('sys', '正在排队，您前面还有 ' + (conv.data.queue_position - 1) + ' 位');
+        }
+
+        var hist = await api('/api/v1/im/conversations/' + convId + '/messages', {
+          headers: { Authorization: 'Bearer ' + guestToken },
+        });
+        if (hist.code === 200) {
+          agentReadSeq = (hist.data.conversation && hist.data.conversation.agent_last_read_seq) || 0;
+          (hist.data.messages || []).forEach(function (m) {
+            var el = addRich(bubbleClass(m.sender_type), m.content, m);
+            if (m.sender_type === 'visitor') noteMine(el, m.seq);
+          });
+          markReadUpTo(0);
+          var hc = hist.data.conversation;
+          if (hc && hc.status === 'closed' && !hc.rating_score) showRating();
+        }
+
+        var wsBase = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+        var wsAttempt = 0;
+        var wsPingTimer = null;
+        var wsReconnectTimer = null;
+        var agentTypingTimer = null;
+        var connectWS = function () {
+          if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
+          if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null; }
+          ws = new WebSocket(wsBase + '/im/ws?token=' + encodeURIComponent(guestToken));
+          ws.onopen = function () {
+            wsAttempt = 0;
+            ws.send(JSON.stringify({ type: 'conversation.subscribe', payload: { conversation_public_id: convId } }));
+            meta.textContent = '已连接 · ' + convId.slice(0, 8) + '…';
+            wsPingTimer = setInterval(function () {
+              if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
+            }, 25000);
+            if (window.parent) window.parent.postMessage({ type: 'goadmin-im-ready' }, PARENT_ORIGIN || '*');
+          };
+          ws.onmessage = function (ev) {
+            var msg = JSON.parse(ev.data);
+            if (msg.type === 'bot.typing' && msg.payload) {
+              updateStreamBubble('', !!msg.payload.typing);
+            }
+            if (msg.type === 'message.delta' && msg.payload) {
+              updateStreamBubble(msg.payload.text || '', true);
+            }
+            if (msg.type === 'typing' && msg.payload && msg.payload.sender === 'agent') {
+              typingBar.style.display = msg.payload.typing ? 'block' : 'none';
+              if (agentTypingTimer) clearTimeout(agentTypingTimer);
+              if (msg.payload.typing) {
+                agentTypingTimer = setTimeout(function () { typingBar.style.display = 'none'; }, 4000);
+              }
+            }
+            if (msg.type === 'message.new') {
+              var m = msg.payload.message;
+              if (m.visibility === 'internal') return;
+              if (m.sender_type === 'visitor') return;
+              if (m.sender_type === 'bot') updateStreamBubble('', false);
+              if (m.sender_type === 'agent') typingBar.style.display = 'none';
+              addRich(bubbleClass(m.sender_type), m.content, m);
+              if (parentOpen) {
+                markReadUpTo(m.seq);
+              } else {
+                unreadCount += 1;
+                var previewTxt = '';
+                try {
+                  var po = typeof m.content === 'string' ? JSON.parse(m.content) : m.content;
+                  previewTxt = (po && (po.text || po.title)) || '收到一条新回复';
+                } catch (e) { previewTxt = '收到一条新回复'; }
+                if (window.parent) {
+                  window.parent.postMessage({ type: 'goadmin-im-unread', count: unreadCount, preview: previewTxt }, PARENT_ORIGIN || '*');
+                }
+              }
+            }
+            if (msg.type === 'message.ack' && msg.payload && msg.payload.seq) {
+              noteMine(null, msg.payload.seq);
+            }
+            if (msg.type === 'conversation.read' && msg.payload && msg.payload.reader === 'agent') {
+              agentReadSeq = Math.max(agentReadSeq, msg.payload.seq || 0);
+              updateReadMark();
+            }
+            if (msg.type === 'message.recalled' && msg.payload && msg.payload.message) {
+              add('sys', '（对方撤回了一条消息）');
+            }
+            if (msg.type === 'conversation.updated' && msg.payload && msg.payload.status) {
+              meta.textContent = '会话 ' + convId.slice(0, 8) + '… · ' + msg.payload.status;
+              if (msg.payload.status === 'closed' && !msg.payload.rating_score) showRating();
+            }
+          };
+          ws.onclose = function () {
+            if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null; }
+            var delay = Math.min(1500 * Math.pow(2, wsAttempt), 30000);
+            wsAttempt = Math.min(wsAttempt + 1, 6);
+            meta.textContent = '连接已断开，正在重连…';
+            wsReconnectTimer = setTimeout(connectWS, delay);
+          };
+          ws.onerror = function () { if (ws) ws.close(); };
+        };
+        connectWS();
+      }
+
+      document.getElementById('attach').onclick = function () {
+        if (!convId || !guestToken) return;
+        document.getElementById('file').click();
       };
+      document.getElementById('file').onchange = function () {
+        var f = this.files && this.files[0];
+        this.value = '';
+        uploadAndSendFile(f);
+      };
+
+      var textInput = document.getElementById('text');
+      textInput.addEventListener('input', function () {
+        var v = textInput.value || '';
+        emitTyping(v.trim().length > 0, v);
+        if (typingOffTimer) clearTimeout(typingOffTimer);
+        if (v.trim().length > 0) {
+          typingOffTimer = setTimeout(function () { emitTyping(false, ''); }, 3000);
+        }
+      });
+      textInput.addEventListener('paste', function (e) {
+        var items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].type && items[i].type.indexOf('image/') === 0) {
+            var f = items[i].getAsFile();
+            if (f) {
+              e.preventDefault();
+              uploadAndSendFile(f);
+              return;
+            }
+          }
+        }
+      });
 
       document.getElementById('f').onsubmit = function (e) {
         e.preventDefault();
-        var input = document.getElementById('text');
-        var text = input.value.trim();
+        var text = textInput.value.trim();
         if (!text || !convId) return;
-        input.value = '';
-        noteMine(add('me', text), 0);
-        var client_msg_id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
-        if (ws && ws.readyState === 1) {
-          ws.send(JSON.stringify({
-            type: 'message.send',
-            request_id: client_msg_id,
-            payload: {
-              conversation_public_id: convId,
-              client_msg_id: client_msg_id,
-              msg_type: 'text',
-              content: { text: text },
-            },
-          }));
-        } else {
-          api('/api/v1/im/conversations/' + convId + '/messages', {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + guestToken },
-            body: JSON.stringify({ client_msg_id: client_msg_id, msg_type: 'text', content: { text: text } }),
-          }).then(function (r2) {
-            if (r2.code === 200 && r2.data && r2.data.seq) noteMine(null, r2.data.seq);
-          });
-        }
+        textInput.value = '';
+        sendTextMessage(text);
       };
 
       boot().catch(function (err) {

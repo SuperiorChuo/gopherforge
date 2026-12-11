@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Spin } from 'antd'
+import { Alert, Button, Space, Spin } from 'antd'
 import {
   AppstoreOutlined,
+  CloudDownloadOutlined,
   HomeOutlined,
   LeftOutlined,
   LogoutOutlined,
@@ -11,6 +12,7 @@ import {
   MoonOutlined,
   SunOutlined,
   UserOutlined,
+  WifiOutlined,
 } from '@ant-design/icons'
 import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
 import {
@@ -28,7 +30,13 @@ import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
 import { MOBILE_GLASS_SECONDARY, mobileBackPath, mobileTitleKey } from './nav'
 import { attachNativeAppListeners, isNativeApp, syncNativeStatusBar } from './native'
 import { resolveMobileDeepLink } from './deeplink'
-import { listenForInstallPrompt, registerMobileServiceWorker } from './pwa'
+import {
+  canPromptInstall,
+  isStandaloneDisplay,
+  listenForInstallPrompt,
+  promptInstall,
+  registerMobileServiceWorker,
+} from './pwa'
 import './mobile.css'
 
 export default function MobileLayout() {
@@ -43,6 +51,32 @@ export default function MobileLayout() {
   const authReady = !!userInfo
   const [bootError, setBootError] = useState<string | null>(null)
   const [booting, setBooting] = useState(false)
+  const [offline, setOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false))
+  const [installReady, setInstallReady] = useState(() => canPromptInstall())
+  const [installDismissed, setInstallDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('gak_pwa_dismissed') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    const onOffline = () => setOffline(true)
+    const onOnline = () => setOffline(false)
+    const onPwaReady = () => setInstallReady(true)
+    const onPwaInstalled = () => setInstallReady(false)
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('gak-pwa-ready', onPwaReady)
+    window.addEventListener('gak-pwa-installed', onPwaInstalled)
+    return () => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('gak-pwa-ready', onPwaReady)
+      window.removeEventListener('gak-pwa-installed', onPwaInstalled)
+    }
+  }, [])
 
   useEffect(() => {
     if (isNativeApp()) {
@@ -193,6 +227,49 @@ export default function MobileLayout() {
         </div>
       </header>
       <div className="m-main">
+        {offline && (
+          <Alert
+            type="warning"
+            showIcon
+            icon={<WifiOutlined />}
+            title={t('当前处于离线状态，仅可浏览已缓存页面，恢复网络后将自动同步')}
+            style={{ margin: '0 16px 10px' }}
+          />
+        )}
+        {installReady && !installDismissed && !isStandaloneDisplay() && (
+          <Alert
+            type="info"
+            showIcon
+            icon={<CloudDownloadOutlined />}
+            title={t('添加到手机主屏幕，获得全屏应用体验')}
+            style={{ margin: '0 16px 10px' }}
+            action={(
+              <Space size={6}>
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => {
+                    void promptInstall().then((outcome) => {
+                      if (outcome !== 'unavailable') setInstallReady(false)
+                    })
+                  }}
+                >
+                  {t('安装')}
+                </Button>
+                <Button
+                  size="small"
+                  type="text"
+                  onClick={() => {
+                    setInstallDismissed(true)
+                    try { sessionStorage.setItem('gak_pwa_dismissed', '1') } catch { /* ignore */ }
+                  }}
+                >
+                  {t('暂不')}
+                </Button>
+              </Space>
+            )}
+          />
+        )}
         <Outlet />
       </div>
       <nav

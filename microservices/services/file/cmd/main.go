@@ -20,6 +20,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/bootstrap"
 	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/redis"
@@ -35,7 +36,14 @@ func run(ctx context.Context) error {
 	if err := config.Load(); err != nil {
 		return fmt.Errorf("config load failed: %w", err)
 	}
-	jwt.SetConfig(jwt.JWTConfig{Secret: config.Cfg.JWT.Secret, Issuer: config.Cfg.JWT.Issuer, AccessTokenExpire: config.Cfg.JWT.AccessTokenExpire, RefreshTokenExpire: config.Cfg.JWT.RefreshTokenExpire, RefreshTokenRotation: config.Cfg.JWT.RefreshTokenRotation})
+	jwt.SetConfig(jwt.JWTConfig{
+		Secret:               config.Cfg.JWT.Secret,
+		PreviousSecrets:      jwt.ParsePreviousSecrets(envsecret.Get("JWT_PREVIOUS_SECRETS", "")),
+		Issuer:               config.Cfg.JWT.Issuer,
+		AccessTokenExpire:    config.Cfg.JWT.AccessTokenExpire,
+		RefreshTokenExpire:   config.Cfg.JWT.RefreshTokenExpire,
+		RefreshTokenRotation: config.Cfg.JWT.RefreshTokenRotation,
+	})
 
 	logCfg := config.Cfg.Logger
 	defer bootstrap.SetupLogger(logCfg.FilePath, logCfg.Level, logCfg.MaxSize, logCfg.MaxBackups, logCfg.MaxAge)()

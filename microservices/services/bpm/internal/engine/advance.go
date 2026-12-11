@@ -105,15 +105,46 @@ func (e *Engine) runFrom(tx *gorm.DB, inst *model.ProcessInstance, sc *flow.Sche
 			if err != nil {
 				return err
 			}
-			for _, uid := range users {
+			now := time.Now()
+			seenFinal := make(map[uint64]bool, len(users))
+			for _, origUID := range users {
+				finalUID := origUID
+				var originAssignee uint64
+				proxyUID, rule := resolveAutoProxy(tx, inst.TenantID, origUID, inst.DefinitionKey, now)
+				if proxyUID != 0 {
+					finalUID = proxyUID
+					originAssignee = origUID
+				}
+				if seenFinal[finalUID] {
+					if rule != nil {
+						writeLog(tx, inst, node.ID, 0, model.ActionAutoDelegate, origUID, map[string]any{
+							"from_user_id": origUID,
+							"to_user_id":   proxyUID,
+							"rule_id":      rule.ID,
+							"reason":       rule.Reason,
+							"deduped":      true,
+						})
+					}
+					continue
+				}
+				seenFinal[finalUID] = true
 				task := model.Task{
 					TenantID: inst.TenantID, InstanceID: inst.ID,
 					NodeID: node.ID, NodeName: node.Name, Round: round,
-					AssigneeID: uid, MultiMode: mode, Status: model.TaskPending,
+					AssigneeID: finalUID, OriginAssignee: originAssignee,
+					MultiMode: mode, Status: model.TaskPending,
 					TimeoutAt: timeoutAt,
 				}
 				if err := tx.Create(&task).Error; err != nil {
 					return err
+				}
+				if rule != nil {
+					writeLog(tx, inst, node.ID, task.ID, model.ActionAutoDelegate, origUID, map[string]any{
+						"from_user_id": origUID,
+						"to_user_id":   proxyUID,
+						"rule_id":      rule.ID,
+						"reason":       rule.Reason,
+					})
 				}
 				eff.NewTasks = append(eff.NewTasks, task)
 			}

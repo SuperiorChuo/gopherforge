@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -40,13 +41,15 @@ type extensionView struct {
 // extDirNameRe 411 目录拼音名：0-32 位小写字母（如 zhang/san）。
 var extDirNameRe = regexp.MustCompile(`^[a-z]{0,32}$`)
 
-var staticExtensions = []extensionView{
-	// 静态分机密码与镜像模板（conf/directory/default/*.xml）保持一致，
-	// 2026-08-08 起从弱口令 1234 换成独立强随机密码；改密码必须两处同步。
-	{Ext: "1000", Password: "mNDhmMVpzZ6p", Label: "Agent A", Source: "static"},
-	{Ext: "1001", Password: "pdE4QKmAdQAJ", Label: "Agent B", Source: "static"},
-	{Ext: "1002", Password: "GmDCK9GyegX8", Label: "Agent C", Source: "static"},
-	{Ext: "1003", Password: "Ptkku8dbWc5w", Label: "Agent D", Source: "static"},
+func loadStaticExtensions() []extensionView {
+	// 静态分机（1000-1003）密码不再硬编码在代码库中：通过 CC_EXT_<ext>_PASSWORD 环境变量注入，
+	// 未设置时返回空串，由 FreeSWITCH 容器启动时生成随机不可猜测口令（见 conf/directory/default/*.xml）。
+	return []extensionView{
+		{Ext: "1000", Password: strings.TrimSpace(os.Getenv("CC_EXT_1000_PASSWORD")), Label: "Agent A", Source: "static"},
+		{Ext: "1001", Password: strings.TrimSpace(os.Getenv("CC_EXT_1001_PASSWORD")), Label: "Agent B", Source: "static"},
+		{Ext: "1002", Password: strings.TrimSpace(os.Getenv("CC_EXT_1002_PASSWORD")), Label: "Agent C", Source: "static"},
+		{Ext: "1003", Password: strings.TrimSpace(os.Getenv("CC_EXT_1003_PASSWORD")), Label: "Agent D", Source: "static"},
+	}
 }
 
 // listExtensions handles GET /v1/extensions — 静态 + 动态合并。
@@ -56,8 +59,9 @@ func (s *Server) listExtensions(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	list := make([]extensionView, 0, len(staticExtensions)+len(dyn))
-	list = append(list, staticExtensions...)
+	statics := loadStaticExtensions()
+	list := make([]extensionView, 0, len(statics)+len(dyn))
+	list = append(list, statics...)
 	for _, e := range dyn {
 		list = append(list, extensionView{
 			Ext: e.Ext, Password: e.Password, Label: e.Label, Source: "dynamic",
@@ -114,6 +118,7 @@ func (s *Server) createExtension(c *gin.Context) {
 		return
 	case req.VMPassword != "" && !vmPassRe.MatchString(req.VMPassword):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "voicemail password must be 4-8 digits"})
+		return
 	case !extDirNameRe.MatchString(req.DirFirstName) || !extDirNameRe.MatchString(req.DirLastName):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "dir name must be 0-32 lowercase letters (pinyin)"})
 		return
@@ -140,6 +145,16 @@ func (s *Server) createExtension(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "ext": e.Ext, "reloaded": reloaded})
 }
 
+type updateExtensionReq struct {
+	Ext          string `json:"ext"`
+	Password     string `json:"password" binding:"required"`
+	Label        string `json:"label"`
+	VMEnabled    bool   `json:"vm_enabled"`
+	VMPassword   string `json:"vm_password"`
+	DirFirstName string `json:"dir_first_name"`
+	DirLastName  string `json:"dir_last_name"`
+}
+
 // updateExtension handles PUT /v1/extensions/:ext（仅动态分机）。
 // 密码必填（自定义或随机，无默认）——改密码即改目录 XML + reloadxml，
 // 已注册话机会因密码不符被拒，属预期安全行为。
@@ -149,9 +164,14 @@ func (s *Server) updateExtension(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid ext"})
 		return
 	}
-	var req createExtensionReq
+	var req updateExtensionReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ext and password required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "password required"})
+		return
+	}
+	req.Ext = strings.TrimSpace(req.Ext)
+	if req.Ext != "" && req.Ext != ext {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ext mismatch"})
 		return
 	}
 	req.Label = strings.TrimSpace(req.Label)
@@ -173,7 +193,7 @@ func (s *Server) updateExtension(c *gin.Context) {
 		return
 	}
 	e := &store.Extension{
-		Ext: req.Ext, Password: req.Password, Label: req.Label,
+		Ext: ext, Password: req.Password, Label: req.Label,
 		VMEnabled: req.VMEnabled, VMPassword: req.VMPassword,
 		DirFirstName: req.DirFirstName, DirLastName: req.DirLastName,
 	}

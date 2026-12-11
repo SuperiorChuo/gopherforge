@@ -48,12 +48,15 @@ func SetupRoutesWithDeps(
 		gw.POST("/agents/:id/runs", handler.GatewayCreateAgentRun)
 		gw.GET("/agents/runs/:run_id", handler.GatewayGetAgentRun)
 	}
+	// Public token-authenticated Agent Webhook Trigger endpoint (inside /api/v1/ai/gateway/* bypass route).
+	router.POST("/api/v1/ai/gateway/webhooks/triggers/:token", handler.FireAgentWebhookTrigger)
 
 	// Service-to-service (im-service → ai-service over docker network, no JWT).
 	// Secured by X-Internal-Token == AI_INTERNAL_TOKEN.
 	internal := api.Group("/ai/internal")
 	{
 		internal.POST("/kb/search", handler.InternalSearchDocuments)
+		internal.POST("/bot/complete", handler.InternalBotComplete)
 	}
 
 	protected := api.Group("/ai")
@@ -65,6 +68,7 @@ func SetupRoutesWithDeps(
 		protected.GET("/status", handler.GetStatus)
 
 		protected.POST("/chat", handler.Chat)
+		protected.GET("/chat/tools", handler.ListChatTools)
 		protected.GET("/conversations", handler.ListConversations)
 		protected.GET("/conversations/:id/messages", handler.ListConversationMessages)
 		protected.DELETE("/conversations/:id", handler.DeleteConversation)
@@ -81,16 +85,21 @@ func SetupRoutesWithDeps(
 		protected.GET("/kb/documents/:id", handler.GetDocument)
 		protected.PUT("/kb/documents/:id", middleware.PermissionMiddleware("ai:kb:write"), handler.UpdateDocument)
 		protected.POST("/kb/documents/:id/reindex", middleware.PermissionMiddleware("ai:kb:write"), handler.ReindexDocument)
+		protected.POST("/kb/documents/:id/sync", middleware.PermissionMiddleware("ai:kb:write"), handler.SyncDocumentURL)
 		protected.GET("/kb/documents/:id/chunks", handler.ListDocumentChunks)
 		protected.DELETE("/kb/documents/:id", middleware.PermissionMiddleware("ai:kb:write"), handler.DeleteDocument)
 		protected.POST("/kb/search", handler.SearchDocuments)
+		protected.POST("/kb/debug-retrieval", handler.DebugSearchDocuments)
 
 		protected.POST("/logs/insight", handler.GenerateLogInsight)
 		protected.POST("/compose", handler.Compose)
 		protected.POST("/image", handler.Image)
+		protected.GET("/images/:id", handler.GetGeneratedImage)
 
 		// AI 模型配置管理
 		protected.GET("/models/enabled", modelHandler.ListEnabledModels)
+		protected.POST("/models/discover", middleware.PermissionMiddleware("ai:model:list"), modelHandler.DiscoverModels)
+		protected.POST("/models/batch", middleware.PermissionMiddleware("ai:model:create"), modelHandler.BatchImportModels)
 		protected.GET("/models", middleware.PermissionMiddleware("ai:model:list"), modelHandler.ListModels)
 		protected.GET("/models/:id", middleware.PermissionMiddleware("ai:model:list"), modelHandler.GetModel)
 		protected.POST("/models/:id/test", middleware.PermissionMiddleware("ai:model:list"), modelHandler.TestModel)
@@ -150,5 +159,20 @@ func SetupRoutesWithDeps(
 		protected.GET("/agent-kernel/runs/:id/events",
 			middleware.RateLimit(agentEventStreamRateLimit),
 			middleware.PermissionMiddleware("ai:agent:list"), handler.StreamAgentRunEvents)
+
+		// Agent 触发器（定时与 Webhook）与评测集批量回归
+		protected.GET("/agent-kernel/triggers", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentTriggers)
+		protected.POST("/agent-kernel/triggers", middleware.PermissionMiddleware("ai:agent:write"), handler.CreateAgentTrigger)
+		protected.PUT("/agent-kernel/triggers/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.UpdateAgentTrigger)
+		protected.DELETE("/agent-kernel/triggers/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.DeleteAgentTrigger)
+		protected.POST("/agent-kernel/triggers/:id/fire", middleware.PermissionMiddleware("ai:agent:run"), handler.FireAgentTrigger)
+
+		protected.GET("/agent-kernel/eval-suites", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentEvalSuites)
+		protected.POST("/agent-kernel/eval-suites", middleware.PermissionMiddleware("ai:agent:write"), handler.CreateAgentEvalSuite)
+		protected.PUT("/agent-kernel/eval-suites/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.UpdateAgentEvalSuite)
+		protected.DELETE("/agent-kernel/eval-suites/:id", middleware.PermissionMiddleware("ai:agent:write"), handler.DeleteAgentEvalSuite)
+		protected.POST("/agent-kernel/eval-suites/:id/run", middleware.PermissionMiddleware("ai:agent:run"), handler.RunAgentEvalSuite)
+		protected.GET("/agent-kernel/eval-runs", middleware.PermissionMiddleware("ai:agent:list"), handler.ListAgentEvalRuns)
+		protected.GET("/agent-kernel/eval-runs/:id", middleware.PermissionMiddleware("ai:agent:list"), handler.GetAgentEvalRun)
 	}
 }

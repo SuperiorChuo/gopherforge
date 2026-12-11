@@ -2,18 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Table, Button, Space, Tag, Input, Select, Form, Badge, Tooltip, Modal, Progress,
+  Table, Button, Space, Tag, Input, Select, Form, Badge, Tooltip, Modal, Progress, DatePicker,
 } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
 import { message } from '@/utils/feedback'
 import {
   SearchOutlined, ReloadOutlined, PhoneOutlined, ApiOutlined, ThunderboltOutlined,
   ArrowDownOutlined, ArrowUpOutlined, PlayCircleOutlined, UserOutlined, AudioOutlined,
-  DownloadOutlined,
+  DownloadOutlined, FormOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
+  CC_DISPOSITION_META,
   listCcCalls, getCcFsStatus, testCcWebhook, fetchFsRecordingBlob, upsertCcContact, transcribeCall,
-  getTranscribeJob,
+  getTranscribeJob, saveCallWrapUp,
   type CcCall, type CcFsStatus, type QcTranscribeResult, type QcHit, HANGUP_CLASS_LABEL,
 } from '@/api/cc'
 import ListFilterForm from '@/components/common/ListFilterForm'
@@ -27,6 +29,7 @@ import { downloadCsv } from '@/utils/exportCsv'
 
 interface SearchParams {
   status?: string
+  disposition?: string
   caller?: string
   agent_ext?: string
   page: number
@@ -127,6 +130,15 @@ export default function CcCallsPage() {
   const [transcribing, setTranscribing] = useState<string | null>(null) // 正在转写的 call_id
   const [qc, setQc] = useState<(QcTranscribeResult & { callId: string }) | null>(null)
   const transcribePollRef = useRef<object | null>(null) // 当前生效的轮询令牌，卸载/换通话即失效
+  // 话后小结弹窗
+  const [wrapUpModal, setWrapUpModal] = useState<CcCall | null>(null)
+  const [wrapUpSaving, setWrapUpSaving] = useState(false)
+  const [wrapUpForm] = Form.useForm<{
+    disposition: string
+    tags?: string[]
+    wrap_up_note?: string
+    callback_at?: Dayjs | null
+  }>()
 
   const fetchList = async (p: SearchParams) => {
     setLoading(true)
@@ -379,15 +391,57 @@ export default function CcCallsPage() {
         ),
     },
     {
+      title: t('话后小结'),
+      dataIndex: 'disposition',
+      width: 150,
+      render: (v?: string, row?: CcCall) => {
+        if (!v && !row?.wrap_up_note) return <span className="cell-dim">—</span>
+        const meta = v ? CC_DISPOSITION_META[v] : undefined
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+            {v ? <Tag color={meta?.color || 'default'} variant="filled" style={{ marginInlineEnd: 0 }}>{meta ? t(meta.label) : v}</Tag> : null}
+            {row?.wrap_up_note ? (
+              <Tooltip title={row.wrap_up_note}>
+                <span className="cell-dim" style={{ fontSize: 12, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {row.wrap_up_note}
+                </span>
+              </Tooltip>
+            ) : null}
+          </div>
+        )
+      },
+    },
+    {
       title: t('操作'),
       key: 'action',
-      width: 56,
+      width: 92,
       fixed: 'right' as const,
       align: 'center' as const,
       render: (_, row) => (
         <TableRowActions
-          maxInline={1}
+          maxInline={2}
           actions={[
+            {
+              key: 'wrapup',
+              label: t('话后小结'),
+              icon: <FormOutlined />,
+              onClick: () => {
+                let parsedTags: string[] = []
+                try {
+                  const arr = JSON.parse(row.tags_json || '[]')
+                  if (Array.isArray(arr)) parsedTags = arr.map(String)
+                } catch {
+                  /* ignore */
+                }
+                wrapUpForm.setFieldsValue({
+                  disposition: row.disposition || 'resolved',
+                  tags: parsedTags,
+                  wrap_up_note: row.wrap_up_note || '',
+                  callback_at: row.callback_at ? dayjs(row.callback_at) : null,
+                })
+                setWrapUpModal(row)
+              },
+            },
             {
               key: 'note',
               label: t('备注姓名'),
@@ -417,8 +471,15 @@ export default function CcCallsPage() {
             <Input placeholder={t('坐席分机')} allowClear style={{ width: 140 }} />
           </Form.Item>
           <Form.Item name="status">
-            <Select placeholder={t('状态')} style={{ width: 140 }} allowClear>
+            <Select placeholder={t('状态')} style={{ width: 130 }} allowClear>
               {Object.entries(STATUS_META).map(([value, meta]) => (
+                <Select.Option key={value} value={value}>{t(meta.label)}</Select.Option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Form.Item name="disposition">
+            <Select placeholder={t('话后小结')} style={{ width: 130 }} allowClear>
+              {Object.entries(CC_DISPOSITION_META).map(([value, meta]) => (
                 <Select.Option key={value} value={value}>{t(meta.label)}</Select.Option>
               ))}
             </Select>
@@ -577,6 +638,74 @@ export default function CcCallsPage() {
             </div>
           </Space>
         )}
+      </Modal>
+      <Modal
+        title={t('话后小结：{{caller}} → {{callee}}', {
+          caller: wrapUpModal?.caller || '—',
+          callee: wrapUpModal?.callee || '—',
+        })}
+        open={!!wrapUpModal}
+        onCancel={() => setWrapUpModal(null)}
+        onOk={() => wrapUpForm.submit()}
+        confirmLoading={wrapUpSaving}
+        okText={t('保存小结')}
+        destroyOnHidden
+      >
+        <Form
+          form={wrapUpForm}
+          layout="vertical"
+          style={{ marginTop: 8 }}
+          onFinish={async (vals) => {
+            if (!wrapUpModal) return
+            setWrapUpSaving(true)
+            try {
+              await saveCallWrapUp(wrapUpModal.call_id, {
+                disposition: vals.disposition,
+                tags: vals.tags ?? [],
+                wrap_up_note: vals.wrap_up_note?.trim() || '',
+                callback_at: vals.callback_at ? vals.callback_at.toISOString() : undefined,
+              })
+              message.success(t('话后小结已保存'))
+              setWrapUpModal(null)
+              void fetchList(params)
+            } catch {
+              message.error(t('保存话后小结失败'))
+            } finally {
+              setWrapUpSaving(false)
+            }
+          }}
+        >
+          <Form.Item
+            name="disposition"
+            label={t('处理结果分类')}
+            rules={[{ required: true, message: t('请选择处理结果') }]}
+          >
+            <Select
+              options={Object.entries(CC_DISPOSITION_META).map(([value, meta]) => ({
+                value,
+                label: t(meta.label),
+              }))}
+            />
+          </Form.Item>
+          <Form.Item name="tags" label={t('通话标签（可自定义输入）')}>
+            <Select
+              mode="tags"
+              placeholder={t('例如：高意向、续费咨询、已转工单')}
+              options={[
+                { value: 'VIP', label: 'VIP' },
+                { value: '续费咨询', label: t('续费咨询') },
+                { value: '技术支持', label: t('技术支持') },
+                { value: '投诉回访', label: t('投诉回访') },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="wrap_up_note" label={t('沟通摘要与跟进记录')}>
+            <Input.TextArea rows={3} maxLength={2000} placeholder={t('记录客户核心诉求、承诺事项及后续跟进计划')} />
+          </Form.Item>
+          <Form.Item name="callback_at" label={t('预约回访时间（可选）')}>
+            <DatePicker showTime style={{ width: '100%' }} />
+          </Form.Item>
+        </Form>
       </Modal>
     </ListPageShell>
   )

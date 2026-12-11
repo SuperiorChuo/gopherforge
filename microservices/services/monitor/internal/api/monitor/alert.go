@@ -158,6 +158,7 @@ func (a *AlertAPI) GetEvents(c *gin.Context) {
 		Status:       strings.ToLower(strings.TrimSpace(c.Query("status"))),
 		Severity:     strings.ToLower(strings.TrimSpace(c.Query("severity"))),
 		NotifyStatus: strings.ToLower(strings.TrimSpace(c.Query("notify_status"))),
+		AckStatus:    strings.ToLower(strings.TrimSpace(c.Query("ack_status"))),
 	}
 	if raw := strings.TrimSpace(c.Query("rule_id")); raw != "" {
 		id, err := strconv.ParseUint(raw, 10, 32)
@@ -171,6 +172,7 @@ func (a *AlertAPI) GetEvents(c *gin.Context) {
 		monitorsvc.ValidateAlertEventStatus(filter.Status),
 		monitorsvc.ValidateAlertSeverity(filter.Severity),
 		monitorsvc.ValidateAlertNotifyStatus(filter.NotifyStatus),
+		monitorsvc.ValidateAlertAckStatus(filter.AckStatus),
 	} {
 		if validation != nil {
 			response.BadRequest(c, "invalid alert event filters")

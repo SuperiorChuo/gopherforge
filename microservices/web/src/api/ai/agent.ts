@@ -374,3 +374,141 @@ export const updateCustomTool = (id: number, data: CustomToolPayload) =>
 
 export const deleteCustomTool = (id: number) =>
   request.delete<unknown, void>(`/api/v1/ai/custom-tools/${id}`)
+
+// ===== Agent 触发器（定时 & Webhook）与评测集批量回归 =====
+
+export interface AgentTrigger {
+  id: number
+  tenant_id: number
+  agent_id: number
+  name: string
+  description: string
+  trigger_type: 'schedule' | 'webhook' | string
+  interval_minutes: number
+  webhook_token?: string
+  input_template: string
+  enabled: boolean
+  last_triggered_at?: string
+  next_run_at?: string
+  last_run_id?: number
+  trigger_count: number
+  created_by: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentTriggerPayload {
+  agent_id: number
+  name: string
+  description?: string
+  trigger_type: 'schedule' | 'webhook'
+  interval_minutes?: number
+  input_template?: string
+  enabled?: boolean
+}
+
+export interface AgentEvalCase {
+  id: string
+  name?: string
+  input: string
+  expected_keywords?: string[]
+  forbidden_keywords?: string[]
+  expected_tools?: string[]
+  reference_answer?: string
+}
+
+export interface AgentEvalSuite {
+  id: number
+  tenant_id: number
+  agent_id: number
+  name: string
+  description: string
+  cases: AgentEvalCase[]
+  created_by: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentEvalCaseResult {
+  case_id: string
+  case_name?: string
+  run_id?: number
+  input: string
+  output: string
+  passed: boolean
+  score: number
+  latency_ms: number
+  total_tokens: number
+  matched_keywords?: string[]
+  missing_keywords?: string[]
+  hit_forbidden?: string[]
+  used_tools?: string[]
+  missing_tools?: string[]
+  error?: string
+}
+
+export interface AgentEvalRun {
+  id: number
+  tenant_id: number
+  suite_id: number
+  agent_id: number
+  version_id: number
+  status: 'running' | 'completed' | 'failed' | string
+  total_cases: number
+  passed_cases: number
+  pass_rate: number
+  avg_latency_ms: number
+  total_tokens: number
+  results: AgentEvalCaseResult[]
+  error_msg?: string
+  created_by: number
+  started_at: string
+  finished_at?: string
+  created_at: string
+}
+
+export const listAgentTriggers = (agentId?: number) =>
+  request.get<unknown, { list: AgentTrigger[] }>('/api/v1/ai/agent-kernel/triggers', {
+    params: agentId ? { agent_id: agentId } : undefined,
+  })
+
+export const createAgentTrigger = (data: AgentTriggerPayload) =>
+  request.post<unknown, AgentTrigger>('/api/v1/ai/agent-kernel/triggers', data)
+
+export const updateAgentTrigger = (id: number, data: Partial<AgentTriggerPayload>) =>
+  request.put<unknown, AgentTrigger>(`/api/v1/ai/agent-kernel/triggers/${id}`, data)
+
+export const deleteAgentTrigger = (id: number) =>
+  request.delete<unknown, { deleted: boolean }>(`/api/v1/ai/agent-kernel/triggers/${id}`)
+
+export const fireAgentTrigger = (id: number, payload?: string) =>
+  request.post<unknown, { run: AgentRun }>(`/api/v1/ai/agent-kernel/triggers/${id}/fire`, { payload: payload ?? '' })
+
+export const listAgentEvalSuites = (agentId?: number) =>
+  request.get<unknown, { list: AgentEvalSuite[] }>('/api/v1/ai/agent-kernel/eval-suites', {
+    params: agentId ? { agent_id: agentId } : undefined,
+  })
+
+export const createAgentEvalSuite = (data: {
+  agent_id: number
+  name: string
+  description?: string
+  cases: AgentEvalCase[]
+}) => request.post<unknown, AgentEvalSuite>('/api/v1/ai/agent-kernel/eval-suites', data)
+
+export const updateAgentEvalSuite = (
+  id: number,
+  data: { name?: string; description?: string; cases?: AgentEvalCase[] },
+) => request.put<unknown, AgentEvalSuite>(`/api/v1/ai/agent-kernel/eval-suites/${id}`, data)
+
+export const deleteAgentEvalSuite = (id: number) =>
+  request.delete<unknown, { deleted: boolean }>(`/api/v1/ai/agent-kernel/eval-suites/${id}`)
+
+export const runAgentEvalSuite = (id: number) =>
+  request.post<unknown, AgentEvalRun>(`/api/v1/ai/agent-kernel/eval-suites/${id}/run`)
+
+export const listAgentEvalRuns = (params?: { suite_id?: number; agent_id?: number }) =>
+  request.get<unknown, { list: AgentEvalRun[] }>('/api/v1/ai/agent-kernel/eval-runs', { params })
+
+export const getAgentEvalRun = (id: number) =>
+  request.get<unknown, AgentEvalRun>(`/api/v1/ai/agent-kernel/eval-runs/${id}`)

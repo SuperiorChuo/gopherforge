@@ -104,6 +104,25 @@ func (a *WebhookAPI) ResetSecret(c *gin.Context) {
 	}
 	response.Success(c, result)
 }
+func (a *WebhookAPI) Redeliver(c *gin.Context) {
+	id, ok := webhookID(c)
+	if !ok {
+		return
+	}
+	row, err := a.service.RedeliverDelivery(c.Request.Context(), id)
+	if writeWebhookError(c, err) {
+		return
+	}
+	response.Success(c, row)
+}
+func (a *WebhookAPI) VerifySignature(c *gin.Context) {
+	var req systemsvc.WebhookSignatureCheckRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid signature check request")
+		return
+	}
+	response.Success(c, systemsvc.VerifyWebhookSignature(req))
+}
 func webhookID(c *gin.Context) (uint, bool) {
 	value, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || value == 0 {

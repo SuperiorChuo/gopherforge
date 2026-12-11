@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net/http"
@@ -37,10 +38,17 @@ var fsXMLEscaper = strings.NewReplacer(
 )
 
 func (s *Server) fsXML(c *gin.Context) {
-	// BasicAuth：口令与 CC_API_TOKEN 同源。APIToken 为空时（本地/测试）不鉴权。
-	if s.Cfg.APIToken != "" {
+	// BasicAuth：口令与 CC_API_TOKEN 同源。生产缺口令时 fail closed（503）。
+	if s.Cfg.APIToken == "" {
+		if s.Cfg.ProductionMode() {
+			c.String(http.StatusServiceUnavailable, "fs-xml disabled: CC_API_TOKEN is not configured")
+			return
+		}
+	} else {
 		user, pass, ok := c.Request.BasicAuth()
-		if !ok || user != fsXMLBasicUser || pass != s.Cfg.APIToken {
+		if !ok ||
+			subtle.ConstantTimeCompare([]byte(user), []byte(fsXMLBasicUser)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(pass), []byte(s.Cfg.APIToken)) != 1 {
 			c.Header("WWW-Authenticate", `Basic realm="fs-xml"`)
 			c.String(http.StatusUnauthorized, "unauthorized")
 			return
@@ -121,13 +129,13 @@ func renderDirectoryXML(domain string, e store.Extension) string {
 </document>
 `,
 		fsXMLEscaper.Replace(dom),
-		e.Ext,
+		fsXMLEscaper.Replace(e.Ext),
 		fsXMLEscaper.Replace(e.Password),
 		extdir.DialStringParam,
 		vmParam,
-		e.Ext,
+		fsXMLEscaper.Replace(e.Ext),
 		fsXMLEscaper.Replace(label),
-		e.Ext,
+		fsXMLEscaper.Replace(e.Ext),
 		extdir.DirectoryVars(e),
 	)
 }

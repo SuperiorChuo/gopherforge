@@ -168,9 +168,11 @@ func ChatOptionsFromContext(ctx context.Context) ChatOptions {
 }
 
 // ChatMessage is one turn of a chat conversation.
+// Images carries optional multimodal image URLs or data URIs (data:image/...;base64,...).
 type ChatMessage struct {
 	Role    string
 	Content string
+	Images  []string
 }
 
 // ChatDelta is one streamed fragment of a chat completion. Done marks the

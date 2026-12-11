@@ -5,6 +5,7 @@ package verify
 
 import (
 	"net/http"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,17 +15,19 @@ import (
 	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
 	"github.com/go-admin-kit/services/shared/pkg/cache"
 	"github.com/go-admin-kit/services/shared/pkg/consoleauth"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
 
 // Response headers copied upstream by Traefik on successful verification.
 const (
-	HeaderUserID        = "X-Auth-User-ID"
-	HeaderUsername      = "X-Auth-Username"
-	HeaderTenantID      = "X-Auth-Tenant-ID"
-	HeaderPlatformAdmin = "X-Auth-Platform-Admin"
-	HeaderPermissions   = "X-Auth-Permissions"
+	HeaderUserID        = gatewayauth.HeaderUserID
+	HeaderUsername      = gatewayauth.HeaderUsername
+	HeaderTenantID      = gatewayauth.HeaderTenantID
+	HeaderPlatformAdmin = gatewayauth.HeaderPlatformAdmin
+	HeaderPermissions   = gatewayauth.HeaderPermissions
+	HeaderTokenType     = gatewayauth.HeaderTokenType
 )
 
 const maxPermissionsHeaderBytes = 16 * 1024
@@ -76,6 +79,10 @@ func (h *Handler) Verify(c *gin.Context) {
 			response.UnauthorizedWithCode(c, classifyPATError(err), err.Error())
 			return
 		}
+		if isPATRestrictedRequest(c.GetHeader("X-Forwarded-Method"), c.GetHeader("X-Forwarded-Uri")) {
+			response.Forbidden(c, "personal access tokens are not permitted on account security endpoints")
+			return
+		}
 		c.Header(HeaderUserID, strconv.FormatUint(uint64(patRes.UserID), 10))
 		c.Header(HeaderUsername, patRes.Username)
 		c.Header(HeaderTenantID, strconv.FormatUint(uint64(patRes.TenantID), 10))
@@ -84,6 +91,7 @@ func (h *Handler) Verify(c *gin.Context) {
 		} else {
 			c.Header(HeaderPlatformAdmin, "0")
 		}
+		c.Header(HeaderTokenType, gatewayauth.TokenTypePAT)
 		permissionsHeader, err := h.resolvePermissionsHeader(c, patRes.UserID)
 		if err != nil {
 			response.Error(c, http.StatusServiceUnavailable, "failed to resolve user permissions")
@@ -147,6 +155,11 @@ func (h *Handler) Verify(c *gin.Context) {
 	} else {
 		c.Header(HeaderPlatformAdmin, "0")
 	}
+	if tokenSource == consoleauth.TokenSourceCookie {
+		c.Header(HeaderTokenType, gatewayauth.TokenTypeCookie)
+	} else {
+		c.Header(HeaderTokenType, gatewayauth.TokenTypeJWT)
+	}
 	permissionsHeader, err := h.resolvePermissionsHeader(c, claims.UserID)
 	if err != nil {
 		response.Error(c, http.StatusServiceUnavailable, "failed to resolve user permissions")
@@ -173,6 +186,7 @@ func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
 		c.Request.Header.Del(HeaderTenantID)
 		c.Request.Header.Del(HeaderPlatformAdmin)
 		c.Request.Header.Del(HeaderPermissions)
+		c.Request.Header.Del(HeaderTokenType)
 
 		authHeader := c.GetHeader("Authorization")
 		tokenString, tokenSource := consoleauth.TokenFromGinContextWithSource(c)
@@ -195,6 +209,11 @@ func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
 				c.Abort()
 				return
 			}
+			if isPATRestrictedRequest(c.Request.Method, c.Request.URL.Path) {
+				response.Forbidden(c, "personal access tokens are not permitted on account security endpoints")
+				c.Abort()
+				return
+			}
 			c.Request.Header.Set(HeaderUserID, strconv.FormatUint(uint64(patRes.UserID), 10))
 			c.Request.Header.Set(HeaderUsername, patRes.Username)
 			c.Request.Header.Set(HeaderTenantID, strconv.FormatUint(uint64(patRes.TenantID), 10))
@@ -203,6 +222,7 @@ func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
 			} else {
 				c.Request.Header.Set(HeaderPlatformAdmin, "0")
 			}
+			c.Request.Header.Set(HeaderTokenType, gatewayauth.TokenTypePAT)
 			permissionsHeader, err := h.resolvePermissionsHeader(c, patRes.UserID)
 			if err != nil {
 				response.Error(c, http.StatusServiceUnavailable, "failed to resolve user permissions")
@@ -266,6 +286,11 @@ func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
 			c.Request.Header.Set(HeaderPlatformAdmin, "1")
 		} else {
 			c.Request.Header.Set(HeaderPlatformAdmin, "0")
+		}
+		if tokenSource == consoleauth.TokenSourceCookie {
+			c.Request.Header.Set(HeaderTokenType, gatewayauth.TokenTypeCookie)
+		} else {
+			c.Request.Header.Set(HeaderTokenType, gatewayauth.TokenTypeJWT)
 		}
 		permissionsHeader, err := h.resolvePermissionsHeader(c, claims.UserID)
 		if err != nil {
@@ -371,5 +396,56 @@ func classifyPATError(err error) response.ErrorCode {
 		return response.ErrorCodeAuthTokenRevoked
 	default:
 		return response.ErrorCodeAuthTokenInvalid
+	}
+}
+
+// isPATRestrictedRequest returns true when rawURI targets a high-sensitivity
+// account security endpoint where Personal Access Tokens are strictly forbidden.
+func isPATRestrictedRequest(method, rawURI string) bool {
+	rawURI = strings.TrimSpace(rawURI)
+	if rawURI == "" {
+		return false
+	}
+	if idx := strings.IndexByte(rawURI, '?'); idx >= 0 {
+		rawURI = rawURI[:idx]
+	}
+	if !strings.HasPrefix(rawURI, "/") {
+		rawURI = "/" + rawURI
+	}
+	cleaned := strings.ToLower(path.Clean(rawURI))
+	cleaned = strings.TrimPrefix(cleaned, "/api/v1")
+	if !strings.HasPrefix(cleaned, "/") {
+		cleaned = "/" + cleaned
+	}
+
+	switch {
+	case cleaned == "/user/password":
+		return true
+	case cleaned == "/user/2fa" || strings.HasPrefix(cleaned, "/user/2fa/"):
+		return true
+	case cleaned == "/user/tokens" || strings.HasPrefix(cleaned, "/user/tokens/"):
+		return true
+	case strings.HasPrefix(cleaned, "/user/sessions/") && !strings.EqualFold(strings.TrimSpace(method), http.MethodGet):
+		return true
+	case cleaned == "/oauth/bind" || cleaned == "/oauth/unbind":
+		return true
+	case cleaned == "/auth/step-up" || strings.HasPrefix(cleaned, "/auth/step-up/"):
+		return true
+	case cleaned == "/auth/passkeys" || strings.HasPrefix(cleaned, "/auth/passkeys/"):
+		return true
+	case cleaned == "/auth/sso/admin" || strings.HasPrefix(cleaned, "/auth/sso/admin/"):
+		return true
+	case strings.HasPrefix(cleaned, "/auth/oauth2/consents/") && !strings.EqualFold(strings.TrimSpace(method), http.MethodGet):
+		return true
+	case cleaned == "/oauth2/authorize" || cleaned == "/oauth2/jwks/rotate":
+		return true
+	case cleaned == "/oauth2/device" || strings.HasPrefix(cleaned, "/oauth2/device/"):
+		return true
+	case strings.HasPrefix(cleaned, "/oauth2/clients/") && strings.HasSuffix(cleaned, "/reset-secret"):
+		return true
+	case strings.HasPrefix(cleaned, "/users/") && strings.HasSuffix(cleaned, "/reset-password"):
+		return true
+	default:
+		return false
 	}
 }

@@ -20,6 +20,7 @@ export interface LoginResponse {
   refresh_token?: string
   requires_totp?: boolean
   totp_challenge_id?: string
+  has_passkey?: boolean
   user?: UserInfo
 }
 
@@ -395,12 +396,57 @@ export interface OnlineUser {
 
 // ===== AI 服务（ai-service，base /api/v1/ai）=====
 
+export interface AiActiveModelsSummary {
+  provider?: string
+  chat_model?: string
+  image_model?: string
+  tools_model?: string
+  embed_model?: string
+  rerank_model?: string
+  enabled_count?: number
+  hybrid_model_count?: number
+  hybrid_mode?: boolean
+}
+
 export interface AiStatus {
   configured: boolean
   provider: string
   chat_model: string
   embed_model: string
+  image_model?: string
+  has_image_model?: boolean
+  hybrid_mode?: boolean
+  active_models?: AiActiveModelsSummary
   kb_documents: number
+}
+
+export type AiChatMode = 'hybrid' | 'chat' | 'image' | 'code'
+
+export interface AiChatToolInfo {
+  name: string
+  description: string
+  category: 'image' | 'knowledge' | 'utility' | 'system' | 'mcp' | 'custom' | string
+  source: 'builtin' | 'mcp' | 'custom' | string
+  read_only: boolean
+  default_enabled: boolean
+}
+
+export interface AiGeneratedImageItem {
+  url: string
+  prompt?: string
+  model?: string
+  size?: string
+}
+
+export interface AiChatToolCall {
+  id: string
+  name: string
+  arguments?: string
+  status: 'running' | 'done' | 'error'
+  result?: string
+  error?: string
+  images?: AiGeneratedImageItem[]
+  duration_ms?: number
 }
 
 export interface AiConversation {
@@ -441,9 +487,64 @@ export interface AiKbDocument {
   error_msg?: string
   chunk_size?: number
   chunk_overlap?: number
+  sync_interval_minutes?: number
+  last_synced_at?: string
+  content_hash?: string
+  sync_status?: 'synced' | 'unchanged' | 'error' | string
   chunk_count: number
   created_at?: string
   updated_at?: string
+}
+
+export interface AiKbSyncResult {
+  id: number
+  title: string
+  changed: boolean
+  sync_status: string
+  chunk_count: number
+  content_hash: string
+  synced_at: string
+}
+
+export interface AiKbDebugRetrievalItem {
+  document_id: number
+  title: string
+  chunk_index: number
+  content: string
+  snippet: string
+  citation: string
+  match_type: string
+  matched_terms?: string[]
+  vector_rank: number
+  vector_score: number
+  keyword_rank: number
+  keyword_score: number
+  rrf_rank: number
+  rrf_score: number
+  rerank_rank: number
+  rerank_score: number
+  final_rank: number
+  final_score: number
+}
+
+export interface AiKbDebugRetrievalResponse {
+  query: string
+  top_k: number
+  terms: string[]
+  reranked: boolean
+  rerank_model?: string
+  degraded: boolean
+  degraded_reason?: string
+  timings: {
+    keyword_ms: number
+    embed_ms: number
+    vector_ms: number
+    rerank_ms: number
+    total_ms: number
+  }
+  keyword_count: number
+  vector_count: number
+  items: AiKbDebugRetrievalItem[]
 }
 
 export interface AiKbDocumentChunk {

@@ -24,6 +24,11 @@ type KBHit struct {
 // IM bot RAG 也能工作。
 // 返回按分数降序排列的最多 topK 条命中；无有效匹配时返回空。
 func (s *Store) SearchKnowledge(tenantID uint64, query string, topK int) ([]KBHit, error) {
+	return s.SearchKnowledgeInCollection(tenantID, nil, query, topK)
+}
+
+// SearchKnowledgeInCollection 支持按站点绑定的知识集 collectionID 过滤关键词兜底检索。
+func (s *Store) SearchKnowledgeInCollection(tenantID uint64, collectionID *uint64, query string, topK int) ([]KBHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
@@ -49,7 +54,18 @@ func (s *Store) SearchKnowledge(tenantID uint64, query string, topK int) ([]KBHi
 	if s.db.Dialector.Name() == "postgres" {
 		chunkTable, docTable = "ai_svc.ai_document_chunks", "ai_svc.ai_documents"
 	}
+	useCol := collectionID != nil && *collectionID > 0
 	queryChunks := func(cTbl, dTbl string) error {
+		if useCol {
+			return s.db.Raw(fmt.Sprintf(`
+			SELECT c.document_id, d.title, c.content
+			FROM %s c
+			JOIN %s d ON d.id = c.document_id
+			WHERE d.tenant_id = ? AND d.collection_id = ?
+			ORDER BY c.id DESC
+			LIMIT 500
+		`, cTbl, dTbl), tenantID, *collectionID).Scan(&rows).Error
+		}
 		return s.db.Raw(fmt.Sprintf(`
 			SELECT c.document_id, d.title, c.content
 			FROM %s c
@@ -72,13 +88,23 @@ func (s *Store) SearchKnowledge(tenantID uint64, query string, topK int) ([]KBHi
 		return nil, err
 	}
 	if len(rows) == 0 {
-		err = s.db.Raw(fmt.Sprintf(`
+		if useCol {
+			err = s.db.Raw(fmt.Sprintf(`
+			SELECT id AS document_id, title, content
+			FROM %s
+			WHERE tenant_id = ? AND collection_id = ?
+			ORDER BY id DESC
+			LIMIT 100
+		`, docTable), tenantID, *collectionID).Scan(&rows).Error
+		} else {
+			err = s.db.Raw(fmt.Sprintf(`
 			SELECT id AS document_id, title, content
 			FROM %s
 			WHERE tenant_id = ?
 			ORDER BY id DESC
 			LIMIT 100
 		`, docTable), tenantID).Scan(&rows).Error
+		}
 		if err != nil {
 			if isMissingRelation(err) {
 				return nil, nil

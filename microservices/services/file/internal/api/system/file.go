@@ -372,9 +372,10 @@ func (a *FileAPI) Preview(c *gin.Context) {
 		return
 	}
 
-	// Only image files can be previewed inline.
-	if file.FileType != "image" {
-		response.BadRequest(c, "file is not an image")
+	// Allow safe inline preview for raster images, PDFs, video, and audio;
+	// reject SVG/HTML and arbitrary binaries to prevent inline script execution.
+	if !isInlinePreviewableFile(file) {
+		response.BadRequest(c, "file type does not support inline preview")
 		return
 	}
 
@@ -386,8 +387,24 @@ func (a *FileAPI) Preview(c *gin.Context) {
 	defer content.Body.Close()
 
 	c.Header("Content-Type", content.ContentType)
+	c.Header("X-Content-Type-Options", "nosniff")
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, content.Body)
+}
+
+func isInlinePreviewableFile(file *localmodel.File) bool {
+	if file == nil {
+		return false
+	}
+	mimeLower := strings.ToLower(strings.TrimSpace(file.MimeType))
+	extLower := strings.ToLower(strings.TrimSpace(file.Extension))
+	if strings.Contains(mimeLower, "svg") || extLower == ".svg" || strings.Contains(mimeLower, "html") {
+		return false
+	}
+	if file.FileType == "image" || file.FileType == "video" || file.FileType == "audio" {
+		return true
+	}
+	return mimeLower == "application/pdf" || extLower == ".pdf"
 }
 
 // CheckHash checks whether a file hash already exists.

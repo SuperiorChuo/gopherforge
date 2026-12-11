@@ -32,6 +32,7 @@ type LoginResponseData struct {
 	RefreshToken    string            `json:"refresh_token,omitempty"`
 	RequiresTOTP    bool              `json:"requires_totp"`
 	TOTPChallengeID string            `json:"totp_challenge_id,omitempty"`
+	HasPasskey      bool              `json:"has_passkey,omitempty"`
 }
 
 // RoleDTO is the role response DTO.

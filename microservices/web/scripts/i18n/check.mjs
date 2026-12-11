@@ -196,6 +196,12 @@ const MIGRATED = [
   'src/pages/system/department/org-chart/OrgSubModals.tsx',
   'src/pages/system/menu/MenuSiteMapGraph.tsx',
   'src/pages/system/permission-diagnostics/PermissionTraceGraph.tsx',
+  // Phase 2 Auth Modernization (SSO / Device Flow / Consents)
+  'src/pages/system/sso/index.tsx',
+  'src/pages/oauth/device/index.tsx',
+  'src/pages/oauth/sso-callback/index.tsx',
+  // Phase 3 Auth Modernization (Passkey / WebAuthn & Generalized Step-Up)
+  'src/components/auth/StepUpModal.tsx',
 ]
 
 const files = []

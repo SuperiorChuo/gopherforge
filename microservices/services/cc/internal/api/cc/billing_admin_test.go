@@ -29,7 +29,7 @@ func newBillingAdminServer(t *testing.T) (*Server, *gin.Engine) {
 	return srv, r
 }
 
-// doAs 以指定租户身份发请求（网关头范式）。
+// doAs 以指定租户普通坐席身份发请求（不带平台管理员标识）。
 func doAs(r http.Handler, tenantID uint64, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -40,20 +40,35 @@ func doAs(r http.Handler, tenantID uint64, method, path, body string) *httptest.
 	return w
 }
 
+// doAsPlatformAdmin 以平台管理员身份发请求（带 X-Auth-Platform-Admin: 1）。
+func doAsPlatformAdmin(r http.Handler, tenantID uint64, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Auth-User-ID", "9")
+	req.Header.Set("X-Auth-Tenant-ID", strconv.FormatUint(tenantID, 10))
+	req.Header.Set("X-Auth-Platform-Admin", "1")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
 func TestRechargeWritesAuditTxn(t *testing.T) {
 	srv, r := newBillingAdminServer(t)
 	ctx := context.Background()
 
-	// 非平台租户调用 /billing/recharge 必须被 403 拦截，防止自助刷余额。
+	// 非平台租户与租户 1 普通用户调用 /billing/recharge 均必须被 403 拦截，防止自助刷余额。
 	if w := doAs(r, 2, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"非法自助充值"}`); w.Code != http.StatusForbidden {
 		t.Fatalf("tenant2 self-recharge status = %d, want 403", w.Code)
 	}
+	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"租户1普通用户非法自助充值"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("tenant1 non-admin self-recharge status = %d, want 403", w.Code)
+	}
 
-	// 平台管理员（tenant=1）充值 100 元带备注，再调减 30 元。
-	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"首充"}`); w.Code != http.StatusOK {
+	// 平台管理员充值 100 元带备注，再调减 30 元。
+	if w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":10000,"remark":"首充"}`); w.Code != http.StatusOK {
 		t.Fatalf("recharge status = %d body=%s", w.Code, w.Body.String())
 	}
-	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":-3000,"remark":"冲正"}`); w.Code != http.StatusOK {
+	if w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/recharge", `{"amount_fen":-3000,"remark":"冲正"}`); w.Code != http.StatusOK {
 		t.Fatalf("adjust status = %d", w.Code)
 	}
 
@@ -77,16 +92,19 @@ func TestRechargeWritesAuditTxn(t *testing.T) {
 
 func TestAdminEndpointsGatedToPlatformTenant(t *testing.T) {
 	_, r := newBillingAdminServer(t)
-	// 非平台租户 → 403。
+	// 非平台管理员（包括 tenant=1 普通坐席与 tenant=2）→ 403。
 	if w := doAs(r, 2, http.MethodGet, "/api/v1/cc/billing/admin/overview", ""); w.Code != http.StatusForbidden {
 		t.Fatalf("tenant2 overview status = %d, want 403", w.Code)
+	}
+	if w := doAs(r, 1, http.MethodGet, "/api/v1/cc/billing/admin/overview", ""); w.Code != http.StatusForbidden {
+		t.Fatalf("tenant1 non-admin overview status = %d, want 403", w.Code)
 	}
 	if w := doAs(r, 2, http.MethodPost, "/api/v1/cc/billing/admin/recharge", `{"tenant_id":3,"amount_fen":100}`); w.Code != http.StatusForbidden {
 		t.Fatalf("tenant2 admin recharge = %d, want 403", w.Code)
 	}
-	// 平台租户 → 200。
-	if w := doAs(r, 1, http.MethodGet, "/api/v1/cc/billing/admin/overview", ""); w.Code != http.StatusOK {
-		t.Fatalf("tenant1 overview status = %d body=%s", w.Code, w.Body.String())
+	// 平台管理员 → 200。
+	if w := doAsPlatformAdmin(r, 1, http.MethodGet, "/api/v1/cc/billing/admin/overview", ""); w.Code != http.StatusOK {
+		t.Fatalf("platform admin overview status = %d body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -95,10 +113,10 @@ func TestAdminRechargeAndOverview(t *testing.T) {
 	ctx := context.Background()
 
 	// 平台管理员给租户 5 充 200 元、冻结租户 5。
-	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/recharge", `{"tenant_id":5,"amount_fen":20000,"remark":"代充"}`); w.Code != http.StatusOK {
+	if w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/recharge", `{"tenant_id":5,"amount_fen":20000,"remark":"代充"}`); w.Code != http.StatusOK {
 		t.Fatalf("admin recharge status = %d body=%s", w.Code, w.Body.String())
 	}
-	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/status", `{"tenant_id":5,"status":"frozen"}`); w.Code != http.StatusOK {
+	if w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/status", `{"tenant_id":5,"status":"frozen"}`); w.Code != http.StatusOK {
 		t.Fatalf("admin freeze status = %d", w.Code)
 	}
 	acc, _ := srv.Store.GetOrCreateAccount(ctx, 5)
@@ -106,7 +124,7 @@ func TestAdminRechargeAndOverview(t *testing.T) {
 		t.Fatalf("tenant5 account = %+v", acc)
 	}
 	// 总览包含租户 5。
-	w := doAs(r, 1, http.MethodGet, "/api/v1/cc/billing/admin/overview", "")
+	w := doAsPlatformAdmin(r, 1, http.MethodGet, "/api/v1/cc/billing/admin/overview", "")
 	var resp struct {
 		Data struct {
 			List []store.AccountOverviewRow `json:"list"`
@@ -137,7 +155,7 @@ func seedCharge(t *testing.T, srv *Server, tenantID uint64, callID string, amoun
 
 func TestBillsGenerateListExport(t *testing.T) {
 	srv, r := newBillingAdminServer(t)
-	june := time.Date(2026, 6, 15, 10, 0, 0, 0, time.Local)
+	june := time.Date(2026, 6, 15, 10, 0, 0, 0, store.AsiaShanghai())
 
 	seedCharge(t, srv, 2, "b1", 500, june)
 	seedCharge(t, srv, 2, "b2", 700, june.Add(time.Hour))
@@ -145,12 +163,12 @@ func TestBillsGenerateListExport(t *testing.T) {
 	seedCharge(t, srv, 2, "july", 999, june.AddDate(0, 1, 0)) // 下月，不进 6 月账单
 
 	// 出账。
-	w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/bills/generate", `{"period":"2026-06"}`)
+	w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/bills/generate", `{"period":"2026-06"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"generated":2`) {
 		t.Fatalf("generate status = %d body=%s", w.Code, w.Body.String())
 	}
 	// 幂等重算。
-	if w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/bills/generate", `{"period":"2026-06"}`); w.Code != http.StatusOK {
+	if w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/bills/generate", `{"period":"2026-06"}`); w.Code != http.StatusOK {
 		t.Fatalf("regenerate status = %d", w.Code)
 	}
 
@@ -233,7 +251,7 @@ func TestAutoFreezeOnExhaustedBalance(t *testing.T) {
 func TestAdminSetStatusWithFSDisabled(t *testing.T) {
 	srv, r := newBillingAdminServer(t)
 	// FS 未配置：冻结照常生效，联动静默跳过（无 line_sync_error）。
-	w := doAs(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/status", `{"tenant_id":6,"status":"frozen"}`)
+	w := doAsPlatformAdmin(r, 1, http.MethodPost, "/api/v1/cc/billing/admin/status", `{"tenant_id":6,"status":"frozen"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("freeze status = %d body=%s", w.Code, w.Body.String())
 	}

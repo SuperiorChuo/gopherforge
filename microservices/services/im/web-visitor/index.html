@@ -3,37 +3,49 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>在线客服 · 访客端 (IM M4)</title>
+  <title>在线客服 · 访客端</title>
   <style>
     :root { font-family: system-ui, sans-serif; color: #0f172a; }
     body { margin: 0; background: #f1f5f9; }
-    .wrap { max-width: 480px; margin: 24px auto; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(15,23,42,.08); overflow: hidden; display: flex; flex-direction: column; height: 80vh; }
+    .wrap { max-width: 480px; margin: 24px auto; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(15,23,42,.08); overflow: hidden; display: flex; flex-direction: column; height: 82vh; }
     header { padding: 14px 16px; background: linear-gradient(135deg,#4f46e5,#7c3aed); color: #fff; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     header button { border: 0; background: rgba(255,255,255,.2); color: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
     #log { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .msg { max-width: 80%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; }
+    .msg { max-width: 82%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
     .me { align-self: flex-end; background: #4f46e5; color: #fff; border-bottom-right-radius: 4px; }
     .them { align-self: flex-start; background: #e2e8f0; border-bottom-left-radius: 4px; }
-    .bot { align-self: flex-start; background: #ede9fe; border-bottom-left-radius: 4px; }
+    .bot { align-self: flex-start; background: #ede9fe; border: 1px solid #ddd6fe; border-bottom-left-radius: 4px; }
+    .bot.streaming { border-style: dashed; }
     .sys { align-self: center; color: #64748b; font-size: 12px; }
+    .msg-fb { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(99,102,241,.22); font-size: 12px; }
+    .msg-fb button { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 6px; padding: 2px 7px; font-size: 12px; cursor: pointer; }
+    .msg-fb button.is-active { border-color: #4f46e5; color: #4f46e5; font-weight: 600; background: #eef2ff; }
+    .msg-fb .handoff-link { border-color: #f97316; color: #ea580c; background: #fff7ed; }
+    .im-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; color: #0f172a; min-width: 190px; }
+    .im-card-badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #e0e7ff; color: #3730a3; margin-bottom: 4px; font-weight: 600; }
+    .im-card-title { font-size: 13.5px; font-weight: 600; }
+    .im-card-desc { font-size: 12px; color: #475569; margin-top: 4px; }
+    .im-card-link { display: inline-block; margin-top: 6px; font-size: 12px; color: #4f46e5; font-weight: 600; text-decoration: none; }
+    #typing-bar { display: none; font-size: 12px; color: #64748b; padding: 2px 16px 4px; }
     form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #e2e8f0; }
     input { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; }
     button.send { border: 0; background: #4f46e5; color: #fff; border-radius: 8px; padding: 0 16px; cursor: pointer; }
-    .meta { font-size: 12px; color: #94a3b8; padding: 0 16px 8px; }
+    .meta { font-size: 12px; color: #94a3b8; padding: 6px 16px 4px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <span>在线客服（访客 · M4）</span>
+      <span>智能在线客服</span>
       <button type="button" id="human">转人工</button>
     </header>
     <div class="meta" id="meta">连接中…</div>
     <div id="log"></div>
+    <div id="typing-bar">客服正在输入…</div>
     <form id="f">
       <input id="file" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.mp4,.mp3" style="display:none" />
-      <button class="send" type="button" id="attach" title="发送图片/文件" style="background:#e2e8f0;color:#0f172a">📎</button>
-      <input id="text" placeholder="输入消息…（可说「转人工」）" autocomplete="off" />
+      <button class="send" type="button" id="attach" title="发送图片/文件（支持 Ctrl+V 粘贴截图）" style="background:#e2e8f0;color:#0f172a">📎</button>
+      <input id="text" placeholder="输入消息…（支持发图识别或说「转人工」）" autocomplete="off" />
       <button class="send" type="submit">发送</button>
     </form>
   </div>
@@ -41,7 +53,15 @@
     const API = location.origin.includes('8000') ? '' : (localStorage.getItem('IM_API') || '');
     const logEl = document.getElementById('log');
     const meta = document.getElementById('meta');
+    const typingBar = document.getElementById('typing-bar');
     function ok(code) { return code === 200 || code === 0; }
+    function newClientId() {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+      return 'msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+    }
+    function isSafeUrl(u) { return /^(\/(?!\/)|https?:)/i.test((u || '').trim()); }
+    function isImageURL(u) { return /\.(jpe?g|png|gif|webp)$/i.test(u || ''); }
+
     function add(cls, text) {
       const d = document.createElement('div');
       d.className = 'msg ' + cls;
@@ -50,10 +70,82 @@
       logEl.scrollTop = logEl.scrollHeight;
       return d;
     }
-    function isImageURL(u) { return /\.(jpe?g|png|gif|webp)$/i.test(u || ''); }
-    function addRich(cls, content) {
+
+    let streamEl = null;
+    function updateStreamBubble(text, show) {
+      if (!show) {
+        if (streamEl && streamEl.parentNode) streamEl.parentNode.removeChild(streamEl);
+        streamEl = null;
+        return;
+      }
+      if (!streamEl) {
+        streamEl = document.createElement('div');
+        streamEl.className = 'msg bot streaming';
+        logEl.appendChild(streamEl);
+      }
+      streamEl.textContent = text || '智能客服正在思考…';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function attachBotFeedback(el, msgObj) {
+      if (!el || !msgObj || !msgObj.id || msgObj.sender_type !== 'bot' || msgObj.msg_type === 'event') return;
+      const bar = document.createElement('div');
+      bar.className = 'msg-fb';
+      const up = document.createElement('button');
+      up.type = 'button'; up.textContent = '👍 有帮助';
+      const down = document.createElement('button');
+      down.type = 'button'; down.textContent = '👎 没解决';
+      const handoff = document.createElement('button');
+      handoff.type = 'button'; handoff.className = 'handoff-link'; handoff.textContent = '转人工处理';
+      handoff.style.display = msgObj.feedback === 'down' ? 'inline-block' : 'none';
+      handoff.onclick = () => void transferHuman('bot_feedback_down');
+      const paint = (fb) => {
+        up.classList.toggle('is-active', fb === 'up');
+        down.classList.toggle('is-active', fb === 'down');
+        handoff.style.display = fb === 'down' ? 'inline-block' : 'none';
+      };
+      paint(msgObj.feedback || '');
+      const submit = (fb) => {
+        if (!convId || !guestToken) return;
+        fetch(API + '/api/v1/im/conversations/' + convId + '/messages/' + msgObj.id + '/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + guestToken },
+          body: JSON.stringify({ feedback: fb }),
+        }).then(r => r.json()).then(r => { if (ok(r.code)) paint(fb); }).catch(() => {});
+      };
+      up.onclick = () => submit('up');
+      down.onclick = () => submit('down');
+      bar.appendChild(up); bar.appendChild(down); bar.appendChild(handoff);
+      el.appendChild(bar);
+    }
+
+    function addRich(cls, content, msgObj) {
       let o = null;
       try { o = typeof content === 'string' ? JSON.parse(content) : content; } catch { /* plain */ }
+      if (o && o.event === 'recalled') { add('sys', '（对方撤回了一条消息）'); return; }
+      if (o && o.event === 'offline_notice') { add('sys', o.text || '坐席暂时不在线，欢迎留言'); return; }
+      if (o && o.event === 'offline_message') { add('sys', '离线留言已提交，我们将尽快回复'); return; }
+      if (o && o.event) { add(cls, '[系统] ' + o.event); return; }
+      const isCard = (msgObj && msgObj.msg_type === 'card') || (o && o.title && !o.text && (o.description || o.url || o.badge));
+      if (isCard && o) {
+        const d = add(cls, '');
+        const box = document.createElement('div');
+        box.className = 'im-card';
+        if (o.badge) {
+          const b = document.createElement('span'); b.className = 'im-card-badge'; b.textContent = String(o.badge); box.appendChild(b);
+        }
+        const t = document.createElement('div'); t.className = 'im-card-title'; t.textContent = String(o.title || '卡片消息'); box.appendChild(t);
+        if (o.description) {
+          const desc = document.createElement('div'); desc.className = 'im-card-desc'; desc.textContent = String(o.description); box.appendChild(desc);
+        }
+        if (o.url && isSafeUrl(o.url)) {
+          const a = document.createElement('a'); a.className = 'im-card-link'; a.href = String(o.url); a.target = '_blank'; a.rel = 'noreferrer';
+          a.textContent = (o.action_text || '查看详情') + ' →'; box.appendChild(a);
+        }
+        d.appendChild(box);
+        logEl.scrollTop = logEl.scrollHeight;
+        return;
+      }
       if (o && o.url) {
         const d = add(cls, '');
         if (isImageURL(o.url)) {
@@ -72,11 +164,10 @@
         logEl.scrollTop = logEl.scrollHeight;
         return;
       }
-      if (o && o.event === 'recalled') { add('sys', '（对方撤回了一条消息）'); return; }
-      if (o && o.event === 'offline_notice') { add('sys', o.text || '坐席暂时不在线，欢迎留言'); return; }
-      if (o && o.event) { add(cls, '[系统] ' + o.event); return; }
-      add(cls, (o && o.text) || String(content));
+      const el = add(cls, (o && o.text) || String(content));
+      attachBotFeedback(el, msgObj);
     }
+
     function bubbleClass(sender) {
       if (sender === 'visitor') return 'me';
       if (sender === 'bot') return 'bot';
@@ -89,7 +180,6 @@
     let convId = '';
     let ws;
 
-    // —— 满意度评价：会话关闭且未评价时展示一次 ——
     let rated = false, ratingEl = null;
     function showRating() {
       if (rated || ratingEl || !convId || !guestToken) return;
@@ -150,13 +240,13 @@
       logEl.scrollTop = logEl.scrollHeight;
     }
 
-    async function transferHuman() {
+    async function transferHuman(reason = 'visitor') {
       if (!convId || !guestToken) return;
       try {
         const r = await fetch(API + '/api/v1/im/conversations/' + convId + '/transfer_human', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + guestToken },
-          body: JSON.stringify({ reason: 'visitor' }),
+          body: JSON.stringify({ reason }),
         }).then(x => x.json());
         if (!ok(r.code)) throw new Error(r.message || 'transfer failed');
         meta.textContent = '已转人工 · 排队中…';
@@ -164,6 +254,45 @@
       } catch (e) {
         add('sys', '转人工失败: ' + e.message);
       }
+    }
+
+    let lastTypingSent = 0;
+    let typingOffTimer = null;
+    function emitTyping(isTyping, preview) {
+      if (!ws || ws.readyState !== 1 || !convId) return;
+      const now = Date.now();
+      if (isTyping && now - lastTypingSent < 400) return;
+      lastTypingSent = now;
+      ws.send(JSON.stringify({
+        type: 'typing',
+        payload: { conversation_public_id: convId, typing: !!isTyping, preview: isTyping ? (preview || '').slice(0, 120) : '' },
+      }));
+    }
+
+    async function uploadAndSendFile(f) {
+      if (!f || !convId || !guestToken) return;
+      if (f.size > 10 * 1024 * 1024) { add('sys', '文件不能超过 10MB'); return; }
+      const fd = new FormData();
+      fd.append('file', f);
+      try {
+        const r = await fetch(API + '/api/v1/im/attachments', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + guestToken },
+          body: fd,
+        }).then(x => x.json());
+        if (!ok(r.code)) { add('sys', r.message || '上传失败'); return; }
+        const att = r.data;
+        addRich('me', { url: att.url, name: att.name });
+        await fetch(API + '/api/v1/im/conversations/' + convId + '/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + guestToken },
+          body: JSON.stringify({
+            client_msg_id: newClientId(),
+            msg_type: att.msg_type,
+            content: { url: att.url, name: att.name, size: att.size, mime: att.mime },
+          }),
+        });
+      } catch { add('sys', '上传失败'); }
     }
 
     async function boot() {
@@ -206,7 +335,7 @@
       }).then(r => r.json());
       if (ok(hist.code)) {
         (hist.data.messages || []).forEach(m => {
-          addRich(bubbleClass(m.sender_type), m.content);
+          addRich(bubbleClass(m.sender_type), m.content, m);
         });
         markReadUpTo(0);
         const hc = hist.data.conversation;
@@ -214,6 +343,7 @@
       }
 
       const wsBase = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+      let agentTypingTimer = null;
       ws = new WebSocket(wsBase + '/im/ws?token=' + encodeURIComponent(guestToken));
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'conversation.subscribe', payload: { conversation_public_id: convId } }));
@@ -221,10 +351,26 @@
       };
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
+        if (msg.type === 'bot.typing' && msg.payload) {
+          updateStreamBubble('', !!msg.payload.typing);
+        }
+        if (msg.type === 'message.delta' && msg.payload) {
+          updateStreamBubble(msg.payload.text || '', true);
+        }
+        if (msg.type === 'typing' && msg.payload && msg.payload.sender === 'agent') {
+          typingBar.style.display = msg.payload.typing ? 'block' : 'none';
+          if (agentTypingTimer) clearTimeout(agentTypingTimer);
+          if (msg.payload.typing) {
+            agentTypingTimer = setTimeout(() => { typingBar.style.display = 'none'; }, 4000);
+          }
+        }
         if (msg.type === 'message.new') {
           const m = msg.payload.message;
+          if (m.visibility === 'internal') return;
           if (m.sender_type === 'visitor') return;
-          addRich(bubbleClass(m.sender_type), m.content);
+          if (m.sender_type === 'bot') updateStreamBubble('', false);
+          if (m.sender_type === 'agent') typingBar.style.display = 'none';
+          addRich(bubbleClass(m.sender_type), m.content, m);
           markReadUpTo(m.seq);
         }
         if (msg.type === 'message.recalled' && msg.payload && msg.payload.message) {
@@ -238,7 +384,6 @@
       ws.onclose = () => { meta.textContent = '连接断开，刷新重试'; };
     }
 
-    // 页面开着即视为已读（服务端游标单调，重复无害）
     function markReadUpTo(seq) {
       if (!convId || !guestToken) return;
       fetch(API + '/api/v1/im/conversations/' + convId + '/read', {
@@ -252,43 +397,45 @@
       if (!convId || !guestToken) return;
       document.getElementById('file').click();
     };
-    document.getElementById('file').onchange = async function () {
+    document.getElementById('file').onchange = function () {
       const f = this.files && this.files[0];
       this.value = '';
-      if (!f || !convId || !guestToken) return;
-      if (f.size > 10 * 1024 * 1024) { add('sys', '文件不能超过 10MB'); return; }
-      const fd = new FormData();
-      fd.append('file', f);
-      try {
-        const r = await fetch(API + '/api/v1/im/attachments', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + guestToken },
-          body: fd,
-        }).then(x => x.json());
-        if (!ok(r.code)) { add('sys', r.message || '上传失败'); return; }
-        const att = r.data;
-        addRich('me', { url: att.url, name: att.name });
-        await fetch(API + '/api/v1/im/conversations/' + convId + '/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + guestToken },
-          body: JSON.stringify({
-            client_msg_id: crypto.randomUUID(),
-            msg_type: att.msg_type,
-            content: { url: att.url, name: att.name, size: att.size, mime: att.mime },
-          }),
-        });
-      } catch { add('sys', '上传失败'); }
+      void uploadAndSendFile(f);
     };
 
-    document.getElementById('human').onclick = () => void transferHuman();
+    const textInput = document.getElementById('text');
+    textInput.addEventListener('input', () => {
+      const v = textInput.value || '';
+      emitTyping(v.trim().length > 0, v);
+      if (typingOffTimer) clearTimeout(typingOffTimer);
+      if (v.trim().length > 0) {
+        typingOffTimer = setTimeout(() => emitTyping(false, ''), 3000);
+      }
+    });
+    textInput.addEventListener('paste', (e) => {
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+          const f = items[i].getAsFile();
+          if (f) {
+            e.preventDefault();
+            void uploadAndSendFile(f);
+            return;
+          }
+        }
+      }
+    });
+
+    document.getElementById('human').onclick = () => void transferHuman('visitor');
     document.getElementById('f').onsubmit = async (e) => {
       e.preventDefault();
-      const input = document.getElementById('text');
-      const text = input.value.trim();
+      const text = textInput.value.trim();
       if (!text || !convId) return;
-      input.value = '';
+      textInput.value = '';
+      emitTyping(false, '');
       add('me', text);
-      const client_msg_id = crypto.randomUUID();
+      const client_msg_id = newClientId();
       if (ws && ws.readyState === 1) {
         ws.send(JSON.stringify({
           type: 'message.send',

@@ -29,6 +29,7 @@ type OnlineUser struct {
 	OS                   string    `json:"os"`
 	LoginTime            time.Time `json:"login_time"`
 	TokenID              string    `json:"token_id"`
+	FamilyID             string    `json:"family_id,omitempty"`
 	AccessTokenExpiresAt time.Time `json:"access_token_expires_at,omitempty"`
 }
 
@@ -150,7 +151,7 @@ func (s *OnlineUserService) ForceLogoutContext(ctx context.Context, tokenID stri
 		var user OnlineUser
 		if json.Unmarshal([]byte(data), &user) == nil {
 			targetUserID = user.UserID
-			s.revokeOnlineUserToken(ctx, user)
+			s.revokeOnlineUserToken(ctx, user, "")
 		}
 	}
 	if targetUserID != 0 {
@@ -198,6 +199,26 @@ func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, u
 		return err
 	}
 
+	// Resolve the caller's token family so revoking other sessions also revokes
+	// their refresh token families without killing the caller's active family.
+	exceptFamilyID := ""
+	if exceptTokenID != "" {
+		for i, value := range values {
+			if tokenIDs[i] != exceptTokenID || value == nil {
+				continue
+			}
+			data, ok := value.(string)
+			if !ok {
+				data = fmt.Sprint(value)
+			}
+			var current OnlineUser
+			if json.Unmarshal([]byte(data), &current) == nil {
+				exceptFamilyID = current.FamilyID
+			}
+			break
+		}
+	}
+
 	pipe := client.TxPipeline()
 	for i, value := range values {
 		tokenID := tokenIDs[i]
@@ -229,7 +250,7 @@ func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, u
 			continue
 		}
 
-		s.revokeOnlineUserToken(ctx, user)
+		s.revokeOnlineUserToken(ctx, user, exceptFamilyID)
 		pipe.Del(ctx, onlineUserKey(tokenID))
 		pipe.ZRem(ctx, onlineUserIndexKey, tokenID)
 		pipe.ZRem(ctx, userIndexKey, tokenID)
@@ -321,7 +342,7 @@ func (s *OnlineUserService) RevokeUserTokenContext(ctx context.Context, userID u
 	if user.TokenID == "" {
 		user.TokenID = tokenID
 	}
-	s.revokeOnlineUserToken(ctx, user)
+	s.revokeOnlineUserToken(ctx, user, "")
 	pipe := client.TxPipeline()
 	pipe.Del(ctx, onlineUserKey(tokenID))
 	pipe.ZRem(ctx, onlineUserIndexKey, tokenID)
@@ -331,11 +352,14 @@ func (s *OnlineUserService) RevokeUserTokenContext(ctx context.Context, userID u
 	return err == nil, err
 }
 
-func (s *OnlineUserService) revokeOnlineUserToken(ctx context.Context, user OnlineUser) {
+func (s *OnlineUserService) revokeOnlineUserToken(ctx context.Context, user OnlineUser, exceptFamilyID string) {
 	if user.TokenID != "" && !user.AccessTokenExpiresAt.IsZero() {
 		if ttl := time.Until(user.AccessTokenExpiresAt); ttl > 0 {
 			_ = jwt.BlacklistTokenIDContext(ctx, user.TokenID, ttl)
 		}
+	}
+	if user.FamilyID != "" && (exceptFamilyID == "" || user.FamilyID != exceptFamilyID) {
+		_ = jwt.RevokeFamilyContext(ctx, user.FamilyID, jwt.DefaultRefreshTTL())
 	}
 }
 
@@ -452,7 +476,13 @@ func (s *OnlineUserService) pruneExpiredUserOnlineUsers(ctx context.Context, use
 
 func (s *OnlineUserService) redisClient() OnlineUserRedisClient {
 	if s != nil && s.client != nil {
+		if c, ok := s.client.(*goredis.Client); ok && c == nil {
+			return nil
+		}
 		return s.client
+	}
+	if redisstore.Client == nil {
+		return nil
 	}
 	return redisstore.Client
 }

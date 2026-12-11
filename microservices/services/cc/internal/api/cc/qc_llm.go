@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/cc/internal/config"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
 	"gorm.io/gorm"
 )
@@ -125,22 +126,31 @@ type llmQcResponse struct {
 	Highlights       []string `json:"highlights"`
 }
 
-func (s *Server) callSemanticQcLLM(ctx context.Context, text string, turns []SpeakerTurn) (*llmQcResponse, error) {
-	baseURL := strings.TrimRight(strings.TrimSpace(s.QCLLMURL), "/")
-	if baseURL == "" {
-		return nil, nil
+func (s *Server) resolveQCLLMSettings(ctx context.Context, tenantID uint64) config.QCLLMSettings {
+	var cfg config.QCLLMSettings
+	if s.QCLLM != nil {
+		cfg = s.QCLLM.Settings(ctx, tenantID)
 	}
-	endpoint := baseURL
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		if strings.HasSuffix(endpoint, "/v1") {
-			endpoint += "/chat/completions"
-		} else {
-			endpoint += "/v1/chat/completions"
+	if u := strings.TrimRight(strings.TrimSpace(s.QCLLMURL), "/"); u != "" {
+		cfg.BaseURL = u
+		if cfg.Provider == "" {
+			cfg.Provider = "openai"
 		}
 	}
-	modelName := strings.TrimSpace(s.QCLLMModel)
-	if modelName == "" {
-		modelName = "gpt-4o-mini"
+	if k := strings.TrimSpace(s.QCLLMKey); k != "" {
+		cfg.APIKey = k
+	}
+	if m := strings.TrimSpace(s.QCLLMModel); m != "" {
+		cfg.Model = m
+	}
+	return cfg
+}
+
+func (s *Server) callSemanticQcLLM(ctx context.Context, tenantID uint64, text string, turns []SpeakerTurn) (*llmQcResponse, error) {
+	cfg := s.resolveQCLLMSettings(ctx, tenantID)
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if baseURL == "" {
+		return nil, nil
 	}
 
 	var transcriptBuilder strings.Builder
@@ -155,29 +165,63 @@ func (s *Server) callSemanticQcLLM(ctx context.Context, text string, turns []Spe
 	} else {
 		transcriptBuilder.WriteString(text)
 	}
-	dialogue := transcriptBuilder.String()
-	if len([]rune(dialogue)) > 6000 {
-		dialogue = string([]rune(dialogue)[:6000])
+	dialogue := store.TruncateRunes(transcriptBuilder.String(), 6000)
+
+	systemPrompt := "你是企业呼叫中心语义质检专家。请严格只输出一个 JSON 对象，不要包含 markdown 代码块。" +
+		"字段：llm_score(0-100整数), summary(中文1-2句总结通话核心诉求与处理结果), " +
+		"sentiment(positive|neutral|negative), compliance_issues(字符串数组，礼仪/违规/推诿问题，无则空数组), " +
+		"highlights(字符串数组，坐席亮点，最多3条)。"
+	userPrompt := "请对以下通话转写进行语义质检评分：\n" + dialogue
+
+	var (
+		endpoint string
+		rawReq   []byte
+	)
+	isAnthropic := strings.EqualFold(strings.TrimSpace(cfg.Provider), "anthropic")
+	modelName := strings.TrimSpace(cfg.Model)
+	if isAnthropic {
+		if modelName == "" {
+			modelName = "claude-3-5-haiku-latest"
+		}
+		endpoint = baseURL
+		if !strings.HasSuffix(endpoint, "/messages") {
+			if strings.HasSuffix(endpoint, "/v1") {
+				endpoint += "/messages"
+			} else {
+				endpoint += "/v1/messages"
+			}
+		}
+		rawReq, _ = json.Marshal(map[string]any{
+			"model":       modelName,
+			"max_tokens":  1024,
+			"temperature": 0.1,
+			"system":      systemPrompt,
+			"messages": []map[string]string{
+				{"role": "user", "content": userPrompt},
+			},
+		})
+	} else {
+		if modelName == "" {
+			modelName = "gpt-4o-mini"
+		}
+		endpoint = baseURL
+		if !strings.HasSuffix(endpoint, "/chat/completions") {
+			if strings.HasSuffix(endpoint, "/v1") {
+				endpoint += "/chat/completions"
+			} else {
+				endpoint += "/v1/chat/completions"
+			}
+		}
+		rawReq, _ = json.Marshal(map[string]any{
+			"model":       modelName,
+			"temperature": 0.1,
+			"messages": []map[string]string{
+				{"role": "system", "content": systemPrompt},
+				{"role": "user", "content": userPrompt},
+			},
+		})
 	}
 
-	reqBody := map[string]any{
-		"model":       modelName,
-		"temperature": 0.1,
-		"messages": []map[string]string{
-			{
-				"role": "system",
-				"content": "你是企业呼叫中心语义质检专家。请严格只输出一个 JSON 对象，不要包含 markdown 代码块。" +
-					"字段：llm_score(0-100整数), summary(中文1-2句总结通话核心诉求与处理结果), " +
-					"sentiment(positive|neutral|negative), compliance_issues(字符串数组，礼仪/违规/推诿问题，无则空数组), " +
-					"highlights(字符串数组，坐席亮点，最多3条)。",
-			},
-			{
-				"role":    "user",
-				"content": "请对以下通话转写进行语义质检评分：\n" + dialogue,
-			},
-		},
-	}
-	rawReq, _ := json.Marshal(reqBody)
 	llmCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
@@ -186,9 +230,13 @@ func (s *Server) callSemanticQcLLM(ctx context.Context, text string, turns []Spe
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	if key := strings.TrimSpace(s.QCLLMKey); key != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+key)
-		httpReq.Header.Set("X-Internal-Token", key)
+	if key := strings.TrimSpace(cfg.APIKey); key != "" {
+		if isAnthropic {
+			httpReq.Header.Set("x-api-key", key)
+			httpReq.Header.Set("anthropic-version", "2023-06-01")
+		} else {
+			httpReq.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 
 	resp, err := (&http.Client{Timeout: 22 * time.Second}).Do(httpReq)
@@ -203,17 +251,39 @@ func (s *Server) callSemanticQcLLM(ctx context.Context, text string, turns []Spe
 	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("qc llm status %d: %s", resp.StatusCode, truncateErr(body))
 	}
-	var completion struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
+	var content string
+	if isAnthropic {
+		var anthropicResp struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(body, &anthropicResp); err != nil {
+			return nil, fmt.Errorf("qc llm decode failed")
+		}
+		for _, block := range anthropicResp.Content {
+			if block.Type == "text" || block.Type == "" {
+				content += block.Text
+			}
+		}
+		if strings.TrimSpace(content) == "" {
+			return nil, fmt.Errorf("qc llm decode failed")
+		}
+	} else {
+		var completion struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(body, &completion); err != nil || len(completion.Choices) == 0 {
+			return nil, fmt.Errorf("qc llm decode failed")
+		}
+		content = completion.Choices[0].Message.Content
 	}
-	if err := json.Unmarshal(body, &completion); err != nil || len(completion.Choices) == 0 {
-		return nil, fmt.Errorf("qc llm decode failed")
-	}
-	content := strings.TrimSpace(completion.Choices[0].Message.Content)
+	content = strings.TrimSpace(content)
 	content = strings.TrimPrefix(content, "```json")
 	content = strings.TrimPrefix(content, "```")
 	content = strings.TrimSuffix(content, "```")
@@ -282,7 +352,7 @@ func (s *Server) runQcWithSegments(ctx context.Context, tenantID uint64, callID,
 	var llmScorePtr *int
 	var llmSummary string
 
-	if llmRes, llmErr := s.callSemanticQcLLM(ctx, text, turns); llmErr != nil {
+	if llmRes, llmErr := s.callSemanticQcLLM(ctx, tenantID, text, turns); llmErr != nil {
 		log.Printf("cc qc llm fallback to keyword call=%s: %v", callID, llmErr)
 	} else if llmRes != nil {
 		sc := llmRes.LLMScore

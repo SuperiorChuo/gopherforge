@@ -57,7 +57,10 @@ func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependen
 	gatewayAlertGroup.PUT("/alert-rules/:id", middleware.PermissionMiddleware("system:alert:update"), gatewayAlerts.UpdateRule)
 	gatewayAlertGroup.DELETE("/alert-rules/:id", middleware.PermissionMiddleware("system:alert:delete"), gatewayAlerts.DeleteRule)
 	gatewayAlertGroup.POST("/alert-rules/:id/evaluate", middleware.PermissionMiddleware("system:alert:evaluate"), gatewayAlerts.EvaluateRule)
+	gatewayAlertGroup.POST("/alert-rules/:id/silence", middleware.PermissionMiddleware("system:alert:update"), gatewayAlerts.SilenceRule)
 	gatewayAlertGroup.POST("/alert-events/:id/retry", middleware.PermissionMiddleware("system:alert:evaluate"), gatewayAlerts.RetryEvent)
+	gatewayAlertGroup.POST("/alert-events/:id/ack", middleware.PermissionMiddleware("system:alert:update"), gatewayAlerts.AckEvent)
+
 	if deps.DB != nil {
 		jobAPI = &JobAPI{service: monitorsvc.InitJobServiceWithRedis(deps.DB, deps.Redis)}
 		taskRunAPI = &TaskRunAPI{service: monitorsvc.NewTaskRunService(deps.DB)}
@@ -78,7 +81,14 @@ func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependen
 	monitorGroup.PUT("/alert-rules/:id", middleware.PermissionMiddleware("system:alert:update"), alertAPI.UpdateRule)
 	monitorGroup.DELETE("/alert-rules/:id", middleware.PermissionMiddleware("system:alert:delete"), alertAPI.DeleteRule)
 	monitorGroup.POST("/alert-rules/:id/evaluate", middleware.PermissionMiddleware("system:alert:evaluate"), alertAPI.EvaluateRule)
+	monitorGroup.POST("/alert-rules/:id/silence", middleware.PermissionMiddleware("system:alert:update"), alertAPI.SilenceRule)
 	monitorGroup.GET("/alert-events", middleware.PermissionMiddleware("system:alert:list"), alertAPI.GetEvents)
+	monitorGroup.POST("/alert-events/:id/retry", middleware.PermissionMiddleware("system:alert:evaluate"), alertAPI.RetryEvent)
+	monitorGroup.POST("/alert-events/:id/ack", middleware.PermissionMiddleware("system:alert:update"), alertAPI.AckEvent)
+	monitorGroup.GET("/alert-silences", middleware.PermissionMiddleware("system:alert:list"), alertAPI.ListSilences)
+	monitorGroup.POST("/alert-silences", middleware.PermissionMiddleware("system:alert:create"), alertAPI.CreateSilence)
+	monitorGroup.PUT("/alert-silences/:id", middleware.PermissionMiddleware("system:alert:update"), alertAPI.UpdateSilence)
+	monitorGroup.DELETE("/alert-silences/:id", middleware.PermissionMiddleware("system:alert:delete"), alertAPI.DeleteSilence)
 	registerJobRoutes(monitorGroup, jobAPI)
 	registerTaskRunRoutes(monitorGroup, taskRunAPI)
 }

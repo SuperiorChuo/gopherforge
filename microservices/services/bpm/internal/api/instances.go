@@ -255,7 +255,13 @@ func (s *Server) Stats(c *gin.Context) {
 		fail(c, http.StatusForbidden, "仅平台管理员可查看审批统计")
 		return
 	}
-	stats, err := s.Store.Stats(u.TenantID)
+	days := 30
+	if raw := strings.TrimSpace(c.Query("days")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			days = n
+		}
+	}
+	stats, err := s.Store.StatsWithDays(u.TenantID, days)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

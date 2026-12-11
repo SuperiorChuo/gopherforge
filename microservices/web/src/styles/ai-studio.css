@@ -1,0 +1,102 @@
+/* AI Studio Phase 2 — RAG Debug Lab, Agent Trace Waterfall, Triggers & Eval Regression */
+
+.rag-debug-stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  margin-bottom: 14px;
+}
+
+.rag-debug-card {
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+  background: var(--surface-card, rgba(255, 255, 255, 0.65));
+  margin-bottom: 10px;
+}
+
+[data-theme='dark'] .rag-debug-card {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.rag-score-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+
+@media (max-width: 720px) {
+  .rag-score-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.rag-score-pill {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.1);
+  font-size: 12px;
+}
+
+.rag-score-bar-track {
+  margin-top: 4px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.rag-score-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.agent-trace-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.05);
+  border: 1px solid rgba(99, 102, 241, 0.22);
+  margin-bottom: 16px;
+}
+
+.agent-trace-row {
+  display: grid;
+  grid-template-columns: 160px 1fr 74px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 12px;
+}
+
+.agent-trace-track {
+  position: relative;
+  height: 14px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.agent-trace-span {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  min-width: 4px;
+  border-radius: 4px;
+}
+
+.agent-trace-span.is-model {
+  background: linear-gradient(90deg, #2563eb, #38bdf8);
+}
+
+.agent-trace-span.is-tool {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.agent-trace-span.is-failed {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+}

@@ -6,6 +6,7 @@ import dayjs from 'dayjs'
 import { listTodoTasks } from '@/api/bpm'
 import { getAlertSummary, getServicesHealth, getTaskRunSummary } from '@/api/monitor'
 import { getNotifyUnreadCount } from '@/api/notify'
+import { listTickets } from '@/api/ticket'
 import { getLastLogin } from '@/api/system/log'
 import { getOnlineUserCount } from '@/api/system/online-user'
 import { useAppSelector } from '@/hooks/store'
@@ -27,6 +28,7 @@ type HomeState = {
   online: MetricState
   inbox: MetricState
   todos: MetricState
+  tickets: MetricState
   alerts: MetricState
   tasks: MetricState
 }
@@ -91,6 +93,7 @@ export default function MobileHomePage() {
     online: hidden,
     inbox: loading,
     todos: loading,
+    tickets: loading,
     alerts: hidden,
     tasks: hidden,
   })
@@ -106,6 +109,7 @@ export default function MobileHomePage() {
       online: canOnline ? loading : hidden,
       inbox: loading,
       todos: loading,
+      tickets: loading,
       alerts: canAlerts ? loading : hidden,
       tasks: canTasks ? loading : hidden,
     })
@@ -169,6 +173,21 @@ export default function MobileHomePage() {
         }))
       })
       .catch(() => setState((s) => ({ ...s, todos: { kind: 'error' } })))
+
+    listTickets({ scope: 'mine', page: 1, page_size: 1 })
+      .then((res) => {
+        const count = Number(res?.total ?? 0)
+        setState((s) => ({
+          ...s,
+          tickets: {
+            kind: 'ready',
+            value: String(count),
+            hint: count ? '名下工单' : '暂无工单',
+            tone: count ? 'warn' : undefined,
+          },
+        }))
+      })
+      .catch(() => setState((s) => ({ ...s, tickets: { kind: 'error' } })))
 
     if (canAlerts) {
       getAlertSummary()
@@ -244,6 +263,7 @@ export default function MobileHomePage() {
         <MetricCard label="在线用户" state={state.online} onClick={() => navigate('/m/ops/online')} />
         <MetricCard label="未读站内信" state={state.inbox} onClick={() => navigate('/m/inbox')} />
         <MetricCard label="待办审批" state={state.todos} onClick={() => navigate('/m/tasks')} />
+        <MetricCard label="我的工单" state={state.tickets} onClick={() => navigate('/m/tickets')} />
         <MetricCard label="告警" state={state.alerts} onClick={() => navigate('/m/ops/alerts')} />
         <MetricCard label="失败任务" state={state.tasks} onClick={() => navigate('/m/ops/jobs')} />
       </section>

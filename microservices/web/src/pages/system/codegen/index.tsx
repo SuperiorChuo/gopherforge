@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import axios from 'axios'
-import { Alert, Button, Form, Input, Space, Steps, Typography } from 'antd'
+import { Alert, Button, Form, Input, Space, Steps, Switch, Typography } from 'antd'
 import { EyeOutlined, LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import {
@@ -31,6 +31,8 @@ import TablePicker from './TablePicker'
 type WizardValues = {
   module?: string
   title?: string
+  target_service?: string
+  enable_data_scope?: boolean
   tpl_type?: CodegenTplType
 }
 
@@ -110,6 +112,8 @@ export default function CodegenPage() {
       form.setFieldsValue({
         module: moduleFromTable(table.name),
         title: table.comment || table.name,
+        target_service: 'system',
+        enable_data_scope: false,
         tpl_type: 'crud',
       })
       setStep(1)
@@ -128,6 +132,8 @@ export default function CodegenPage() {
       table: schema.name,
       module: values.module,
       title: values.title,
+      target_service: values.target_service?.trim() || undefined,
+      enable_data_scope: Boolean(values.enable_data_scope),
       tpl_type: mode,
       fields: fieldConfigs,
     }
@@ -276,6 +282,22 @@ export default function CodegenPage() {
                   aria-label={t('生成模式')}
                   options={[{ label: t('单表'), value: 'crud' }, { label: t('树表'), value: 'tree' }, { label: t('主子表'), value: 'sub' }]}
                 />
+              </Form.Item>
+              <Form.Item
+                name="target_service"
+                label={t('目标微服务')}
+                initialValue="system"
+                rules={[{ pattern: /^[a-z][a-z0-9-]{0,31}$/, message: t('小写字母开头，可含数字与短横线') }]}
+              >
+                <Input placeholder="system" />
+              </Form.Item>
+              <Form.Item
+                name="enable_data_scope"
+                label={t('行级数据权限')}
+                valuePropName="checked"
+                tooltip={t('开启后在 DAO 层注册 authz.ScopeByOwner 数据权限钩子')}
+              >
+                <Switch />
               </Form.Item>
             </div>
 

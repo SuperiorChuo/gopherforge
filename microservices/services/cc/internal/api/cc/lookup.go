@@ -38,10 +38,10 @@ func (s *Server) Lookup(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 
-	// 1) cc 联系人备注名（LookupContactName 已按号码归一）
+	// 1) cc 联系人备注名与备注（LookupContact 已按号码归一）
 	var contact *lookupContact
-	if name, err := s.Store.LookupContactName(ctx, agent.TenantID, number); err == nil && name != "" {
-		contact = &lookupContact{Name: name}
+	if cRow, err := s.Store.LookupContact(ctx, agent.TenantID, number); err == nil && cRow != nil && (cRow.Name != "" || cRow.Remark != "") {
+		contact = &lookupContact{Name: cRow.Name, Remark: cRow.Remark}
 	}
 
 	// 2) 近 5 通历史（caller 或 callee 命中 number）
@@ -65,7 +65,7 @@ func (s *Server) Lookup(c *gin.Context) {
 			AgentExt:    call.AgentExt,
 		}
 		if call.StartedAt != nil {
-			row.StartedAt = call.StartedAt.Format("2006-01-02 15:04:05")
+			row.StartedAt = call.StartedAt.In(store.AsiaShanghai()).Format("2006-01-02 15:04:05")
 		}
 		recent = append(recent, row)
 	}

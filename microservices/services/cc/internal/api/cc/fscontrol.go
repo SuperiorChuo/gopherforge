@@ -2,15 +2,16 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/authjwt"
+	"github.com/go-admin-kit/services/cc/internal/config"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
 )
 
@@ -41,7 +42,7 @@ func (s *Server) fsAdminProxyGet(c *gin.Context, path string) {
 // 存在本租户的该通话记录时放行。查不到 = 判定不了归属，按越权拒绝（fail closed）。
 // 返回 false 时已写响应。
 func (s *Server) callInTenant(c *gin.Context, agent *authjwt.AgentClaims, callID string) bool {
-	if agent.TenantID == 1 {
+	if isPlatformAdmin(agent) {
 		return true
 	}
 	if _, err := s.Store.GetCall(c.Request.Context(), agent.TenantID, callID); err != nil {
@@ -58,7 +59,7 @@ func (s *Server) callInTenant(c *gin.Context, agent *authjwt.AgentClaims, callID
 // extensionInTenant 校验分机归属：平台管理员放行任意分机；普通租户要求该分机在
 // cc_agents 里绑定到本租户（未绑定 = 判定不了归属，拒绝）。返回 false 时已写响应。
 func (s *Server) extensionInTenant(c *gin.Context, agent *authjwt.AgentClaims, ext string) bool {
-	if agent.TenantID == 1 {
+	if isPlatformAdmin(agent) {
 		return true
 	}
 	bound, err := s.Store.GetAgentByExtension(c.Request.Context(), agent.TenantID, ext)
@@ -123,22 +124,29 @@ func (s *Server) WebPhoneConfig(c *gin.Context) {
 	if !authorized {
 		return
 	}
-	iceServers := []map[string]any{
-		{"urls": []string{"stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"}},
+	var wp config.WebPhoneSettings
+	if s.WebPhone != nil {
+		wp = s.WebPhone.Settings(c.Request.Context())
 	}
-	if strings.TrimSpace(s.ICEServersJSON) != "" {
-		var parsed []map[string]any
-		if err := json.Unmarshal([]byte(s.ICEServersJSON), &parsed); err == nil && len(parsed) > 0 {
-			iceServers = parsed
+	if wp.SIPDomain == "" && strings.TrimSpace(s.SIPDomain) != "" {
+		wp.SIPDomain = strings.TrimSpace(s.SIPDomain)
+	}
+	if wp.SIPWSSURL == "" && strings.TrimSpace(s.SIPWSSURL) != "" {
+		wp.SIPWSSURL = strings.TrimSpace(s.SIPWSSURL)
+	}
+	if !wp.HasICEServers && strings.TrimSpace(s.ICEServersJSON) != "" {
+		if parsed, ok := config.ParseICEServersJSON(s.ICEServersJSON); ok {
+			wp.ICEServers = parsed
+			wp.HasICEServers = true
 		}
 	}
 	resp := gin.H{
 		"extension":    "",
 		"display_name": "",
 		"sip_password": "",
-		"sip_domain":   s.SIPDomain,
-		"wss_url":      s.SIPWSSURL,
-		"ice_servers":  iceServers,
+		"sip_domain":   wp.SIPDomain,
+		"wss_url":      wp.SIPWSSURL,
+		"ice_servers":  wp.EffectiveICEServers(),
 		"fs_enabled":   s.FS.Enabled(),
 	}
 	bound, err := s.Store.GetAgentByUser(c.Request.Context(), agent.TenantID, agent.UserID)
@@ -176,7 +184,7 @@ func (s *Server) FSRegistrations(c *gin.Context) {
 	if !authorized {
 		return
 	}
-	if agent.TenantID == 1 {
+	if isPlatformAdmin(agent) {
 		s.fsProxyGetAuthed(c, "/v1/registrations")
 		return
 	}
@@ -220,7 +228,7 @@ func (s *Server) FSChannels(c *gin.Context) {
 	if !authorized {
 		return
 	}
-	if agent.TenantID == 1 {
+	if isPlatformAdmin(agent) {
 		s.fsProxyGetAuthed(c, "/v1/channels")
 		return
 	}
@@ -297,51 +305,38 @@ func (s *Server) FSOriginate(c *gin.Context) {
 		return
 	}
 
-	// 预付费拦截：账户冻结→403；命中费率且余额可用额≤0→402。
-	// 命中费率且费率>0 时注入 execute_on_answer 定时挂断，接通后按可通话秒数强拆。
+	// 预付费拦截与并发预扣：账户冻结→403；命中费率且有效可用额（余额+透支额度-在途预占）
+	// 不足 1 个计费步长+接通费→402。放行后预占最低单步费用并注入 execute_on_answer 定时挂断。
 	// tenant_id 随发起注入 cc_tenant_id 通道变量（转售计费显式归属，CDR 带回）。
 	body := gin.H{"from_ext": req.FromExt, "to": req.To, "gateway": req.Gateway, "tenant_id": agent.TenantID}
 	ctx := c.Request.Context()
-	acc, err := s.Store.GetOrCreateAccount(ctx, agent.TenantID)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "load billing account failed")
-		return
-	}
-	if acc.Status == "frozen" {
-		fail(c, http.StatusForbidden, "账户已冻结")
-		return
-	}
 	rate, err := s.Store.MatchRate(ctx, agent.TenantID, req.To)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "match rate failed")
 		return
 	}
+	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, agent.TenantID, rate)
+	if errStatus != 0 {
+		fail(c, errStatus, errMsg)
+		return
+	}
 	var ratePerMin int64
-	if rate != nil && rate.RatePerMin > 0 {
+	if rate != nil {
 		ratePerMin = rate.RatePerMin
-		avail := acc.Balance + acc.CreditLimit
-		if avail <= 0 {
-			fail(c, http.StatusPaymentRequired, "余额不足")
-			return
-		}
-		// 可通话秒数 = 可用额*60/每分钟费率，上限 4 小时。
-		maxSec := avail * 60 / rate.RatePerMin
-		if maxSec > 4*3600 {
-			maxSec = 4 * 3600
-		}
-		if maxSec < 1 {
-			maxSec = 1
-		}
+	}
+	if maxSec > 0 {
 		// 接通后定时挂断（单引号包变量，与现有 originate 变量段约定一致）。
 		body["execute_on_answer"] = fmt.Sprintf("sched_hangup +%d alloted_timeout", maxSec)
 	}
 	// 未命中费率 = 不拦截、不限时。空风控策略同样放行。
 	if !s.enforceOutboundRisk(c, agent.TenantID, req.FromExt, req.To, ratePerMin) {
+		s.releasePrepaidReservation(agent.TenantID, resID)
 		return
 	}
 
 	out, err := s.FS.Post(ctx, "/v1/calls/originate", body)
 	if err != nil {
+		s.releasePrepaidReservation(agent.TenantID, resID)
 		fail(c, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -364,7 +359,7 @@ func (s *Server) FSExtensions(c *gin.Context) {
 	if !authorized {
 		return
 	}
-	if agent.TenantID == 1 {
+	if isPlatformAdmin(agent) {
 		s.fsProxyGetAuthed(c, "/v1/extensions")
 		return
 	}
@@ -474,6 +469,10 @@ func (s *Server) FSEditExtension(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "password must be 4-32 alphanumeric")
 		return
 	}
+	if req.Ext != "" && strings.TrimSpace(req.Ext) != ext {
+		fail(c, http.StatusBadRequest, "ext mismatch")
+		return
+	}
 	if req.VMPassword != "" && !fsVMPassRe.MatchString(req.VMPassword) {
 		fail(c, http.StatusBadRequest, "invalid voicemail password")
 		return
@@ -483,7 +482,7 @@ func (s *Server) FSEditExtension(c *gin.Context) {
 		return
 	}
 	out, err := s.FS.Put(c.Request.Context(), "/v1/extensions/"+ext, gin.H{
-		"ext": req.Ext, "password": req.Password, "label": req.Label,
+		"ext": ext, "password": req.Password, "label": req.Label,
 		"vm_enabled": req.VMEnabled, "vm_password": req.VMPassword,
 		"dir_first_name": req.DirFirstName, "dir_last_name": req.DirLastName,
 	})
@@ -700,23 +699,31 @@ func (s *Server) FSDeleteIVR(c *gin.Context) {
 // ---- 录音 ----
 
 // FSRecordings handles GET /api/v1/cc/fs/recordings — 录音文件列表。
-// 平台管理员看全量；普通租户仅返回命中本租户 cc_calls.recording 的录音。
+// 平台管理员看全量；普通租户按媒体面返回的文件名分批在 cc_calls 做精确/后缀归属校验
+// （无 1000 行历史上限），并支持可选 ?page=&page_size= 分页。
 func (s *Server) FSRecordings(c *gin.Context) {
 	agent, authorized := s.requireAgent(c)
 	if !authorized {
-		return
-	}
-	if agent.TenantID == 1 {
-		s.fsProxyGetAuthed(c, "/v1/recordings")
 		return
 	}
 	if !s.FS.Enabled() {
 		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
 		return
 	}
-	allowedFiles, err := s.Store.ListTenantRecordingFiles(c.Request.Context(), agent.TenantID, 1000)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "load tenant recordings failed")
+	rawPage := strings.TrimSpace(c.Query("page"))
+	rawPageSize := strings.TrimSpace(c.Query("page_size"))
+	paginate := rawPage != "" || rawPageSize != ""
+	page, _ := strconv.Atoi(rawPage)
+	pageSize, _ := strconv.Atoi(rawPageSize)
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 || pageSize > 200 {
+		pageSize = 20
+	}
+
+	if isPlatformAdmin(agent) && !paginate {
+		s.fsProxyGetAuthed(c, "/v1/recordings")
 		return
 	}
 	out, err := s.FS.Get(c.Request.Context(), "/v1/recordings")
@@ -724,8 +731,24 @@ func (s *Server) FSRecordings(c *gin.Context) {
 		fail(c, http.StatusBadGateway, err.Error())
 		return
 	}
-	filtered := make([]any, 0)
-	if rawList, ok := out["list"].([]any); ok {
+	rawList, _ := out["list"].([]any)
+	filtered := make([]any, 0, len(rawList))
+	if isPlatformAdmin(agent) {
+		filtered = append(filtered, rawList...)
+	} else {
+		candidates := make([]string, 0, len(rawList))
+		for _, item := range rawList {
+			if m, ok := item.(map[string]any); ok {
+				if name := strFrom(m["name"]); name != "" {
+					candidates = append(candidates, name)
+				}
+			}
+		}
+		allowedFiles, err := s.Store.FilterTenantRecordingFiles(c.Request.Context(), agent.TenantID, candidates)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "load tenant recordings failed")
+			return
+		}
 		for _, item := range rawList {
 			if m, ok := item.(map[string]any); ok {
 				if allowedFiles[strFrom(m["name"])] {
@@ -734,8 +757,23 @@ func (s *Server) FSRecordings(c *gin.Context) {
 			}
 		}
 	}
+	total := len(filtered)
+	if paginate {
+		start := (page - 1) * pageSize
+		if start >= total {
+			filtered = []any{}
+		} else {
+			end := start + pageSize
+			if end > total {
+				end = total
+			}
+			filtered = filtered[start:end]
+		}
+		out["page"] = page
+		out["page_size"] = pageSize
+	}
 	out["list"] = filtered
-	out["total"] = len(filtered)
+	out["total"] = total
 	ok(c, out)
 }
 
@@ -756,7 +794,7 @@ func (s *Server) FSRecordingFile(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid file name")
 		return
 	}
-	if agent.TenantID != 1 {
+	if !isPlatformAdmin(agent) {
 		if _, err := s.Store.FindCallByRecording(c.Request.Context(), agent.TenantID, file); err != nil {
 			if store.IsNotFound(err) {
 				fail(c, http.StatusForbidden, "recording not in your tenant")
@@ -782,7 +820,7 @@ func (s *Server) FSVoicemails(c *gin.Context) {
 	}
 	ext := c.Query("ext")
 	if ext == "" {
-		if agent.TenantID == 1 {
+		if isPlatformAdmin(agent) {
 			s.fsProxyGetAuthed(c, "/v1/voicemails")
 			return
 		}

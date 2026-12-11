@@ -352,7 +352,7 @@ func TestCodegenSingleTableRegression(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Generate(crud): %v", err)
 	}
-	if len(implicit) != len(explicit) || len(implicit) != 8 {
+	if len(implicit) != len(explicit) || len(implicit) != 10 {
 		t.Fatalf("artifact count changed: implicit=%d explicit=%d", len(implicit), len(explicit))
 	}
 	for i := range implicit {

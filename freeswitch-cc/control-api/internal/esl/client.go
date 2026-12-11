@@ -57,6 +57,9 @@ func (c *Client) Bgapi(cmd string) (string, error) {
 }
 
 func (c *Client) dialAuth() (*eslConn, error) {
+	if containsControlChars(c.password) {
+		return nil, fmt.Errorf("esl auth: invalid control characters in password")
+	}
 	conn, err := net.DialTimeout("tcp", c.addr, 3*time.Second)
 	if err != nil && c.fallbackAddr != "" {
 		conn, err = net.DialTimeout("tcp", c.fallbackAddr, 3*time.Second)
@@ -109,6 +112,9 @@ func (c *Client) putConn(ec *eslConn) {
 }
 
 func (c *Client) exec(verb, cmd string) (string, error) {
+	if containsControlChars(verb) || containsControlChars(cmd) {
+		return "", fmt.Errorf("esl command contains invalid control characters")
+	}
 	ec, reused, err := c.getConn()
 	if err != nil {
 		return "", err
@@ -176,6 +182,15 @@ func eslFallbackAddr(host, port string) string {
 		return net.JoinHostPort("host.docker.internal", port)
 	}
 	return ""
+}
+
+func containsControlChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func trimBody(msg string) string {

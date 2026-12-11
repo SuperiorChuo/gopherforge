@@ -14,7 +14,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-fs_cc}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
-      - "${POSTGRES_PORT:-5434}:5432"
+      - "${POSTGRES_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5434}:5432"
     volumes:
       - fscc_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -67,8 +67,13 @@ services:
       # 全局呼入并发上限（mod_hash 后端 limit）：0/空=不限，正整数=最多 N 路并发呼入。
       CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
       # 来显归属（mod_cidlookup）反查端点"基址"——只放基址，不要带 query 占位！
-      # cidlookup.conf.xml 会自动追加 ?number=${caller_id_number}（占位由模块运行期展开）。
+      # cidlookup.conf.xml 会自动追加 ?number=${caller_id_number}&ext=${destination_number}&token=$${cc_cid_token}。
       CC_CID_URL: ${CC_CID_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/cid}
+      CC_CID_TOKEN: ${CC_CID_TOKEN:-}
+      CC_EXT_1000_PASSWORD: ${CC_EXT_1000_PASSWORD:-}
+      CC_EXT_1001_PASSWORD: ${CC_EXT_1001_PASSWORD:-}
+      CC_EXT_1002_PASSWORD: ${CC_EXT_1002_PASSWORD:-}
+      CC_EXT_1003_PASSWORD: ${CC_EXT_1003_PASSWORD:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -107,8 +112,13 @@ services:
       # 全局呼入并发上限（mod_hash 后端 limit）：0/空=不限，正整数=最多 N 路并发呼入。
       CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
       # 来显归属（mod_cidlookup）反查端点"基址"——只放基址，不要带 query 占位！
-      # cidlookup.conf.xml 会自动追加 ?number=${caller_id_number}（占位由模块运行期展开）。
+      # cidlookup.conf.xml 会自动追加 ?number=${caller_id_number}&ext=${destination_number}&token=$${cc_cid_token}。
       CC_CID_URL: ${CC_CID_URL:-${GAK_GATEWAY_URL:-http://127.0.0.1:18100}/api/v1/cc/cid}
+      CC_CID_TOKEN: ${CC_CID_TOKEN:-}
+      CC_EXT_1000_PASSWORD: ${CC_EXT_1000_PASSWORD:-}
+      CC_EXT_1001_PASSWORD: ${CC_EXT_1001_PASSWORD:-}
+      CC_EXT_1002_PASSWORD: ${CC_EXT_1002_PASSWORD:-}
+      CC_EXT_1003_PASSWORD: ${CC_EXT_1003_PASSWORD:-}
 
   control-api:
     build:
@@ -116,8 +126,13 @@ services:
     container_name: fscc-control-api
     restart: unless-stopped
     environment:
+      APP_ENV: ${APP_ENV:-development}
       CC_API_PORT: 8090
       CC_API_TOKEN: ${CC_API_TOKEN:-dev-cc-token-change-me}
+      CC_EXT_1000_PASSWORD: ${CC_EXT_1000_PASSWORD:-}
+      CC_EXT_1001_PASSWORD: ${CC_EXT_1001_PASSWORD:-}
+      CC_EXT_1002_PASSWORD: ${CC_EXT_1002_PASSWORD:-}
+      CC_EXT_1003_PASSWORD: ${CC_EXT_1003_PASSWORD:-}
       # hostnet profile（Linux）下设 CC_ESL_HOST=host.docker.internal
       CC_ESL_HOST: ${CC_ESL_HOST:-freeswitch}
       CC_ESL_PORT: ${CC_ESL_PORT:-8021}
@@ -134,8 +149,8 @@ services:
       CC_VM_DIR: /data/voicemail
       TZ: ${TZ:-Asia/Shanghai}
     ports:
-      # 宿主机端口独立可调，避免与其他服务的监听端口冲突
-      - "${CC_API_HOST_PORT:-8090}:8090"
+      # 默认绑定 127.0.0.1 避免内网控制面暴露到公网；需跨机访问时显式设 CC_API_BIND_HOST
+      - "${CC_API_BIND_HOST:-127.0.0.1}:${CC_API_HOST_PORT:-8090}:8090"
     volumes:
       - fscc_dynamic_ext:/data/extensions
       - fscc_recordings:/data/recordings

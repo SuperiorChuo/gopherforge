@@ -25,6 +25,9 @@ type Config struct {
 	// NotifyAPIBase + NotifyInternalToken: empty either side disables overdue inbox push.
 	NotifyAPIBase       string
 	NotifyInternalToken string
+	// AIServiceURL + AIInternalToken: optional ai-service copilot integration.
+	AIServiceURL    string
+	AIInternalToken string
 }
 
 func Load() Config {
@@ -51,6 +54,8 @@ func build() Config {
 		JWTSecret:           getSecret("JWT_SECRET", "local-dev-secret-change-me-32-chars"),
 		NotifyAPIBase:       getenv("NOTIFY_API_BASE", "http://go-admin-kit-notify:8095"),
 		NotifyInternalToken: getSecret("NOTIFY_INTERNAL_TOKEN", ""),
+		AIServiceURL:        getenv("AI_SERVICE_URL", "http://ai-service:8087"),
+		AIInternalToken:     getSecret("AI_INTERNAL_TOKEN", ""),
 	}
 }
 

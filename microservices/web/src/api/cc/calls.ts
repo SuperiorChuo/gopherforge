@@ -11,6 +11,15 @@ export const HANGUP_CLASS_LABEL: Record<string, string> = {
   other: '其他',
 }
 
+export const CC_DISPOSITION_META: Record<string, { label: string; color: string }> = {
+  resolved: { label: '已解决', color: 'green' },
+  callback: { label: '需回访', color: 'orange' },
+  sales_lead: { label: '意向商机', color: 'blue' },
+  complaint: { label: '投诉升级', color: 'red' },
+  voicemail: { label: '留言/未接', color: 'default' },
+  wrong_number: { label: '空错号', color: 'default' },
+}
+
 export type CcCall = {
   id: number
   tenant_id: number
@@ -27,6 +36,13 @@ export type CcCall = {
   recording: string
   // IVR 收号（play_and_get_digits）随 CDR 带出的按键串，可空
   collected_digits?: string
+  // 话后小结（Call Wrap-Up）
+  disposition?: string
+  wrap_up_note?: string
+  tags_json?: string
+  callback_at?: string
+  wrap_up_by?: number
+  wrap_up_at?: string
   started_at?: string
   answered_at?: string
   ended_at?: string
@@ -40,6 +56,7 @@ export type CcCallListParams = {
   status?: string
   caller?: string
   agent_ext?: string
+  disposition?: string
   // 号码双向匹配（caller 或 callee）
   number?: string
 }
@@ -61,6 +78,13 @@ export type CcFsStatus = {
 
 export function listCcCalls(params: CcCallListParams) {
   return request.get('/api/v1/cc/calls', { params }) as Promise<CcCallListResult>
+}
+
+export function saveCallWrapUp(
+  callId: string,
+  payload: { disposition: string; wrap_up_note?: string; tags?: string[]; callback_at?: string },
+) {
+  return request.put(`/api/v1/cc/calls/${encodeURIComponent(callId)}/wrap-up`, payload) as Promise<CcCall>
 }
 
 // ---- 号码识客聚合（坐席工作台来电弹屏）----
@@ -105,10 +129,17 @@ export function listCcAgents() {
 }
 
 // 绑定/更新某用户的分机（工作台「绑定我的分机」）
-export function bindCcAgent(userId: number, extension: string, displayName?: string) {
-  return request.put(`/api/v1/cc/agents/${userId}`, {
-    extension, display_name: displayName || '',
-  }) as Promise<CcAgent>
+export function bindCcAgent(
+  userId: number,
+  extension: string,
+  displayName?: string,
+  options?: { silent?: boolean },
+) {
+  return request.put(
+    `/api/v1/cc/agents/${userId}`,
+    { extension, display_name: displayName || '' },
+    options,
+  ) as Promise<CcAgent>
 }
 
 export function unbindCcAgent(userId: number) {

@@ -78,3 +78,65 @@ export const returnTask = (
     target_node_id: targetNodeId || undefined,
     comment,
   })
+
+/** 批量审批返回体 */
+export interface BpmBatchTaskResult {
+  total: number
+  succeeded: number
+  succeeded_ids: number[]
+  failed: { task_id: number; reason: string }[]
+}
+
+/** 批量同意 / 批量拒绝（单次最多 50 条） */
+export const batchHandleTasks = (
+  taskIds: number[],
+  action: 'approve' | 'reject',
+  comment?: string,
+) =>
+  request.post<unknown, BpmBatchTaskResult>('/api/v1/bpm/tasks/batch', {
+    task_ids: taskIds,
+    action,
+    comment: comment || undefined,
+  })
+
+/** 审批代理人规则（休假/出差自动代理） */
+export interface BpmDelegationRule {
+  id: number
+  tenant_id?: number
+  principal_user_id: number
+  proxy_user_id: number
+  definition_key: string
+  start_at: string
+  end_at: string
+  reason: string
+  enabled: boolean
+  created_by?: number
+  created_at: string
+  updated_at?: string
+}
+
+export interface BpmDelegationPayload {
+  principal_user_id?: number
+  proxy_user_id?: number
+  definition_key?: string
+  start_at?: string
+  end_at?: string
+  reason?: string
+  enabled?: boolean
+}
+
+export const listDelegations = (scope?: 'my' | 'all') =>
+  request
+    .get<unknown, { list?: BpmDelegationRule[]; total?: number }>('/api/v1/bpm/delegations', {
+      params: scope === 'all' ? { scope: 'all' } : undefined,
+    })
+    .then((d) => d?.list ?? [])
+
+export const createDelegation = (payload: BpmDelegationPayload) =>
+  request.post<unknown, BpmDelegationRule>('/api/v1/bpm/delegations', payload)
+
+export const updateDelegation = (id: number, payload: BpmDelegationPayload) =>
+  request.put<unknown, BpmDelegationRule>(`/api/v1/bpm/delegations/${id}`, payload)
+
+export const deleteDelegation = (id: number) =>
+  request.delete<unknown, { deleted: number }>(`/api/v1/bpm/delegations/${id}`)

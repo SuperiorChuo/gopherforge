@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/store"
 )
+
+var safeExtNameRe = regexp.MustCompile(`^[0-9A-Za-z_-]{2,32}$`)
 
 // ext/password 由 API 层正则约束成安全字符集，label 这里再做 XML 转义兜底。
 var xmlEscaper = strings.NewReplacer(
@@ -30,8 +33,20 @@ var xmlEscaper = strings.NewReplacer(
 // 目录共用，两处必须保持一致。
 const DialStringParam = `<param name="dial-string" value="{^^:sip_invite_domain=${dialed_domain}:presence_id=${dialed_user}@${dialed_domain}}${sofia_contact(*/${dialed_extension}@${domain_name})}"/>`
 
-func fileFor(dir, ext string) string {
-	return filepath.Join(dir, ext+".xml")
+func safeFileFor(dir, ext string) (string, error) {
+	if !safeExtNameRe.MatchString(ext) {
+		return "", fmt.Errorf("invalid extension name %q", ext)
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(absDir, ext+".xml")
+	rel, err := filepath.Rel(absDir, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) || strings.ContainsAny(rel, `/\`) {
+		return "", fmt.Errorf("extension path escapes directory: %q", ext)
+	}
+	return target, nil
 }
 
 func render(e store.Extension) string {
@@ -39,6 +54,7 @@ func render(e store.Extension) string {
 	if label == "" {
 		label = "Ext " + e.Ext
 	}
+	safeExt := xmlEscaper.Replace(e.Ext)
 	return fmt.Sprintf(`<include>
   <user id="%s">
     <params>
@@ -55,7 +71,7 @@ func render(e store.Extension) string {
     </variables>
   </user>
 </include>
-`, e.Ext, xmlEscaper.Replace(e.Password), DialStringParam, VMParam(e), e.Ext, xmlEscaper.Replace(label), e.Ext, directoryVars(e))
+`, safeExt, xmlEscaper.Replace(e.Password), DialStringParam, VMParam(e), safeExt, xmlEscaper.Replace(label), safeExt, directoryVars(e))
 }
 
 // directoryVars 产出 mod_directory（411 按名字拨号）需要的用户变量：拼音名非空
@@ -86,15 +102,23 @@ func DirectoryVars(e store.Extension) string {
 
 // Write materializes one extension file (idempotent overwrite).
 func Write(dir string, e store.Extension) error {
+	target, err := safeFileFor(dir, e.Ext)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(fileFor(dir, e.Ext), []byte(render(e)), 0o644)
+	return os.WriteFile(target, []byte(render(e)), 0o644)
 }
 
 // Remove deletes the extension file; missing file is not an error.
 func Remove(dir, ext string) error {
-	err := os.Remove(fileFor(dir, ext))
+	target, err := safeFileFor(dir, ext)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(target)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}

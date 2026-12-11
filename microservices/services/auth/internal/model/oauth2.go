@@ -8,11 +8,21 @@ const (
 	OAuth2ClientPublic       = 2 // SPA/mobile, PKCE mandatory, no usable secret
 )
 
-// OAuth2 grant types (M1 scope).
+// OAuth2 grant types.
 const (
 	GrantAuthorizationCode = "authorization_code"
 	GrantRefreshToken      = "refresh_token"
 	GrantClientCredentials = "client_credentials"
+	GrantDeviceCode        = "urn:ietf:params:oauth:grant-type:device_code"
+)
+
+// OAuth2 device code lifecycle statuses (RFC 8628).
+const (
+	DeviceCodeStatusPending  = "pending"
+	DeviceCodeStatusApproved = "approved"
+	DeviceCodeStatusDenied   = "denied"
+	DeviceCodeStatusExpired  = "expired"
+	DeviceCodeStatusConsumed = "consumed"
 )
 
 // OAuth2Client is a registered third-party application (the "authorization
@@ -64,7 +74,7 @@ type OAuth2AccessToken struct {
 	UserID         *uint      `gorm:"index" json:"user_id,omitempty"`
 	Username       string     `gorm:"size:128;not null;default:''" json:"username"`
 	Scopes         []string   `gorm:"type:jsonb;serializer:json" json:"scopes"`
-	GrantType      string     `gorm:"size:32;not null;default:''" json:"grant_type"`
+	GrantType      string     `gorm:"size:64;not null;default:''" json:"grant_type"`
 	RefreshTokenID *uint      `gorm:"index" json:"refresh_token_id,omitempty"`
 	ExpiresAt      time.Time  `gorm:"not null" json:"expires_at"`
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
@@ -82,7 +92,7 @@ type OAuth2RefreshToken struct {
 	UserID    *uint      `gorm:"index" json:"user_id,omitempty"`
 	Username  string     `gorm:"size:128;not null;default:''" json:"username"`
 	Scopes    []string   `gorm:"type:jsonb;serializer:json" json:"scopes"`
-	GrantType string     `gorm:"size:32;not null;default:''" json:"grant_type"`
+	GrantType string     `gorm:"size:64;not null;default:''" json:"grant_type"`
 	ExpiresAt time.Time  `gorm:"not null" json:"expires_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -104,3 +114,23 @@ type OAuth2Approval struct {
 }
 
 func (OAuth2Approval) TableName() string { return "oauth2_approvals" }
+
+// OAuth2DeviceCode persists an RFC 8628 device authorization session.
+// Only the SHA-256 hash of device_code is stored.
+type OAuth2DeviceCode struct {
+	ID              uint       `gorm:"primaryKey" json:"id"`
+	TenantID        uint       `gorm:"not null;default:1;index" json:"tenant_id"`
+	ClientID        string     `gorm:"size:64;not null;index" json:"client_id"`
+	DeviceCodeHash  string     `gorm:"size:64;not null;uniqueIndex" json:"-"`
+	UserCode        string     `gorm:"size:32;not null;uniqueIndex" json:"user_code"`
+	Scopes          []string   `gorm:"type:jsonb;serializer:json" json:"scopes"`
+	Status          string     `gorm:"size:20;not null;default:'pending'" json:"status"`
+	UserID          *uint      `gorm:"index" json:"user_id,omitempty"`
+	ExpiresAt       time.Time  `gorm:"not null" json:"expires_at"`
+	IntervalSeconds int        `gorm:"not null;default:5" json:"interval_seconds"`
+	LastPolledAt    *time.Time `json:"last_polled_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func (OAuth2DeviceCode) TableName() string { return "oauth2_device_codes" }

@@ -13,9 +13,10 @@ import (
 )
 
 type Client struct {
-	base  string
-	token string
-	http  *http.Client
+	base       string
+	token      string
+	http       *http.Client
+	streamHTTP *http.Client
 }
 
 func New(base, token string) *Client {
@@ -28,10 +29,21 @@ func New(base, token string) *Client {
 		MaxIdleConns:          32,
 		IdleConnTimeout:       60 * time.Second,
 	}
+	streamTransport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ResponseHeaderTimeout: 15 * time.Second,
+		MaxIdleConns:          32,
+		IdleConnTimeout:       60 * time.Second,
+	}
 	return &Client{
 		base:  strings.TrimRight(base, "/"),
 		token: token,
 		http:  &http.Client{Timeout: 8 * time.Second, Transport: transport},
+		// 流式拉录音/上传不设客户端硬总超时，由调用方 request ctx 截止时间控制（如 5 分钟转写流）。
+		streamHTTP: &http.Client{Transport: streamTransport},
 	}
 }
 
@@ -63,14 +75,19 @@ func (c *Client) PostMultipart(ctx context.Context, path, contentType string, bo
 	if !c.Enabled() {
 		return nil, fmt.Errorf("fs control-api is not configured (CC_FS_API_BASE empty)")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, body)
+	reqCtx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		reqCtx, cancel = context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.base+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("X-CC-Token", c.token)
-	uploadClient := &http.Client{Timeout: 2 * time.Minute}
-	resp, err := uploadClient.Do(req)
+	resp, err := c.streamClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -108,9 +125,16 @@ func (c *Client) StreamWithHeaders(ctx context.Context, path string, headers map
 			req.Header.Set(k, v)
 		}
 	}
-	// 录音文件可能较大，流式请求不复用带 8s 超时的 JSON client
-	streamClient := &http.Client{Timeout: 2 * time.Minute}
-	return streamClient.Do(req)
+	// 录音文件可能较大且转写链路可达 5 分钟：复用无整体超时限制的 streamHTTP，
+	// 仅靠 ResponseHeaderTimeout 与调用方 req ctx 截止时间控制生命周期。
+	return c.streamClient().Do(req)
+}
+
+func (c *Client) streamClient() *http.Client {
+	if c.streamHTTP != nil {
+		return c.streamHTTP
+	}
+	return &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 15 * time.Second}}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any) (map[string]any, error) {

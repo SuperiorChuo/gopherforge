@@ -2,6 +2,8 @@ package authdao
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -63,8 +65,20 @@ func (d ConsoleSessionDAO) RevokeAllByUserIDContext(ctx context.Context, userID 
 	if !d.Ready() || userID == 0 {
 		return nil, nil
 	}
+	// console_sessions indexes sessions by username (no user_id column).
+	var user model.User
+	if err := d.dbWithContext(ctx).Select("username").Where("id = ?", userID).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	username := strings.TrimSpace(user.Username)
+	if username == "" {
+		return nil, nil
+	}
 	query := d.dbWithContext(ctx).Model(&model.ConsoleSession{}).
-		Where("user_id = ? AND revoked_at IS NULL", userID)
+		Where("username = ? AND revoked_at IS NULL", username)
 	if exceptSessionID != "" {
 		query = query.Where("session_id <> ?", exceptSessionID)
 	}

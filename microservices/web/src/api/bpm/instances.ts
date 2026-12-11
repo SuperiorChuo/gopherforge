@@ -87,17 +87,43 @@ export interface BpmNodeStatsItem {
   node_name: string
   acted: number
   avg_hours: number
+  max_hours?: number
+  timeout_count?: number
+  pending_count?: number
+}
+
+export interface BpmApproverStatsItem {
+  user_id: number
+  handled: number
+  approved: number
+  rejected: number
+  avg_hours: number
+  timeout_count: number
+}
+
+export interface BpmStatsSummary {
+  total: number
+  approved: number
+  rejected: number
+  pass_rate: number
+  avg_completion_hours: number
+  overdue_pending_count: number
+  active_delegation_count: number
 }
 
 export interface BpmStats {
+  days?: number
+  summary?: BpmStatsSummary
   status_counts: Record<string, number>
   trend: BpmStatsTrendItem[]
   definitions: BpmDefStatsItem[]
   node_bottlenecks: BpmNodeStatsItem[]
+  approvers?: BpmApproverStatsItem[]
 }
 
-/** 审批统计（状态分布/30 天趋势/按定义通过率与均时长/节点瓶颈） */
-export const getBpmStats = () => request.get<unknown, BpmStats>('/api/v1/bpm/stats')
+/** 审批统计（总览指标/状态分布/趋势/按定义通过率与均时长/节点瓶颈/审批人效率排行） */
+export const getBpmStats = (days?: number) =>
+  request.get<unknown, BpmStats>('/api/v1/bpm/stats', { params: days ? { days } : undefined })
 
 /** 全部实例（M3 管理视图）：仅平台管理员可见（后端 403 拦非管理员） */
 export const listAllInstances = (params: BpmInstanceListParams & { keyword?: string }) =>

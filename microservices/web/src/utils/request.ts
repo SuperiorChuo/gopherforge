@@ -134,10 +134,17 @@ function announceTokenChange() {
 }
 
 export const ACT_TENANT_CHANGE_EVENT = 'gak:act-tenant-changed'
+export const AUTH_SESSION_CLEARED_EVENT = 'gak:auth-session-cleared'
 
 function announceActTenantChange() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(ACT_TENANT_CHANGE_EVENT))
+  }
+}
+
+function announceAuthSessionCleared() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_CLEARED_EVENT))
   }
 }
 
@@ -198,6 +205,7 @@ export const clearTokens = () => {
     localStorage.removeItem(AUTH_TOKEN_PAIR_PENDING_KEY)
   }
   announceTokenChange()
+  announceAuthSessionCleared()
 }
 
 NProgress.configure({ showSpinner: false })

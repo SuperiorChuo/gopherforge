@@ -136,15 +136,31 @@ func (e *Engine) settleApproved(tx *gorm.DB, inst *model.ProcessInstance, sc *fl
 			return err
 		}
 		if nextUID != 0 {
+			finalUID := nextUID
+			var originAssignee uint64
+			proxyUID, rule := resolveAutoProxy(tx, inst.TenantID, nextUID, inst.DefinitionKey, time.Now())
+			if proxyUID != 0 {
+				finalUID = proxyUID
+				originAssignee = nextUID
+			}
 			nt := model.Task{
 				TenantID: inst.TenantID, InstanceID: inst.ID,
 				NodeID: node.ID, NodeName: node.Name, Round: task.Round,
-				AssigneeID: nextUID, MultiMode: flow.MultiSeq,
-				SeqOrder: task.SeqOrder + 1, Status: model.TaskPending,
+				AssigneeID: finalUID, OriginAssignee: originAssignee,
+				MultiMode: flow.MultiSeq,
+				SeqOrder:  task.SeqOrder + 1, Status: model.TaskPending,
 				TimeoutAt: nodeTimeoutAt(node),
 			}
 			if err := tx.Create(&nt).Error; err != nil {
 				return err
+			}
+			if rule != nil {
+				writeLog(tx, inst, node.ID, nt.ID, model.ActionAutoDelegate, nextUID, map[string]any{
+					"from_user_id": nextUID,
+					"to_user_id":   proxyUID,
+					"rule_id":      rule.ID,
+					"reason":       rule.Reason,
+				})
 			}
 			eff.NewTasks = append(eff.NewTasks, nt)
 			return nil // 等待下一顺位处理
@@ -207,10 +223,11 @@ func (e *Engine) settleRejected(tx *gorm.DB, inst *model.ProcessInstance, sc *fl
 
 // 超时处理结果。
 const (
-	TimeoutOutcomeRemind = "remind" // 节点为提醒策略：由调用方记录提醒并发信
-	TimeoutOutcomeSkip   = "skip"   // 任务/实例状态已变化或节点不适用
-	TimeoutOutcomePass   = "auto_pass"
-	TimeoutOutcomeReject = "auto_reject"
+	TimeoutOutcomeRemind   = "remind" // 节点为提醒策略：由调用方记录提醒并发信
+	TimeoutOutcomeSkip     = "skip"   // 任务/实例状态已变化或节点不适用
+	TimeoutOutcomePass     = "auto_pass"
+	TimeoutOutcomeReject   = "auto_reject"
+	TimeoutOutcomeEscalate = "escalate"
 )
 
 // HandleTimeout 处理一条到期任务：按节点 timeoutAction 返回 remind（调用方
@@ -237,6 +254,62 @@ func (e *Engine) HandleTimeout(tenantID, taskID uint64) (string, *Effects, error
 	action := node.EffectiveTimeoutAction()
 	if action == flow.TimeoutRemind {
 		return TimeoutOutcomeRemind, nil, nil
+	}
+	if action == flow.TimeoutEscalate {
+		targetUID := node.TimeoutEscalateUserID
+		if targetUID == 0 || task.AssigneeID == targetUID || task.RemindedAt != nil {
+			return TimeoutOutcomeSkip, nil, nil
+		}
+		eff := &Effects{}
+		err = e.db.Transaction(func(tx *gorm.DB) error {
+			lockedInst, err := lockInstance(tx, inst.ID, tenantID)
+			if err != nil {
+				return err
+			}
+			if lockedInst.Status != model.InstRunning {
+				return ErrInstanceNotRunning
+			}
+			var cur model.Task
+			if err := tx.Where("id = ? AND tenant_id = ?", task.ID, tenantID).First(&cur).Error; err != nil {
+				return ErrTaskHandled
+			}
+			if cur.Status != model.TaskPending || cur.RemindedAt != nil || cur.AssigneeID == targetUID {
+				return ErrTaskHandled
+			}
+			prevAssignee := cur.AssigneeID
+			now := time.Now()
+			res := tx.Model(&model.Task{}).
+				Where("id = ? AND status = ? AND reminded_at IS NULL", cur.ID, model.TaskPending).
+				Updates(map[string]any{
+					"assignee_id":     targetUID,
+					"origin_assignee": prevAssignee,
+					"reminded_at":     now,
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return ErrTaskHandled
+			}
+			cur.AssigneeID = targetUID
+			cur.OriginAssignee = prevAssignee
+			cur.RemindedAt = &now
+			eff.Instance = lockedInst
+			eff.NewTasks = append(eff.NewTasks, cur)
+			writeLog(tx, lockedInst, cur.NodeID, cur.ID, model.ActionTimeoutEscalate, 0, map[string]any{
+				"from_user_id":  prevAssignee,
+				"to_user_id":    targetUID,
+				"timeout_hours": node.TimeoutHours,
+			})
+			return nil
+		})
+		if err != nil {
+			if errors.Is(err, ErrTaskHandled) || errors.Is(err, ErrInstanceNotRunning) {
+				return TimeoutOutcomeSkip, nil, nil
+			}
+			return TimeoutOutcomeSkip, nil, err
+		}
+		return TimeoutOutcomeEscalate, eff, nil
 	}
 
 	eff := &Effects{}

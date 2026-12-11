@@ -2,9 +2,11 @@
      模块直接写进 caller profile 的 caller_id_name，坐席话机/网页弹屏即显示客户名。
 
      url 组成：$${cc_cid_url} 是"基址"（由 exec-set 从容器环境 CC_CID_URL 注入，
-     指向 cc-service 的开放端点 /api/v1/cc/cid），后面的 ?number=${caller_id_number}
+     指向 cc-service 的 /api/v1/cc/cid；如需 HTTP Basic 认证可直接在 CC_CID_URL 中嵌入
+     http://user:pass@host/api/v1/cc/cid），后面的 ?number=${caller_id_number}
      是模块运行期占位——${caller_id_number} 由 mod_cidlookup 用 switch_event_expand_headers
-     在查询时展开成实际主叫号（模块源码固定用这个 header 名，不是 ${phone_number}）。
+     在查询时展开成实际主叫号；&ext=${destination_number} 供中台按落点分机反查租户；
+     &token=$${cc_cid_token}（来自 CC_CID_TOKEN 环境变量）供共享 token 鉴权。
 
      ★ 关键坑：占位符不能放进环境变量。exec-set 走 shell `echo -n $CC_CID_URL`，
         若 env 里带 ${caller_id_number}，shell 会先把它当自己的变量展开成空串。
@@ -16,8 +18,9 @@
      不缓存以免脏读（量不大，每呼一次 HTTP 可接受）；curl 超时兜底 2s 防拖慢接通。 -->
 <configuration name="cidlookup.conf" description="cidlookup Configuration">
   <X-PRE-PROCESS cmd="exec-set" data="cc_cid_url=echo -n $CC_CID_URL"/>
+  <X-PRE-PROCESS cmd="exec-set" data="cc_cid_token=echo -n $CC_CID_TOKEN"/>
   <settings>
-    <param name="url" value="$${cc_cid_url}?number=${caller_id_number}"/>
+    <param name="url" value="$${cc_cid_url}?number=${caller_id_number}&amp;ext=${destination_number}&amp;token=$${cc_cid_token}"/>
     <param name="cache" value="false"/>
     <param name="curl-timeout" value="2000"/>
   </settings>

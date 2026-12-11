@@ -296,7 +296,19 @@ func (s *FileService) GetFileStatsContext(ctx context.Context, userID *uint, dat
 	if quotaErr == nil {
 		stats.StorageQuotaMB = &quota.QuotaMB
 	}
-	// quotaErr != nil → StorageQuotaMB 保持 nil（前端据此显示"配额不可用"）
+	s.enrichStatsGovernance(ctx, tenantID, &struct {
+		TotalSize             int64
+		StorageQuotaMB        *int64
+		UsagePercent          *float64
+		PendingUploadSessions *int64
+		StaleChunkBytes       *int64
+	}{
+		TotalSize:             stats.TotalSize,
+		StorageQuotaMB:        stats.StorageQuotaMB,
+		UsagePercent:          &stats.UsagePercent,
+		PendingUploadSessions: &stats.PendingUploadSessions,
+		StaleChunkBytes:       &stats.StaleChunkBytes,
+	})
 	return stats, nil
 }
 

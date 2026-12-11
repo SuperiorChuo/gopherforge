@@ -8,7 +8,7 @@ import type {
 } from '@/api/monitor'
 import type { StatusTone } from '@/components/common/StatusPill'
 
-export type ViewMode = 'rules' | 'events'
+export type ViewMode = 'rules' | 'events' | 'silences'
 
 // 表单里 silence_until 由 DatePicker 持有为 dayjs，提交时再转 ISO 字符串
 export type AlertRuleFormValues = Omit<AlertRulePayload, 'silence_until'> & {
@@ -45,6 +45,12 @@ export const NOTIFY_META: Record<string, { label: string; color?: string }> = {
   sent: { label: '已发送', color: 'green' },
   skipped: { label: '已跳过' },
   failed: { label: '发送失败', color: 'red' },
+}
+
+export const ACK_STATUS_META: Record<string, { label: string; color?: string }> = {
+  unacked: { label: '未认领', color: 'warning' },
+  acked: { label: '已认领', color: 'blue' },
+  resolved: { label: '已处置', color: 'green' },
 }
 
 export function gatewayMetricDefaults(metric: string) {

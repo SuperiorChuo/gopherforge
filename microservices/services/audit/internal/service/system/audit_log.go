@@ -92,7 +92,7 @@ func (s *AuditLogService) ListLogsContext(ctx context.Context, req AuditLogListR
 }
 
 // ExportLogsContext streams up to maxExportRows audit rows with the same
-// filters as the list, unpaginated, for CSV export.
+// filters as the list, unpaginated, for CSV or JSON compliance export.
 func (s *AuditLogService) ExportLogsContext(ctx context.Context, req AuditLogListRequest) ([]localmodel.AuditLog, error) {
 	normalized := NormalizeAuditLogListRequest(req)
 	return s.logDAO.ExportLogsContext(ctx, dao.AuditLogListQuery{
@@ -103,6 +103,16 @@ func (s *AuditLogService) ExportLogsContext(ctx context.Context, req AuditLogLis
 		SortBy:     normalized.SortBy,
 		SortOrder:  normalized.SortOrder,
 	})
+}
+
+// VerifyChainContext validates the SHA-256 tamper-evident hash chain for recent audit rows.
+func (s *AuditLogService) VerifyChainContext(ctx context.Context, limit int) (dao.AuditChainVerifyResult, error) {
+	return s.logDAO.VerifyChainContext(ctx, limit)
+}
+
+// SealChainContext seals legacy unhashed audit rows into the tamper-evident hash chain.
+func (s *AuditLogService) SealChainContext(ctx context.Context, limit int) (dao.AuditChainSealResult, error) {
+	return s.logDAO.SealChainContext(ctx, limit)
 }
 
 func NormalizeAuditLogListRequest(req AuditLogListRequest) AuditLogListRequest {

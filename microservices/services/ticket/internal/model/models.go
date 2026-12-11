@@ -2,7 +2,13 @@
 // conversations / CRM customers, with a minimal status machine and event log.
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+)
 
 // Status values.
 const (
@@ -36,6 +42,9 @@ const (
 	EventAssign    = "assign"
 	EventUpdate    = "update"
 	EventEscalated = "escalated"
+	EventMerged    = "merged"
+	EventMacro     = "macro"
+	EventRated     = "rated"
 )
 
 // TicketAttachment describes one uploaded file attached to a ticket comment.
@@ -85,11 +94,71 @@ type Ticket struct {
 	ClosedAt           *time.Time `json:"closed_at,omitempty"`
 	ResolveNote        string     `gorm:"type:text" json:"resolve_note,omitempty"`
 
+	// Phase 2: tags, parent/sub-ticket, merge, CSAT rating, AI timeline summary.
+	TagsJSON       string     `gorm:"column:tags_json;type:text;not null;default:'[]'" json:"tags_json,omitempty"`
+	Tags           []string   `gorm:"-" json:"tags"`
+	ParentTicketID uint64     `gorm:"not null;default:0;index" json:"parent_ticket_id,omitempty"`
+	MergedIntoID   uint64     `gorm:"not null;default:0;index" json:"merged_into_id,omitempty"`
+	RatingScore    *int16     `json:"rating_score,omitempty"`
+	RatingComment  string     `gorm:"type:text" json:"rating_comment,omitempty"`
+	RatedAt        *time.Time `json:"rated_at,omitempty"`
+	AISummary      string     `gorm:"column:ai_summary;type:text" json:"ai_summary,omitempty"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func (Ticket) TableName() string { return "ticket_tickets" }
+
+// AfterFind hydrates the transient Tags slice from TagsJSON.
+func (t *Ticket) AfterFind(_ *gorm.DB) error {
+	t.Tags = ParseTagsJSON(t.TagsJSON)
+	return nil
+}
+
+// ParseTagsJSON decodes a JSON array of tags into a clean deduplicated slice.
+func ParseTagsJSON(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return []string{}
+	}
+	return NormalizeTags(out)
+}
+
+// NormalizeTags trims, deduplicates (case-insensitively), and caps tags.
+func NormalizeTags(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if runes := []rune(s); len(runes) > 32 {
+			s = string(runes[:32])
+		}
+		key := strings.ToLower(s)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, s)
+		if len(out) >= 12 {
+			break
+		}
+	}
+	return out
+}
+
+// EncodeTagsJSON encodes normalized tags to a compact JSON array string.
+func EncodeTagsJSON(in []string) string {
+	b, _ := json.Marshal(NormalizeTags(in))
+	return string(b)
+}
 
 // TicketEvent is an append-only timeline entry (comments + system changes).
 type TicketEvent struct {
@@ -163,3 +232,58 @@ type NotificationJob struct {
 }
 
 func (NotificationJob) TableName() string { return "ticket_notification_jobs" }
+
+// TicketTemplate defines a reusable ticket creation template.
+type TicketTemplate struct {
+	ID                uint64    `gorm:"primaryKey" json:"id"`
+	TenantID          uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	Name              string    `gorm:"size:120;not null" json:"name"`
+	Description       string    `gorm:"size:255;not null;default:''" json:"description"`
+	DefaultTitle      string    `gorm:"size:256;not null;default:''" json:"default_title"`
+	DefaultBody       string    `gorm:"type:text;not null;default:''" json:"default_body"`
+	DefaultPriority   string    `gorm:"size:16;not null;default:'normal'" json:"default_priority"`
+	DefaultCategory   string    `gorm:"size:64;not null;default:''" json:"default_category"`
+	DefaultTagsJSON   string    `gorm:"column:default_tags_json;type:text;not null;default:'[]'" json:"default_tags_json,omitempty"`
+	DefaultTags       []string  `gorm:"-" json:"default_tags"`
+	DefaultAssigneeID uint64    `gorm:"not null;default:0" json:"default_assignee_id"`
+	Sort              int       `gorm:"not null;default:100" json:"sort"`
+	Enabled           bool      `gorm:"not null;default:true" json:"enabled"`
+	CreatedBy         uint64    `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+func (TicketTemplate) TableName() string { return "ticket_templates" }
+
+func (t *TicketTemplate) AfterFind(_ *gorm.DB) error {
+	t.DefaultTags = ParseTagsJSON(t.DefaultTagsJSON)
+	return nil
+}
+
+// TicketMacro defines a one-click macro combining reply/note + field mutations.
+type TicketMacro struct {
+	ID           uint64    `gorm:"primaryKey" json:"id"`
+	TenantID     uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	Name         string    `gorm:"size:120;not null" json:"name"`
+	Description  string    `gorm:"size:255;not null;default:''" json:"description"`
+	ReplyContent string    `gorm:"type:text;not null;default:''" json:"reply_content"`
+	IsInternal   bool      `gorm:"not null;default:false" json:"is_internal"`
+	SetStatus    string    `gorm:"size:32;not null;default:''" json:"set_status"`
+	SetPriority  string    `gorm:"size:16;not null;default:''" json:"set_priority"`
+	SetCategory  string    `gorm:"size:64;not null;default:''" json:"set_category"`
+	AddTagsJSON  string    `gorm:"column:add_tags_json;type:text;not null;default:'[]'" json:"add_tags_json,omitempty"`
+	AddTags      []string  `gorm:"-" json:"add_tags"`
+	AssignUserID uint64    `gorm:"not null;default:0" json:"assign_user_id"`
+	Scope        string    `gorm:"size:16;not null;default:'team'" json:"scope"` // team | personal
+	Sort         int       `gorm:"not null;default:100" json:"sort"`
+	CreatedBy    uint64    `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (TicketMacro) TableName() string { return "ticket_macros" }
+
+func (m *TicketMacro) AfterFind(_ *gorm.DB) error {
+	m.AddTags = ParseTagsJSON(m.AddTagsJSON)
+	return nil
+}

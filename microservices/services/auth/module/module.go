@@ -14,6 +14,7 @@ import (
 	systemDAO "github.com/go-admin-kit/services/auth/internal/dao/system"
 	"github.com/go-admin-kit/services/auth/internal/events"
 	"github.com/go-admin-kit/services/auth/internal/middleware"
+	"github.com/go-admin-kit/services/auth/internal/pkg/authsecret"
 	"github.com/go-admin-kit/services/auth/internal/pkg/runtimeconfig"
 	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
 	authdao "github.com/go-admin-kit/services/shared/pkg/authdao"
@@ -28,6 +29,14 @@ func Init(deps sharedapi.Dependencies) {
 	if err := config.Load(); err != nil {
 		logger.Warn("allinone/auth: config load failed (using defaults)", logger.Err(err))
 	}
+	if err := authsecret.Configure(
+		config.Cfg.Security.AuthSecretKeyID,
+		config.Cfg.Security.AuthSecretEncryptionKey,
+		config.Cfg.Security.AuthSecretPreviousKeys,
+		config.Cfg.JWT.Secret,
+	); err != nil {
+		logger.Warn("allinone/auth: secretbox init failed (using fallback)", logger.Err(err))
+	}
 	if deps.DB != nil {
 		sessions := authsvc.NewConsoleSessionServiceWithDB(deps.DB)
 		middleware.SetAuthMiddlewareDependencies(middleware.AuthMiddlewareDependencies{
@@ -37,6 +46,7 @@ func Init(deps sharedapi.Dependencies) {
 		})
 		runtimeconfig.SetSecurityPolicyStore(systemDAO.NewSettingDAO(deps.DB))
 		runtimeconfig.SetEmailNotificationStore(systemDAO.NewSettingDAO(deps.DB))
+		runtimeconfig.SetWebAuthnStore(systemDAO.NewSettingDAO(deps.DB))
 	}
 	if deps.Redis != nil {
 		captcha.SetStore(cache.NewCacheService())
@@ -83,7 +93,7 @@ func InProcessAuthMiddleware(deps sharedapi.Dependencies) gin.HandlerFunc {
 	if deps.DB != nil {
 		sessions := authsvc.NewConsoleSessionServiceWithDB(deps.DB)
 		h = verify.NewHandler(&sessions, authDAO.NewUserDAO(deps.DB), authdao.NewPermissionDAO(deps.DB)).
-			WithPATService(authsvc.NewPATServiceWithDB(deps.DB))
+			WithPATService(authsvc.NewPATServiceWithDeps(deps.DB, deps.Redis))
 	} else {
 		h = verify.NewHandler(nil, nil, nil)
 	}

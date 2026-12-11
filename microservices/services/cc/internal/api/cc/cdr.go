@@ -180,6 +180,7 @@ func (s *Server) chargeFromCDR(c *gin.Context, rec *store.Call) {
 		log.Printf("cdr charge: charge call failed call=%s: %v", rec.CallID, err)
 		return
 	}
+	s.consumePrepaidReservation(store.EnsureTenant(rec.TenantID))
 	log.Printf("cdr charge: call=%s billsec=%d amount=%d balance_after=%d",
 		rec.CallID, rec.DurationSec, charged.Amount, charged.BalanceAfter)
 }

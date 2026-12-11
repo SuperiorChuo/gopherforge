@@ -8,6 +8,22 @@ export type WebhookSecretResult = Schema<'WebhookSecretResult'>
 export type WebhookSubscriptionList = Schema<'WebhookSubscriptionList'>
 export type WebhookDeliveryList = Schema<'WebhookDeliveryList'>
 
+export interface WebhookSignatureCheckRequest {
+  secret: string
+  timestamp?: number
+  payload: string
+  signature?: string
+}
+
+export interface WebhookSignatureCheckResult {
+  valid: boolean
+  signature_provided: boolean
+  expected_signature: string
+  timestamp: number
+  signed_content_preview: string
+  headers: Record<string, string>
+}
+
 export const listWebhooks = (params?: { page?: number; page_size?: number }) =>
   request.get<unknown, WebhookSubscriptionList>('/api/v1/webhooks', { params })
 
@@ -24,3 +40,9 @@ export const resetWebhookSecret = (id: number) =>
 
 export const listWebhookDeliveries = (params?: { subscription_id?: number; page?: number; page_size?: number }) =>
   request.get<unknown, WebhookDeliveryList>('/api/v1/webhook-deliveries', { params })
+
+export const redeliverWebhookDelivery = (id: number) =>
+  request.post<unknown, WebhookDelivery>(`/api/v1/webhook-deliveries/${id}/redeliver`)
+
+export const verifyWebhookSignature = (data: WebhookSignatureCheckRequest) =>
+  request.post<unknown, WebhookSignatureCheckResult>('/api/v1/webhooks/verify-signature', data)

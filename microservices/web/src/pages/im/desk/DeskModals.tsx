@@ -26,13 +26,14 @@ import {
   setVisitorBan,
   setVisitorContact,
   setVisitorNote,
+  setVisitorTags,
   type ImConversation,
   type ImMessageHit,
   type ImPresence,
   type ImSkillGroup,
   type ImVisitorCard,
 } from '@/api/im'
-import { ctxStr, renderContent, statusColor } from './helpers'
+import { ctxStr, parseQAReport, renderContent, statusColor } from './helpers'
 
 const { Text } = Typography
 
@@ -139,6 +140,21 @@ type VisitorDrawerProps = {
   onJumpConversation: (publicId: string) => void
 }
 
+function parseVisitorTags(raw?: string): string[] {
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    if (Array.isArray(arr)) {
+      return arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+    }
+  } catch {
+    /* ignore */
+  }
+  return []
+}
+
+const PRESET_VISITOR_TAGS = ['VIP', '高意向', '老客户', '待回访', '投诉预警']
+
 function VisitorDrawerContent({
   active,
   visitorCard,
@@ -154,6 +170,8 @@ function VisitorDrawerContent({
   const [emailDraft, setEmailDraft] = useState(visitorCard.visitor.email || '')
   const [wechatDraft, setWechatDraft] = useState(visitorCard.visitor.wechat || '')
   const [noteDraft, setNoteDraft] = useState(visitorCard.visitor.note || '')
+  const [tagsDraft, setTagsDraft] = useState<string[]>(() => parseVisitorTags(visitorCard.visitor.tags))
+  const [tagsSaving, setTagsSaving] = useState(false)
   const [contactSaving, setContactSaving] = useState(false)
   const [noteSaving, setNoteSaving] = useState(false)
   const [linkedTickets, setLinkedTickets] = useState<Ticket[]>([])
@@ -177,6 +195,26 @@ function VisitorDrawerContent({
       alive = false
     }
   }, [active?.public_id])
+
+  async function onSaveTags(nextTags: string[]) {
+    if (!active) return
+    setTagsDraft(nextTags)
+    setTagsSaving(true)
+    try {
+      const res = await setVisitorTags(active.public_id, nextTags)
+      const saved = res.tags || nextTags
+      setTagsDraft(saved)
+      onVisitorCardUpdated({
+        ...visitorCard,
+        visitor: { ...visitorCard.visitor, tags: JSON.stringify(saved) },
+      })
+      message.success(t('标签已更新'))
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('保存标签失败'))
+    } finally {
+      setTagsSaving(false)
+    }
+  }
 
   async function onSaveNote() {
     if (!active) return
@@ -252,9 +290,49 @@ function VisitorDrawerContent({
   const ip = ctxStr(ctx, 'client_ip')
   const ipLoc = ctxStr(ctx, 'ip_location')
   const hasSource = !!(pageUrl || pageTitle || referrer || origin || ip)
+  const qaCard = parseQAReport(active?.qa_report)
 
   return (
-    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+    <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+      {qaCard ? (
+        <Card
+          size="small"
+          title={
+            <Space size={6}>
+              <span>{t('AI 质检评分卡')}</span>
+              <Tag
+                variant="filled"
+                color={qaCard.risk_level === 'high' ? 'red' : qaCard.risk_level === 'medium' ? 'orange' : 'green'}
+              >
+                {qaCard.score} {t('分')} ·{' '}
+                {qaCard.risk_level === 'high'
+                  ? t('高风险')
+                  : qaCard.risk_level === 'medium'
+                    ? t('中风险')
+                    : t('低风险')}
+              </Tag>
+            </Space>
+          }
+        >
+          <Space orientation="vertical" size={6} style={{ width: '100%' }}>
+            <Space size={6} wrap>
+              <Tag variant="filled">{t('礼貌')} {qaCard.politeness}</Tag>
+              <Tag variant="filled">{t('解决')} {qaCard.resolution}</Tag>
+              <Tag variant="filled">{t('合规')} {qaCard.compliance}</Tag>
+            </Space>
+            {qaCard.summary ? <Text style={{ fontSize: 12.5 }}>{qaCard.summary}</Text> : null}
+            {qaCard.issues?.length ? (
+              <Space size={4} wrap>
+                {qaCard.issues.map((iss, idx) => (
+                  <Tag key={idx} color="orange" variant="filled" style={{ whiteSpace: 'normal' }}>
+                    {iss}
+                  </Tag>
+                ))}
+              </Space>
+            ) : null}
+          </Space>
+        </Card>
+      ) : null}
       <Descriptions column={1} size="small" bordered>
         <Descriptions.Item label={t('访客')}>
           {visitorCard.visitor.display_name || t('访客 #{{id}}', { id: visitorCard.visitor.id })}
@@ -407,6 +485,19 @@ function VisitorDrawerContent({
       </Space>
 
       <div>
+        <Text type="secondary">{t('访客标签（团队可见，输入回车可自定义）')}</Text>
+        <Select
+          mode="tags"
+          style={{ width: '100%', marginTop: 6 }}
+          loading={tagsSaving}
+          value={tagsDraft}
+          onChange={(vals) => void onSaveTags(vals)}
+          placeholder={t('添加标签，如 VIP、高意向、投诉预警')}
+          options={PRESET_VISITOR_TAGS.map((tag) => ({ value: tag, label: t(tag) }))}
+        />
+      </div>
+
+      <div>
         <Text type="secondary">{t('坐席备注（团队可见）')}</Text>
         <Input.TextArea
           rows={4}
@@ -507,7 +598,7 @@ export function VisitorDrawer(props: VisitorDrawerProps) {
   const { t } = useTranslation()
   const card = props.visitorCard
   const draftKey = card
-    ? `${card.visitor.id}:${card.visitor.phone || ''}:${card.visitor.email || ''}:${card.visitor.wechat || ''}`
+    ? `${card.visitor.id}:${card.visitor.phone || ''}:${card.visitor.email || ''}:${card.visitor.wechat || ''}:${card.visitor.tags || ''}`
     : 'loading'
 
   return (
@@ -533,6 +624,45 @@ export function VisitorDrawer(props: VisitorDrawerProps) {
         <GlassEmpty text="加载中…" compact />
       )}
     </Drawer>
+  )
+}
+
+export function Visitor360InlinePanel(props: Omit<VisitorDrawerProps, 'open' | 'onClose'> & { onRefresh?: () => void }) {
+  const { t } = useTranslation()
+  const card = props.visitorCard
+  const draftKey = card
+    ? `${card.visitor.id}:${card.visitor.phone || ''}:${card.visitor.email || ''}:${card.visitor.wechat || ''}:${card.visitor.tags || ''}`
+    : 'empty'
+
+  return (
+    <div className="im-desk-360">
+      <div className="im-desk-360-head">
+        <Text strong>{t('客户 360 信息')}</Text>
+        {props.onRefresh && props.active ? (
+          <Button type="link" size="small" onClick={props.onRefresh}>
+            {t('刷新')}
+          </Button>
+        ) : null}
+      </div>
+      <div className="im-desk-360-body">
+        {!props.active ? (
+          <GlassEmpty text="选择左侧会话查看客户画像与工单" compact />
+        ) : card ? (
+          <VisitorDrawerContent
+            key={draftKey}
+            active={props.active}
+            visitorCard={card}
+            visitorHistory={props.visitorHistory}
+            onVisitorCardUpdated={props.onVisitorCardUpdated}
+            onSavedContactsUpdated={props.onSavedContactsUpdated}
+            onOpenCreateTicket={props.onOpenCreateTicket}
+            onJumpConversation={props.onJumpConversation}
+          />
+        ) : (
+          <GlassEmpty text="加载中…" compact />
+        )}
+      </div>
+    </div>
   )
 }
 

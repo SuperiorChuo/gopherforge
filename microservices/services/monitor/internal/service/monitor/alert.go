@@ -231,6 +231,11 @@ func (s *AlertService) EvaluateRuleContext(ctx context.Context, id uint) (*local
 	if rule.SilenceUntil != nil && evaluatedAt.Before(*rule.SilenceUntil) {
 		return rule, nil, nil
 	}
+	if silenceStore, ok := s.store.(alertSilenceMatcher); ok {
+		if matched, err := silenceStore.FindMatchingSilenceContext(ctx, evaluatedAt, rule.Metric, rule.Target, rule.Severity); err == nil && matched != nil {
+			return rule, nil, nil
+		}
+	}
 	var value float64
 	var collectErr error
 	if targeted, ok := s.collector.(interface {

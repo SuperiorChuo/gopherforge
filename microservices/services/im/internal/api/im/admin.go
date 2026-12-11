@@ -34,14 +34,23 @@ func (s *Server) AdminListSites(c *gin.Context) {
 }
 
 type createSiteReq struct {
-	Name                string   `json:"name"`
-	WelcomeText         string   `json:"welcome_text"`
-	AllowedOrigins      []string `json:"allowed_origins"`
-	DefaultSkillGroupID *uint64  `json:"default_skill_group_id"`
-	BotEnabled          *bool    `json:"bot_enabled"`
-	BotKBEnabled        *bool    `json:"bot_kb_enabled"`
-	BotSystemPrompt     string   `json:"bot_system_prompt"`
-	WidgetConfig        string   `json:"widget_config"`
+	Name                  string   `json:"name"`
+	WelcomeText           string   `json:"welcome_text"`
+	AllowedOrigins        []string `json:"allowed_origins"`
+	DefaultSkillGroupID   *uint64  `json:"default_skill_group_id"`
+	BotEnabled            *bool    `json:"bot_enabled"`
+	BotKBEnabled          *bool    `json:"bot_kb_enabled"`
+	BotModelID            *uint64  `json:"bot_model_id"`
+	KBCollectionID        *uint64  `json:"kb_collection_id"`
+	AutoTransferMissCount *int     `json:"auto_transfer_miss_count"`
+	BotToolsEnabled       *bool    `json:"bot_tools_enabled"`
+	IntentRoutingRules    string   `json:"intent_routing_rules"`
+	SLAQueueSeconds       *int     `json:"sla_queue_seconds"`
+	SLAReplySeconds       *int     `json:"sla_reply_seconds"`
+	AutoQAEnabled         *bool    `json:"auto_qa_enabled"`
+	HMACSecretEnabled     *bool    `json:"hmac_secret_enabled"`
+	BotSystemPrompt       string   `json:"bot_system_prompt"`
+	WidgetConfig          string   `json:"widget_config"`
 }
 
 // POST /api/v1/im/admin/sites（创建站点）
@@ -60,14 +69,23 @@ func (s *Server) AdminCreateSite(c *gin.Context) {
 		origins = store.JSONText(req.AllowedOrigins)
 	}
 	site, err := s.Store.CreateSite(c.Request.Context(), agent.TenantID, store.SiteCreate{
-		Name:                req.Name,
-		WelcomeText:         req.WelcomeText,
-		AllowedOrigins:      origins,
-		DefaultSkillGroupID: req.DefaultSkillGroupID,
-		BotEnabled:          req.BotEnabled,
-		BotKBEnabled:        req.BotKBEnabled,
-		BotSystemPrompt:     req.BotSystemPrompt,
-		WidgetConfig:        req.WidgetConfig,
+		Name:                  req.Name,
+		WelcomeText:           req.WelcomeText,
+		AllowedOrigins:        origins,
+		DefaultSkillGroupID:   req.DefaultSkillGroupID,
+		BotEnabled:            req.BotEnabled,
+		BotKBEnabled:          req.BotKBEnabled,
+		BotModelID:            req.BotModelID,
+		KBCollectionID:        req.KBCollectionID,
+		AutoTransferMissCount: req.AutoTransferMissCount,
+		BotToolsEnabled:       req.BotToolsEnabled,
+		IntentRoutingRules:    req.IntentRoutingRules,
+		SLAQueueSeconds:       req.SLAQueueSeconds,
+		SLAReplySeconds:       req.SLAReplySeconds,
+		AutoQAEnabled:         req.AutoQAEnabled,
+		HMACSecretEnabled:     req.HMACSecretEnabled,
+		BotSystemPrompt:       req.BotSystemPrompt,
+		WidgetConfig:          req.WidgetConfig,
 	})
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
@@ -77,16 +95,25 @@ func (s *Server) AdminCreateSite(c *gin.Context) {
 }
 
 type updateSiteReq struct {
-	Name                *string  `json:"name"`
-	WelcomeText         *string  `json:"welcome_text"`
-	AllowedOrigins      []string `json:"allowed_origins"`
-	Status              *int16   `json:"status"`
-	DefaultSkillGroupID *uint64  `json:"default_skill_group_id"`
-	BotEnabled          *bool    `json:"bot_enabled"`
-	BotKBEnabled        *bool    `json:"bot_kb_enabled"`
-	BotSystemPrompt     *string  `json:"bot_system_prompt"`
-	BusinessHours       *string  `json:"business_hours"`
-	WidgetConfig        *string  `json:"widget_config"`
+	Name                  *string  `json:"name"`
+	WelcomeText           *string  `json:"welcome_text"`
+	AllowedOrigins        []string `json:"allowed_origins"`
+	Status                *int16   `json:"status"`
+	DefaultSkillGroupID   *uint64  `json:"default_skill_group_id"`
+	BotEnabled            *bool    `json:"bot_enabled"`
+	BotKBEnabled          *bool    `json:"bot_kb_enabled"`
+	BotModelID            *uint64  `json:"bot_model_id"`
+	KBCollectionID        *uint64  `json:"kb_collection_id"`
+	AutoTransferMissCount *int     `json:"auto_transfer_miss_count"`
+	BotToolsEnabled       *bool    `json:"bot_tools_enabled"`
+	IntentRoutingRules    *string  `json:"intent_routing_rules"`
+	SLAQueueSeconds       *int     `json:"sla_queue_seconds"`
+	SLAReplySeconds       *int     `json:"sla_reply_seconds"`
+	AutoQAEnabled         *bool    `json:"auto_qa_enabled"`
+	HMACSecretEnabled     *bool    `json:"hmac_secret_enabled"`
+	BotSystemPrompt       *string  `json:"bot_system_prompt"`
+	BusinessHours         *string  `json:"business_hours"`
+	WidgetConfig          *string  `json:"widget_config"`
 }
 
 // PUT /api/v1/im/admin/sites/:id（更新站点）
@@ -106,15 +133,24 @@ func (s *Server) AdminUpdateSite(c *gin.Context) {
 		return
 	}
 	u := store.SiteUpdate{
-		Name:                req.Name,
-		WelcomeText:         req.WelcomeText,
-		Status:              req.Status,
-		DefaultSkillGroupID: req.DefaultSkillGroupID,
-		BotEnabled:          req.BotEnabled,
-		BotKBEnabled:        req.BotKBEnabled,
-		BotSystemPrompt:     req.BotSystemPrompt,
-		BusinessHours:       req.BusinessHours,
-		WidgetConfig:        req.WidgetConfig,
+		Name:                  req.Name,
+		WelcomeText:           req.WelcomeText,
+		Status:                req.Status,
+		DefaultSkillGroupID:   req.DefaultSkillGroupID,
+		BotEnabled:            req.BotEnabled,
+		BotKBEnabled:          req.BotKBEnabled,
+		BotModelID:            req.BotModelID,
+		KBCollectionID:        req.KBCollectionID,
+		AutoTransferMissCount: req.AutoTransferMissCount,
+		BotToolsEnabled:       req.BotToolsEnabled,
+		IntentRoutingRules:    req.IntentRoutingRules,
+		SLAQueueSeconds:       req.SLAQueueSeconds,
+		SLAReplySeconds:       req.SLAReplySeconds,
+		AutoQAEnabled:         req.AutoQAEnabled,
+		HMACSecretEnabled:     req.HMACSecretEnabled,
+		BotSystemPrompt:       req.BotSystemPrompt,
+		BusinessHours:         req.BusinessHours,
+		WidgetConfig:          req.WidgetConfig,
 	}
 	if req.AllowedOrigins != nil {
 		raw := store.JSONText(req.AllowedOrigins)

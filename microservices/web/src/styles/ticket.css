@@ -1,0 +1,188 @@
+/* Ticket Center Phase 2 — Kanban, AI Copilot, Bulk Toolbar & Analytics */
+
+.ticket-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.ticket-kanban {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(240px, 1fr));
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+@media (max-width: 1120px) {
+  .ticket-kanban {
+    grid-template-columns: repeat(2, minmax(260px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ticket-kanban {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ticket-kanban-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 440px;
+  border-radius: 14px;
+  background: var(--glass-surface-soft, rgba(148, 163, 184, 0.06));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.ticket-kanban-col.is-drag-over {
+  border-color: var(--c-primary, #2563eb);
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.ticket-kanban-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+  font-weight: 600;
+}
+
+.ticket-kanban-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  flex: 1;
+}
+
+.ticket-kanban-card {
+  position: relative;
+  border-radius: 11px;
+  padding: 10px 12px;
+  background: var(--surface-card, rgba(255, 255, 255, 0.72));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+[data-theme='dark'] .ticket-kanban-card {
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.ticket-kanban-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+}
+
+.ticket-kanban-card.is-overdue {
+  border-color: rgba(239, 68, 68, 0.48);
+}
+
+.ticket-ai-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(56, 189, 248, 0.08));
+  border: 1px solid rgba(99, 102, 241, 0.26);
+}
+
+.ticket-ai-summary {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.04);
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+[data-theme='dark'] .ticket-ai-summary {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.ticket-csat-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.06);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.ticket-trend-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 155px;
+  padding-top: 12px;
+  overflow-x: auto;
+}
+
+.ticket-trend-col {
+  flex: 1 0 28px;
+  max-width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ticket-trend-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 120px;
+}
+
+.ticket-trend-bar-created {
+  width: 10px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+}
+
+.ticket-trend-bar-resolved {
+  width: 10px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #34d399, #059669);
+}
+
+.ticket-trend-day {
+  font-size: 11px;
+  color: var(--text-secondary, #64748b);
+  white-space: nowrap;
+}
+
+.ticket-dist-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.ticket-dist-label {
+  width: 78px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.ticket-dist-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.ticket-dist-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #38bdf8);
+}

@@ -63,11 +63,12 @@ var documentListColumns = []string{
 	"id", "tenant_id", "title", "uploader_id", "chunk_count", "created_at", "updated_at",
 }
 
-// documentExtendedListColumns includes Wave 2 collection/source/status metadata
+// documentExtendedListColumns includes Wave 2 collection/source/status and URL sync metadata
 // while still omitting the full content body.
 var documentExtendedListColumns = []string{
 	"id", "tenant_id", "collection_id", "title", "source_type", "source_uri",
 	"tags", "status", "error_msg", "chunk_size", "chunk_overlap",
+	"sync_interval_minutes", "last_synced_at", "content_hash", "sync_status",
 	"uploader_id", "chunk_count", "created_at", "updated_at",
 }
 
@@ -215,6 +216,9 @@ func (d *DocumentDAO) ListChunksContext(ctx context.Context, documentID uint) ([
 // InsertChunkContext inserts one chunk with its embedding via raw SQL. A nil
 // embedding stores SQL NULL so the chunk is excluded from similarity search.
 func (d *DocumentDAO) InsertChunkContext(ctx context.Context, chunk *localmodel.AIDocumentChunk, embedding []float32) error {
+	if d.db.Name() != "postgres" {
+		return d.dbWithContext(ctx).Create(chunk).Error
+	}
 	if embedding == nil {
 		return d.dbWithContext(ctx).Exec(
 			`INSERT INTO ai_document_chunks (document_id, chunk_index, content, embedding) VALUES ($1, $2, $3, NULL)`,
@@ -312,4 +316,31 @@ func EncodeVector(vector []float32) string {
 	}
 	b.WriteByte(']')
 	return b.String()
+}
+
+// UpdateSyncMetadataContext updates incremental URL sync state for a document.
+func (d *DocumentDAO) UpdateSyncMetadataContext(
+	ctx context.Context,
+	documentID uint,
+	updates map[string]any,
+) error {
+	return d.dbWithContext(ctx).
+		Model(&localmodel.AIDocument{}).
+		Where("id = ? AND tenant_id = ?", documentID, tenant.FromContextOrDefault(ctx)).
+		Updates(updates).Error
+}
+
+// ListAutoSyncURLDocumentsContext returns URL documents with periodic sync enabled.
+func (d *DocumentDAO) ListAutoSyncURLDocumentsContext(ctx context.Context, limit int) ([]localmodel.AIDocument, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var docs []localmodel.AIDocument
+	err := d.dbWithContext(ctx).
+		Select(documentExtendedListColumns).
+		Where("source_type = ? AND sync_interval_minutes > 0 AND source_uri <> ''", localmodel.AIDocSourceURL).
+		Order("last_synced_at ASC NULLS FIRST, id ASC").
+		Limit(limit).
+		Find(&docs).Error
+	return docs, err
 }

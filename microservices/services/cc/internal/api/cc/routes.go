@@ -18,7 +18,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/cc/webhook", s.Webhook)
 	// mod_json_cdr 话单直投（Basic 认证，不走网关 ForwardAuth）
 	r.POST("/api/v1/cc/cdr", s.ReceiveCDR)
-	// 来显归属：mod_cidlookup 直连反查（无鉴权，裸文本客户名/404）
+	// 来显归属：mod_cidlookup 直连反查（Basic/Token 认证，裸文本客户名/404）
 	r.GET("/api/v1/cc/cid", s.CidLookup)
 	// 实时事件 WS（坐席浏览器弹屏底座）：经 POST /api/v1/cc/ws/ticket 换取 60 秒一次性票据。
 	r.GET("/api/v1/cc/ws", s.WebSocket)
@@ -31,6 +31,8 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	// admin（网关 X-Auth-* 头优先，Bearer JWT 兜底）
 	admin := r.Group("", gatewayauth.RequireReadWritePermissions("cc:read", "cc:write"), sharedaudit.AuditHeaderMiddleware())
 	admin.GET("/api/v1/cc/calls", s.ListCalls)
+	admin.PUT("/api/v1/cc/calls/:call_id/wrap-up", s.SaveCallWrapUp)
+	admin.POST("/api/v1/cc/agents/status-log", s.RecordAgentStatusLog)
 	// 号码识客聚合（坐席工作台来电弹屏）
 	admin.GET("/api/v1/cc/lookup", s.Lookup)
 	admin.GET("/api/v1/cc/agents", s.ListAgents)
@@ -147,9 +149,20 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	admin.GET("/api/v1/cc/qc/transcripts", s.QcTranscript)
 	admin.GET("/api/v1/cc/qc/results", s.QcResults)
 	admin.POST("/api/v1/cc/qc/results/:call_id/re-evaluate", s.QcReEvaluate)
+	admin.POST("/api/v1/cc/qc/results/:call_id/review", s.QcReview)
+	admin.POST("/api/v1/cc/qc/results/:call_id/appeal", s.QcAppeal)
 	admin.GET("/api/v1/cc/qc/keywords", s.QcKeywords)
 	admin.POST("/api/v1/cc/qc/keywords", s.QcCreateKeyword)
 	admin.DELETE("/api/v1/cc/qc/keywords/:id", s.QcDeleteKeyword)
+	// 外呼任务批次与名单拨号池（upgrade.go）
+	admin.GET("/api/v1/cc/campaigns", s.ListCampaigns)
+	admin.POST("/api/v1/cc/campaigns", s.CreateCampaign)
+	admin.PUT("/api/v1/cc/campaigns/:id", s.UpdateCampaign)
+	admin.DELETE("/api/v1/cc/campaigns/:id", s.DeleteCampaign)
+	admin.GET("/api/v1/cc/campaigns/:id/leads", s.ListCampaignLeads)
+	admin.POST("/api/v1/cc/campaigns/:id/leads/import", s.ImportCampaignLeads)
+	admin.POST("/api/v1/cc/campaigns/:id/next-lead", s.ClaimNextCampaignLead)
+	admin.POST("/api/v1/cc/campaigns/:id/leads/:lead_id/outcome", s.RecordCampaignLeadOutcome)
 	// 外呼风控（risk.go）：租户策略 + 黑白名单；originate 路径强制执行
 	admin.GET("/api/v1/cc/risk/policy", s.GetRiskPolicy)
 	admin.PUT("/api/v1/cc/risk/policy", s.SaveRiskPolicy)

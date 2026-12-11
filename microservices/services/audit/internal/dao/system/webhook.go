@@ -101,6 +101,32 @@ func (d *WebhookDAO) ListDeliveries(ctx context.Context, subscriptionID uint, pa
 	return rows, total, err
 }
 
+// Redeliver resets a webhook delivery back to pending so the background worker
+// picks it up on the next cycle.
+func (d *WebhookDAO) Redeliver(ctx context.Context, deliveryID uint) (*localmodel.WebhookDelivery, error) {
+	now := time.Now()
+	result := d.scoped(ctx).Model(&localmodel.WebhookDelivery{}).
+		Where("id = ?", deliveryID).
+		Updates(map[string]any{
+			"status":          localmodel.WebhookDeliveryPending,
+			"attempts":        0,
+			"next_attempt_at": now,
+			"last_error":      "",
+			"updated_at":      now,
+		})
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, ErrWebhookNotFound
+	}
+	var row localmodel.WebhookDelivery
+	if err := d.scoped(ctx).First(&row, deliveryID).Error; err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
 // FanoutOnce converts new audit facts to tenant subscription delivery tasks.
 // The cursor and inserts share a transaction; unique(subscription,audit) adds
 // another idempotency layer when a worker is interrupted around commit.

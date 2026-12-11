@@ -164,9 +164,7 @@ func (s *Server) CreateRiskList(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid number")
 		return
 	}
-	if len(req.Remark) > 128 {
-		req.Remark = req.Remark[:128]
-	}
+	req.Remark = store.TruncateRunes(req.Remark, 128)
 	out, err := s.Store.CreateRiskList(c.Request.Context(), &store.CCRiskListEntry{
 		TenantID: agent.TenantID,
 		Number:   req.Number,

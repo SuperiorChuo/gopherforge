@@ -3,9 +3,11 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
+	AppEnv        string
 	Port          string
 	APIToken      string
 	ESLHost       string
@@ -47,7 +49,15 @@ type Config struct {
 }
 
 func Load() Config {
+	env := getenv("APP_ENV", getenv("CC_ENV", ""))
+	if env == "" && strings.EqualFold(os.Getenv("GIN_MODE"), "release") {
+		env = "production"
+	}
+	if env == "" && strings.EqualFold(os.Getenv("CC_PRODUCTION"), "true") {
+		env = "production"
+	}
 	return Config{
+		AppEnv:            env,
 		Port:              getenv("CC_API_PORT", "8090"),
 		APIToken:          getenv("CC_API_TOKEN", "dev-cc-token-change-me"),
 		ESLHost:           getenv("CC_ESL_HOST", "127.0.0.1"),
@@ -72,6 +82,11 @@ func Load() Config {
 		VMDir:             getenv("CC_VM_DIR", "/data/voicemail"),
 		Domain:            getenv("CC_DOMAIN", ""),
 	}
+}
+
+func (c Config) ProductionMode() bool {
+	e := strings.ToLower(strings.TrimSpace(c.AppEnv))
+	return e == "production" || e == "prod"
 }
 
 func getenv(k, d string) string {

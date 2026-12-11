@@ -102,8 +102,12 @@ export const createOAuth2Client = (data: OAuth2ClientSaveData) =>
 export const updateOAuth2Client = (id: number, data: OAuth2ClientSaveData) =>
   request.put<unknown, OAuth2Client>(`/api/v1/oauth2/clients/${id}`, data)
 
-export const resetOAuth2ClientSecret = (id: number) =>
-  request.post<unknown, { client_secret: string }>(`/api/v1/oauth2/clients/${id}/reset-secret`)
+export const resetOAuth2ClientSecret = (id: number, stepUpToken?: string) =>
+  request.post<unknown, { client_secret: string }>(
+    `/api/v1/oauth2/clients/${id}/reset-secret`,
+    undefined,
+    stepUpToken ? { headers: { 'X-Step-Up-Token': stepUpToken } } : undefined,
+  )
 
 export const deleteOAuth2Client = (id: number) =>
   request.delete<unknown, void>(`/api/v1/oauth2/clients/${id}`)
@@ -136,3 +140,43 @@ export interface OAuth2ApproveData {
 
 export const postOAuth2Authorize = (data: OAuth2ApproveData) =>
   request.post<unknown, { redirect_url: string }>('/api/v1/oauth2/authorize', data)
+
+// ---------- RFC 8628 设备授权 ----------
+
+export interface OAuth2DeviceView {
+  user_code: string
+  client_id: string
+  client_name: string
+  logo: string
+  description: string
+  scopes: string[]
+  expires_at: string
+}
+
+export const getOAuth2Device = (userCode: string) =>
+  request.get<unknown, OAuth2DeviceView>('/api/v1/oauth2/device', {
+    params: { user_code: userCode },
+  })
+
+export const postOAuth2DeviceDecision = (data: { user_code: string; decision: 'approve' | 'deny' }) =>
+  request.post<unknown, { client_id: string; decision: string }>('/api/v1/oauth2/device/decision', data)
+
+// ---------- 用户侧已授权第三方应用 (OAuth2 Consents) ----------
+
+export interface OAuth2UserConsent {
+  client_id: string
+  client_name: string
+  logo: string
+  description: string
+  scopes: string[]
+  granted_at: string
+  updated_at: string
+  expires_at: string
+  last_used_at?: string | null
+}
+
+export const listMyOAuth2Consents = () =>
+  request.get<unknown, { list: OAuth2UserConsent[] }>('/api/v1/auth/oauth2/consents', { silent: true })
+
+export const revokeMyOAuth2Consent = (clientId: string) =>
+  request.delete<unknown, null>(`/api/v1/auth/oauth2/consents/${encodeURIComponent(clientId)}`)

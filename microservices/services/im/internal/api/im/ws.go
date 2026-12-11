@@ -2,7 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 
@@ -16,8 +19,42 @@ import (
 
 const imWSTicketScope = "im_ws"
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+// checkWSOrigin 校验 WebSocket 握手的 Origin：
+// 1. 无 Origin / "null"（非浏览器、测试客户端、file:// demo）允许；
+// 2. 同主机、本机回环（localhost/127.0.0.1/::1）允许；
+// 3. 命中 CORS_ALLOW_ORIGINS 环境变量白名单允许；
+// 4. 命中任一启用站点的 allowed_origins 允许；
+// 其余跨站第三方 Origin 拒绝。
+func (s *Server) checkWSOrigin(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" || origin == "null" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	host := u.Hostname()
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	if allow := strings.TrimSpace(os.Getenv("CORS_ALLOW_ORIGINS")); allow != "" {
+		for _, item := range strings.Split(allow, ",") {
+			if strings.EqualFold(strings.TrimSpace(item), origin) || strings.TrimSpace(item) == "*" {
+				return true
+			}
+		}
+	}
+	if s != nil && s.Store != nil && s.Store.IsOriginAllowedAcrossSites(origin) {
+		return true
+	}
+	return false
 }
 
 type wsClientMsg struct {
@@ -30,7 +67,14 @@ type wsSendPayload struct {
 	ConversationPublicID string         `json:"conversation_public_id"`
 	ClientMsgID          string         `json:"client_msg_id"`
 	MsgType              string         `json:"msg_type"`
+	Visibility           string         `json:"visibility"`
 	Content              map[string]any `json:"content"`
+}
+
+type wsTypingPayload struct {
+	ConversationPublicID string `json:"conversation_public_id"`
+	Typing               bool   `json:"typing"`
+	Preview              string `json:"preview,omitempty"`
 }
 
 // CreateWebSocketTicket handles POST /api/v1/im/agent/ws/ticket — 签发 60 秒
@@ -91,6 +135,9 @@ func (s *Server) WebSocket(c *gin.Context) {
 		}
 	}
 
+	upgrader := websocket.Upgrader{
+		CheckOrigin: s.checkWSOrigin,
+	}
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		return
@@ -248,6 +295,45 @@ func (s *Server) WebSocket(c *gin.Context) {
 				addSub(ch, func() { s.Hub.Unsubscribe(pid, ch) })
 			}
 			writeJSON(gin.H{"type": "subscribed", "payload": gin.H{"conversation_public_id": p.ConversationPublicID}})
+		case "typing":
+			var p wsTypingPayload
+			if err := json.Unmarshal(msg.Payload, &p); err != nil || p.ConversationPublicID == "" {
+				continue
+			}
+			conv, err := s.Store.GetConversationByPublicID(p.ConversationPublicID)
+			if err != nil {
+				continue
+			}
+			if isGuest {
+				if conv.VisitorID != visitorID {
+					continue
+				}
+				preview := strings.TrimSpace(p.Preview)
+				if r := []rune(preview); len(r) > 120 {
+					preview = string(r[:120]) + "…"
+				}
+				s.AgentHub.Publish(conv.TenantID, gin.H{
+					"type": "typing",
+					"payload": gin.H{
+						"conversation_public_id": p.ConversationPublicID,
+						"sender":                 "visitor",
+						"typing":                 p.Typing,
+						"preview":                preview,
+					},
+				})
+			} else {
+				if conv.TenantID != 0 && conv.TenantID != agentTenant {
+					continue
+				}
+				s.Hub.Publish(p.ConversationPublicID, gin.H{
+					"type": "typing",
+					"payload": gin.H{
+						"conversation_public_id": p.ConversationPublicID,
+						"sender":                 "agent",
+						"typing":                 p.Typing,
+					},
+				})
+			}
 		case "message.send":
 			var p wsSendPayload
 			if err := json.Unmarshal(msg.Payload, &p); err != nil || p.ConversationPublicID == "" || p.Content == nil {
@@ -264,6 +350,7 @@ func (s *Server) WebSocket(c *gin.Context) {
 			}
 			var senderType string
 			var senderID uint64
+			visibility := "public"
 			if isGuest {
 				if conv.VisitorID != visitorID {
 					writeJSON(gin.H{"type": "error", "request_id": msg.RequestID, "payload": gin.H{"message": "forbidden"}})
@@ -286,16 +373,28 @@ func (s *Server) WebSocket(c *gin.Context) {
 				}
 				senderType = "agent"
 				senderID = agentID
-				if conv.Status == "queued" || conv.AgentUserID == nil {
+				if strings.EqualFold(strings.TrimSpace(p.Visibility), "internal") || p.MsgType == "internal_note" {
+					visibility = "internal"
+					if p.MsgType == "internal_note" {
+						p.MsgType = "text"
+					}
+				}
+				if visibility != "internal" && (conv.Status == "queued" || conv.AgentUserID == nil) {
 					_ = s.Store.AssignConversation(conv, agentID)
+				}
+			}
+			if p.MsgType == "card" {
+				if err := sanitizeCardContent(p.Content); err != nil {
+					writeJSON(gin.H{"type": "error", "request_id": msg.RequestID, "payload": gin.H{"message": err.Error()}})
+					continue
 				}
 			}
 			var clientID *string
 			if p.ClientMsgID != "" {
 				clientID = &p.ClientMsgID
 			}
-			// 敏感词：与 REST 路径同规则（block 拒发 / mask 打码）
-			if p.MsgType == "text" {
+			// 敏感词：与 REST 路径同规则（block 拒发 / mask 打码），内部备注跳过
+			if p.MsgType == "text" && visibility != "internal" {
 				if t, ok := p.Content["text"].(string); ok {
 					masked, blocked := s.applySensitive(conv.TenantID, t)
 					if blocked {
@@ -311,6 +410,7 @@ func (s *Server) WebSocket(c *gin.Context) {
 				SenderType:     senderType,
 				SenderID:       &senderID,
 				MsgType:        p.MsgType,
+				Visibility:     visibility,
 				Content:        store.JSONText(p.Content),
 			}
 			if err := s.Store.CreateMessage(m); err != nil {
@@ -326,16 +426,20 @@ func (s *Server) WebSocket(c *gin.Context) {
 				})
 				continue
 			}
-			// 发消息隐含已读之前的所有消息
-			if _, err := s.Store.MarkRead(conv, senderType, m.Seq); err == nil {
-				s.publishRead(conv, senderType, m.Seq)
+			if visibility != "internal" {
+				if senderType == "agent" {
+					s.Store.MarkFirstAgentReply(conv.ID, m.CreatedAt)
+				}
+				// 发消息隐含已读之前的所有消息
+				if _, err := s.Store.MarkRead(conv, senderType, m.Seq); err == nil {
+					s.publishRead(conv, senderType, m.Seq)
+				}
+				conv.LastSeq = m.Seq
+				conv.LastMessageAt = &m.CreatedAt
+				conv.LastMessagePreview = store.MessagePreview(m)
+			} else {
+				conv.LastSeq = m.Seq
 			}
-			// 复用手里的 conv：CreateMessage 刚把 last_seq / last_message_at /
-			// last_message_preview 写进库，这里按同样的值本地更新即可，
-			// 不再为了拿新预览多查一次 GetConversationByPublicID。
-			conv.LastSeq = m.Seq
-			conv.LastMessageAt = &m.CreatedAt
-			conv.LastMessagePreview = store.MessagePreview(m)
 			conv2 := conv
 			outMsg := gin.H{
 				"type": "message.new",
@@ -344,20 +448,20 @@ func (s *Server) WebSocket(c *gin.Context) {
 					"conversation_public_id": p.ConversationPublicID,
 				},
 			}
-			s.Hub.Publish(p.ConversationPublicID, outMsg)
-			s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv2})
+			if visibility == "internal" {
+				s.AgentHub.Publish(conv.TenantID, outMsg)
+			} else {
+				s.Hub.Publish(p.ConversationPublicID, outMsg)
+				s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv2})
+			}
 			writeJSON(gin.H{
 				"type":       "message.ack",
 				"request_id": msg.RequestID,
 				"payload":    gin.H{"client_msg_id": p.ClientMsgID, "seq": m.Seq, "id": m.ID},
 			})
-			// M4 bot 路径（与 HTTP 发送相同）
+			// M4+ bot 路径（与 HTTP 发送相同，支持文本与图片 Vision）
 			if senderType == "visitor" && conv2 != nil {
-				text := ""
-				if t, ok := p.Content["text"].(string); ok {
-					text = t
-				}
-				s.afterVisitorMessage(conv2, text)
+				s.afterVisitorMessage(conv2, m)
 			}
 		}
 	}

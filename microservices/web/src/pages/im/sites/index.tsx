@@ -1,12 +1,38 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Checkbox, Divider, Form, Input, Radio, Select, Space, Table, TimePicker, Typography, Grid } from 'antd'
-import { ReloadOutlined, GlobalOutlined, EditOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
+import {
+  Button,
+  Card,
+  Checkbox,
+  Divider,
+  Form,
+  Input,
+  InputNumber,
+  Radio,
+  Select,
+  Space,
+  Table,
+  Tag,
+  TimePicker,
+  Typography,
+  Grid,
+} from 'antd'
+import {
+  ReloadOutlined,
+  GlobalOutlined,
+  EditOutlined,
+  CopyOutlined,
+  PlusOutlined,
+  DeleteOutlined,
+} from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import { message } from '@/utils/feedback'
 import { copyToClipboard } from '@/utils/clipboard'
 import request from '@/utils/request'
-import { listSkillGroups, type ImSkillGroup } from '@/api/im'
+import { getSiteSecret, listSkillGroups, type ImSkillGroup } from '@/api/im'
+import { getKbCollections } from '@/api/ai'
+import { getEnabledAIModels, type AIModel } from '@/api/ai/model'
+import type { AiKbCollection } from '@/types'
 import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
@@ -14,6 +40,16 @@ import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
 import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
+
+type IntentRule = {
+  keywords: string[]
+  skill_group_id: number
+}
+
+type IntentRuleFormItem = {
+  keywords?: string
+  skill_group_id?: number
+}
 
 type SiteRow = {
   id: number
@@ -25,10 +61,51 @@ type SiteRow = {
   status: number
   bot_enabled?: boolean
   bot_kb_enabled?: boolean
+  bot_model_id?: number
+  kb_collection_id?: number
+  auto_transfer_miss_count?: number
+  bot_tools_enabled?: boolean
+  intent_routing_rules?: string
+  sla_queue_seconds?: number
+  sla_reply_seconds?: number
+  auto_qa_enabled?: boolean
+  hmac_secret_enabled?: boolean
   bot_system_prompt?: string
   business_hours?: string
   widget_config?: string
   snippet?: string
+}
+
+function parseIntentRules(raw?: string): IntentRuleFormItem[] {
+  if (!raw) return []
+  try {
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return []
+    return arr
+      .filter((r): r is IntentRule => !!r && typeof r === 'object')
+      .map((r) => ({
+        keywords: Array.isArray(r.keywords) ? r.keywords.join(', ') : '',
+        skill_group_id: typeof r.skill_group_id === 'number' ? r.skill_group_id : undefined,
+      }))
+  } catch {
+    return []
+  }
+}
+
+function serializeIntentRules(items?: IntentRuleFormItem[]): string {
+  if (!Array.isArray(items) || items.length === 0) return ''
+  const cleaned: IntentRule[] = []
+  for (const item of items) {
+    const kws = String(item?.keywords || '')
+      .split(/[,，、\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const sgId = Number(item?.skill_group_id || 0)
+    if (kws.length > 0 && sgId > 0) {
+      cleaned.push({ keywords: kws, skill_group_id: sgId })
+    }
+  }
+  return cleaned.length > 0 ? JSON.stringify(cleaned) : ''
 }
 
 type WidgetCfg = {
@@ -116,11 +193,27 @@ export default function ImSitesPage() {
   const [editing, setEditing] = useState<SiteRow | null>(null)
   const [creating, setCreating] = useState(false)
   const [skillGroups, setSkillGroups] = useState<ImSkillGroup[]>([])
+  const [aiModels, setAiModels] = useState<AIModel[]>([])
+  const [kbCollections, setKbCollections] = useState<AiKbCollection[]>([])
+  const [revealedSecret, setRevealedSecret] = useState<string>('')
+  const [secretLoading, setSecretLoading] = useState(false)
   const [form] = Form.useForm()
 
   useEffect(() => {
     listSkillGroups()
       .then((res) => setSkillGroups(res.list || []))
+      .catch(() => {})
+    getEnabledAIModels()
+      .then((res) => {
+        const rows = Array.isArray(res) ? res : []
+        setAiModels(rows.filter((m) => !m.capabilities?.length || m.capabilities.includes('chat')))
+      })
+      .catch(() => {})
+    getKbCollections()
+      .then((res) => {
+        const rows = Array.isArray(res) ? res : res?.list || []
+        setKbCollections(rows)
+      })
       .catch(() => {})
   }, [])
 
@@ -138,6 +231,7 @@ export default function ImSitesPage() {
   function openEdit(row: SiteRow) {
     setCreating(false)
     setEditing(row)
+    setRevealedSecret('')
     const wcfg = parseWidgetCfg(row.widget_config)
     form.setFieldsValue({
       name: row.name,
@@ -147,6 +241,15 @@ export default function ImSitesPage() {
       enabled: row.status === 1,
       bot_enabled: row.bot_enabled !== false,
       bot_kb_enabled: row.bot_kb_enabled !== false,
+      bot_model_id: row.bot_model_id || undefined,
+      kb_collection_id: row.kb_collection_id || undefined,
+      auto_transfer_miss_count: row.auto_transfer_miss_count ?? 3,
+      bot_tools_enabled: !!row.bot_tools_enabled,
+      intent_routing_rules: parseIntentRules(row.intent_routing_rules),
+      sla_queue_seconds: row.sla_queue_seconds ?? 60,
+      sla_reply_seconds: row.sla_reply_seconds ?? 90,
+      auto_qa_enabled: row.auto_qa_enabled !== false,
+      hmac_secret_enabled: !!row.hmac_secret_enabled,
       bot_system_prompt: row.bot_system_prompt || '',
       wc_primary_color: wcfg.primary_color,
       wc_position: wcfg.position,
@@ -160,6 +263,7 @@ export default function ImSitesPage() {
   function openCreate() {
     setEditing(null)
     setCreating(true)
+    setRevealedSecret('')
     const wcfg = parseWidgetCfg()
     form.setFieldsValue({
       name: '',
@@ -169,6 +273,15 @@ export default function ImSitesPage() {
       enabled: true,
       bot_enabled: true,
       bot_kb_enabled: true,
+      bot_model_id: undefined,
+      kb_collection_id: undefined,
+      auto_transfer_miss_count: 3,
+      bot_tools_enabled: false,
+      intent_routing_rules: [],
+      sla_queue_seconds: 60,
+      sla_reply_seconds: 90,
+      auto_qa_enabled: true,
+      hmac_secret_enabled: false,
       bot_system_prompt: '',
       wc_primary_color: wcfg.primary_color,
       wc_position: wcfg.position,
@@ -211,6 +324,15 @@ export default function ImSitesPage() {
       status: values.enabled === false ? 0 : 1,
       bot_enabled: !!values.bot_enabled,
       bot_kb_enabled: !!values.bot_kb_enabled,
+      bot_model_id: values.bot_model_id || 0,
+      kb_collection_id: values.kb_collection_id || 0,
+      auto_transfer_miss_count: typeof values.auto_transfer_miss_count === 'number' ? values.auto_transfer_miss_count : 3,
+      bot_tools_enabled: !!values.bot_tools_enabled,
+      intent_routing_rules: serializeIntentRules(values.intent_routing_rules),
+      sla_queue_seconds: typeof values.sla_queue_seconds === 'number' ? values.sla_queue_seconds : 60,
+      sla_reply_seconds: typeof values.sla_reply_seconds === 'number' ? values.sla_reply_seconds : 90,
+      auto_qa_enabled: values.auto_qa_enabled !== false,
+      hmac_secret_enabled: !!values.hmac_secret_enabled,
       bot_system_prompt: values.bot_system_prompt || '',
       business_hours: bh.enabled ? JSON.stringify(bh) : '',
       widget_config: JSON.stringify(widgetCfg),
@@ -292,9 +414,34 @@ export default function ImSitesPage() {
             {
               title: t('机器人'),
               dataIndex: 'bot_enabled',
-              width: 100,
+              width: 110,
               render: (v: boolean) =>
                 v ? <StatusPill tone="info" label="已开启" pulse={false} /> : <StatusPill tone="muted" label="关闭" />,
+            },
+            {
+              title: t('AI 模型 / 知识集'),
+              width: 220,
+              render: (_, row) => {
+                const model = aiModels.find((m) => m.id === row.bot_model_id)
+                const col = kbCollections.find((c) => c.id === row.kb_collection_id)
+                return (
+                  <Space size={4} wrap>
+                    <Tag variant="filled" color={model ? 'blue' : 'default'}>
+                      {model ? model.display_name || model.name : t('默认对话模型')}
+                    </Tag>
+                    {col ? (
+                      <Tag variant="filled" color="purple">
+                        {col.name}
+                      </Tag>
+                    ) : null}
+                    {row.bot_tools_enabled ? (
+                      <Tag variant="filled" color="cyan">
+                        {t('工具')}
+                      </Tag>
+                    ) : null}
+                  </Space>
+                )
+              },
             },
             {
               title: t('操作'),
@@ -380,20 +527,171 @@ export default function ImSitesPage() {
               <Select mode="tags" tokenSeparators={[',']} placeholder={t('如：如何申请试用？ / 价格方案是什么？')} />
             </Form.Item>
             <Divider titlePlacement="left" plain>{t('机器人与来源配置')}</Divider>
-            <Form.Item name="bot_enabled" label={t('启用机器人预答')} valuePropName="checked">
-              <FluidToggle size="md" ariaLabel={t('启用机器人预答')} />
-            </Form.Item>
-            <Form.Item
-              name="bot_kb_enabled"
-              label={t('知识库预答')}
-              valuePropName="checked"
-              extra={t('开启后机器人优先检索 AI 知识库，未命中会记入「待补充知识」')}
-            >
-              <FluidToggle size="md" ariaLabel={t('知识库预答')} />
+            <Space wrap size="large" style={{ width: '100%' }}>
+              <Form.Item name="bot_enabled" label={t('启用机器人预答')} valuePropName="checked">
+                <FluidToggle size="md" ariaLabel={t('启用机器人预答')} />
+              </Form.Item>
+              <Form.Item
+                name="bot_kb_enabled"
+                label={t('知识库预答')}
+                valuePropName="checked"
+              >
+                <FluidToggle size="md" ariaLabel={t('知识库预答')} />
+              </Form.Item>
+              <Form.Item
+                name="bot_tools_enabled"
+                label={t('只读工具调用')}
+                valuePropName="checked"
+                tooltip={t('允许机器人在回答时按需调用知识库检索、当前时间、计算器等只读工具')}
+              >
+                <FluidToggle size="md" ariaLabel={t('只读工具调用')} />
+              </Form.Item>
+            </Space>
+            <Space wrap size="large" style={{ width: '100%' }}>
+              <Form.Item
+                name="bot_model_id"
+                label={t('绑定 AI 模型')}
+                style={{ minWidth: 260 }}
+                extra={t('留空则自动使用租户默认启用的对话模型（支持视觉与流式输出）')}
+              >
+                <Select
+                  allowClear
+                  placeholder={t('自动选择租户默认对话模型')}
+                  options={aiModels.map((m) => ({
+                    value: m.id,
+                    label: `${m.display_name || m.name} (${m.provider})`,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item
+                name="kb_collection_id"
+                label={t('限定知识集')}
+                style={{ minWidth: 240 }}
+                extra={t('留空则检索当前租户全部 AI 知识库文档')}
+              >
+                <Select
+                  allowClear
+                  placeholder={t('检索全部知识库')}
+                  options={kbCollections.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item
+                name="auto_transfer_miss_count"
+                label={t('连续未命中自动转人工')}
+                extra={t('0 表示关闭；默认连续 3 次未命中自动转人工')}
+              >
+                <InputNumber min={0} max={20} style={{ width: 120 }} />
+              </Form.Item>
+            </Space>
+            <Form.Item label={t('意图关键词路由规则（转人工时按意图直达技能组）')}>
+              <Form.List name="intent_routing_rules">
+                {(fields, { add, remove }) => (
+                  <Space orientation="vertical" style={{ width: '100%' }} size={8}>
+                    {fields.map(({ key, name, ...restField }) => (
+                      <Space key={key} align="baseline" wrap style={{ width: '100%' }}>
+                        <Form.Item
+                          {...restField}
+                          name={[name, 'keywords']}
+                          style={{ marginBottom: 0, minWidth: 280 }}
+                        >
+                          <Input placeholder={t('关键词，逗号分隔，如：发票, 退款, 对账')} />
+                        </Form.Item>
+                        <Form.Item
+                          {...restField}
+                          name={[name, 'skill_group_id']}
+                          style={{ marginBottom: 0, minWidth: 200 }}
+                        >
+                          <Select
+                            placeholder={t('目标技能组')}
+                            options={skillGroups.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))}
+                          />
+                        </Form.Item>
+                        <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(name)} />
+                      </Space>
+                    ))}
+                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ keywords: '', skill_group_id: undefined })}>
+                      {t('新增意图路由规则')}
+                    </Button>
+                  </Space>
+                )}
+              </Form.List>
             </Form.Item>
             <Form.Item name="bot_system_prompt" label={t('机器人 System Prompt（可选）')} extra={t('留空则用服务默认提示词')}>
               <Input.TextArea rows={3} placeholder={t('你是企业在线客服助手…')} />
             </Form.Item>
+            <Divider titlePlacement="left" plain>{t('SLA 预警、AI 质检与 HMAC 身份验签')}</Divider>
+            <Space wrap size="large" style={{ width: '100%' }}>
+              <Form.Item
+                name="sla_queue_seconds"
+                label={t('排队等待预警（秒）')}
+                extra={t('排队超过该时长将在工作台与监控大盘标红')}
+              >
+                <InputNumber min={10} max={3600} style={{ width: 140 }} />
+              </Form.Item>
+              <Form.Item
+                name="sla_reply_seconds"
+                label={t('坐席首响/回复预警（秒）')}
+                extra={t('访客发言后超过该时长未获回复触发预警')}
+              >
+                <InputNumber min={10} max={3600} style={{ width: 140 }} />
+              </Form.Item>
+              <Form.Item name="auto_qa_enabled" label={t('关闭会话自动 AI 质检')} valuePropName="checked">
+                <FluidToggle size="md" ariaLabel={t('关闭会话自动 AI 质检')} />
+              </Form.Item>
+              <Form.Item
+                name="hmac_secret_enabled"
+                label={t('HMAC 访客身份验签')}
+                valuePropName="checked"
+                tooltip={t('开启后前端透传 external_user_id 必须附带服务端 HMAC-SHA256 签名')}
+              >
+                <FluidToggle size="md" ariaLabel={t('HMAC 访客身份验签')} />
+              </Form.Item>
+            </Space>
+            {editing ? (
+              <Form.Item
+                label={t('站点签名密钥（AppSecret · 供服务端生成 HMAC-SHA256 签名）')}
+                extra={t('签名公式：HMAC_SHA256(app_secret, app_key:external_user_id)')}
+              >
+                <Space wrap>
+                  <Button
+                    size="small"
+                    loading={secretLoading}
+                    onClick={async () => {
+                      setSecretLoading(true)
+                      try {
+                        const res = await getSiteSecret(editing.id)
+                        setRevealedSecret(res.app_secret)
+                      } catch (e: unknown) {
+                        message.error(e instanceof Error ? e.message : t('获取密钥失败'))
+                      } finally {
+                        setSecretLoading(false)
+                      }
+                    }}
+                  >
+                    {revealedSecret ? t('重新获取密钥') : t('查看 AppSecret')}
+                  </Button>
+                  {revealedSecret ? (
+                    <>
+                      <Typography.Text code>{revealedSecret}</Typography.Text>
+                      <Button
+                        size="small"
+                        icon={<CopyOutlined />}
+                        onClick={() => {
+                          void copyToClipboard(revealedSecret).then((ok) =>
+                            ok ? message.success(t('密钥已复制')) : message.error(t('复制失败')),
+                          )
+                        }}
+                      >
+                        {t('复制')}
+                      </Button>
+                    </>
+                  ) : null}
+                </Space>
+              </Form.Item>
+            ) : null}
             <Form.Item
               name="allowed_origins"
               label={t('允许来源（每行一个 Origin，如 https://www.example.com）')}

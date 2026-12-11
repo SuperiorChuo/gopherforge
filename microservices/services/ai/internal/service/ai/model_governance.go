@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
@@ -153,7 +154,7 @@ func (s *AIModelService) CreateModel(ctx context.Context, m *localmodel.AIModel)
 		return fmt.Errorf("模型名称 %s 已存在", m.Name)
 	}
 
-	if m.APIKey != "" {
+	if m.APIKey != "" && s.encryptor != nil {
 		encrypted, iv, err := s.encryptor.Encrypt(m.APIKey)
 		if err != nil {
 			return fmt.Errorf("encrypt api key: %w", err)
@@ -243,12 +244,17 @@ func (s *AIModelService) UpdateModelPatch(ctx context.Context, id uint64, patch 
 		existing.Sort = *patch.Sort
 	}
 	if patch.APIKey != nil && *patch.APIKey != "" && *patch.APIKey != "********" {
-		encrypted, iv, err := s.encryptor.Encrypt(*patch.APIKey)
-		if err != nil {
-			return fmt.Errorf("encrypt api key: %w", err)
+		if s.encryptor != nil {
+			encrypted, iv, err := s.encryptor.Encrypt(*patch.APIKey)
+			if err != nil {
+				return fmt.Errorf("encrypt api key: %w", err)
+			}
+			existing.APIKey = encrypted
+			existing.APIKeyIV = iv
+		} else {
+			existing.APIKey = *patch.APIKey
+			existing.APIKeyIV = ""
 		}
-		existing.APIKey = encrypted
-		existing.APIKeyIV = iv
 	}
 
 	return s.dao.Update(ctx, existing)
@@ -362,6 +368,258 @@ func (s *AIModelService) ListEnabledDecryptedModels(ctx context.Context) ([]*loc
 		out = append(out, &copyModel)
 	}
 	return out, nil
+}
+
+// DiscoverModelsRequest describes credentials used to fetch available models
+// from an upstream AI provider. When ModelID > 0, missing Provider / BaseURL /
+// APIKey fields fall back to the saved AIModel row.
+type DiscoverModelsRequest struct {
+	Provider   string `json:"provider"`
+	BaseURL    string `json:"base_url"`
+	APIKey     string `json:"api_key"`
+	APIVersion string `json:"api_version"`
+	ModelID    uint64 `json:"model_id"`
+}
+
+// DiscoveredModelItem enriches an upstream model with local configuration state
+// so the console can render mixed/hybrid import status accurately.
+type DiscoveredModelItem struct {
+	ID                     string   `json:"id"`
+	DisplayName            string   `json:"display_name"`
+	OwnedBy                string   `json:"owned_by,omitempty"`
+	Capabilities           []string `json:"capabilities"`
+	IsHybrid               bool     `json:"is_hybrid"`
+	AlreadyConfigured      bool     `json:"already_configured"`
+	ConfiguredID           uint64   `json:"configured_id,omitempty"`
+	ConfiguredStatus       *int     `json:"configured_status,omitempty"`
+	ConfiguredCapabilities []string `json:"configured_capabilities,omitempty"`
+}
+
+// DiscoverModelsResult is returned by POST /api/v1/ai/models/discover.
+type DiscoverModelsResult struct {
+	Provider string                `json:"provider"`
+	BaseURL  string                `json:"base_url"`
+	Total    int                   `json:"total"`
+	Models   []DiscoveredModelItem `json:"models"`
+}
+
+// DiscoverUpstreamModels queries an upstream provider's models endpoint and
+// cross-references the result with already configured ai_models rows.
+func (s *AIModelService) DiscoverUpstreamModels(ctx context.Context, req DiscoverModelsRequest) (*DiscoverModelsResult, error) {
+	provider := strings.TrimSpace(req.Provider)
+	baseURL := strings.TrimSpace(req.BaseURL)
+	apiKey := strings.TrimSpace(req.APIKey)
+	apiVersion := strings.TrimSpace(req.APIVersion)
+
+	if req.ModelID > 0 {
+		saved, err := s.GetModel(ctx, req.ModelID)
+		if err != nil {
+			return nil, fmt.Errorf("load source model: %w", err)
+		}
+		if provider == "" {
+			provider = saved.Provider
+		}
+		if baseURL == "" {
+			baseURL = saved.BaseURL
+		}
+		if apiKey == "" || apiKey == "********" {
+			apiKey = saved.APIKey
+		}
+		if apiVersion == "" && saved.ModelConfig != nil {
+			if v, ok := saved.ModelConfig["api_version"].(string); ok {
+				apiVersion = v
+			}
+		}
+	}
+	if provider == "" {
+		provider = localmodel.AIProviderOpenAI
+	}
+
+	discovered, err := aiclient.DiscoverModels(ctx, provider, baseURL, apiKey, apiVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	existingByName := make(map[string]*localmodel.AIModel)
+	if s != nil && s.dao != nil {
+		if all, listErr := s.dao.ListAll(ctx); listErr == nil {
+			for _, m := range all {
+				existingByName[strings.ToLower(strings.TrimSpace(m.Name))] = m
+			}
+		}
+	}
+
+	items := make([]DiscoveredModelItem, 0, len(discovered))
+	for _, dm := range discovered {
+		item := DiscoveredModelItem{
+			ID:           dm.ID,
+			DisplayName:  dm.DisplayName,
+			OwnedBy:      dm.OwnedBy,
+			Capabilities: dm.Capabilities,
+			IsHybrid:     dm.IsHybrid,
+		}
+		if existing, ok := existingByName[strings.ToLower(strings.TrimSpace(dm.ID))]; ok {
+			statusCopy := existing.Status
+			item.AlreadyConfigured = true
+			item.ConfiguredID = existing.ID
+			item.ConfiguredStatus = &statusCopy
+			item.ConfiguredCapabilities = existing.Capabilities
+		}
+		items = append(items, item)
+	}
+
+	return &DiscoverModelsResult{
+		Provider: provider,
+		BaseURL:  baseURL,
+		Total:    len(items),
+		Models:   items,
+	}, nil
+}
+
+// BatchImportModelItem describes one model entry to import or update in bulk.
+type BatchImportModelItem struct {
+	Name            string                 `json:"name"`
+	DisplayName     string                 `json:"display_name"`
+	Capabilities    []string               `json:"capabilities"`
+	Status          *int                   `json:"status"`
+	Sort            int                    `json:"sort"`
+	CostPer1KInput  float64                `json:"cost_per_1k_input"`
+	CostPer1KOutput float64                `json:"cost_per_1k_output"`
+	CostPerImage    float64                `json:"cost_per_image"`
+	Description     string                 `json:"description"`
+	ModelConfig     map[string]interface{} `json:"model_config,omitempty"`
+}
+
+// BatchImportModelsRequest imports multiple discovered upstream models sharing
+// one endpoint/credential set, optionally updating existing rows.
+type BatchImportModelsRequest struct {
+	Provider       string                 `json:"provider"`
+	BaseURL        string                 `json:"base_url"`
+	APIKey         string                 `json:"api_key"`
+	SourceModelID  uint64                 `json:"source_model_id"`
+	UpdateExisting bool                   `json:"update_existing"`
+	Models         []BatchImportModelItem `json:"models"`
+}
+
+// BatchImportModelsResult summarizes a bulk import operation.
+type BatchImportModelsResult struct {
+	Created int      `json:"created"`
+	Updated int      `json:"updated"`
+	Skipped int      `json:"skipped"`
+	Errors  []string `json:"errors,omitempty"`
+}
+
+// BatchImportModels creates (or optionally updates) multiple AI models at once,
+// supporting mixed capabilities and per-row enabled/disabled states.
+func (s *AIModelService) BatchImportModels(ctx context.Context, req BatchImportModelsRequest) (*BatchImportModelsResult, error) {
+	if len(req.Models) == 0 {
+		return nil, fmt.Errorf("models list is required")
+	}
+	if len(req.Models) > 100 {
+		return nil, fmt.Errorf("cannot import more than 100 models at once")
+	}
+
+	provider := strings.TrimSpace(req.Provider)
+	baseURL := strings.TrimSpace(req.BaseURL)
+	apiKey := strings.TrimSpace(req.APIKey)
+
+	if req.SourceModelID > 0 {
+		saved, err := s.GetModel(ctx, req.SourceModelID)
+		if err != nil {
+			return nil, fmt.Errorf("load source model: %w", err)
+		}
+		if provider == "" {
+			provider = saved.Provider
+		}
+		if baseURL == "" {
+			baseURL = saved.BaseURL
+		}
+		if apiKey == "" || apiKey == "********" {
+			apiKey = saved.APIKey
+		}
+	}
+	if provider == "" {
+		provider = localmodel.AIProviderOpenAI
+	}
+
+	res := &BatchImportModelsResult{}
+	for idx, item := range req.Models {
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			res.Skipped++
+			continue
+		}
+		display := strings.TrimSpace(item.DisplayName)
+		if display == "" {
+			display = name
+		}
+		caps := item.Capabilities
+		if len(caps) == 0 {
+			caps = aiclient.InferModelCapabilities(name)
+		}
+		statusVal := localmodel.AIModelStatusEnabled
+		if item.Status != nil {
+			statusVal = *item.Status
+		}
+		sortVal := item.Sort
+		if sortVal == 0 {
+			sortVal = idx
+		}
+
+		existing, err := s.dao.GetByName(ctx, name)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", name, err))
+			continue
+		}
+		if err == nil && existing != nil {
+			if !req.UpdateExisting {
+				res.Skipped++
+				continue
+			}
+			patch := AIModelUpdatePatch{
+				DisplayName:  &display,
+				Provider:     &provider,
+				BaseURL:      &baseURL,
+				Capabilities: &caps,
+				Status:       &statusVal,
+			}
+			if apiKey != "" && apiKey != "********" {
+				keyCopy := apiKey
+				patch.APIKey = &keyCopy
+			}
+			if item.ModelConfig != nil {
+				patch.ModelConfig = item.ModelConfig
+			}
+			if err := s.UpdateModelPatch(ctx, existing.ID, patch); err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", name, err))
+				continue
+			}
+			res.Updated++
+			continue
+		}
+
+		modelRow := &localmodel.AIModel{
+			Name:            name,
+			DisplayName:     display,
+			Provider:        provider,
+			APIKey:          apiKey,
+			BaseURL:         baseURL,
+			ModelConfig:     item.ModelConfig,
+			Capabilities:    caps,
+			Status:          statusVal,
+			CostPer1KInput:  item.CostPer1KInput,
+			CostPer1KOutput: item.CostPer1KOutput,
+			CostPerImage:    item.CostPerImage,
+			Description:     strings.TrimSpace(item.Description),
+			Sort:            sortVal,
+		}
+		if err := s.CreateModel(ctx, modelRow); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", name, err))
+			continue
+		}
+		res.Created++
+	}
+	return res, nil
 }
 
 // AIUsageService 调用记录与统计服务。

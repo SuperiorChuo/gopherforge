@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { PlusOutlined, ReloadOutlined, SolutionOutlined } from '@ant-design/icons'
-import { Button, Drawer, Input, Space, Tag } from 'antd'
+import { CheckSquareOutlined, PlusOutlined, ReloadOutlined, SolutionOutlined } from '@ant-design/icons'
+import { Button, Checkbox, Drawer, Input, Modal, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import {
   approveTask,
+  batchHandleTasks,
   BPM_TASK_STATUS_META,
   getTask,
   listDoneTasks,
@@ -44,6 +45,11 @@ export default function MobileTasksPage() {
   const [detailError, setDetailError] = useState(false)
   const [comment, setComment] = useState('')
   const [acting, setActing] = useState<'approve' | 'reject' | null>(null)
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [batchAction, setBatchAction] = useState<'approve' | 'reject' | null>(null)
+  const [batchComment, setBatchComment] = useState('')
+  const [batchSubmitting, setBatchSubmitting] = useState(false)
 
   const loadList = useCallback(async (targetPage = 1, append = false) => {
     if (append) setLoadingMore(true)
@@ -144,6 +150,33 @@ export default function MobileTasksPage() {
           setCcList((prev) => prev.map((x) => (x.id === row.id ? { ...x, read_at: new Date().toISOString() } : x)))
         })
         .catch(() => {})
+    }
+  }
+
+  const toggleSelectTask = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const submitBatch = async () => {
+    if (!batchAction || selectedIds.length === 0) return
+    const reason = batchComment.trim()
+    if (batchAction === 'reject' && !reason) {
+      message.warning(t('批量拒绝须填写意见'))
+      return
+    }
+    setBatchSubmitting(true)
+    try {
+      const res = await batchHandleTasks(selectedIds, batchAction, reason || undefined)
+      message.success(t('批量处理完成：成功 {{ok}} / {{total}} 条', { ok: res.succeeded, total: res.total }))
+      setBatchAction(null)
+      setBatchComment('')
+      setSelectedIds([])
+      setBatchMode(false)
+      await loadList(1, false)
+    } catch {
+      message.error(t('批量审批失败'))
+    } finally {
+      setBatchSubmitting(false)
     }
   }
 
@@ -308,18 +341,67 @@ export default function MobileTasksPage() {
         </Space>
       </div>
 
-      <div className="m-chip-row items-center">
+      <div className="m-chip-row items-center" style={{ justifyContent: 'space-between' }}>
         <GlassSegmented
           size="md"
           value={tab}
-          onChange={(v) => setTab(v as 'todo' | 'done' | 'cc')}
+          onChange={(v) => {
+            setTab(v as 'todo' | 'done' | 'cc')
+            setBatchMode(false)
+            setSelectedIds([])
+          }}
           options={[
             { value: 'todo', label: t('待办') },
             { value: 'done', label: t('已办') },
             { value: 'cc', label: t('抄送') },
           ]}
         />
+        {tab === 'todo' && list.length > 0 && (
+          <Button
+            size="small"
+            type={batchMode ? 'primary' : 'default'}
+            icon={<CheckSquareOutlined />}
+            onClick={() => {
+              setBatchMode((prev) => !prev)
+              setSelectedIds([])
+            }}
+          >
+            {batchMode ? t('退出批量') : t('批量审批')}
+          </Button>
+        )}
       </div>
+
+      {batchMode && tab === 'todo' && (
+        <div className="m-sheet-card is-static" style={{ marginBottom: 10, padding: '10px 12px' }}>
+          <Space style={{ width: '100%', justifyContent: 'space-between' }} wrap>
+            <Checkbox
+              checked={list.length > 0 && selectedIds.length === list.length}
+              indeterminate={selectedIds.length > 0 && selectedIds.length < list.length}
+              onChange={(e) => setSelectedIds(e.target.checked ? list.map((x) => x.id) : [])}
+            >
+              {t('全选（已选 {{n}} 条）', { n: selectedIds.length })}
+            </Checkbox>
+            <Space size={6}>
+              <Button
+                size="small"
+                type="primary"
+                disabled={selectedIds.length === 0}
+                onClick={() => setBatchAction('approve')}
+              >
+                {t('批量同意')}
+              </Button>
+              <Button
+                size="small"
+                danger
+                disabled={selectedIds.length === 0}
+                onClick={() => setBatchAction('reject')}
+              >
+                {t('批量拒绝')}
+              </Button>
+            </Space>
+          </Space>
+        </div>
+      )}
 
       {loading ? (
         <div className="m-list">
@@ -371,15 +453,17 @@ export default function MobileTasksPage() {
         <div className="m-list">
           {list.map((row) => {
             const stMeta = BPM_TASK_STATUS_META[row.status]
+            const checked = selectedIds.includes(row.id)
             return (
               <button
                 key={row.id}
                 type="button"
                 className="m-row"
-                onClick={() => navigate(`/m/tasks/${row.id}`)}
+                onClick={() => (batchMode && tab === 'todo' ? toggleSelectTask(row.id) : navigate(`/m/tasks/${row.id}`))}
               >
                 <div className="m-row-top">
-                  <Space size={4}>
+                  <Space size={6}>
+                    {batchMode && tab === 'todo' && <Checkbox checked={checked} />}
                     <span className="m-pill">{row.node_name || t('审批')}</span>
                     {tab === 'done' && stMeta && <Tag style={{ margin: 0 }}>{t(stMeta.label)}</Tag>}
                   </Space>
@@ -411,6 +495,23 @@ export default function MobileTasksPage() {
       >
         {ccDetail && <BpmInstanceTimeline instanceId={ccDetail.instance_id} showHeader showForm />}
       </Drawer>
+
+      <Modal
+        title={batchAction === 'reject' ? t('批量拒绝（{{n}} 条）', { n: selectedIds.length }) : t('批量同意（{{n}} 条）', { n: selectedIds.length })}
+        open={Boolean(batchAction)}
+        onOk={() => void submitBatch()}
+        onCancel={() => { setBatchAction(null); setBatchComment('') }}
+        confirmLoading={batchSubmitting}
+        destroyOnHidden
+      >
+        <Input.TextArea
+          rows={3}
+          maxLength={200}
+          value={batchComment}
+          onChange={(e) => setBatchComment(e.target.value)}
+          placeholder={batchAction === 'reject' ? t('请填写批量拒绝意见（必填）') : t('批量审批意见（可选）')}
+        />
+      </Modal>
     </main>
   )
 }

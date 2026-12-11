@@ -27,6 +27,7 @@ type AlertEventFilter struct {
 	Status       string
 	Severity     string
 	NotifyStatus string
+	AckStatus    string
 }
 
 type AlertTransition func(rule *localmodel.MonitorAlertRule) (*localmodel.MonitorAlertEvent, error)
@@ -120,7 +121,17 @@ func (d *AlertDAO) GetScopedRuleSummaryContext(ctx context.Context, scope string
 			COALESCE(SUM(CASE WHEN state = 'no_data' THEN 1 ELSE 0 END), 0) AS no_data,
 			COALESCE(SUM(CASE WHEN state = 'error' THEN 1 ELSE 0 END), 0) AS error
 		`).Scan(&summary).Error
-	return summary, err
+	if err != nil {
+		return summary, err
+	}
+	// Best-effort unacked firing event count (ignored on minimal mock DBs without alert_events table).
+	var unacked int64
+	if uErr := alertScope(d.dbWithContext(ctx).Model(&localmodel.MonitorAlertEvent{}), scope).
+		Where("status = ? AND (ack_status = '' OR ack_status = 'unacked')", "firing").
+		Count(&unacked).Error; uErr == nil {
+		summary.UnackedFiring = unacked
+	}
+	return summary, nil
 }
 
 func (d *AlertDAO) CreateRuleContext(ctx context.Context, rule *localmodel.MonitorAlertRule) error {
@@ -264,6 +275,13 @@ func (d *AlertDAO) ListEventsContext(ctx context.Context, req pagination.PageReq
 	}
 	if filter.NotifyStatus != "" {
 		query = query.Where("notify_status = ?", filter.NotifyStatus)
+	}
+	if filter.AckStatus != "" {
+		if filter.AckStatus == "unacked" {
+			query = query.Where("(ack_status = '' OR ack_status = 'unacked')")
+		} else {
+			query = query.Where("ack_status = ?", filter.AckStatus)
+		}
 	}
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err

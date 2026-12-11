@@ -36,17 +36,30 @@ export default function WebPhone({ embedded = false }: { embedded?: boolean }) {
   const [xferTo, setXferTo] = useState('')
   const [xferMode, setXferMode] = useState<'blind' | 'attended'>('blind')
 
-  // 自动加载当前坐席绑定的分机凭据与 ICE/WSS 配置
+  // 自动加载当前坐席绑定的分机凭据与 ICE/WSS 配置；账号切换后 configLoaded 重置会自动重载并清空旧表单值
   useEffect(() => {
-    void webPhoneStore.loadConfig().then((cfg) => {
-      if (cfg?.extension) {
-        form.setFieldsValue({
-          ext: cfg.extension,
-          password: cfg.sip_password || '',
-        })
-      }
-    })
-  }, [form])
+    let active = true
+    if (!phone.configLoaded) {
+      form.resetFields()
+      void webPhoneStore.loadConfig().then((cfg) => {
+        if (!active) return
+        if (cfg?.extension) {
+          form.setFieldsValue({
+            ext: cfg.extension,
+            password: cfg.sip_password || '',
+          })
+        }
+      })
+    } else if (config?.extension) {
+      form.setFieldsValue({
+        ext: config.extension,
+        password: config.sip_password || '',
+      })
+    }
+    return () => {
+      active = false
+    }
+  }, [form, phone.configLoaded, config])
 
   const handleRegisterAction = async () => {
     clickedSubmitRef.current = true

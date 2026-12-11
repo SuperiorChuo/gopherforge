@@ -22,6 +22,24 @@ type Site struct {
 	// BotKBEnabled：为 true 时机器人回复优先检索 ai_documents（RAG M1）。
 	// 默认 true，使既有站点在迁移后即可获得知识检索能力。
 	BotKBEnabled bool `gorm:"not null;default:true" json:"bot_kb_enabled"`
+	// BotModelID 可选：绑定 ai_models.id，为空时走租户默认对话模型。
+	BotModelID *uint64 `json:"bot_model_id,omitempty"`
+	// KBCollectionID 可选：限定机器人检索的知识集 ai_kb_collections.id。
+	KBCollectionID *uint64 `json:"kb_collection_id,omitempty"`
+	// AutoTransferMissCount：机器人连续未命中知识库达到 N 次自动转人工（0=关闭，默认 3）。
+	AutoTransferMissCount int `gorm:"not null;default:3" json:"auto_transfer_miss_count"`
+	// BotToolsEnabled：是否允许机器人调用只读工具（知识库/时间/计算器）。
+	BotToolsEnabled bool `gorm:"not null;default:false" json:"bot_tools_enabled"`
+	// IntentRoutingRules JSON：[{"keywords":["退款","发票"],"skill_group_id":2}]。
+	IntentRoutingRules string `gorm:"type:text;not null;default:''" json:"intent_routing_rules,omitempty"`
+	// SLAQueueSeconds：排队等待 SLA 预警阈值（秒，默认 60）。
+	SLAQueueSeconds int `gorm:"not null;default:60" json:"sla_queue_seconds"`
+	// SLAReplySeconds：访客消息等待坐席响应 SLA 预警阈值（秒，默认 90）。
+	SLAReplySeconds int `gorm:"not null;default:90" json:"sla_reply_seconds"`
+	// AutoQAEnabled：会话关闭后是否自动触发 AI 质检评分。
+	AutoQAEnabled bool `gorm:"not null;default:true" json:"auto_qa_enabled"`
+	// HMACSecretEnabled：是否启用访客身份 HMAC-SHA256 签名校验（防伪造登录态身份）。
+	HMACSecretEnabled bool `gorm:"not null;default:false" json:"hmac_secret_enabled"`
 	// DefaultSkillGroupID：访客未指定技能组时，用它为新会话路由。
 	DefaultSkillGroupID *uint64 `json:"default_skill_group_id,omitempty"`
 	// BusinessHours JSON（M7）：{"enabled":bool,"days":[1..7],"start":"09:00",
@@ -50,6 +68,8 @@ type Visitor struct {
 	Meta   string `gorm:"type:text" json:"meta,omitempty"`
 	// Note 是坐席维护的访客备注（M5）。
 	Note string `gorm:"type:text" json:"note,omitempty"`
+	// Tags 是坐席维护的访客标签 JSON 数组，如 ["VIP","高意向"]。
+	Tags string `gorm:"type:text;not null;default:'[]'" json:"tags,omitempty"`
 	// 被禁访客无法开启会话或发送消息（M6）。
 	Banned     bool      `gorm:"not null;default:false" json:"banned"`
 	LastSeenAt time.Time `json:"last_seen_at"`
@@ -118,7 +138,13 @@ type Conversation struct {
 	Summary            string     `gorm:"type:text" json:"summary,omitempty"`
 	QueuedAt           *time.Time `json:"queued_at,omitempty"`
 	AssignedAt         *time.Time `json:"assigned_at,omitempty"`
+	FirstAgentReplyAt  *time.Time `json:"first_agent_reply_at,omitempty"`
 	ClosedAt           *time.Time `json:"closed_at,omitempty"`
+	HumanTransferred   bool       `gorm:"not null;default:false" json:"human_transferred"`
+	HasOfflineMessage  bool       `gorm:"not null;default:false" json:"has_offline_message"`
+	QAScore            *int16     `json:"qa_score,omitempty"`
+	QARiskLevel        string     `gorm:"size:16;not null;default:''" json:"qa_risk_level,omitempty"`
+	QAReport           string     `gorm:"type:text;not null;default:''" json:"qa_report,omitempty"`
 	LastMessageAt      *time.Time `json:"last_message_at,omitempty"`
 	LastMessagePreview string     `gorm:"size:256" json:"last_message_preview,omitempty"`
 	// LastSeq 是本会话的消息 seq 计数器：CreateMessage 通过一次原子
@@ -147,9 +173,13 @@ type Message struct {
 	ClientMsgID    *string   `gorm:"size:64" json:"client_msg_id,omitempty"`
 	SenderType     string    `gorm:"size:16;not null" json:"sender_type"`
 	SenderID       *uint64   `json:"sender_id,omitempty"`
-	MsgType        string    `gorm:"size:32;not null;default:text" json:"msg_type"`
-	Content        string    `gorm:"type:text;not null" json:"content"` // JSON 字符串
-	Seq            int64     `gorm:"not null" json:"seq"`
+	MsgType    string `gorm:"size:32;not null;default:text" json:"msg_type"`
+	Content    string `gorm:"type:text;not null" json:"content"` // JSON 字符串
+	// Visibility: public（双方可见）| internal（仅坐席可见内部备注 / Whisper）
+	Visibility string `gorm:"size:16;not null;default:public" json:"visibility"`
+	// Feedback: 访客对机器人回复的评价（"" | "up" | "down"）
+	Feedback  string    `gorm:"size:16;not null;default:''" json:"feedback,omitempty"`
+	Seq       int64     `gorm:"not null" json:"seq"`
 	CreatedAt      time.Time `json:"created_at"`
 	// Replayed 标记一次幂等的 client_msg_id 重发：该行已存在，
 	// 因此调用方必须跳过 hub 广播 / 机器人副作用。
@@ -164,6 +194,8 @@ type QuickReply struct {
 	TenantID  uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
 	Title     string    `gorm:"size:64;not null" json:"title"`
 	Content   string    `gorm:"type:text;not null" json:"content"`
+	Category  string    `gorm:"size:64;not null;default:''" json:"category,omitempty"`
+	Scope     string    `gorm:"size:16;not null;default:team" json:"scope"` // team | personal
 	Sort      int       `gorm:"not null;default:0" json:"sort"`
 	CreatedBy uint64    `gorm:"not null;default:0" json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`

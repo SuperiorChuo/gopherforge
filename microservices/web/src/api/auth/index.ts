@@ -55,8 +55,12 @@ export interface TotpVerification {
 export const enableTotp = (data: TotpVerification) =>
   request.post<unknown, { recovery_codes: string[] }>('/api/v1/user/2fa/enable', data)
 
-export const disableTotp = (data: TotpVerification) =>
-  request.post<unknown, null>('/api/v1/user/2fa/disable', data)
+export const disableTotp = (data?: TotpVerification, stepUpToken?: string) =>
+  request.post<unknown, null>(
+    '/api/v1/user/2fa/disable',
+    data ?? {},
+    stepUpToken ? { headers: { 'X-Step-Up-Token': stepUpToken } } : undefined,
+  )
 
 export const regenerateTotpRecoveryCodes = (data: TotpVerification) =>
   request.post('/api/v1/user/2fa/recovery-codes', data)
@@ -87,8 +91,41 @@ export interface PersonalAccessToken {
 export const listPersonalAccessTokens = () =>
   request.get<unknown, { list: PersonalAccessToken[] }>('/api/v1/user/tokens')
 
-export const createPersonalAccessToken = (data: { name: string; scopes?: string[]; expires_in_days?: number }) =>
-  request.post<unknown, { token: PersonalAccessToken; plain_token: string }>('/api/v1/user/tokens', data)
+export const createPersonalAccessToken = (
+  data: { name: string; scopes?: string[]; expires_in_days?: number },
+  stepUpToken?: string,
+) =>
+  request.post<unknown, { token: PersonalAccessToken; plain_token: string }>(
+    '/api/v1/user/tokens',
+    data,
+    stepUpToken ? { headers: { 'X-Step-Up-Token': stepUpToken } } : undefined,
+  )
+
+export function isPrivilegedPATScopes(scopes: string[]): boolean {
+  if (!scopes || scopes.length === 0) return true
+  for (const raw of scopes) {
+    for (const part of raw.split(',')) {
+      const sc = part.trim().toLowerCase()
+      if (!sc) continue
+      if (
+        sc === '*' ||
+        sc === '*:*' ||
+        sc.startsWith('admin:') ||
+        sc.startsWith('system:') ||
+        sc.startsWith('auth:') ||
+        sc.endsWith(':*') ||
+        sc.endsWith(':write') ||
+        sc.endsWith(':delete') ||
+        sc.endsWith(':manage') ||
+        sc.endsWith(':admin') ||
+        sc.endsWith(':export')
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
 
 export const revokePersonalAccessToken = (id: number) =>
   request.delete<unknown, { revoked: boolean }>(`/api/v1/user/tokens/${id}`)
@@ -126,3 +163,294 @@ export const listOAuthBindings = () =>
 
 export const unbindOAuthProvider = (provider: string) =>
   request.post<unknown, null>('/api/v1/oauth/unbind', { provider })
+
+// ---------- Tenant External SSO Identity Providers ----------
+
+export type SSOProviderType = 'oidc' | 'wecom' | 'feishu' | 'dingtalk' | 'github' | 'google' | 'keycloak' | 'okta'
+
+export interface PublicSSOProvider {
+  slug: string
+  name: string
+  provider_type: SSOProviderType | string
+  icon: string
+  authorize_path: string
+  legacy?: boolean
+}
+
+export interface SSOProviderPreset {
+  provider_type: SSOProviderType
+  label: string
+  issuer_url: string
+  auth_url: string
+  token_url: string
+  userinfo_url: string
+  jwks_url: string
+  scopes: string
+  icon: string
+  supports_oidc: boolean
+}
+
+export interface SSOProviderItem {
+  id: number
+  tenant_id: number
+  slug: string
+  name: string
+  provider_type: SSOProviderType | string
+  enabled: boolean
+  issuer_url: string
+  auth_url: string
+  token_url: string
+  userinfo_url: string
+  jwks_url: string
+  client_id: string
+  has_client_secret: boolean
+  scopes: string
+  jit_enabled: boolean
+  default_role_id: number
+  role_mapping_json: Record<string, number>
+  icon: string
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export interface SSOProviderMutation {
+  slug: string
+  name: string
+  provider_type: SSOProviderType | string
+  enabled?: boolean
+  issuer_url?: string
+  auth_url: string
+  token_url: string
+  userinfo_url?: string
+  jwks_url?: string
+  client_id: string
+  client_secret?: string
+  clear_client_secret?: boolean
+  scopes?: string
+  jit_enabled?: boolean
+  default_role_id?: number
+  role_mapping_json?: Record<string, number>
+  icon?: string
+  sort_order?: number
+}
+
+export interface OIDCDiscoveryResult {
+  issuer_url: string
+  auth_url: string
+  token_url: string
+  userinfo_url: string
+  jwks_url: string
+  scopes_supported: string[]
+}
+
+export const listPublicSSOProviders = (params?: { tenant_id?: number; tenant_code?: string }) =>
+  request.get<unknown, { list: PublicSSOProvider[] }>('/api/v1/auth/sso/providers', {
+    params,
+    silent: true,
+    skipAuthRefresh: true,
+  })
+
+export const getSSOAuthorizeURL = (
+  slug: string,
+  params?: { tenant_id?: number; tenant_code?: string; redirect_uri?: string },
+) =>
+  request.get<unknown, { authorize_url: string; state: string }>(
+    `/api/v1/auth/sso/${encodeURIComponent(slug)}/authorize`,
+    { params: { ...params, mode: 'json' }, skipAuthRefresh: true },
+  )
+
+export const exchangeSSOCallback = (slug: string, params: { code: string; state: string }) =>
+  request.get<unknown, LoginResponse>(
+    `/api/v1/auth/sso/${encodeURIComponent(slug)}/callback`,
+    { params, skipAuthRefresh: true },
+  )
+
+export const listSSOProviderPresets = () =>
+  request.get<unknown, { list: SSOProviderPreset[] }>('/api/v1/auth/sso/admin/presets')
+
+export const listAdminSSOProviders = (params: { page?: number; page_size?: number; keyword?: string }) =>
+  request.get<unknown, { list: SSOProviderItem[]; total: number; page: number; page_size: number }>(
+    '/api/v1/auth/sso/admin/providers',
+    { params },
+  )
+
+export const createAdminSSOProvider = (data: SSOProviderMutation, stepUpToken?: string) =>
+  request.post<unknown, SSOProviderItem>(
+    '/api/v1/auth/sso/admin/providers',
+    data,
+    stepUpToken ? { headers: { 'X-Step-Up-Token': stepUpToken } } : undefined,
+  )
+
+export const updateAdminSSOProvider = (id: number, data: SSOProviderMutation, stepUpToken?: string) =>
+  request.put<unknown, SSOProviderItem>(
+    `/api/v1/auth/sso/admin/providers/${id}`,
+    data,
+    stepUpToken ? { headers: { 'X-Step-Up-Token': stepUpToken } } : undefined,
+  )
+
+export const deleteAdminSSOProvider = (id: number, stepUpToken?: string) =>
+  request.delete<unknown, null>(
+    `/api/v1/auth/sso/admin/providers/${id}`,
+    stepUpToken ? { headers: { 'X-Step-Up-Token': stepUpToken } } : undefined,
+  )
+
+export const discoverOIDCProvider = (issuer_url: string) =>
+  request.post<unknown, OIDCDiscoveryResult>('/api/v1/auth/sso/admin/providers/discover', { issuer_url })
+
+// ---------- Email / SMS OTP Passwordless Login & Password Reset ----------
+
+export type OTPChannel = 'email' | 'sms'
+export type OTPPurpose = 'login' | 'reset_password'
+
+export interface OTPSendPayload {
+  channel: OTPChannel
+  purpose: OTPPurpose
+  target: string
+  tenant_id?: number
+  tenant_code?: string
+  captcha_id?: string
+  captcha_code?: string
+}
+
+export interface OTPSendResult {
+  expires_in: number
+  cooldown_seconds: number
+}
+
+export const sendAuthOTP = (data: OTPSendPayload) =>
+  request.post<unknown, OTPSendResult>('/api/v1/auth/otp/send', data, { skipAuthRefresh: true })
+
+export const loginWithOTP = (data: {
+  channel: OTPChannel
+  target: string
+  code: string
+  tenant_id?: number
+  tenant_code?: string
+}) => request.post<unknown, LoginResponse>('/api/v1/auth/otp/login', data, { skipAuthRefresh: true })
+
+export const resetPasswordWithOTP = (data: {
+  channel: OTPChannel
+  target: string
+  code: string
+  new_password: string
+  tenant_id?: number
+  tenant_code?: string
+}) => request.post<unknown, null>('/api/v1/auth/otp/reset-password', data, { skipAuthRefresh: true })
+
+// ---------- Passkey / WebAuthn ----------
+
+export interface PasskeyItem {
+  id: number
+  name: string
+  aaguid: string
+  transports: string[]
+  backup_eligible: boolean
+  backup_state: boolean
+  sign_count: number
+  clone_warning: boolean
+  last_used_at?: string | null
+  created_at: string
+}
+
+export interface PasskeyChallengeResult {
+  challenge_id: string
+  options: Record<string, unknown>
+}
+
+export interface PasskeyCeremonyResult {
+  ceremony_id: string
+  options: Record<string, unknown>
+}
+
+export const getPasskeyStatus = () =>
+  request.get<unknown, { enabled: boolean }>('/api/v1/auth/passkeys/status', {
+    skipAuthRefresh: true,
+    silent: true,
+  })
+
+export const listMyPasskeys = () =>
+  request.get<unknown, { list: PasskeyItem[] }>('/api/v1/auth/passkeys', { silent: true })
+
+export const beginPasskeyRegister = () =>
+  request.post<unknown, PasskeyChallengeResult>('/api/v1/auth/passkeys/register/begin')
+
+export const finishPasskeyRegister = (data: {
+  challenge_id: string
+  name: string
+  credential: unknown
+}) => request.post<unknown, PasskeyItem>('/api/v1/auth/passkeys/register/finish', data)
+
+export const renamePasskey = (id: number, name: string) =>
+  request.patch<unknown, { id: number; name: string }>(`/api/v1/auth/passkeys/${id}`, { name })
+
+export const deletePasskey = (id: number) =>
+  request.delete<unknown, { deleted: boolean }>(`/api/v1/auth/passkeys/${id}`)
+
+export const beginPasskeyLogin = (data?: { username?: string; tenant_code?: string }) =>
+  request.post<unknown, PasskeyChallengeResult>('/api/v1/auth/passkeys/login/begin', data ?? {}, {
+    skipAuthRefresh: true,
+  })
+
+export const finishPasskeyLogin = (data: {
+  challenge_id: string
+  credential: unknown
+}) =>
+  request.post<unknown, LoginResponse>('/api/v1/auth/passkeys/login/finish', data, {
+    skipAuthRefresh: true,
+  })
+
+export const beginPasskey2FA = (challenge_id: string) =>
+  request.post<unknown, PasskeyCeremonyResult>(
+    '/api/v1/auth/passkeys/2fa/begin',
+    { challenge_id },
+    { skipAuthRefresh: true },
+  )
+
+export const finishPasskey2FA = (data: {
+  ceremony_id: string
+  credential: unknown
+}) =>
+  request.post<unknown, LoginResponse>('/api/v1/auth/passkeys/2fa/finish', data, {
+    skipAuthRefresh: true,
+  })
+
+// ---------- Platform-Wide Step-Up Verification ----------
+
+export type StepUpScope =
+  | 'edge-cert-export'
+  | 'totp.disable'
+  | 'oauth2.client.rotate_secret'
+  | 'pat.create.privileged'
+  | 'sso.provider.manage'
+
+export interface StepUpMethodsResult {
+  has_passkey: boolean
+  has_totp: boolean
+  has_password: boolean
+  methods: string[]
+}
+
+export interface StepUpTokenResult {
+  step_up_token: string
+  scope: string
+  method: string
+  expires_in: number
+}
+
+export const getStepUpMethods = () =>
+  request.get<unknown, StepUpMethodsResult>('/api/v1/auth/step-up/methods', { silent: true })
+
+export const verifyStepUpPassword = (data: {
+  scope: StepUpScope
+  current_password: string
+  totp_code?: string
+}) => request.post<unknown, StepUpTokenResult>('/api/v1/auth/step-up/verify', data)
+
+export const beginStepUpPasskey = (scope: StepUpScope) =>
+  request.post<unknown, PasskeyCeremonyResult>('/api/v1/auth/step-up/passkey/begin', { scope })
+
+export const finishStepUpPasskey = (data: {
+  ceremony_id: string
+  credential: unknown
+}) => request.post<unknown, StepUpTokenResult>('/api/v1/auth/step-up/passkey/finish', data)

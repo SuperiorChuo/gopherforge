@@ -95,3 +95,15 @@ func TestVoicemailParam(t *testing.T) {
 		t.Errorf("VMPasswordFor blank = %q, want 4000", got)
 	}
 }
+
+func TestWriteRemoveRejectsPathTraversal(t *testing.T) {
+	dir := t.TempDir()
+	for _, bad := range []string{"../evil", "../../etc/passwd", "a/b", `a\b`, "2000\x00", ""} {
+		if err := Write(dir, store.Extension{Ext: bad, Password: "abcd"}); err == nil {
+			t.Fatalf("Write(%q) succeeded, want error", bad)
+		}
+		if err := Remove(dir, bad); err == nil {
+			t.Fatalf("Remove(%q) succeeded, want error", bad)
+		}
+	}
+}

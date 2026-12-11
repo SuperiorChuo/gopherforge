@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/api/cc"
+	"github.com/go-admin-kit/services/cc/internal/authjwt"
 	"github.com/go-admin-kit/services/cc/internal/config"
 	"github.com/go-admin-kit/services/cc/internal/fsclient"
 	"github.com/go-admin-kit/services/cc/internal/hub"
@@ -58,13 +59,23 @@ func main() {
 		log.Fatalf("audit trail plugin registration failed: %v", err)
 	}
 
+	var wsAllowedOrigins []string
+	for _, origin := range strings.Split(cfg.WSAllowedOrigins, ",") {
+		if trimmed := strings.TrimSpace(origin); trimmed != "" {
+			wsAllowedOrigins = append(wsAllowedOrigins, trimmed)
+		}
+	}
+
 	srv := &api.Server{
-		Store:          st,
-		FS:             fsclient.New(cfg.FSAPIBase, cfg.FSAPIToken),
-		Secret:         cfg.JWTSecret,
-		WebhookSecret:  cfg.WebhookSecret,
-		CDRAuth:        cfg.CDRAuth,
-		ProductionMode: cfg.ProductionMode(),
+		Store:            st,
+		FS:               fsclient.New(cfg.FSAPIBase, cfg.FSAPIToken),
+		Secret:           cfg.JWTSecret,
+		WebhookSecret:    cfg.WebhookSecret,
+		CDRAuth:          cfg.CDRAuth,
+		CIDAuth:          cfg.CIDAuth,
+		AuthVerifier:     authjwt.NewVerifier(cfg.AuthAPIBase, nil),
+		WSAllowedOrigins: wsAllowedOrigins,
+		ProductionMode:   cfg.ProductionMode(),
 		// 实时事件通道：webhook/cdr 入库后经 hub 广播给坐席浏览器（来电弹屏底座）。
 		Hub: hub.New(),
 		// TTS/ASR：DB（system_settings cc.tts/cc.asr）热配置优先，env 兜底
@@ -72,14 +83,25 @@ func main() {
 			TTSURL: cfg.TTSURL, TTSKey: cfg.TTSKey, TTSModel: cfg.TTSModel, TTSVoice: cfg.TTSVoice,
 			ASRURL: cfg.ASRURL, ASRKey: cfg.ASRKey, ASRModel: cfg.ASRModel,
 		}),
+		// 语义质检 LLM：DB（cc.qc_llm → ai.provider）热配置 + CC_QC_LLM_* 覆盖 + AI_* 兜底
+		QCLLM: config.NewQCLLMReader(st.DB(), config.QCLLMSettings{
+			Provider: cfg.QCLLMProvider,
+			BaseURL:  cfg.QCLLMURL,
+			APIKey:   cfg.QCLLMKey,
+			Model:    cfg.QCLLMModel,
+		}, config.QCLLMSettings{
+			Provider: cfg.AIProvider,
+			BaseURL:  cfg.AIBaseURL,
+			APIKey:   cfg.AIAPIKey,
+			Model:    cfg.AIChatModel,
+		}),
+		// 软电话配置：DB（system_settings cc.webphone）热配置优先，env 兜底
+		WebPhone:       config.NewWebPhoneReader(st.DB(), cfg.SIPDomain, cfg.SIPWSSURL, cfg.ICEServersJSON),
 		InternalToken:  cfg.InternalToken,
 		SIPDomain:      cfg.SIPDomain,
 		SIPWSSURL:      cfg.SIPWSSURL,
 		ICEServersJSON: cfg.ICEServersJSON,
 		AutoQCEnabled:  cfg.AutoQCEnabled,
-		QCLLMURL:       cfg.QCLLMURL,
-		QCLLMKey:       cfg.QCLLMKey,
-		QCLLMModel:     cfg.QCLLMModel,
 		WSTickets:      wsticket.NewStore(),
 	}
 	log.Printf("cc-service fs_api=%q webhook_signed=%v", cfg.FSAPIBase, cfg.WebhookSecret != "")

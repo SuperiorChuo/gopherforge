@@ -17,10 +17,17 @@ const (
 	HeaderTenantID      = "X-Auth-Tenant-ID"
 	HeaderPlatformAdmin = "X-Auth-Platform-Admin"
 	HeaderPermissions   = "X-Auth-Permissions"
+	HeaderTokenType     = "X-Auth-Token-Type"
 	HeaderActTenantID   = "X-Act-Tenant-ID"
 
 	// ContextKeyTrusted marks a Gin context populated from trusted ForwardAuth headers.
 	ContextKeyTrusted = "gateway_auth_trusted"
+	// ContextKeyTokenType records the credential class ("jwt", "cookie", "pat").
+	ContextKeyTokenType = "auth_token_type"
+
+	TokenTypeJWT    = "jwt"
+	TokenTypeCookie = "cookie"
+	TokenTypePAT    = "pat"
 )
 
 // Identity carries the verified actor propagated by gateway ForwardAuth.
@@ -29,6 +36,7 @@ type Identity struct {
 	Username      string
 	TenantID      uint
 	PlatformAdmin bool
+	TokenType     string
 }
 
 // IdentityFromGinContext extracts a ForwardAuth-verified actor from request headers.
@@ -61,6 +69,7 @@ func IdentityFromGinContext(c *gin.Context) (Identity, bool) {
 		Username:      strings.TrimSpace(c.GetHeader(HeaderUsername)),
 		TenantID:      tenantID,
 		PlatformAdmin: platformAdmin,
+		TokenType:     strings.ToLower(strings.TrimSpace(c.GetHeader(HeaderTokenType))),
 	}, true
 }
 

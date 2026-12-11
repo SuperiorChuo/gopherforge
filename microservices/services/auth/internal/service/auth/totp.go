@@ -6,19 +6,31 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/go-admin-kit/services/auth/internal/config"
+	"github.com/go-admin-kit/services/auth/internal/pkg/authsecret"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
+	sharedredis "github.com/go-admin-kit/services/shared/pkg/redis"
+	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-const totpRecoveryCodeCount = 8
+const (
+	totpRecoveryCodeCount = 8
+	totpPeriodSeconds     = 30
+	totpReplayTTL         = 90 * time.Second
+)
+
+// totpNow is overridden in unit tests for deterministic time-step boundary verification.
+var totpNow = time.Now
 
 type VerifyTOTPLoginRequest struct {
 	ChallengeID string `json:"challenge_id" binding:"required"`
@@ -79,7 +91,11 @@ func (s *UserService) GenerateTOTPSetupContext(ctx context.Context, userID uint,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.userDAO.UpdateTOTPSetupContext(ctx, userID, key.Secret()); err != nil {
+	sealedSecret, err := authsecret.SealTOTPSecret(userID, key.Secret())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.userDAO.UpdateTOTPSetupContext(ctx, userID, sealedSecret); err != nil {
 		return nil, err
 	}
 
@@ -114,7 +130,7 @@ func (s *UserService) EnableTOTPContext(ctx context.Context, userID uint, req TO
 	if err := verifyCurrentPasswordHash(user.Password, req.CurrentPassword); err != nil {
 		return nil, err
 	}
-	if !validateTOTPCode(req.Code, user.TOTPSecret) {
+	if !validateUserTOTPCodeContext(ctx, userID, req.Code, user.TOTPSecret, s.redis) {
 		return nil, ErrTOTPInvalid
 	}
 
@@ -142,8 +158,24 @@ func (s *UserService) DisableTOTPContext(ctx context.Context, userID uint, req T
 	if err := verifyCurrentPasswordHash(user.Password, req.CurrentPassword); err != nil {
 		return err
 	}
-	if !validateTOTPCode(req.Code, user.TOTPSecret) {
+	if !validateUserTOTPCodeContext(ctx, userID, req.Code, user.TOTPSecret, s.redis) {
 		return ErrTOTPInvalid
+	}
+	return s.userDAO.DisableTOTPContext(ctx, userID)
+}
+
+// DisableTOTPVerifiedContext disables TOTP after the caller has already passed
+// a single-use Step-Up verification (e.g. Passkey or Password+TOTP Step-Up for scope totp.disable).
+func (s *UserService) DisableTOTPVerifiedContext(ctx context.Context, userID uint) error {
+	user, err := s.userDAO.GetUserByIDContext(ctx, userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrUserNotFound
+		}
+		return err
+	}
+	if !user.TOTPEnabled || user.TOTPSecret == "" {
+		return ErrTOTPNotConfigured
 	}
 	return s.userDAO.DisableTOTPContext(ctx, userID)
 }
@@ -162,7 +194,7 @@ func (s *UserService) RegenerateTOTPRecoveryCodesContext(ctx context.Context, us
 	if err := verifyCurrentPasswordHash(user.Password, req.CurrentPassword); err != nil {
 		return nil, err
 	}
-	if !validateTOTPCode(req.Code, user.TOTPSecret) {
+	if !validateUserTOTPCodeContext(ctx, userID, req.Code, user.TOTPSecret, s.redis) {
 		return nil, ErrTOTPInvalid
 	}
 
@@ -199,7 +231,7 @@ func (s *UserService) VerifyTOTPLoginWithAccessTTLContext(ctx context.Context, r
 	if !user.TOTPEnabled || user.TOTPSecret == "" {
 		return nil, ErrTOTPNotConfigured
 	}
-	if !validateTOTPCode(req.Code, user.TOTPSecret) {
+	if !validateUserTOTPCodeContext(ctx, user.ID, req.Code, user.TOTPSecret, s.redis) {
 		accepted, err := s.consumeTOTPRecoveryCodeContext(ctx, user.ID, req.Code)
 		if err != nil {
 			return nil, err
@@ -242,8 +274,60 @@ func validateTOTPCode(code, secret string) bool {
 	return totp.Validate(code, secret)
 }
 
+// validateUserTOTPCodeContext decrypts storedSecret (supporting both secretbox
+// envelopes and legacy plaintext Base32), identifies the exact matched TOTP
+// 30-second time_step within the +-1 skew window, and records the used
+// time_step in Redis with a 90s TTL to block code replay.
+func validateUserTOTPCodeContext(ctx context.Context, userID uint, code, storedSecret string, redisClient goredis.Cmdable) bool {
+	code = strings.TrimSpace(code)
+	if code == "" || strings.TrimSpace(storedSecret) == "" {
+		return false
+	}
+	plainSecret, _, err := authsecret.OpenTOTPSecret(userID, storedSecret)
+	if err != nil || plainSecret == "" {
+		return false
+	}
+	matchedStep, valid := matchTOTPTimeStep(code, plainSecret, totpNow())
+	if !valid {
+		return false
+	}
+	if redisClient == nil && sharedredis.Client != nil {
+		redisClient = sharedredis.Client
+	}
+	if redisClient == nil || userID == 0 {
+		return true
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	key := fmt.Sprintf("auth:totp:used:v1:%d:%d", userID, matchedStep)
+	ok, setErr := redisClient.SetNX(ctx, key, "1", totpReplayTTL).Result()
+	if setErr != nil {
+		// Fail closed on Redis errors when a Redis client is explicitly wired.
+		return false
+	}
+	return ok
+}
+
+func matchTOTPTimeStep(code, secret string, now time.Time) (int64, bool) {
+	opts := totp.ValidateOpts{
+		Period:    totpPeriodSeconds,
+		Skew:      0,
+		Digits:    otp.DigitsSix,
+		Algorithm: otp.AlgorithmSHA1,
+	}
+	for _, offset := range []int64{0, -1, 1} {
+		candidate := now.Add(time.Duration(offset*totpPeriodSeconds) * time.Second)
+		valid, err := totp.ValidateCustom(code, secret, candidate, opts)
+		if err == nil && valid {
+			return candidate.Unix() / totpPeriodSeconds, true
+		}
+	}
+	return 0, false
+}
+
 func verifyCurrentPasswordHash(passwordHash, currentPassword string) error {
-	if bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(currentPassword)) != nil {
+	if VerifyPasswordHash(passwordHash, currentPassword) != nil {
 		return ErrOldPasswordIncorrect
 	}
 	return nil
@@ -314,7 +398,7 @@ func (s *UserService) consumeTOTPRecoveryCodeContext(ctx context.Context, userID
 		return false, err
 	}
 	for _, item := range codes {
-		if bcrypt.CompareHashAndPassword([]byte(item.CodeHash), []byte(normalized)) != nil {
+		if VerifyPasswordHash(item.CodeHash, normalized) != nil {
 			continue
 		}
 		if err := s.userDAO.MarkTOTPRecoveryCodeUsedContext(ctx, userID, item.ID, time.Now()); err != nil {

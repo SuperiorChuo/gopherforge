@@ -10,18 +10,19 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/authjwt"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 )
 
 // 平台侧账务管理：全租户总览 / 代充值 / 冻结 / 月账单出账与导出。
-// 权限闸门：仅平台租户（tenant=1）的用户可用，其余 403。
+// 权限闸门：仅携带平台管理员标识（X-Auth-Platform-Admin）的用户可用，其余 403。
 
-// requirePlatformAdmin 在 requireAgent 之上再收口到平台租户。
+// requirePlatformAdmin 在 requireAgent 之上严格校验平台管理员标识。
 func (s *Server) requirePlatformAdmin(c *gin.Context) (*authjwt.AgentClaims, bool) {
 	agent, authorized := s.requireAgent(c)
 	if !authorized {
 		return nil, false
 	}
-	if agent.TenantID != 1 {
+	if !isPlatformAdmin(agent) {
 		fail(c, http.StatusForbidden, "platform admin only")
 		return nil, false
 	}
@@ -155,8 +156,8 @@ func (s *Server) ListBills(c *gin.Context) {
 		return
 	}
 	scope := agent.TenantID
-	if scope == 1 {
-		scope = 0 // 平台侧看全部
+	if isPlatformAdmin(agent) && strings.TrimSpace(c.GetHeader(gatewayauth.HeaderActTenantID)) == "" {
+		scope = 0 // 平台管理员未切租户视角时看全部
 	}
 	list, err := s.Store.ListBills(c.Request.Context(), scope, strings.TrimSpace(c.Query("period")))
 	if err != nil {
@@ -187,7 +188,7 @@ func (s *Server) ExportBillCSV(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "load bill failed")
 		return
 	}
-	if agent.TenantID != 1 && bill.TenantID != agent.TenantID {
+	if !isPlatformAdmin(agent) && bill.TenantID != agent.TenantID {
 		fail(c, http.StatusForbidden, "not your bill")
 		return
 	}
@@ -207,9 +208,10 @@ func (s *Server) ExportBillCSV(c *gin.Context) {
 	fmt.Fprintf(&b, "账单,%s,租户,%d,通话数,%d,计费时长(秒),%d,合计(元),%.2f\n",
 		bill.Period, bill.TenantID, bill.CallCount, bill.TotalBillSec, float64(bill.TotalAmount)/100)
 	b.WriteString("时间,通话ID,主叫,被叫,计费时长(秒),金额(元),扣后余额(元)\n")
+	loc := store.AsiaShanghai()
 	for _, ch := range charges {
 		fmt.Fprintf(&b, "%s,%s,%s,%s,%d,%.2f,%.2f\n",
-			ch.CreatedAt.Format("2006-01-02 15:04:05"), csvSafe(ch.CallID),
+			ch.CreatedAt.In(loc).Format("2006-01-02 15:04:05"), csvSafe(ch.CallID),
 			csvSafe(ch.Caller), csvSafe(ch.Callee), ch.BillSec,
 			float64(ch.Amount)/100, float64(ch.BalanceAfter)/100)
 	}

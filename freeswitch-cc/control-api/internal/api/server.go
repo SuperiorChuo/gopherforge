@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"strings"
 	"time"
@@ -30,7 +31,9 @@ type Server struct {
 	Metrics *metrics.Metrics
 	// killChannel 覆盖 uuid_kill（单测注入）；生产走 ESL.API。
 	killChannel func(uuid string) error
-	riskHTTP    *http.Client
+	// guardESL 覆盖 outbound_guard 的 ESL 命令执行（单测注入）；生产走 ESL.API。
+	guardESL func(cmd string) error
+	riskHTTP *http.Client
 	// earlyMedia 只管理显式标记的出局早媒体采样；测试可注入命令与 HTTP。
 	earlyMedia          *earlyMediaState
 	earlyHTTP           *http.Client
@@ -175,11 +178,22 @@ func (s *Server) Router() *gin.Engine {
 }
 
 func (s *Server) tokenAuth(c *gin.Context) {
+	want := s.Cfg.APIToken
+	if want == "" {
+		if s.Cfg.ProductionMode() {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "control-api auth disabled: CC_API_TOKEN is not configured"})
+			return
+		}
+		c.Next()
+		return
+	}
 	tok := c.GetHeader("X-CC-Token")
 	if tok == "" {
-		tok = strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			tok = strings.TrimPrefix(h, "Bearer ")
+		}
 	}
-	if s.Cfg.APIToken != "" && tok != s.Cfg.APIToken {
+	if subtle.ConstantTimeCompare([]byte(tok), []byte(want)) != 1 {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
@@ -236,7 +250,12 @@ func (s *Server) eslAPI(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "command required"})
 		return
 	}
-	// M1 safety: allow only a small allowlist
+	// M1 safety: strictly reject control characters / CRLF / NUL before allowlist check
+	// to prevent ESL wire-protocol command injection.
+	if hasControlChars(req.Command) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "command contains invalid control characters"})
+		return
+	}
 	cmd := strings.TrimSpace(req.Command)
 	allowed := false
 	for _, p := range []string{"status", "show channels", "show calls", "sofia status", "version"} {
@@ -255,6 +274,15 @@ func (s *Server) eslAPI(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"output": out})
+}
+
+func hasControlChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) listCDR(c *gin.Context) {

@@ -12,6 +12,12 @@ const RuntimeConfigInvalidationChannel = sharedruntimeconfig.InvalidationChannel
 // AIProviderSettingKey is edited by system and consumed by the AI service.
 const AIProviderSettingKey = "ai.provider"
 
+// WebAuthnSettingKey and LegacyWebAuthnSettingKey are edited by system and consumed by auth.
+const (
+	WebAuthnSettingKey       = "security.webauthn"
+	LegacyWebAuthnSettingKey = "auth.webauthn"
+)
+
 func PublishInvalidation(ctx context.Context, key string) error {
 	return sharedruntimeconfig.InvalidationHandler{
 		Channel: RuntimeConfigInvalidationChannel, IsSupported: isRuntimeConfigInvalidationKey, Refresh: RefreshByKey,
@@ -39,5 +45,6 @@ func StartInvalidationListener(ctx context.Context) (*redisstore.StringSubscribe
 
 func isRuntimeConfigInvalidationKey(key string) bool {
 	return key == SecurityPolicySettingKey || key == AIProviderSettingKey ||
-		key == WeatherProviderSettingKey || key == EmailNotificationSettingKey
+		key == WeatherProviderSettingKey || key == EmailNotificationSettingKey ||
+		key == WebAuthnSettingKey || key == LegacyWebAuthnSettingKey
 }

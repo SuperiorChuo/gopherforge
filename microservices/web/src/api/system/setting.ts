@@ -13,6 +13,37 @@ export const upsertSetting = (key: string, value: Record<string, unknown>) =>
 export const deleteSetting = (key: string) =>
   request.delete<unknown, void>(`/api/v1/system-settings/${key}`)
 
+export interface SystemSettingSnapshot {
+  id: number
+  scope: string
+  name: string
+  remark: string
+  snapshot_json: Record<string, Record<string, unknown>>
+  item_count: number
+  created_by: number
+  created_by_name: string
+  created_at: string
+}
+
+export interface SettingSnapshotRollbackResult {
+  snapshot_id: number
+  snapshot_name: string
+  restored_count: number
+  restored_keys: string[]
+}
+
+export const listSettingSnapshots = (limit = 50) =>
+  request.get<unknown, SystemSettingSnapshot[]>('/api/v1/system-settings/snapshots', { params: { limit } })
+
+export const createSettingSnapshot = (data: { name: string; remark?: string }) =>
+  request.post<unknown, SystemSettingSnapshot>('/api/v1/system-settings/snapshots', data)
+
+export const rollbackSettingSnapshot = (id: number) =>
+  request.post<unknown, SettingSnapshotRollbackResult>(`/api/v1/system-settings/snapshots/${id}/rollback`)
+
+export const deleteSettingSnapshot = (id: number) =>
+  request.delete<unknown, void>(`/api/v1/system-settings/snapshots/${id}`)
+
 // 租户级配置覆盖（tenant_settings）：租户管理员配自己的 AI/邮件/天气，回落平台默认
 export const getTenantSettingList = () =>
   request.get<unknown, SystemSetting[]>('/api/v1/tenant-settings')

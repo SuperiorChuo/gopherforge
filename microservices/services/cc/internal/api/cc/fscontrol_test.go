@@ -83,7 +83,7 @@ func newFSTestRouter(t *testing.T, base string) *gin.Engine {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	if err := db.AutoMigrate(&store.Call{}, &store.WebhookLog{}, &store.Agent{},
-		&store.CCRate{}, &store.CCBillingAccount{}, &store.CCCallCharge{},
+		&store.CCRate{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{},
 		&store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -172,6 +172,7 @@ func TestFSRecordingStream(t *testing.T) {
 func asAgent(req *http.Request) *http.Request {
 	req.Header.Set("X-Auth-User-ID", "1")
 	req.Header.Set("X-Auth-Tenant-ID", "1")
+	req.Header.Set("X-Auth-Platform-Admin", "1")
 	return req
 }
 

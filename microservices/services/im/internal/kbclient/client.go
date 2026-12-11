@@ -2,6 +2,7 @@
 package kbclient
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -18,12 +19,13 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/resilience"
 )
 
-// Client 与 ai-service 的 POST /api/v1/ai/internal/kb/search 交互。
-// Phase 3：gRPC 优先（Consul 发现 ai-service），失败回退 HTTP。
+// Client 与 ai-service 的内部端点交互（KB 混合检索 + 统一 ai_models 机器人流式/视觉对话）。
+// Phase 3：KB 默认 gRPC 优先（Consul 发现 ai-service），失败回退 HTTP；带 collection_id 或 Bot 对话走 HTTP。
 type Client struct {
-	BaseURL string
-	Token   string
-	HTTP    *http.Client
+	BaseURL    string
+	Token      string
+	HTTP       *http.Client
+	StreamHTTP *http.Client
 	// MinScore 过滤较弱的余弦命中（1 - distance）。默认 0.28。
 	MinScore float64
 	resolver *grpcx.Resolver
@@ -40,13 +42,14 @@ func New(baseURL, token string) *Client {
 		log.Printf("kbclient: consul resolver 初始化失败（gRPC 路径禁用，仅 HTTP）: %v", err)
 	}
 	return &Client{
-		BaseURL:  baseURL,
-		Token:    strings.TrimSpace(token),
-		HTTP:     &http.Client{Timeout: 12 * time.Second},
-		MinScore: 0.28,
-		resolver: resolver,
-		pool:     grpcx.NewConnPool(resolver, "ai-service"),
-		breaker:  resilience.NewBreaker(5, 10*time.Second),
+		BaseURL:    baseURL,
+		Token:      strings.TrimSpace(token),
+		HTTP:       &http.Client{Timeout: 12 * time.Second},
+		StreamHTTP: &http.Client{Timeout: 90 * time.Second},
+		MinScore:   0.28,
+		resolver:   resolver,
+		pool:       grpcx.NewConnPool(resolver, "ai-service"),
+		breaker:    resilience.NewBreaker(5, 10*time.Second),
 	}
 }
 
@@ -55,9 +58,10 @@ func (c *Client) Enabled() bool {
 }
 
 type searchReq struct {
-	Query    string `json:"query"`
-	TopK     int    `json:"top_k"`
-	TenantID uint64 `json:"tenant_id"`
+	Query        string  `json:"query"`
+	TopK         int     `json:"top_k"`
+	TenantID     uint64  `json:"tenant_id"`
+	CollectionID *uint64 `json:"collection_id,omitempty"`
 }
 
 type match struct {
@@ -80,13 +84,18 @@ type envelope struct {
 // SearchVector 返回来自 ai-service embeddings 的命中结果。
 // Phase 3：gRPC 优先（Consul 发现 ai-service），失败回退 HTTP。
 func (c *Client) SearchVector(ctx context.Context, tenantID uint64, query string, topK int) ([]store.KBHit, error) {
+	return c.SearchVectorWithCollection(ctx, tenantID, query, topK, nil)
+}
+
+// SearchVectorWithCollection 支持按站点绑定的知识集 collection_id 检索 ai-service 混合知识库。
+func (c *Client) SearchVectorWithCollection(ctx context.Context, tenantID uint64, query string, topK int, collectionID *uint64) ([]store.KBHit, error) {
 	if c == nil {
 		return nil, fmt.Errorf("kb vector client disabled")
 	}
 	if topK <= 0 {
 		topK = 3
 	}
-	if c.resolver != nil {
+	if (collectionID == nil || *collectionID == 0) && c.resolver != nil {
 		if hits, err := c.searchGRPC(ctx, tenantID, query, topK); err == nil {
 			return hits, nil
 		}
@@ -94,7 +103,7 @@ func (c *Client) SearchVector(ctx context.Context, tenantID uint64, query string
 	if !c.Enabled() {
 		return nil, fmt.Errorf("kb vector client disabled")
 	}
-	body, _ := json.Marshal(searchReq{Query: query, TopK: topK, TenantID: tenantID})
+	body, _ := json.Marshal(searchReq{Query: query, TopK: topK, TenantID: tenantID, CollectionID: collectionID})
 	url := c.BaseURL + "/api/v1/ai/internal/kb/search"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -118,6 +127,174 @@ func (c *Client) SearchVector(ctx context.Context, tenantID uint64, query string
 		return nil, err
 	}
 	return filterHits(toProtoMatches(env.Data.List), c.MinScore), nil
+}
+
+// BotMessage 是发往 ai-service 内部 bot 端点的单轮消息（支持多模态图片）。
+type BotMessage struct {
+	Role    string   `json:"role"`
+	Content string   `json:"content"`
+	Images  []string `json:"images,omitempty"`
+}
+
+// BotCompleteReq 是 POST /api/v1/ai/internal/bot/complete 的请求体。
+type BotCompleteReq struct {
+	TenantID     uint64       `json:"tenant_id"`
+	ModelID      uint64       `json:"model_id,omitempty"`
+	Model        string       `json:"model,omitempty"`
+	System       string       `json:"system,omitempty"`
+	Messages     []BotMessage `json:"messages"`
+	Stream       bool         `json:"stream"`
+	EnableTools  bool         `json:"enable_tools,omitempty"`
+	CollectionID *uint64      `json:"collection_id,omitempty"`
+	Temperature  *float64     `json:"temperature,omitempty"`
+	MaxTokens    *int         `json:"max_tokens,omitempty"`
+}
+
+// BotToolCallEvent 表示机器人工具调用事件（透传给坐席/日志）。
+type BotToolCallEvent struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Arguments  string `json:"arguments,omitempty"`
+	Status     string `json:"status"`
+	Result     string `json:"result,omitempty"`
+	Error      string `json:"error,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+}
+
+// BotStreamEvent 是 ai-service SSE 流中的单条事件。
+type BotStreamEvent struct {
+	Type      string            `json:"type"` // delta | tool_call | tool_result | done | error
+	Content   string            `json:"content,omitempty"`
+	Model     string            `json:"model,omitempty"`
+	Message   string            `json:"message,omitempty"`
+	ToolCall  *BotToolCallEvent `json:"tool_call,omitempty"`
+	ToolCalls []BotToolCallEvent `json:"tool_calls,omitempty"`
+}
+
+// BotCompleteResp 是内部 bot 调用的最终结果。
+type BotCompleteResp struct {
+	Content   string             `json:"content"`
+	Model     string             `json:"model"`
+	ToolCalls []BotToolCallEvent `json:"tool_calls,omitempty"`
+}
+
+// CompleteBot 调用 ai-service 统一模型目录（支持多厂商、Vision、流式与只读工具调用）。
+func (c *Client) CompleteBot(ctx context.Context, in BotCompleteReq, onEvent func(BotStreamEvent)) (*BotCompleteResp, error) {
+	if !c.Enabled() {
+		return nil, fmt.Errorf("ai internal client disabled")
+	}
+	if in.TenantID == 0 {
+		in.TenantID = 1
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := c.BaseURL + "/api/v1/ai/internal/bot/complete"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-Token", c.Token)
+	req.Header.Set("X-Auth-Tenant-ID", fmt.Sprintf("%d", in.TenantID))
+	if in.Stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
+
+	httpCli := c.StreamHTTP
+	if httpCli == nil {
+		httpCli = c.HTTP
+	}
+	if httpCli == nil {
+		httpCli = &http.Client{Timeout: 90 * time.Second}
+	}
+	resp, err := httpCli.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return nil, fmt.Errorf("ai internal bot status %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	if !in.Stream {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		var env struct {
+			Code    int             `json:"code"`
+			Message string          `json:"message"`
+			Data    BotCompleteResp `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, err
+		}
+		if env.Code != 200 && env.Code != 0 {
+			return nil, fmt.Errorf("ai internal bot code %d: %s", env.Code, env.Message)
+		}
+		return &env.Data, nil
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	var full strings.Builder
+	var modelName string
+	var toolCalls []BotToolCallEvent
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" || data == "[DONE]" {
+			continue
+		}
+		var ev BotStreamEvent
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			continue
+		}
+		switch ev.Type {
+		case "delta":
+			if ev.Content != "" {
+				full.WriteString(ev.Content)
+				if onEvent != nil {
+					onEvent(ev)
+				}
+			}
+		case "tool_call", "tool_result":
+			if onEvent != nil {
+				onEvent(ev)
+			}
+		case "done":
+			if ev.Model != "" {
+				modelName = ev.Model
+			}
+			if len(ev.ToolCalls) > 0 {
+				toolCalls = ev.ToolCalls
+			}
+			if full.Len() == 0 && ev.Content != "" {
+				full.WriteString(ev.Content)
+			}
+			if onEvent != nil {
+				onEvent(ev)
+			}
+		case "error":
+			msg := strings.TrimSpace(ev.Message)
+			if msg == "" {
+				msg = "ai stream error"
+			}
+			return nil, fmt.Errorf("%s", msg)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return &BotCompleteResp{
+		Content:   strings.TrimSpace(full.String()),
+		Model:     modelName,
+		ToolCalls: toolCalls,
+	}, nil
 }
 
 // searchGRPC 经 Consul 发现 + gRPC 调 ai InternalKBSearch（读类，重试瞬时故障）。

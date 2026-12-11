@@ -27,6 +27,8 @@ import { canCancelRun, runStatusMeta, stepStatusMeta } from './_shared'
 import AgentCitationsPanel from './citations'
 import { extractRunCitations } from './citation-utils'
 import RunEvents from './run-events'
+import RunTraceWaterfall from './run-trace'
+import '@/styles/ai-studio.css'
 
 const ACTIVE_STATUSES = new Set(['queued', 'running', 'cancelling', 'waiting_approval'])
 
@@ -640,6 +642,8 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
           )}
 
           <AgentCitationsPanel summary={extractRunCitations(details.tool_calls, run.output)} />
+
+          <RunTraceWaterfall run={run} steps={details.steps} toolCalls={details.tool_calls} />
 
           {canFollowUp && (
             <div style={{ marginBottom: 20 }}>

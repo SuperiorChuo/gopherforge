@@ -18,7 +18,6 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/mailer"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -137,7 +136,7 @@ func (s *PasswordResetService) ResetPasswordContext(ctx context.Context, token, 
 	if err != nil {
 		return ErrResetTokenInvalid
 	}
-	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcryptCost)
+	hashed, err := HashPassword(newPassword)
 	if err != nil {
 		return errors.New("password hashing failed")
 	}
@@ -149,7 +148,7 @@ func (s *PasswordResetService) ResetPasswordContext(ctx context.Context, token, 
 	// important guard for a reset flow. Full history reuse-policy is enforced
 	// on subsequent ChangePassword calls as before.
 	if err := s.userDAO.UpdatePasswordWithHistoryContext(
-		ctx, user.ID, user.Password, string(hashed), now, 1); err != nil {
+		ctx, user.ID, user.Password, hashed, now, 1); err != nil {
 		return mapPasswordUpdateError(err)
 	}
 	// Revoke all active access tokens and console sessions after a password reset

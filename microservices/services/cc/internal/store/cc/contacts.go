@@ -110,21 +110,29 @@ func (s *Store) DeleteContact(ctx context.Context, tenantID uint64, number strin
 	return res.RowsAffected > 0, res.Error
 }
 
-// LookupContactName 供开放 cid 端点：号码 → 客户名（未命中返回空串）。
-// cid 端点不带租户上下文（mod_cidlookup 无鉴权），默认租户 1 查询。
-func (s *Store) LookupContactName(ctx context.Context, tenantID uint64, number string) (string, error) {
+// LookupContact 按租户+归一号码查联系人（未命中返回 nil, nil）。
+func (s *Store) LookupContact(ctx context.Context, tenantID uint64, number string) (*Contact, error) {
 	num := normalizeNumber(number)
 	if num == "" {
-		return "", nil
+		return nil, nil
 	}
 	var c Contact
 	err := s.db.WithContext(ctx).
 		Where("tenant_id = ? AND number = ?", EnsureTenant(tenantID), num).
 		First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// LookupContactName 供 cid 端点与事件富化：号码 → 客户名（未命中返回空串）。
+func (s *Store) LookupContactName(ctx context.Context, tenantID uint64, number string) (string, error) {
+	c, err := s.LookupContact(ctx, tenantID, number)
+	if err != nil || c == nil {
 		return "", err
 	}
 	return c.Name, nil

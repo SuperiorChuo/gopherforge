@@ -42,6 +42,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	// ---- 任务端（审批人视角）----
 	r.GET("/api/v1/bpm/tasks/todo", s.ListTodo)
 	r.GET("/api/v1/bpm/tasks/done", s.ListDone)
+	r.POST("/api/v1/bpm/tasks/batch", s.BatchHandleTasks)
 	r.GET("/api/v1/bpm/tasks/:id", s.GetTask)
 	r.POST("/api/v1/bpm/tasks/:id/approve", s.ApproveTask)
 	r.POST("/api/v1/bpm/tasks/:id/reject", s.RejectTask)
@@ -50,6 +51,12 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/bpm/tasks/:id/add-sign", s.AddSignTask)                 // M3+
 	r.POST("/api/v1/bpm/tasks/:id/delegate", s.DelegateTask)                // M3+
 	r.POST("/api/v1/bpm/tasks/:id/delegate/resolve", s.ResolveDelegateTask) // M3+
+
+	// ---- 审批代理人规则（休假/出差自动代理）----
+	r.GET("/api/v1/bpm/delegations", s.ListDelegations)
+	r.POST("/api/v1/bpm/delegations", s.CreateDelegation)
+	r.PUT("/api/v1/bpm/delegations/:id", s.UpdateDelegation)
+	r.DELETE("/api/v1/bpm/delegations/:id", s.DeleteDelegation)
 
 	// ---- 抄送端（M2）----
 	r.GET("/api/v1/bpm/cc/my", s.MyCc)

@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Card, Input, Form, Modal, Tag, Radio, Select, Progress, Alert, Divider, Typography,
+  Table, Button, Space, Card, Input, Form, Modal, Tag, Radio, Select, Progress, Alert, Divider, Typography, Slider,
 } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, SafetyCertificateOutlined, FileTextOutlined,
-  ProfileOutlined, RobotOutlined, SoundOutlined, SearchOutlined,
+  ProfileOutlined, RobotOutlined, SoundOutlined, SearchOutlined, AuditOutlined, FlagOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
   listQcResults, listQcKeywords, createQcKeyword, deleteQcKeyword, getTranscript,
-  reEvaluateQc, fetchFsRecordingBlob,
-  type QcResult, type QcKeyword, type QcHit, type SpeakerAnalysis,
+  reEvaluateQc, reviewQcResult, appealQcResult, fetchFsRecordingBlob,
+  type QcResult, type QcKeyword, type QcHit, type QcScorecard, type SpeakerAnalysis,
 } from '@/api/cc'
 import TableToolbar from '@/components/common/TableToolbar'
 import TabbedPageShell from '@/components/common/TabbedPageShell'
@@ -52,6 +52,38 @@ function recordingBasename(path?: string): string {
   return parts[parts.length - 1] || ''
 }
 
+const REVIEW_STATUS_META: Record<string, { label: string; color: string }> = {
+  unreviewed: { label: '未复核', color: 'default' },
+  confirmed: { label: '已确认', color: 'green' },
+  adjusted: { label: '已调分', color: 'blue' },
+  appealed: { label: '申诉中', color: 'volcano' },
+}
+
+const DEFAULT_SCORECARD: QcScorecard = {
+  greeting: 25,
+  discovery: 25,
+  solution: 25,
+  compliance: 25,
+}
+
+function parseScorecard(raw?: string): QcScorecard {
+  if (!raw) return { ...DEFAULT_SCORECARD }
+  try {
+    const o = JSON.parse(raw) as Partial<QcScorecard>
+    if (o && typeof o === 'object' && typeof o.greeting === 'number') {
+      return {
+        greeting: o.greeting ?? 25,
+        discovery: o.discovery ?? 25,
+        solution: o.solution ?? 25,
+        compliance: o.compliance ?? 25,
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { ...DEFAULT_SCORECARD }
+}
+
 // ---- Tab 1：质检结果 ----
 function QcResultsTab() {
   const { t } = useTranslation()
@@ -63,7 +95,17 @@ function QcResultsTab() {
   const [keyword, setKeyword] = useState('')
   const [scoreBand, setScoreBand] = useState<'all' | 'fail' | 'warn' | 'pass'>('all')
   const [qcModeFilter, setQcModeFilter] = useState<string>('')
+  const [reviewStatusFilter, setReviewStatusFilter] = useState<string>('')
   const [reevalId, setReevalId] = useState<string | null>(null)
+  // 人工复核打分卡弹窗
+  const [reviewing, setReviewing] = useState<QcResult | null>(null)
+  const [scorecard, setScorecard] = useState<QcScorecard>({ ...DEFAULT_SCORECARD })
+  const [reviewComment, setReviewComment] = useState('')
+  const [reviewSaving, setReviewSaving] = useState(false)
+  // 坐席申诉弹窗
+  const [appealing, setAppealing] = useState<QcResult | null>(null)
+  const [appealReason, setAppealReason] = useState('')
+  const [appealSaving, setAppealSaving] = useState(false)
   // 查看全文与语义质检详情弹窗
   const [viewing, setViewing] = useState<{
     row: QcResult
@@ -74,7 +116,14 @@ function QcResultsTab() {
   } | null>(null)
   const [loadingText, setLoadingText] = useState(false)
 
-  const fetchList = useCallback(async (p: number, ps: number, kw = keyword, band = scoreBand, mode = qcModeFilter) => {
+  const fetchList = useCallback(async (
+    p: number,
+    ps: number,
+    kw = keyword,
+    band = scoreBand,
+    mode = qcModeFilter,
+    rev = reviewStatusFilter,
+  ) => {
     setLoading(true)
     try {
       const params: Parameters<typeof listQcResults>[0] = {
@@ -82,6 +131,7 @@ function QcResultsTab() {
         page_size: ps,
         keyword: kw.trim() || undefined,
         qc_mode: mode || undefined,
+        review_status: rev || undefined,
       }
       if (band === 'fail') params.max_score = 59
       else if (band === 'warn') { params.min_score = 60; params.max_score = 79 }
@@ -94,7 +144,7 @@ function QcResultsTab() {
     } finally {
       setLoading(false)
     }
-  }, [t, keyword, scoreBand, qcModeFilter])
+  }, [t, keyword, scoreBand, qcModeFilter, reviewStatusFilter])
 
   useEffect(() => {
     let active = true
@@ -207,9 +257,28 @@ function QcResultsTab() {
       },
     },
     {
+      title: t('复核状态'),
+      dataIndex: 'review_status',
+      width: 112,
+      render: (v?: string, row?: QcResult) => {
+        const key = v || 'unreviewed'
+        const meta = REVIEW_STATUS_META[key] ?? { label: key, color: 'default' }
+        return (
+          <Space size={4} wrap>
+            <Tag color={meta.color} variant="filled">{t(meta.label)}</Tag>
+            {row?.manual_score !== undefined && row?.manual_score !== null && (
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {t('人工 {{n}}', { n: row.manual_score })}
+              </Typography.Text>
+            )}
+          </Space>
+        )
+      },
+    },
+    {
       title: t('操作'),
       key: 'action',
-      width: 96,
+      width: 132,
       align: 'center' as const,
       render: (_, row) => (
         <TableRowActions
@@ -221,6 +290,25 @@ function QcResultsTab() {
               icon: <FileTextOutlined />,
               loading: loadingText,
               onClick: () => void handleViewText(row),
+            },
+            {
+              key: 'review',
+              label: t('人工复核'),
+              icon: <AuditOutlined />,
+              onClick: () => {
+                setScorecard(parseScorecard(row.scorecard))
+                setReviewComment(row.review_comment || '')
+                setReviewing(row)
+              },
+            },
+            {
+              key: 'appeal',
+              label: t('发起申诉'),
+              icon: <FlagOutlined />,
+              onClick: () => {
+                setAppealReason(row.appeal_reason || '')
+                setAppealing(row)
+              },
             },
             {
               key: 'reeval',
@@ -270,6 +358,18 @@ function QcResultsTab() {
                 { value: '', label: t('全部模式') },
                 { value: 'llm+keyword', label: t('LLM + 关键词') },
                 { value: 'keyword', label: t('仅关键词') },
+              ]}
+            />
+            <Select
+              style={{ width: 120 }}
+              value={reviewStatusFilter}
+              onChange={(v) => { setReviewStatusFilter(v); setPage(1) }}
+              options={[
+                { value: '', label: t('全部复核') },
+                { value: 'unreviewed', label: t('未复核') },
+                { value: 'confirmed', label: t('已确认') },
+                { value: 'adjusted', label: t('已调分') },
+                { value: 'appealed', label: t('申诉中') },
               ]}
             />
             <Button icon={<ReloadOutlined />} onClick={() => void fetchList(page, pageSize)}>{t('刷新')}</Button>
@@ -421,6 +521,123 @@ function QcResultsTab() {
             )}
           </Space>
         )}
+      </Modal>
+      <Modal
+        title={<Space><AuditOutlined /><span>{t('人工质检复核打分卡')}</span></Space>}
+        open={!!reviewing}
+        confirmLoading={reviewSaving}
+        okText={t('提交复核评分')}
+        onCancel={() => setReviewing(null)}
+        onOk={async () => {
+          if (!reviewing) return
+          const totalScore = scorecard.greeting + scorecard.discovery + scorecard.solution + scorecard.compliance
+          setReviewSaving(true)
+          try {
+            await reviewQcResult(reviewing.call_id, {
+              manual_score: totalScore,
+              scorecard,
+              review_comment: reviewComment.trim(),
+              review_status: totalScore === reviewing.score ? 'confirmed' : 'adjusted',
+            })
+            message.success(t('人工复核已提交，最终得分 {{n}} 分', { n: totalScore }))
+            setReviewing(null)
+            void fetchList(page, pageSize)
+          } catch {
+            message.error(t('提交人工复核失败'))
+          } finally {
+            setReviewSaving(false)
+          }
+        }}
+        destroyOnHidden
+      >
+        {reviewing && (
+          <Space orientation="vertical" size={14} style={{ width: '100%', marginTop: 8 }}>
+            {reviewing.appeal_reason && (
+              <Alert
+                type="warning"
+                showIcon
+                title={t('坐席申诉理由')}
+                description={reviewing.appeal_reason}
+              />
+            )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography.Text type="secondary">{t('系统原评分：{{n}} 分', { n: reviewing.score })}</Typography.Text>
+              <Tag color="blue" variant="filled" style={{ fontSize: 14, padding: '2px 10px' }}>
+                {t('复核总分：{{n}} / 100', {
+                  n: scorecard.greeting + scorecard.discovery + scorecard.solution + scorecard.compliance,
+                })}
+              </Tag>
+            </div>
+            {(
+              [
+                ['greeting', t('礼貌开场与服务态度（0-25）')],
+                ['discovery', t('需求识别与倾听（0-25）')],
+                ['solution', t('方案专业与准确性（0-25）')],
+                ['compliance', t('合规与风控规范（0-25）')],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                  <span>{label}</span>
+                  <strong>{scorecard[key]}</strong>
+                </div>
+                <Slider
+                  min={0}
+                  max={25}
+                  value={scorecard[key]}
+                  onChange={(v) => setScorecard((prev) => ({ ...prev, [key]: v }))}
+                />
+              </div>
+            ))}
+            <Input.TextArea
+              rows={3}
+              maxLength={1000}
+              placeholder={t('复核评语与坐席辅导建议（选填）')}
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+            />
+          </Space>
+        )}
+      </Modal>
+
+      <Modal
+        title={<Space><FlagOutlined /><span>{t('发起质检申诉')}</span></Space>}
+        open={!!appealing}
+        confirmLoading={appealSaving}
+        okText={t('提交申诉')}
+        onCancel={() => setAppealing(null)}
+        onOk={async () => {
+          if (!appealing) return
+          if (!appealReason.trim()) {
+            message.warning(t('请填写申诉原因'))
+            return
+          }
+          setAppealSaving(true)
+          try {
+            await appealQcResult(appealing.call_id, appealReason.trim())
+            message.success(t('已提交质检申诉，等待主管复核校准'))
+            setAppealing(null)
+            void fetchList(page, pageSize)
+          } catch {
+            message.error(t('提交申诉失败'))
+          } finally {
+            setAppealSaving(false)
+          }
+        }}
+        destroyOnHidden
+      >
+        <Space orientation="vertical" size={10} style={{ width: '100%', marginTop: 8 }}>
+          <Typography.Text type="secondary">
+            {t('对自动评分或扣分项有异议时，可说明通话背景提交质检主管复核调分。')}
+          </Typography.Text>
+          <Input.TextArea
+            rows={4}
+            maxLength={1000}
+            placeholder={t('请详细说明申诉理由（必填）')}
+            value={appealReason}
+            onChange={(e) => setAppealReason(e.target.value)}
+          />
+        </Space>
       </Modal>
     </Card>
   )

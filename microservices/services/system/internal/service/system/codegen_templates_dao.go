@@ -75,7 +75,7 @@ func (d *{{.ModuleType}}DAO) Get(ctx context.Context, id uint64) (*localmodel.{{
 {{- if .SubHasTenant}}
 	query = query.Where("tenant_id = ?", tenant.FromContextOrDefault(ctx))
 {{- end}}
-	if err := query.Find(&row.Items).Error; err != nil { return nil, err } //nolint:unbounded-find
+	if err := query.Limit(2000).Find(&row.Items).Error; err != nil { return nil, err }
 {{- end}}
 	return &row, nil
 }
@@ -158,7 +158,7 @@ func (d *{{.ModuleType}}DAO) Delete(ctx context.Context, id uint64) error {
 
 func (d *{{.ModuleType}}DAO) Tree(ctx context.Context) ([]localmodel.{{.Entity}}, error) {
 	var rows []localmodel.{{.Entity}}
-	if err := d.base(ctx).Order("{{.TreeOrder}}").Find(&rows).Error; err != nil { return nil, err } //nolint:unbounded-find
+	if err := d.base(ctx).Order("{{.TreeOrder}}").Limit(5000).Find(&rows).Error; err != nil { return nil, err }
 	children := make(map[uint64][]localmodel.{{.Entity}})
 	for _, row := range rows { children[row.{{.ParentCol.GoField}}] = append(children[row.{{.ParentCol.GoField}}], row) }
 	var build func(uint64) []localmodel.{{.Entity}}

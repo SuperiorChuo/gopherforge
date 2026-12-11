@@ -1,9 +1,14 @@
 package system
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -43,10 +48,30 @@ func (a *AuditLogAPI) GetAuditLogs(c *gin.Context) {
 	response.Success(c, result)
 }
 
-// ExportAuditLogs streams audit rows as CSV with the same filters as the list.
-// before/after JSON snapshots are marshaled into single columns. Audit logs
-// are the compliance surface — no department data-scope is applied (platform
-// admins read the full tenant set, matching how the plugin writes rows).
+// VerifyAuditChain verifies the SHA-256 tamper-evident hash chain for recent audit logs.
+func (a *AuditLogAPI) VerifyAuditChain(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	result, err := a.logService.VerifyChainContext(c.Request.Context(), limit)
+	if err != nil {
+		internalServerError(c, "failed to verify audit log hash chain", err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// SealAuditChain seals unhashed audit rows into the tamper-evident hash chain.
+func (a *AuditLogAPI) SealAuditChain(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	result, err := a.logService.SealChainContext(c.Request.Context(), limit)
+	if err != nil {
+		internalServerError(c, "failed to seal audit log hash chain", err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ExportAuditLogs exports filtered audit rows as CSV or JSON compliance report
+// with an X-Audit-Export-SHA256 integrity checksum header.
 func (a *AuditLogAPI) ExportAuditLogs(c *gin.Context) {
 	var req service.AuditLogListRequest
 	if err := c.ShouldBindQuery(&req); err != nil {
@@ -60,21 +85,39 @@ func (a *AuditLogAPI) ExportAuditLogs(c *gin.Context) {
 		return
 	}
 
-	filename := fmt.Sprintf("audit_logs_%s.csv", time.Now().Format("20060102150405"))
-	c.Header("Content-Type", "text/csv; charset=utf-8")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "csv")))
+	nowStamp := time.Now().Format("20060102150405")
 
-	// UTF-8 BOM: Excel on Windows otherwise reads Chinese columns as mojibake.
-	_, _ = c.Writer.WriteString("\xEF\xBB\xBF")
+	if format == "json" {
+		payload, marshalErr := json.MarshalIndent(map[string]any{
+			"exported_at": time.Now().UTC().Format(time.RFC3339),
+			"count":       len(logs),
+			"items":       logs,
+		}, "", "  ")
+		if marshalErr != nil {
+			internalServerError(c, "failed to encode audit log export", marshalErr)
+			return
+		}
+		sum := sha256.Sum256(payload)
+		filename := fmt.Sprintf("audit_logs_%s.json", nowStamp)
+		c.Header("Content-Type", "application/json; charset=utf-8")
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+		c.Header("X-Audit-Export-SHA256", hex.EncodeToString(sum[:]))
+		c.Header("Access-Control-Expose-Headers", "X-Audit-Export-SHA256, Content-Disposition")
+		_, _ = c.Writer.Write(payload)
+		return
+	}
 
-	writer := csv.NewWriter(c.Writer)
-	defer writer.Flush()
-
-	_ = writer.Write([]string{"操作者", "动作", "目标类型", "目标 ID", "变更前", "变更后", "摘要", "时间"})
+	var buf bytes.Buffer
+	// UTF-8 BOM so spreadsheet tools read UTF-8 headers cleanly.
+	buf.WriteString("\xEF\xBB\xBF")
+	writer := csv.NewWriter(&buf)
+	_ = writer.Write([]string{"ID", "Actor", "Action", "TargetType", "TargetID", "Before", "After", "Summary", "EntryHash", "CreatedAt"})
 	for _, log := range logs {
 		before := snapshotJSON(log.BeforeJSON)
 		after := snapshotJSON(log.AfterJSON)
 		_ = writer.Write([]string{
+			strconv.FormatUint(uint64(log.ID), 10),
 			log.ActorID,
 			log.Action,
 			log.TargetType,
@@ -82,9 +125,20 @@ func (a *AuditLogAPI) ExportAuditLogs(c *gin.Context) {
 			before,
 			after,
 			log.Summary,
+			log.EntryHash,
 			log.CreatedAt.Format("2006-01-02 15:04:05"),
 		})
 	}
+	writer.Flush()
+
+	payload := buf.Bytes()
+	sum := sha256.Sum256(payload)
+	filename := fmt.Sprintf("audit_logs_%s.csv", nowStamp)
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	c.Header("X-Audit-Export-SHA256", hex.EncodeToString(sum[:]))
+	c.Header("Access-Control-Expose-Headers", "X-Audit-Export-SHA256, Content-Disposition")
+	_, _ = c.Writer.Write(payload)
 }
 
 func snapshotJSON(v map[string]any) string {

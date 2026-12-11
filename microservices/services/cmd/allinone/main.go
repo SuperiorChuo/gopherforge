@@ -103,8 +103,10 @@ func run(ctx context.Context) error {
 	defer syncLogger()
 
 	jwtSecret := envsecret.Get("JWT_SECRET", "local-dev-secret-change-me-32-chars")
+	jwtPrevSecrets := jwt.ParsePreviousSecrets(envsecret.Get("JWT_PREVIOUS_SECRETS", ""))
 	jwt.SetConfig(jwt.JWTConfig{
 		Secret:               jwtSecret,
+		PreviousSecrets:      jwtPrevSecrets,
 		Issuer:               envOr("JWT_ISSUER", "go-admin-kit"),
 		AccessTokenExpire:    bootstrap.EnvInt("JWT_ACCESS_TOKEN_EXPIRE", 3600),
 		RefreshTokenExpire:   bootstrap.EnvInt("JWT_REFRESH_TOKEN_EXPIRE", 86400),
@@ -239,7 +241,7 @@ func run(ctx context.Context) error {
 		CORS: bootstrap.CORSOptions{
 			AllowOrigins:     allowOrigins,
 			AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-			AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Request-ID", "X-Act-Tenant-ID"},
+			AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Request-ID", "X-Act-Tenant-ID", "X-Step-Up-Token", "X-Device-ID"},
 			ExposeHeaders:    []string{"Content-Length", "X-Request-ID"},
 			AllowCredentials: true,
 			MaxAgeHours:      12,

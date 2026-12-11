@@ -58,6 +58,9 @@ const (
 	// produced by the ForwardAuth verify handler ("*" / "" / "a,b,c").
 	KeyUserPermHeader      = "user:permheader:%d"
 	KeyUserPermHeaderIndex = "user:permheader:index"
+	// KeyPATAuth caches a validated Personal Access Token identity by SHA-256 hash.
+	KeyPATAuth      = "pat:auth:%s"
+	KeyPATUserIndex = "pat:user:%d"
 )
 
 // Cache expiration durations.
@@ -69,6 +72,7 @@ const (
 	UserPermissionsExpire = 1 * time.Hour
 	UserRolesExpire       = 1 * time.Hour
 	UserPermHeaderExpire  = 1 * time.Hour
+	PATAuthExpire         = 5 * time.Minute
 )
 
 var (
@@ -417,12 +421,24 @@ func (s *CacheService) DelAllUserRolesContext(ctx context.Context) error {
 }
 
 func (s *CacheService) useDefaultL1() bool {
-	return (s == nil || s.client == nil) && defaultAuthL1.enabled.Load()
+	if !defaultAuthL1.enabled.Load() {
+		return false
+	}
+	if s == nil || s.client == nil {
+		return true
+	}
+	return redisstore.Client != nil && s.client == RedisClient(redisstore.Client)
 }
 
 func (s *CacheService) redisClient() RedisClient {
 	if s != nil && s.client != nil {
+		if rc, ok := s.client.(*goredis.Client); ok && rc == nil {
+			return nil
+		}
 		return s.client
+	}
+	if redisstore.Client == nil {
+		return nil
 	}
 	return redisstore.Client
 }

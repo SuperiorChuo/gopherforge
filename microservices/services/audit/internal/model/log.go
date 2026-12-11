@@ -38,6 +38,8 @@ type AuditLog struct {
 	BeforeJSON map[string]any `gorm:"column:before_json;type:json;serializer:json" json:"before"`
 	AfterJSON  map[string]any `gorm:"column:after_json;type:json;serializer:json" json:"after"`
 	Summary    string         `gorm:"type:text" json:"summary"`
+	PrevHash   string         `gorm:"column:prev_hash;size:64;default:''" json:"prev_hash,omitempty"`
+	EntryHash  string         `gorm:"column:entry_hash;size:64;default:''" json:"entry_hash,omitempty"`
 	CreatedAt  time.Time      `gorm:"index" json:"created_at"`
 }
 

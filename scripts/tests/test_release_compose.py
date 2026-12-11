@@ -139,6 +139,34 @@ class ComposeRuntimeContracts(unittest.TestCase):
                     "${AUTH_API_BASE:-http://go-admin-kit-auth:8082}",
                 )
 
+    def test_cc_open_router_strips_client_identity_and_wires_auth_env(self):
+        expected_env = {
+            "AUTH_API_BASE": "${AUTH_API_BASE:-http://go-admin-kit-auth:8082}",
+            "CC_CID_AUTH": "${CC_CID_AUTH:-}",
+            "CC_WS_ALLOWED_ORIGINS": "${CC_WS_ALLOWED_ORIGINS:-}",
+            "CC_SIP_DOMAIN": "${CC_SIP_DOMAIN:-}",
+            "CC_SIP_WSS_URL": "${CC_SIP_WSS_URL:-}",
+            "CC_ICE_SERVERS_JSON": "${CC_ICE_SERVERS_JSON:-}",
+            "CC_AUTO_QC_ENABLED": "${CC_AUTO_QC_ENABLED:-false}",
+            "CC_QC_LLM_URL": "${CC_QC_LLM_URL:-}",
+            "CC_QC_LLM_API_KEY": "${CC_QC_LLM_API_KEY:-}",
+            "CC_QC_LLM_MODEL": "${CC_QC_LLM_MODEL:-}",
+            "CC_TRANSCRIBE_CONCURRENCY": "${CC_TRANSCRIBE_CONCURRENCY:-1}",
+            "AI_API_BASE": "${AI_API_BASE:-http://ai-service:8087}",
+            "AI_INTERNAL_TOKEN": "${AI_INTERNAL_TOKEN:-}",
+        }
+        for mode, source in (("compose", self.compose), ("stack", self.stack)):
+            with self.subTest(mode=mode):
+                blocks = re.findall(r"^  cc-service:\n(.*?)(?=^  \S|\Z)", source, re.M | re.S)
+                self.assertEqual(len(blocks), 1)
+                middlewares = re.findall(
+                    r"^ +traefik\.http\.routers\.cc-open\.middlewares: ([^\n]+)$", blocks[0], re.M)
+                self.assertEqual(middlewares, ["auth-sanitize@docker" if mode == "stack" else "auth-sanitize"])
+                env = environment(source, "cc")
+                for key, value in expected_env.items():
+                    with self.subTest(mode=mode, key=key):
+                        self.assertEqual(env.get(key), value)
+
 
 if __name__ == "__main__":
     unittest.main()

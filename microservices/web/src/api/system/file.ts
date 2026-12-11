@@ -42,6 +42,9 @@ export interface FileStats {
   total_size: number
   by_type?: Record<string, { count: number; size: number }>
   storage_quota_mb?: number
+  usage_percent?: number
+  pending_upload_sessions?: number
+  stale_chunk_bytes?: number
 }
 
 export const getFileStats = () =>
@@ -50,12 +53,79 @@ export const getFileStats = () =>
 export const batchDeleteFiles = (ids: number[]) =>
   request.delete<unknown, void>('/api/v1/files/batch', { data: { ids } })
 
-// 仅图片可预览；带 token 取回字节流，返回 object URL（调用方负责 revoke）
+// 支持图片 / PDF / 音视频在线预览；带 token 取回字节流，返回 object URL（调用方负责 revoke）
 export const previewFile = async (id: number) => {
   const blob = await request.get<unknown, Blob>(`/api/v1/files/${id}/preview`, {
     responseType: 'blob',
   })
   return URL.createObjectURL(blob)
+}
+
+export interface ChunkUploadSession {
+  id: number
+  tenant_id: number
+  user_id: number
+  file_name: string
+  file_size: number
+  chunk_size: number
+  total_chunks: number
+  received_bitmap: string
+  received_count: number
+  hash: string
+  status: string
+  expires_at: string
+  created_at: string
+  updated_at: string
+}
+
+export interface InitChunkedUploadResult {
+  already_exists: boolean
+  session?: ChunkUploadSession
+}
+
+export interface OrphanCleanupResult {
+  expired_sessions: number
+  orphan_dirs: number
+  freed_bytes: number
+}
+
+export const initChunkedUpload = (data: { file_name: string; file_size: number; hash?: string }) =>
+  request.post<unknown, InitChunkedUploadResult>('/api/v1/files/upload/init', data)
+
+export const uploadChunkPart = (sessionId: number, partNumber: number, chunk: Blob) => {
+  const form = new FormData()
+  form.append('chunk', chunk, `part-${partNumber}`)
+  return request.put<unknown, { session: ChunkUploadSession }>(
+    `/api/v1/files/upload/${sessionId}/part/${partNumber}`,
+    form,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  )
+}
+
+export const completeChunkedUpload = (sessionId: number) =>
+  request.post<unknown, FileRecord>(`/api/v1/files/upload/${sessionId}/complete`)
+
+export const abortChunkedUpload = (sessionId: number) =>
+  request.delete<unknown, void>(`/api/v1/files/upload/${sessionId}`)
+
+export const listUploadSessions = (limit = 50) =>
+  request.get<unknown, ChunkUploadSession[]>('/api/v1/files/upload-sessions', { params: { limit } })
+
+export const cleanupOrphanChunks = (maxAgeHours = 0) =>
+  request.post<unknown, OrphanCleanupResult>('/api/v1/files/cleanup-orphans', { max_age_hours: maxAgeHours })
+
+// 安全上下文下计算文件 SHA-256（用于秒传与断点续传复用），HTTP 非安全上下文自动降级由服务端组装时计算
+export const computeFileSHA256 = async (file: File): Promise<string> => {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return ''
+  try {
+    const buffer = await file.arrayBuffer()
+    const digest = await crypto.subtle.digest('SHA-256', buffer)
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+  } catch {
+    return ''
+  }
 }
 
 export interface PresignUploadRequest {

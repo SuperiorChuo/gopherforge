@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/go-admin-kit/services/ai/internal/agentadapter"
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
 	"github.com/go-admin-kit/services/shared/pkg/response"
@@ -38,6 +39,8 @@ type Handler struct {
 	gateway   *aisvc.GatewayService
 	tools     *aisvc.ToolsService
 	agents    *agentcore.Service
+	studio    *aisvc.AgentStudioService
+	images    *aisvc.ImageStore
 }
 
 // NewHandler builds the AI endpoint handler.
@@ -87,22 +90,68 @@ func (h *Handler) SetAgentService(svc *agentcore.Service) {
 	h.agents = svc
 }
 
-// GetStatus reports provider configuration and knowledge-base size.
+// SetAgentStudioService injects the Agent triggers & eval suite service.
+func (h *Handler) SetAgentStudioService(svc *aisvc.AgentStudioService) {
+	h.studio = svc
+}
+
+// SetImageStore injects the generated image persistence store.
+func (h *Handler) SetImageStore(store *aisvc.ImageStore) {
+	h.images = store
+}
+
+// SetToolRegistry injects the shared server-owned tool registry into chat.
+func (h *Handler) SetToolRegistry(reg *agentcore.ToolRegistry) {
+	h.chat.SetToolRegistry(reg)
+}
+
+// SetChatImageGenerator injects the persisted image generator used by direct image mode.
+func (h *Handler) SetChatImageGenerator(fn agentadapter.ImageGeneratorFunc) {
+	h.chat.SetImageGenerator(fn)
+}
+
+// GetStatus reports provider configuration, active hybrid models, and knowledge-base size.
 func (h *Handler) GetStatus(c *gin.Context) {
-	status := h.status(c.Request.Context())
-	configured := status.Configured || (h.router != nil && h.router.HasConfiguredModel(c.Request.Context(), ""))
+	ctx := c.Request.Context()
+	status := h.status(ctx)
+	var activeSummary aisvc.ActiveModelsSummary
+	if h.router != nil {
+		activeSummary = h.router.SummarizeActiveModels(ctx)
+	}
+	configured := status.Configured || activeSummary.EnabledCount > 0 || (h.router != nil && h.router.HasConfiguredModel(ctx, ""))
+	provider := status.Provider
+	chatModel := status.ChatModel
+	embedModel := status.EmbedModel
+	imageModel := status.ImageModel
+	if activeSummary.ChatModel != "" {
+		chatModel = activeSummary.ChatModel
+		if activeSummary.Provider != "" {
+			provider = activeSummary.Provider
+		}
+	}
+	if activeSummary.EmbedModel != "" {
+		embedModel = activeSummary.EmbedModel
+	}
+	if activeSummary.ImageModel != "" {
+		imageModel = activeSummary.ImageModel
+	}
+	hasImageModel := activeSummary.ImageModel != "" || (status.Configured && status.ImageModel != "")
 	var documents int64
 	if configured {
-		if count, err := h.knowledge.CountDocuments(c.Request.Context()); err == nil {
+		if count, err := h.knowledge.CountDocuments(ctx); err == nil {
 			documents = count
 		}
 	}
 	response.Success(c, gin.H{
-		"configured":   configured,
-		"provider":     status.Provider,
-		"chat_model":   status.ChatModel,
-		"embed_model":  status.EmbedModel,
-		"kb_documents": documents,
+		"configured":      configured,
+		"provider":        provider,
+		"chat_model":      chatModel,
+		"embed_model":     embedModel,
+		"image_model":     imageModel,
+		"has_image_model": hasImageModel,
+		"hybrid_mode":     activeSummary.HybridMode || (chatModel != "" && imageModel != ""),
+		"active_models":   activeSummary,
+		"kb_documents":    documents,
 	})
 }
 

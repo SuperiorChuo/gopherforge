@@ -344,3 +344,33 @@ func TestVerifyCachesEmptyPermissionsHeader(t *testing.T) {
 		t.Fatalf("stores hit = users %d / permissions %d, want 1/1 (second request must hit empty-header cache)", users.calls, permissions.calls)
 	}
 }
+
+func TestIsPATRestrictedRequestBlocksPhase2SecurityRoutes(t *testing.T) {
+	restricted := []struct {
+		method string
+		uri    string
+	}{
+		{http.MethodGet, "/api/v1/auth/sso/admin/providers"},
+		{http.MethodPost, "/api/v1/auth/sso/admin/providers"},
+		{http.MethodPost, "/api/v1/auth/sso/admin/providers/discover"},
+		{http.MethodGet, "/api/v1/oauth2/device?user_code=ABCD-EFGH"},
+		{http.MethodPost, "/api/v1/oauth2/device/decision"},
+		{http.MethodDelete, "/api/v1/auth/oauth2/consents/gak_app_1"},
+		{http.MethodGet, "/api/v1/auth/passkeys"},
+		{http.MethodPost, "/api/v1/auth/passkeys/register/begin"},
+		{http.MethodDelete, "/api/v1/auth/passkeys/1"},
+		{http.MethodGet, "/api/v1/auth/step-up/methods"},
+		{http.MethodPost, "/api/v1/auth/step-up/verify"},
+	}
+	for _, tc := range restricted {
+		if !isPATRestrictedRequest(tc.method, tc.uri) {
+			t.Errorf("isPATRestrictedRequest(%s, %s) = false, want true", tc.method, tc.uri)
+		}
+	}
+	if isPATRestrictedRequest(http.MethodGet, "/api/v1/auth/oauth2/consents") {
+		t.Error("GET /api/v1/auth/oauth2/consents should be readable")
+	}
+	if isPATRestrictedRequest(http.MethodGet, "/api/v1/auth/sso/providers") {
+		t.Error("GET /api/v1/auth/sso/providers is public and must not be flagged")
+	}
+}

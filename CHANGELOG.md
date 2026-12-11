@@ -7,6 +7,47 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **AI 助手工作台、知识库混合召回调试与 Agent Studio 升级（迁移 `000010_ai_generated_images.sql`、`000014_ai_kb_agent_studio.sql`）**：
+  - **多模态生图与代码沙箱预览工作台**：新增 AI 生图持久化与受控图片预览端点（`GET /api/v1/ai/images/:id`）、前端安全沙箱预览工作台（`AiPreviewWorkbench`、`AiCodeBlock`、`AiImageCard`，支持 SVG / HTML / JS / CSV 安全渲染与缩放下载）以及模型发现拉取接口（`POST /api/v1/ai/models/discover`），支持上游模型列表一键拉取与混合状态管理。
+  - **知识库 RAG 三路召回调试与网页同步**：新增 RAG 向量 / 关键词 / RRF 混合召回调试台（`RagDebugDrawer`，逐条展示评分构成与关键词高亮）与网页 URL 增量抓取同步任务；支持从 IM/工单场景一键调用内部 AI 机器人问答（`internal_bot`）。
+  - **Agent Studio 编排观测与评测回归**：新增 Agent Run Trace 瀑布图（`run-trace.tsx`）、定时/事件触发器面板（`triggers-panel.tsx`）与自动化评测集回归（`evals-panel.tsx`），全链路追踪工具调用、耗时与模型消耗。
+- **智能客服（`im`）二期全链路升级（迁移 `000011_im_upgrade.sql`、`000012_im_phase2.sql`）**：
+  - **坐席工作台与客户 360 画像**：新增坐席内部协同备注、结构化富媒体卡片消息、多行输入快捷发送、访客标签管理、右侧客户 360 画像（历史会话/关联工单/访客轨迹）、消息实时翻译与会话导出。
+  - **AI 自动质检与知识盲区闭环**：新增 AI 会话自动质检评分卡与低分告警、主管实时监控大盘、统计趋势看板，以及「待补充知识」支持 AI 一键起草标准答复并直接入库目标知识集。
+- **工单中心（`ticket`）二期升级（迁移 `000013_ticket_upgrade.sql`）**：
+  - **看板流转与治理规则**：新增拖拽式工单看板视图（`TicketKanbanBoard`）、工单模板一键套用、服务端批量指派/改状态/关单操作与快捷宏回复。
+  - **AI 副驾驶、CSAT 满意度与效能大盘**：接通 `ai-service` 内部接口实现工单 AI 智能定级与摘要/答复起草建议；新增工单解决后 CSAT 满意度评分采集与多维度工单统计分析面板（`TicketAnalyticsPanel`）。
+- **审批中心（`bpm`）企业级升级（迁移 `000015_bpm_upgrade.sql`）**：
+  - **外出审批代理与节点超时升级**：新增时间窗审批代理人规则（`bpm_delegation_rule`，休假/出差自动改派并保留原审批人审计轨迹）与节点超时自动升级（`timeoutAction: "escalate"` + `timeoutEscalateUserId`）。
+  - **批量审批、A4 打印归档与瓶颈分析**：新增待办批量同意/拒绝（`POST /api/v1/bpm/tasks/batch`，单次最多 50 条）、A4 标准化审批回执打印模态框（`BpmPrintModal`）以及流程耗时瓶颈与审批人效率统计（`GET /api/v1/bpm/stats`）。
+- **呼叫中心（`cc`）企业级升级（迁移 `000016_cc_upgrade.sql`）**：
+  - **话后小结与外呼线索池**：新增通话话后小结/标签/预约回访记录（`PUT /api/v1/cc/calls/:call_id/wrap-up`）与外呼任务批次管理（`cc_campaigns`、`cc_campaign_leads`，基于 PostgreSQL `FOR UPDATE SKIP LOCKED` 原子领号拨打、结果回写与自动完结）。
+  - **4 维人工质检复核与坐席状态报表**：新增 4 维质检人工复核打分卡与坐席申诉闭环（`POST /api/v1/cc/qc/results/:call_id/{review,appeal}`），以及坐席在线/通话/小休状态时长追踪（`cc_agent_status_logs`）并汇入综合效能报表。
+- **消息中心（`notify`）与监控告警（`monitor`）治理升级（迁移 `000017_notify_monitor_upgrade.sql`）**：
+  - **个人通知偏好、夜间免打扰与投递分析**：新增用户级通知偏好表 `notify_user_preferences`（按类别静音、按渠道关闭、跨夜 DND 免打扰时段与时区配置，系统运维告警 `ops_alert` 默认穿透 DND 保障触达）及多渠道投递效能统计看板（`GET /api/v1/notify/analytics`）。
+  - **值班告警认领、一键静默与维护静默窗**：为告警事件新增值班认领/处理中/已解决闭环（`POST /api/v1/monitor/alert-events/:id/ack`）；为告警规则新增一键静默（`POST /api/v1/monitor/alert-rules/:id/silence`）；新增全局计划维护静默窗口（`monitor_alert_silences`），规则评估阶段自动抑制维护期内告警噪音。
+- **日志审计、系统配置治理、文件存储、移动端与代码生成器全面打磨（迁移 `000018_audit_system_file_upgrade.sql`）**：
+  - **审计日志防篡改哈希链与合规导出**：为 `public.audit_logs` 新增 `prev_hash` / `entry_hash` 链式 SHA-256 存证字段，提供完整性校验（`GET /api/v1/logs/audit/verify-chain`）与历史记录一键补签（`POST /api/v1/logs/audit/seal-chain`）；`/api/v1/logs/audit/export` 支持服务端全量 CSV / JSON 合规导出并附带 `X-Audit-Export-SHA256` 校验头；前端审计详情新增字段级结构化 Before/After Diff 对比视图。
+  - **系统配置版本快照与 Webhook HMAC 调试**：新增平台配置快照表 `public.system_setting_snapshots` 与快照创建/脱敏查看/无损一键回滚接口（自动排除受保护私钥并热广播运行时刷新）；Webhook 新增 `POST /api/v1/webhooks/verify-signature` 验签调试器与 `POST /api/v1/webhook-deliveries/:id/redeliver` 失败投递重试。
+  - **文件存储分片断点续传与孤儿清理治理**：新增 `GET /api/v1/files/upload-sessions` 与 `POST /api/v1/files/cleanup-orphans`（联动清理过期上传会话与磁盘无主 `chunks/*` 孤儿目录），增强配额占用百分比统计与图片/PDF/音视频安全内嵌预览；前端接入 5MB 分片断点续传（WebCrypto SHA-256 秒传、暂停/继续/中止）与存储治理抽屉。
+  - **移动端 `/m` 值班处置、批量审批与 PWA 离线壳**：移动端告警页升级为值班处置中心（规则 1h/4h/24h 一键静默 + 事件认领/解决）；移动端审批页新增待办批量同意/拒绝模式；移动首页新增「我的工单」态势卡；`MobileLayout` 新增断网离线提示与 PWA 一键安装引导，`sw.js` 升级至 `gak-m-v2` 支持 SPA 导航网络优先与离线壳回退。
+  - **代码生成器现代化升级**：DAO 模板全面改为显式 `.Limit(...)` 有界查询；单表/树表/主子表前端模板全面升级为 Ant Design v6（`variant="borderless"`、`destroyOnHidden`）并内置 `useTranslation()` 国际化包装；每次代码生成同步自动产出 Playwright E2E 测试脚手架（`e2e/<module>-flow.spec.ts`）与 i18n 词条包（`<module>.codegen.json`），向导页开放「目标微服务」与「行级数据权限」配置并支持一键复制代码。
+- **Auth v2 现代化认证全栈升级（安全硬化 + 企业 SSO / OTP / OIDC 补齐 + Passkey / 通用 Step-Up，迁移 `000008_auth_sso_otp_oidc.sql`、`000009_auth_passkey_stepup.sql`）**：
+  - **密钥静态加密与零停机轮转**：OIDC RS256 私钥、`users.totp_secret` 与外部 SSO IdP `client_secret_enc` 统一经 `authsecret`（AES-256-GCM `secretbox`）静态加密存储并透明兼容历史明文；新增 OIDC 多 `kid` 零停机密钥轮转（旧公钥保留在 JWKS 供平滑验签）与 JWT 多密钥无缝轮转（`JWT_PREVIOUS_SECRETS`）。
+  - **重放防护、令牌族吊销与 Argon2id 自动升级**：TOTP 校验记录 30s 时间步防窗口内重放（Redis 90s TTL）；Refresh Token 携带 `family_id`，检测已轮转旧令牌重放即整族吊销活跃会话；密码上限放宽至 128 字符，新密码切换为 Argon2id 哈希并在登录成功时对历史 bcrypt 哈希透明自动升级，改密时自动吊销其他设备会话并保留当前会话。
+  - **PAT 个人访问令牌热路径加速与权限隔离**：新增 `gf_pat_*` 进程内 L1 + Redis 缓存与 Pub/Sub 跨副本毫秒级失效、异步节流 `last_used_at` 回写、创建/吊销审计日志，并在网关 ForwardAuth 与 `auth` 路由双层拦截 PAT 访问高敏账号安全接口。
+  - **多租户企业 SSO（OIDC / OAuth2）与邮箱/短信 OTP 无密码登录**：新增租户级 `auth_identity_providers` 管理与 8 类主流预设（通用 OIDC / 企业微信 / 飞书 / 钉钉 / GitHub / Google / Keycloak / Okta）、防 SSRF 的 OIDC Discovery 自动发现、PKCE + 一次性 `state` 回调与 JIT 自动建号/角色映射；新增邮箱/短信 6 位 CSPRNG OTP 登录与重置密码（HMAC/SHA-256 哈希存储、5 次试错上限、IP + 目标双层限流与 60s 冷却）。
+  - **OIDC 完整度补齐**：新增 `end_session_endpoint`（`/oauth2/logout`，多 `kid` 校验 `id_token_hint` 与严格回调白名单防开放重定向）、RFC 8628 设备授权流（`POST /oauth2/device_authorization`、`grant_type=urn:ietf:params:oauth:grant-type:device_code` 与前端 `/oauth/device` 授权页）及个人安全中心「已授权第三方应用」查看与一键撤销。
+  - **Passkey / WebAuthn 无密码登录与硬件 2FA**：基于 `github.com/go-webauthn/webauthn` 与 `public.user_webauthn_credentials` 落地多设备 Passkey 注册/重命名/删除、无用户名 Discoverable 无密码登录、登录态 Passkey 硬件 2FA（与 TOTP 互补）及 SignCount 克隆异常检测（拒绝登录、落库告警并写安全审计日志）；支持在后台「系统设置 → 安全设置」（`security.webauthn`，兼容 `auth.webauthn`）即时热配与 `WEBAUTHN_RP_*` 环境变量兜底；前端采用零外部依赖原生 WebAuthn 封装（含 `webauthn.test.mjs` 单测）。
+  - **全平台通用 Step-Up 二次确认（`X-Step-Up-Token`）**：在 100% 兼容既有 `edge-cert-export` 流程的基础上，扩展通用 Step-Up 端点（`/api/v1/auth/step-up/methods`、`verify`、`passkey/begin`、`passkey/finish`）签发 120s 一次性作用域凭证，并在「禁用 2FA」「重置 OAuth2 客户端密钥」「创建高权限 PAT」「增删改企业 SSO 身份源」全面强制校验，前端统一接入 `<StepUpModal />`（优先 Passkey 一键确认，回退密码 + TOTP），同步补齐中英文 i18n 与 Demo 模式模拟。
+
+### 契约、国际化与质量验证
+
+- **OpenAPI 3.1 契约与国际化全同步**：OpenAPI 规范由 514 条路径扩展至 **614 条路径 / 13 个分组**，前端生成类型（`schema.d.ts`）与中英文词典全同步（`en.json` 共 **5,927 条 key**，0 空值、0 展示位中文泄露）。
+- **端到端自动化回归覆盖**：新增 7 份 Chrome Playwright E2E 回归用例集（共 18 条核心场景，覆盖 AI Studio、IM 客服、工单、BPM 审批、呼叫中心、消息与告警、审计/配置/文件/移动端/代码生成器），全量并行验证 18/18 通过。
+
 ## [2.1.0] - 2026-12-10
 
 ### 新增

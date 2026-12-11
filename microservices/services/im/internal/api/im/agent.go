@@ -1,12 +1,14 @@
 package api
 
 import (
+	"net/http"
+	"strconv"
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/im/internal/authjwt"
 	"github.com/go-admin-kit/services/im/internal/model"
 	"github.com/go-admin-kit/services/im/internal/store/im"
-	"net/http"
-	"strconv"
 )
 
 func (s *Server) canAccessConversation(c *gin.Context, conv *model.Conversation) bool {
@@ -241,17 +243,55 @@ func (s *Server) AgentListConversations(c *gin.Context) {
 		return
 	}
 	ids := make([]uint64, 0, len(list))
+	visitorIDs := make([]uint64, 0, len(list))
 	for _, cv := range list {
 		ids = append(ids, cv.ID)
+		visitorIDs = append(visitorIDs, cv.VisitorID)
 	}
 	unread, _ := s.Store.AgentUnreadCounts(ids)
+	visMap, _ := s.Store.GetVisitorMap(visitorIDs)
+	waitMap, _ := s.Store.LastVisitorWaitingTimes(ids)
+	sites, _ := s.Store.ListSites(agent.TenantID)
+	siteMap := make(map[uint64]model.Site, len(sites))
+	for _, st := range sites {
+		siteMap[st.ID] = st
+	}
 	type row struct {
 		model.Conversation
-		UnreadCount int64 `json:"unread_count"`
+		UnreadCount      int64      `json:"unread_count"`
+		VisitorName      string     `json:"visitor_name,omitempty"`
+		VisitorPhone     string     `json:"visitor_phone,omitempty"`
+		VisitorTags      string     `json:"visitor_tags,omitempty"`
+		LastVisitorMsgAt *time.Time `json:"last_visitor_msg_at,omitempty"`
+		SLAQueueSeconds  int        `json:"sla_queue_seconds,omitempty"`
+		SLAReplySeconds  int        `json:"sla_reply_seconds,omitempty"`
 	}
 	rows := make([]row, 0, len(list))
 	for _, cv := range list {
-		rows = append(rows, row{Conversation: cv, UnreadCount: unread[cv.ID]})
+		r := row{
+			Conversation:    cv,
+			UnreadCount:     unread[cv.ID],
+			SLAQueueSeconds: 60,
+			SLAReplySeconds: 90,
+		}
+		if v := visMap[cv.VisitorID]; v != nil {
+			r.VisitorName = v.DisplayName
+			r.VisitorPhone = v.Phone
+			r.VisitorTags = v.Tags
+		}
+		if wt, ok := waitMap[cv.ID]; ok {
+			t := wt
+			r.LastVisitorMsgAt = &t
+		}
+		if st, ok := siteMap[cv.SiteID]; ok {
+			if st.SLAQueueSeconds > 0 {
+				r.SLAQueueSeconds = st.SLAQueueSeconds
+			}
+			if st.SLAReplySeconds > 0 {
+				r.SLAReplySeconds = st.SLAReplySeconds
+			}
+		}
+		rows = append(rows, r)
 	}
 	OK(c, gin.H{"list": rows, "scope": scope, "tenant_id": agent.TenantID})
 }
@@ -411,5 +451,7 @@ func (s *Server) AgentClose(c *gin.Context) {
 	}
 	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
 	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.updated", "payload": conv})
+	// 会话关闭后异步执行 AI 自动质检（若站点启用）
+	s.maybeRunAutoQA(conv)
 	OK(c, conv)
 }

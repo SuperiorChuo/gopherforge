@@ -194,6 +194,40 @@ func (h *AIModelHandler) TestModel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"code": 200, "message": "success", "data": result})
 }
 
+// DiscoverModels 从上游 AI 供应商获取可用模型列表并自动推断能力标识
+// POST /api/v1/ai/models/discover
+func (h *AIModelHandler) DiscoverModels(c *gin.Context) {
+	var req aisvc.DiscoverModelsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "invalid request body"})
+		return
+	}
+
+	result, err := h.service.DiscoverUpstreamModels(c.Request.Context(), req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"code": 200, "message": "success", "data": result})
+}
+
+// BatchImportModels 批量导入上游发现的模型（支持混合能力与混合启停状态）
+// POST /api/v1/ai/models/batch
+func (h *AIModelHandler) BatchImportModels(c *gin.Context) {
+	var req aisvc.BatchImportModelsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": "invalid request body"})
+		return
+	}
+
+	result, err := h.service.BatchImportModels(c.Request.Context(), req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"code": 200, "message": "success", "data": result})
+}
+
 // AIUsageHandler 调用记录与统计接口
 type AIUsageHandler struct {
 	service *aisvc.AIUsageService

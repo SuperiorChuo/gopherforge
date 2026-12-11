@@ -10,7 +10,6 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-admin-kit/services/auth/internal/config"
 	"github.com/go-admin-kit/services/auth/internal/pkg/runtimeconfig"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -218,11 +217,11 @@ func TestUserServiceLoginPasswordContextUsesRuntimePasswordMaxAge(t *testing.T) 
 
 func mustHashPasswordForTest(t *testing.T, password string) string {
 	t.Helper()
-	hashed, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
+	hashed, err := HashPassword(password)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
-	return string(hashed)
+	return hashed
 }
 
 func TestUserServiceMapsConditionalPasswordUpdateMissToOldPasswordError(t *testing.T) {

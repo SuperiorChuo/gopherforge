@@ -16,12 +16,21 @@ import (
 // ---- 费率 ----
 
 // ListRates handles GET /api/v1/cc/billing/rates。
+// 普通租户只读查看本租户费率；平台管理员可按 ?tenant_id= 查看指定租户费率。
 func (s *Server) ListRates(c *gin.Context) {
 	agent, authorized := s.requireAgent(c)
 	if !authorized {
 		return
 	}
-	list, err := s.Store.ListRates(c.Request.Context(), agent.TenantID)
+	targetTenant := agent.TenantID
+	if isPlatformAdmin(agent) {
+		if raw := strings.TrimSpace(c.Query("tenant_id")); raw != "" {
+			if tid, err := strconv.ParseUint(raw, 10, 64); err == nil && tid > 0 {
+				targetTenant = tid
+			}
+		}
+	}
+	list, err := s.Store.ListRates(c.Request.Context(), targetTenant)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "list rates failed")
 		return
@@ -30,6 +39,7 @@ func (s *Server) ListRates(c *gin.Context) {
 }
 
 type upsertRateReq struct {
+	TenantID    uint64 `json:"tenant_id"`
 	Prefix      string `json:"prefix"`
 	Name        string `json:"name"`
 	RatePerMin  int64  `json:"rate_per_min"`
@@ -37,9 +47,9 @@ type upsertRateReq struct {
 	ConnectFee  int64  `json:"connect_fee"`
 }
 
-// UpsertRate handles POST /api/v1/cc/billing/rates。
+// UpsertRate handles POST /api/v1/cc/billing/rates — 仅限平台管理员，防止普通租户自行清零或篡改费率绕过转售计费。
 func (s *Server) UpsertRate(c *gin.Context) {
-	agent, authorized := s.requireAgent(c)
+	agent, authorized := s.requirePlatformAdmin(c)
 	if !authorized {
 		return
 	}
@@ -53,8 +63,12 @@ func (s *Server) UpsertRate(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid prefix or amount")
 		return
 	}
+	targetTenant := agent.TenantID
+	if req.TenantID > 0 {
+		targetTenant = req.TenantID
+	}
 	out, err := s.Store.UpsertRate(c.Request.Context(), &store.CCRate{
-		TenantID:    agent.TenantID,
+		TenantID:    targetTenant,
 		Prefix:      req.Prefix,
 		Name:        req.Name,
 		RatePerMin:  req.RatePerMin,
@@ -68,9 +82,9 @@ func (s *Server) UpsertRate(c *gin.Context) {
 	ok(c, out)
 }
 
-// DeleteRate handles DELETE /api/v1/cc/billing/rates/:id。
+// DeleteRate handles DELETE /api/v1/cc/billing/rates/:id — 仅限平台管理员，防止普通租户删除费率绕过计费。
 func (s *Server) DeleteRate(c *gin.Context) {
-	agent, authorized := s.requireAgent(c)
+	agent, authorized := s.requirePlatformAdmin(c)
 	if !authorized {
 		return
 	}
@@ -79,7 +93,13 @@ func (s *Server) DeleteRate(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid id")
 		return
 	}
-	deleted, err := s.Store.DeleteRate(c.Request.Context(), agent.TenantID, id)
+	targetTenant := agent.TenantID
+	if raw := strings.TrimSpace(c.Query("tenant_id")); raw != "" {
+		if tid, err := strconv.ParseUint(raw, 10, 64); err == nil && tid > 0 {
+			targetTenant = tid
+		}
+	}
+	deleted, err := s.Store.DeleteRate(c.Request.Context(), targetTenant, id)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "delete rate failed")
 		return
@@ -101,9 +121,10 @@ func (s *Server) GetAccount(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "load account failed")
 		return
 	}
-	now := time.Now()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	loc := store.AsiaShanghai()
+	now := time.Now().In(loc)
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	monthSpent, err := s.Store.SumCharges(ctx, agent.TenantID, monthStart, now)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "sum month failed")
@@ -186,14 +207,18 @@ func (s *Server) ListCharges(c *gin.Context) {
 	ok(c, gin.H{"list": list, "total": total, "page": page, "page_size": pageSize})
 }
 
-// parseTimeParam 接受 RFC3339 或 "YYYY-MM-DD HH:mm:ss" / "YYYY-MM-DD"，解析失败返回 nil。
+// parseTimeParam 接受 RFC3339 或 Asia/Shanghai 时区的 "YYYY-MM-DD HH:mm:ss" / "YYYY-MM-DD"，解析失败返回 nil。
 func parseTimeParam(v string) *time.Time {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return nil
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
-		if t, err := time.Parse(layout, v); err == nil {
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return &t
+	}
+	loc := store.AsiaShanghai()
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, v, loc); err == nil {
 			return &t
 		}
 	}

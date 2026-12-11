@@ -9,12 +9,15 @@ type UseImDeskSocketParams = {
   playDing: () => void
   setActive: Dispatch<SetStateAction<ImConversation | null>>
   setMessages: Dispatch<SetStateAction<ImMessage[]>>
+  onBotStream?: (state: { typing: boolean; text: string }) => void
+  onVisitorTyping?: (state: { typing: boolean; preview: string }) => void
 }
 
 /**
  * 坐席工作台单连接 WebSocket Hook：
  * - 切会话仅在同一连接上补发 conversation.subscribe，不重建连接；
  * - 事件密集时将列表刷新合并为 1.5s 节流尾部执行；
+ * - 支持 bot.typing / message.delta 实时流式预览、typing 输入态与 message.feedback；
  * - active / soundOn / refreshList 经 ref 读取，避免连接因 UI 状态反复重连。
  */
 export function useImDeskSocket({
@@ -25,12 +28,17 @@ export function useImDeskSocket({
   playDing,
   setActive,
   setMessages,
+  onBotStream,
+  onVisitorTyping,
 }: UseImDeskSocketParams) {
   const activeRef = useRef<ImConversation | null>(active)
   const soundOnRef = useRef(soundOn)
   const refreshListRef = useRef(refreshList)
+  const onBotStreamRef = useRef(onBotStream)
+  const onVisitorTypingRef = useRef(onVisitorTyping)
   const wsRef = useRef<WebSocket | null>(null)
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const visitorTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     activeRef.current = active
@@ -44,6 +52,14 @@ export function useImDeskSocket({
     refreshListRef.current = refreshList
   }, [refreshList])
 
+  useEffect(() => {
+    onBotStreamRef.current = onBotStream
+  }, [onBotStream])
+
+  useEffect(() => {
+    onVisitorTypingRef.current = onVisitorTyping
+  }, [onVisitorTyping])
+
   const throttledRefreshList = useCallback(() => {
     if (refreshTimerRef.current !== null) return
     refreshTimerRef.current = setTimeout(() => {
@@ -55,6 +71,7 @@ export function useImDeskSocket({
   useEffect(
     () => () => {
       if (refreshTimerRef.current !== null) clearTimeout(refreshTimerRef.current)
+      if (visitorTypingTimerRef.current !== null) clearTimeout(visitorTypingTimerRef.current)
     },
     [],
   )
@@ -155,12 +172,65 @@ export function useImDeskSocket({
             const convPid = msg.payload?.conversation_public_id as string | undefined
             if (cur && convPid === cur.public_id) {
               setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+              if (m.sender_type === 'bot') {
+                onBotStreamRef.current?.({ typing: false, text: '' })
+              }
+              if (m.sender_type === 'visitor') {
+                onVisitorTypingRef.current?.({ typing: false, preview: '' })
+              }
               if (m.sender_type !== 'agent') {
                 void markRead(cur.public_id)
                 if (soundOnRef.current) playDing()
               }
             } else if (m?.sender_type === 'visitor') {
               if (soundOnRef.current) playDing()
+            }
+          }
+          if (
+            msg.type === 'bot.typing' &&
+            cur &&
+            msg.payload?.conversation_public_id === cur.public_id
+          ) {
+            const typing = !!msg.payload?.typing
+            onBotStreamRef.current?.({ typing, text: typing ? '' : '' })
+          }
+          if (
+            msg.type === 'message.delta' &&
+            cur &&
+            msg.payload?.conversation_public_id === cur.public_id
+          ) {
+            const fullText = typeof msg.payload?.text === 'string' ? msg.payload.text : ''
+            onBotStreamRef.current?.({ typing: true, text: fullText })
+          }
+          if (
+            msg.type === 'typing' &&
+            cur &&
+            msg.payload?.conversation_public_id === cur.public_id &&
+            msg.payload?.sender === 'visitor'
+          ) {
+            const typing = !!msg.payload?.typing
+            const preview = typeof msg.payload?.preview === 'string' ? msg.payload.preview : ''
+            onVisitorTypingRef.current?.({ typing, preview })
+            if (visitorTypingTimerRef.current !== null) {
+              clearTimeout(visitorTypingTimerRef.current)
+              visitorTypingTimerRef.current = null
+            }
+            if (typing) {
+              visitorTypingTimerRef.current = setTimeout(() => {
+                visitorTypingTimerRef.current = null
+                onVisitorTypingRef.current?.({ typing: false, preview: '' })
+              }, 5000)
+            }
+          }
+          if (
+            msg.type === 'message.feedback' &&
+            cur &&
+            msg.payload?.conversation_public_id === cur.public_id
+          ) {
+            const mid = Number(msg.payload?.message_id || 0)
+            const fb = String(msg.payload?.feedback || '')
+            if (mid > 0) {
+              setMessages((prev) => prev.map((x) => (x.id === mid ? { ...x, feedback: fb } : x)))
             }
           }
           if (
@@ -196,6 +266,8 @@ export function useImDeskSocket({
 
   useEffect(() => {
     const pid = active?.public_id
+    onBotStreamRef.current?.({ typing: false, text: '' })
+    onVisitorTypingRef.current?.({ typing: false, preview: '' })
     const ws = wsRef.current
     if (!pid || !ws || ws.readyState !== WebSocket.OPEN) return
     ws.send(
@@ -205,4 +277,17 @@ export function useImDeskSocket({
       }),
     )
   }, [active?.public_id])
+
+  const sendTyping = useCallback((publicId: string, typing: boolean) => {
+    const ws = wsRef.current
+    if (!publicId || !ws || ws.readyState !== WebSocket.OPEN) return
+    ws.send(
+      JSON.stringify({
+        type: 'typing',
+        payload: { conversation_public_id: publicId, typing },
+      }),
+    )
+  }, [])
+
+  return { sendTyping }
 }

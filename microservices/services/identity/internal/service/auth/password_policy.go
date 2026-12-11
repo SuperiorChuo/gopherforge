@@ -18,8 +18,8 @@ func ValidatePasswordStrength(password string) error {
 	if len(password) < 8 {
 		return PasswordValidationError{Message: "password must be at least 8 characters"}
 	}
-	if len(password) > 32 {
-		return PasswordValidationError{Message: "password must be no more than 32 characters"}
+	if len(password) > 128 {
+		return PasswordValidationError{Message: "password must be no more than 128 characters"}
 	}
 
 	hasUpper := false

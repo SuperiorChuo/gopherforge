@@ -21,6 +21,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   MoreOutlined,
+  PauseCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -67,6 +68,7 @@ interface RulesTabProps {
   onEdit: (rule: MonitorAlertRule) => void
   onDelete: (rule: MonitorAlertRule) => Promise<void>
   onEvaluate: (rule: MonitorAlertRule) => Promise<void>
+  onSilence?: (rule: MonitorAlertRule, durationMinutes: number) => Promise<void>
   onEvents: (rule: MonitorAlertRule) => void
 }
 
@@ -89,6 +91,7 @@ export default function RulesTab({
   onEdit,
   onDelete,
   onEvaluate,
+  onSilence,
   onEvents,
 }: RulesTabProps) {
   const { t } = useTranslation()
@@ -145,6 +148,11 @@ export default function RulesTab({
           <Tooltip title={name} placement="topLeft"><Button type="link" onClick={() => onEvents(rule)}>{name}</Button></Tooltip>
           {rule.target && <span className="cell-mono">{rule.target}</span>}
           {!rule.enabled && <Tag>{t('停用')}</Tag>}
+          {rule.silence_until && dayjs(rule.silence_until).isAfter(dayjs()) && (
+            <Tooltip title={t('静默至 {{t}}', { t: formatDateTime(rule.silence_until) })}>
+              <Tag color="warning">{t('静默中')}</Tag>
+            </Tooltip>
+          )}
         </div>
       ),
     },
@@ -234,6 +242,17 @@ export default function RulesTab({
               disabled: !rule.enabled,
               loading: evaluatingID === rule.id,
               onClick: () => { void onEvaluate(rule) },
+            },
+            {
+              key: 'silence',
+              label: rule.silence_until && dayjs(rule.silence_until).isAfter(dayjs()) ? t('取消静默') : t('静默 1 小时'),
+              icon: <PauseCircleOutlined />,
+              show: Boolean(onSilence) && hasPerm('system:alert:update'),
+              onClick: () => {
+                if (!onSilence) return
+                const active = Boolean(rule.silence_until && dayjs(rule.silence_until).isAfter(dayjs()))
+                void onSilence(rule, active ? 0 : 60)
+              },
             },
             {
               key: 'edit',

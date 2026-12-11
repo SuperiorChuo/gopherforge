@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/config"
+	"github.com/go-admin-kit/services/cc/internal/store/cc"
 )
 
 // 提示音库代理 + TTS 预生成：
@@ -217,9 +218,5 @@ func buildPromptMultipart(filename string, data []byte) (io.Reader, string, erro
 }
 
 func truncateErr(b []byte) string {
-	s := string(b)
-	if len(s) > 300 {
-		return s[:300]
-	}
-	return s
+	return store.TruncateRunes(string(b), 300)
 }

@@ -59,6 +59,8 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 
 		protected.GET("/logs/audit", middleware.PermissionMiddleware("system:log:audit"), auditLogAPI.GetAuditLogs)
 		protected.GET("/logs/audit/export", middleware.PermissionMiddleware("system:log:audit"), auditLogAPI.ExportAuditLogs)
+		protected.GET("/logs/audit/verify-chain", middleware.PermissionMiddleware("system:log:audit"), auditLogAPI.VerifyAuditChain)
+		protected.POST("/logs/audit/seal-chain", middleware.PermissionMiddleware("system:log:audit"), auditLogAPI.SealAuditChain)
 		if securityEventAPI != nil {
 			protected.GET("/security-events", middleware.PermissionMiddleware("system:security:list"), securityEventAPI.ListSecurityEvents)
 		}
@@ -69,10 +71,12 @@ func SetupRoutesWithDeps(router *gin.Engine, deps sharedapi.Dependencies) {
 		if webhookAPI != nil {
 			protected.GET("/webhooks", middleware.PermissionMiddleware("system:webhook:list"), webhookAPI.List)
 			protected.POST("/webhooks", middleware.PermissionMiddleware("system:webhook:create"), webhookAPI.Create)
+			protected.POST("/webhooks/verify-signature", middleware.PermissionMiddleware("system:webhook:list"), webhookAPI.VerifySignature)
 			protected.PUT("/webhooks/:id", middleware.PermissionMiddleware("system:webhook:update"), webhookAPI.Update)
 			protected.DELETE("/webhooks/:id", middleware.PermissionMiddleware("system:webhook:delete"), webhookAPI.Delete)
 			protected.POST("/webhooks/:id/reset-secret", middleware.PermissionMiddleware("system:webhook:reset-secret"), webhookAPI.ResetSecret)
 			protected.GET("/webhook-deliveries", middleware.PermissionMiddleware("system:webhook:list"), webhookAPI.ListDeliveries)
+			protected.POST("/webhook-deliveries/:id/redeliver", middleware.PermissionMiddleware("system:webhook:update"), webhookAPI.Redeliver)
 		}
 	}
 }
