@@ -18,6 +18,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY shared/pkg ./shared/pkg
 COPY api/gen ./api/gen
 COPY monitor/cmd ./monitor/cmd
+COPY monitor/docs ./monitor/docs
 COPY monitor/internal ./monitor/internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \

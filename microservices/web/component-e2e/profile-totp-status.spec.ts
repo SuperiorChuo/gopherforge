@@ -29,13 +29,36 @@ test('个人页在确认两步验证变更后立即更新，并忽略变更前�
       data = { url: '/avatar/fixture-image' }
     } else if (path === '/api/v1/user/2fa/setup') {
       data = { qr_code: 'data:image/png;base64,' + avatar.toString('base64') }
-    } else if (path === '/api/v1/user/2fa/enable' || path === '/api/v1/user/2fa/disable') {
-      if (route.request().postDataJSON().code !== '123456') {
+    } else if (path === '/api/v1/auth/step-up/methods') {
+      data = {
+        has_passkey: false,
+        has_totp: enabled,
+        has_password: true,
+        methods: enabled ? ['password', 'totp'] : ['password'],
+      }
+    } else if (path === '/api/v1/auth/step-up/verify') {
+      const body = route.request().postDataJSON()
+      if (body?.totp_code !== '123456') {
         await route.fulfill({ status: 400, json: { code: 400, message: 'fixture rejection' } })
         return
       }
-      enabled = path.endsWith('/enable')
-      data = enabled ? { recovery_codes: [recoveryCode] } : null
+      data = { step_up_token: 'test-step-up-token', scope: body.scope, method: 'password+totp', expires_in: 120 }
+    } else if (path === '/api/v1/user/2fa/enable') {
+      if (route.request().postDataJSON()?.code !== '123456') {
+        await route.fulfill({ status: 400, json: { code: 400, message: 'fixture rejection' } })
+        return
+      }
+      enabled = true
+      data = { recovery_codes: [recoveryCode] }
+    } else if (path === '/api/v1/user/2fa/disable') {
+      const body = route.request().postDataJSON()
+      const stepUpHeader = route.request().headers()['x-step-up-token']
+      if (stepUpHeader !== 'test-step-up-token' && body?.code !== '123456') {
+        await route.fulfill({ status: 400, json: { code: 400, message: 'fixture rejection' } })
+        return
+      }
+      enabled = false
+      data = null
     } else if (path.includes('logs') || path.endsWith('/messages')) {
       data = { list: [], total: 0 }
     }
@@ -74,10 +97,10 @@ test('个人页在确认两步验证变更后立即更新，并忽略变更前�
     await expect(status).toHaveText('已启用')
 
     await page.getByRole('button', { name: '禁用 TOTP' }).click()
-    const disable = page.getByRole('dialog', { name: '禁用 TOTP' })
-    await disable.getByLabel('TOTP 验证码').fill('123456')
-    await disable.getByLabel('当前密码').fill('FixturePassword12')
-    await disable.locator('.ant-modal-footer .ant-btn-primary').click()
+    const disable = page.getByRole('dialog', { name: '高敏操作二次确认' })
+    await disable.getByLabel('当前账号密码').fill('FixturePassword12')
+    await disable.getByLabel('6 位动态验证码 (TOTP)').fill('123456')
+    await disable.getByRole('button', { name: '验证并继续' }).click()
     await expect(status).toHaveText('未启用')
     expect(enabled).toBe(false)
   } finally {

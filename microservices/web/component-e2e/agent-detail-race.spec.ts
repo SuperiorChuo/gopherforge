@@ -10,6 +10,7 @@ const definitionB = { ...definitionA, id: 910002, agent_key: 'definition_b', nam
 async function mountPage(page: Page, pending: Record<number, Route[]>, permissions: string[] = []) {
   await page.route('**/api/v1/ai/models/enabled', route => route.fulfill({ json: { code: 200, data: [] } }))
   await page.route('**/api/v1/ai/agent-kernel/tools', route => route.fulfill({ json: { code: 200, data: [] } }))
+  await page.route('**/api/v1/ai/agent-kernel/approvals*', route => route.fulfill({ json: { code: 200, data: { list: [], total: 0 } } }))
   await page.route('**/api/v1/ai/agent-kernel/runs?*', route => route.fulfill({ json: { code: 200, data: { list: [], total: 0 } } }))
   await page.route('**/api/v1/ai/agent-kernel/agents?*', route =>
     route.fulfill({ json: { code: 200, data: { list: [definitionA, definitionB], total: 2 } } }))

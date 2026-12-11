@@ -39,19 +39,19 @@ test('announcement unread survives inbox polls; opening only clears announcement
   await expect(badge).toHaveAttribute('title', '3')
 
   let before = countRequests
-  await page.clock.fastForward(45_000)
+  await page.clock.fastForward(315_000)
   await expect.poll(() => countRequests).toBeGreaterThan(before)
   await expect(badge).toHaveAttribute('title', '3')
 
   inboxCount = 0
   before = countRequests
-  await page.clock.fastForward(45_000)
+  await page.clock.fastForward(315_000)
   await expect.poll(() => countRequests).toBeGreaterThan(before)
   await expect(badge).toHaveAttribute('title', '1')
 
   inboxCount = 2
   before = countRequests
-  await page.clock.fastForward(45_000)
+  await page.clock.fastForward(315_000)
   await expect.poll(() => countRequests).toBeGreaterThan(before)
   await expect(badge).toHaveAttribute('title', '3')
   await page.locator('.app-trigger').click()
