@@ -21,7 +21,7 @@ test('Pages subpath retains demo login and deep links without backend requests',
   await page.getByPlaceholder('用户名').fill('demo-release')
   await page.getByPlaceholder('密码', { exact: true }).fill('demo-only')
   await page.getByPlaceholder('验证码').fill('1234')
-  await page.getByRole('button', { name: /登\s*录/, exact: true }).click()
+  await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL(/\/gopherforge\/dashboard$/, { timeout: 20_000 })
 
   const users = await page.goto('system/user')
@@ -43,7 +43,7 @@ test('guard redirect returns to the source page without double-counting the Page
   await page.getByPlaceholder('用户名').fill('demo-release')
   await page.getByPlaceholder('密码', { exact: true }).fill('demo-only')
   await page.getByPlaceholder('验证码').fill('1234')
-  await page.getByRole('button', { name: /登\s*录/, exact: true }).click()
+  await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL(/\/gopherforge\/system\/user$/, { timeout: 20_000 })
   await expect(page.getByRole('main').getByText('张三', { exact: true })).toBeVisible()
 })
