@@ -13,7 +13,7 @@ This guide deploys 12 API services (7 platform core + 5 horizontal engines), sta
 ## Build from source
 
 ```bash
-git clone --branch v2.1.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp microservices/.env.example microservices/.env
 # Edit security and integration settings first.
@@ -31,7 +31,7 @@ Pull the `v2.0.0` images from GHCR and start the application.
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
+export IMAGE_TAG=v2.2.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -47,7 +47,7 @@ In Docker Swarm, you can optionally deploy `microservices/docker-stack.allinone.
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
+export IMAGE_TAG=v2.2.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core

@@ -7,7 +7,7 @@
 ## 配置与安全
 
 ```bash
-git clone --branch v2.1.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge/microservices
 cp .env.example .env
 chmod 600 .env
@@ -42,7 +42,7 @@ docker compose --profile compose-fallback ps
 
 ```bash
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
+export IMAGE_TAG=v2.2.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -60,7 +60,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
+export IMAGE_TAG=v2.2.0
 # 1) 部署 2×HA 双模核心栈（独立栈名 gak-core）
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \

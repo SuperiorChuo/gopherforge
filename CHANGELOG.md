@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-11
+
 ### 新增
 
 - **AI 助手工作台、知识库混合召回调试与 Agent Studio 升级（迁移 `000010_ai_generated_images.sql`、`000014_ai_kb_agent_studio.sql`）**：
