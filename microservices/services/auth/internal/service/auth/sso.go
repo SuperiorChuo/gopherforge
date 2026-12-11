@@ -27,7 +27,6 @@ import (
 	authdao "github.com/go-admin-kit/services/auth/internal/dao/auth"
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
 	"github.com/go-admin-kit/services/auth/internal/pkg/authsecret"
-	"github.com/go-admin-kit/services/auth/internal/pkg/runtimeconfig"
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -271,7 +270,6 @@ type SSOService struct {
 	bindingDAO   authdao.OAuthBindingDAO
 	inviteDAO    *authdao.InviteDAO
 	redis        goredis.Cmdable
-	policyReader runtimeconfig.SecurityPolicyReader
 	httpClient   *http.Client // optional override for tests; nil uses strict SSRF-safe client
 	allowPrivate bool         // test-only bypass for httptest loopback servers
 	now          func() time.Time
@@ -308,13 +306,6 @@ func (s *SSOService) currentTime() time.Time {
 		return s.now()
 	}
 	return time.Now()
-}
-
-func (s *SSOService) securityPolicy(ctx context.Context) runtimeconfig.SecurityPolicy {
-	if s != nil && s.policyReader != nil {
-		return s.policyReader.SecurityPolicy(ctx)
-	}
-	return runtimeconfig.DefaultSecurityPolicyReader().SecurityPolicy(ctx)
 }
 
 func toSSOProviderView(p *localmodel.AuthIdentityProvider) SSOProviderView {
@@ -1252,7 +1243,7 @@ func (s *SSOService) verifyOrParseIDToken(ctx context.Context, provider *localmo
 
 func validateIDTokenClaims(claims gojwt.MapClaims, provider *localmodel.AuthIdentityProvider, expectedNonce string) error {
 	if expVal, err := claims.GetExpirationTime(); err == nil && expVal != nil {
-		if time.Now().After(expVal.Time.Add(30 * time.Second)) {
+		if time.Now().After(expVal.Add(30 * time.Second)) {
 			return fmt.Errorf("%w: id_token expired", ErrSSOIdentityInvalid)
 		}
 	}
@@ -1353,14 +1344,19 @@ func (s *SSOService) fetchJWKS(ctx context.Context, jwksURL string) (map[string]
 			}
 			xBytes, err1 := base64.RawURLEncoding.DecodeString(k.X)
 			yBytes, err2 := base64.RawURLEncoding.DecodeString(k.Y)
-			if err1 != nil || err2 != nil {
+			coordLen := (curve.Params().BitSize + 7) / 8
+			if err1 != nil || err2 != nil || len(xBytes) == 0 || len(yBytes) == 0 || len(xBytes) > coordLen || len(yBytes) > coordLen {
 				continue
 			}
-			out[k.Kid] = &ecdsa.PublicKey{
-				Curve: curve,
-				X:     new(big.Int).SetBytes(xBytes),
-				Y:     new(big.Int).SetBytes(yBytes),
+			point := make([]byte, 1+2*coordLen)
+			point[0] = 0x04
+			copy(point[1+coordLen-len(xBytes):1+coordLen], xBytes)
+			copy(point[1+2*coordLen-len(yBytes):], yBytes)
+			pub, err := ecdsa.ParseUncompressedPublicKey(curve, point)
+			if err != nil {
+				continue
 			}
+			out[k.Kid] = pub
 		}
 	}
 	if len(out) == 0 {

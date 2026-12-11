@@ -298,9 +298,10 @@ func AssembleOrgChart(snap *systemdao.OrgChartSnapshot) *OrgChartResponse {
 			Sort:          hc.Sort,
 		}
 		hcByDept[hc.DepartmentID] = append(hcByDept[hc.DepartmentID], item)
-		if hc.Status == localmodel.HeadcountStatusOpen {
+		switch hc.Status {
+		case localmodel.HeadcountStatusOpen:
 			summary.OpenHeadcounts++
-		} else if hc.Status == localmodel.HeadcountStatusOffered {
+		case localmodel.HeadcountStatusOffered:
 			summary.OfferedHeadcounts++
 		}
 	}
@@ -359,9 +360,10 @@ func AssembleOrgChart(snap *systemdao.OrgChartSnapshot) *OrgChartResponse {
 		hcs := append([]OrgChartHeadcount(nil), hcByDept[dept.ID]...)
 		node.Headcounts = hcs
 		for _, hc := range hcs {
-			if hc.Status == localmodel.HeadcountStatusOpen {
+			switch hc.Status {
+			case localmodel.HeadcountStatusOpen:
 				node.OpenHCCount++
-			} else if hc.Status == localmodel.HeadcountStatusOffered {
+			case localmodel.HeadcountStatusOffered:
 				node.OfferedHCCount++
 			}
 		}

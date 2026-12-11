@@ -277,14 +277,15 @@ func branchSuccIn(chain *Node, id string, joins []*Node, activeParallel *Node, a
 			}
 			return nil, nil, "", true
 		}
-		if n.Type == TypeCondition {
+		switch n.Type {
+		case TypeCondition:
 			inner := append([]*Node{n.Next}, joins...)
 			for i := range n.Branches {
 				if nxt, p, bid, found := branchSuccIn(n.Branches[i].Next, id, inner, activeParallel, activeBranchID); found {
 					return nxt, p, bid, true
 				}
 			}
-		} else if n.Type == TypeParallel {
+		case TypeParallel:
 			for i := range n.Branches {
 				// 进入并行分支后清空外层 joins，让分支链尾精确归属本 parallel 网关汇合
 				if nxt, p, bid, found := branchSuccIn(n.Branches[i].Next, id, nil, n, n.Branches[i].ID); found {
@@ -443,17 +444,17 @@ func (v *validator) parallel(n *Node) error {
 
 func validateWebhook(n *Node) error {
 	if n.Webhook == nil || len(n.Webhook.URL) == 0 {
-		return fmt.Errorf("Webhook 节点 %s 缺少请求 URL", n.Name)
+		return fmt.Errorf("webhook 节点 %s 缺少请求 URL", n.Name)
 	}
 	switch n.Webhook.Method {
 	case "", "POST", "PUT", "GET":
 	default:
-		return fmt.Errorf("Webhook 节点 %s：不支持的 HTTP 方法 %s", n.Name, n.Webhook.Method)
+		return fmt.Errorf("webhook 节点 %s：不支持的 HTTP 方法 %s", n.Name, n.Webhook.Method)
 	}
 	switch n.Webhook.OnError {
 	case "", "suspend", "continue":
 	default:
-		return fmt.Errorf("Webhook 节点 %s：未知失败策略 %s", n.Name, n.Webhook.OnError)
+		return fmt.Errorf("webhook 节点 %s：未知失败策略 %s", n.Name, n.Webhook.OnError)
 	}
 	return nil
 }

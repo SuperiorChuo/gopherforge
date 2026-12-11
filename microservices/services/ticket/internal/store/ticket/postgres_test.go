@@ -99,7 +99,7 @@ func TestPostgresConcurrentTicketMutations(t *testing.T) {
 	} {
 		t.Run(pair.first+"_then_"+pair.second, func(t *testing.T) {
 			st, admin, app := postgresFixture(t)
-			tk, err := st.CreateTicket(context.Background(), 7, CreateTicketInput{Title: "original", CreatorUserID: 10})
+			tk, err := st.CreateTicket(context.Background(), 7, CreateTicketInput{Title: "original", CreatorUserID: 10, AssigneeUserID: 10})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,7 +316,7 @@ func TestPostgresNotificationFailureRollsBack(t *testing.T) {
 		t.Fatal("failed creation committed audit outbox")
 	}
 	fail = false
-	tk, err := st.CreateTicket(ctx, 7, CreateTicketInput{Title: "original", CreatorUserID: 10})
+	tk, err := st.CreateTicket(ctx, 7, CreateTicketInput{Title: "original", CreatorUserID: 10, AssigneeUserID: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

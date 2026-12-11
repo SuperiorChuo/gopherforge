@@ -527,9 +527,10 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 	ctx := context.WithValue(c.Request.Context(), middleware.TenantIDContextKey, tenantID)
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
 	skipVector := false
-	if mode == "" || mode == "hybrid" {
+	switch mode {
+	case "", "hybrid":
 		skipVector = !h.status(ctx).Configured && (h.router == nil || !h.router.HasConfiguredModel(ctx, localmodel.AIOperationEmbed))
-	} else if mode == "vector" {
+	case "vector":
 		c.Request = c.Request.WithContext(ctx)
 		if !h.requireConfigured(c) {
 			return

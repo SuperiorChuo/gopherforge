@@ -155,9 +155,10 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 		Group("m.feedback").
 		Scan(&fbRows).Error
 	for _, r := range fbRows {
-		if r.Feedback == "up" {
+		switch r.Feedback {
+		case "up":
 			out.BotFeedbackUp = r.N
-		} else if r.Feedback == "down" {
+		case "down":
 			out.BotFeedbackDown = r.N
 		}
 	}
@@ -480,12 +481,13 @@ func (s *Store) SupervisorOverview(tenantID uint64) (*SupervisorOverviewData, er
 			if p == nil {
 				continue
 			}
-			if p.Status == "online" {
+			switch p.Status {
+			case "online":
 				m.OnlineAgents++
 				m.TotalCapacity += sk.MaxConcurrent
 				m.CurrentLoad += loadMap[sk.AgentUserID]
 				seenOnline[sk.AgentUserID] = true
-			} else if p.Status == "busy" {
+			case "busy":
 				m.BusyAgents++
 				m.CurrentLoad += loadMap[sk.AgentUserID]
 				seenBusy[sk.AgentUserID] = true

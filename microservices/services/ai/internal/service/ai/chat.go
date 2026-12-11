@@ -417,12 +417,12 @@ func (s *ChatService) runDirectImageTurn(
 		if len(res.Images) > 1 {
 			alt = fmt.Sprintf("生成的图片 %d", idx+1)
 		}
-		md.WriteString(fmt.Sprintf("![%s](%s)\n\n", alt, img.URL))
+		fmt.Fprintf(&md, "![%s](%s)\n\n", alt, img.URL)
 	}
 	if res.Model != "" {
-		md.WriteString(fmt.Sprintf("> 已由生图模型 `%s`（%s）生成，点击图片可放大预览或下载。", res.Model, size))
+		fmt.Fprintf(&md, "> 已由生图模型 `%s`（%s）生成，点击图片可放大预览或下载。", res.Model, size)
 	} else {
-		md.WriteString(fmt.Sprintf("> 图片已生成（%s），点击图片可放大预览或下载。", size))
+		fmt.Fprintf(&md, "> 图片已生成（%s），点击图片可放大预览或下载。", size)
 	}
 	finalContent := strings.TrimSpace(md.String())
 
@@ -897,10 +897,6 @@ func (s *ChatService) buildKnowledgePromptWithCitations(ctx context.Context, que
 	}
 	prompt, err := BuildKnowledgePrompt(ctx, s.providers.Embed, s.documents, query, chatKnowledgePreamble)
 	return prompt, nil, err
-}
-
-func (s *ChatService) buildKnowledgePrompt(ctx context.Context, query string) (string, error) {
-	return BuildKnowledgePrompt(ctx, s.providers.Embed, s.documents, query, chatKnowledgePreamble)
 }
 
 // ListConversations returns one page of the user's conversations.

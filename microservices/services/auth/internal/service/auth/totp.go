@@ -266,14 +266,6 @@ func (s *UserService) VerifyTOTPLoginWithAccessTTLContext(ctx context.Context, r
 	}, nil
 }
 
-func validateTOTPCode(code, secret string) bool {
-	code = strings.TrimSpace(code)
-	if code == "" || secret == "" {
-		return false
-	}
-	return totp.Validate(code, secret)
-}
-
 // validateUserTOTPCodeContext decrypts storedSecret (supporting both secretbox
 // envelopes and legacy plaintext Base32), identifies the exact matched TOTP
 // 30-second time_step within the +-1 skew window, and records the used

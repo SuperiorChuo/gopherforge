@@ -313,9 +313,10 @@ func (s *Store) ApplyMacro(ctx context.Context, ticketID, tenantID, byUserID, ma
 		}
 		if macro.SetStatus != "" && macro.SetStatus != t.Status && CanTransition(t.Status, macro.SetStatus) {
 			t.Status = macro.SetStatus
-			if macro.SetStatus == model.StatusResolved {
+			switch macro.SetStatus {
+			case model.StatusResolved:
 				t.ResolvedAt = &now
-			} else if macro.SetStatus == model.StatusClosed {
+			case model.StatusClosed:
 				t.ClosedAt = &now
 			}
 			actions = append(actions, "状态→"+macro.SetStatus)
@@ -482,9 +483,10 @@ func (s *Store) MergeTickets(ctx context.Context, sourceID, targetID, tenantID, 
 			return gorm.ErrRecordNotFound
 		}
 		for i := range locked {
-			if locked[i].ID == sourceID {
+			switch locked[i].ID {
+			case sourceID:
 				src = locked[i]
-			} else if locked[i].ID == targetID {
+			case targetID:
 				dst = locked[i]
 			}
 		}

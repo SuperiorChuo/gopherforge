@@ -69,10 +69,12 @@ func (v *virtualAuthenticator) makeAttestationResponse(t *testing.T, challengeB6
 	})
 
 	// COSE EC2 P-256 public key map (kty=2, alg=-7, crv=1, x, y).
-	xBytes := make([]byte, 32)
-	yBytes := make([]byte, 32)
-	v.priv.PublicKey.X.FillBytes(xBytes)
-	v.priv.PublicKey.Y.FillBytes(yBytes)
+	rawPub, err := v.priv.PublicKey.Bytes()
+	if err != nil || len(rawPub) != 65 {
+		t.Fatalf("encode ec public key: len=%d err=%v", len(rawPub), err)
+	}
+	xBytes := rawPub[1:33]
+	yBytes := rawPub[33:65]
 	coseKey, err := cbor.Marshal(map[int]any{
 		1:  2,
 		3:  -7,

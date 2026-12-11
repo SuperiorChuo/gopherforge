@@ -92,6 +92,9 @@ func TestDelegationRuleAndAutoProxy(t *testing.T) {
 
 	// 用户 3 的待办中应看到该任务，用户 2 的待办应为空
 	w, env = call(t, r, http.MethodGet, "/api/v1/bpm/tasks/todo", nil, asUser("3"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("list todo for user 3: %d %s", w.Code, w.Body.String())
+	}
 	var todo3 struct {
 		List []model.Task `json:"list"`
 	}
@@ -148,6 +151,9 @@ func TestTimeoutAutoEscalate(t *testing.T) {
 	w, env := call(t, r, http.MethodPost, "/api/v1/bpm/definitions", map[string]any{
 		"key": "esc_bad", "name": "缺升级人", "node_tree": badTree,
 	}, adminHdr("1"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("create badDef: %d %s", w.Code, w.Body.String())
+	}
 	var badDef struct{ ID uint64 `json:"id"` }
 	_ = json.Unmarshal(env.Data, &badDef)
 	w, _ = call(t, r, http.MethodPost, fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", badDef.ID), nil, adminHdr("1"))
@@ -170,6 +176,9 @@ func TestTimeoutAutoEscalate(t *testing.T) {
 	w, env = call(t, r, http.MethodPost, "/api/v1/bpm/definitions", map[string]any{
 		"key": "esc_ok", "name": "超时升级流程", "node_tree": okTree,
 	}, adminHdr("1"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("create okDef: %d %s", w.Code, w.Body.String())
+	}
 	var okDef struct{ ID uint64 `json:"id"` }
 	_ = json.Unmarshal(env.Data, &okDef)
 	w, _ = call(t, r, http.MethodPost, fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", okDef.ID), nil, adminHdr("1"))
@@ -180,6 +189,9 @@ func TestTimeoutAutoEscalate(t *testing.T) {
 	w, env = call(t, r, http.MethodPost, "/api/v1/bpm/internal/instances", map[string]any{
 		"definition_key": "esc_ok", "title": "合同超时升级单", "biz_type": "contract", "biz_id": "c-99", "initiator_id": 5,
 	}, internalHdr())
+	if w.Code != http.StatusOK {
+		t.Fatalf("start esc_ok instance: %d %s", w.Code, w.Body.String())
+	}
 	var instRes struct{ InstanceID uint64 `json:"instance_id"` }
 	_ = json.Unmarshal(env.Data, &instRes)
 
@@ -231,6 +243,9 @@ func TestBatchHandleTasksAndAnalytics(t *testing.T) {
 	w, env := call(t, r, http.MethodPost, "/api/v1/bpm/definitions", map[string]any{
 		"key": "batch_claim", "name": "批量报销审批", "node_tree": tree,
 	}, adminHdr("1"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("create batch_claim def: %d %s", w.Code, w.Body.String())
+	}
 	var def struct{ ID uint64 `json:"id"` }
 	_ = json.Unmarshal(env.Data, &def)
 	_, _ = call(t, r, http.MethodPost, fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", def.ID), nil, adminHdr("1"))

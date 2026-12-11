@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 )
 
 // 呼叫报表：数据源就是 cc_calls。为避免 Postgres(生产) 与 sqlite(测试) 的时间
@@ -80,19 +82,16 @@ type QueueReportRow struct {
 	Abandoned int    `json:"abandoned"`
 }
 
-// ReportOverview 流式扫描 [from,to) 内的话单并聚合出整包报表（O(1) 内存，适配 256m 容器）。
+// ReportOverview 分批拉取 [from,to) 内的话单并在 Go 内聚合出整包报表（有界批次读取，无静默截断）。
 func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to time.Time) (*ReportOverview, error) {
-	rows, err := s.db.WithContext(ctx).
-		Model(&Call{}).
-		Select("direction, answered_at, started_at, created_at, duration_sec, agent_ext, queue, disposition").
+	rows, err := fullread.All[Call](s.db.WithContext(ctx).
+		Select("id, direction, answered_at, started_at, created_at, duration_sec, agent_ext, queue, disposition").
 		Where("tenant_id = ?", EnsureTenant(tenantID)).
 		Where("(started_at >= ? AND started_at < ?) OR (started_at IS NULL AND created_at >= ? AND created_at < ?)",
-			from, to, from, to).
-		Rows()
+			from, to, from, to))
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 
 	out := &ReportOverview{
 		From:        from.Format(time.RFC3339),
@@ -110,21 +109,8 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 	dispositions := map[string]int{}
 	dispositionTotal := 0
 
-	type reportRow struct {
-		Direction   string
-		AnsweredAt  *time.Time
-		StartedAt   *time.Time
-		CreatedAt   time.Time
-		DurationSec int
-		AgentExt    string
-		Queue       string
-		Disposition string
-	}
-	for rows.Next() {
-		var r reportRow
-		if err := s.db.ScanRows(rows, &r); err != nil {
-			return nil, err
-		}
+	for i := range rows {
+		r := rows[i]
 		inbound := r.Direction != "outbound" // 缺省/inbound 都算呼入
 		answered := r.AnsweredAt != nil
 		if inbound {
@@ -198,9 +184,6 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 			dispositions[r.Disposition]++
 			dispositionTotal++
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 
 	out.Total = out.TotalInbound + out.TotalOutbound

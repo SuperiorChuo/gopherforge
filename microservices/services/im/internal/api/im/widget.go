@@ -370,7 +370,7 @@ func sanitizeCardContent(content map[string]any) error {
 	if rawURL, ok := content["url"].(string); ok && strings.TrimSpace(rawURL) != "" {
 		u := strings.TrimSpace(rawURL)
 		lower := strings.ToLower(u)
-		if !(strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//")) &&
+		if (!strings.HasPrefix(u, "/") || strings.HasPrefix(u, "//")) &&
 			!strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 			return &cardValidationError{"invalid card url protocol"}
 		}

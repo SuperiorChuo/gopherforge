@@ -200,14 +200,14 @@ func TestSSODiscoveryAndFullPKCECallbackWithJITAndRoleMapping(t *testing.T) {
 				"scopes_supported":       []string{"openid", "profile", "email"},
 			})
 		case "/jwks":
-			eBytes := big.NewInt(int64(idpKey.PublicKey.E)).Bytes()
+			eBytes := big.NewInt(int64(idpKey.E)).Bytes()
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"keys": []map[string]any{{
 					"kty": "RSA",
 					"use": "sig",
 					"alg": "RS256",
 					"kid": idpKID,
-					"n":   base64.RawURLEncoding.EncodeToString(idpKey.PublicKey.N.Bytes()),
+					"n":   base64.RawURLEncoding.EncodeToString(idpKey.N.Bytes()),
 					"e":   base64.RawURLEncoding.EncodeToString(eBytes),
 				}},
 			})

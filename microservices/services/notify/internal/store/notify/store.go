@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
 	"github.com/go-admin-kit/services/shared/pkg/resilience"
@@ -481,9 +482,8 @@ func (s *Store) MarkAllRead(tenantID, userID uint64) (int64, error) {
 	return res.RowsAffected, res.Error
 }
 
-// ListTemplates ensures default templates exist for tenantID and returns the tenant's templates.
-//
-//nolint:unbounded-find // Complete-set contract, not a paginated inbox query.
+// ListTemplates ensures default templates exist for tenantID and returns the tenant's templates
+// using bounded batch fetches so large template sets never perform unbounded reads.
 func (s *Store) ListTemplates(tenantID uint64) ([]model.Template, error) {
 	if tenantID == 0 {
 		tenantID = 1
@@ -492,9 +492,7 @@ func (s *Store) ListTemplates(tenantID uint64) ([]model.Template, error) {
 	if err := s.db.Model(&model.Template{}).Where("tenant_id = ?", tenantID).Count(&owned).Error; err == nil && owned == 0 {
 		_ = s.EnsureTenantTemplates(tenantID)
 	}
-	var list []model.Template
-	err := s.db.Where("tenant_id = ?", tenantID).Order("id ASC").Find(&list).Error
-	return list, err
+	return fullread.All[model.Template](s.db.Where("tenant_id = ?", tenantID).Order("id ASC"))
 }
 
 func sanitizeNotifyChannels(raw string) ([]string, string) {

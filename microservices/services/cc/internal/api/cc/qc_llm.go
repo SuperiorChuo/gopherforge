@@ -61,10 +61,10 @@ func buildDiarizedTurns(text, segmentsJSON string) ([]SpeakerTurn, int, int) {
 				continue
 			}
 			spk := strings.ToLower(strings.TrimSpace(seg.Speaker))
-			switch {
-			case spk == "agent" || spk == "speaker_0" || spk == "spk_0" || spk == "0":
+			switch spk {
+			case "agent", "speaker_0", "spk_0", "0":
 				spk = "agent"
-			case spk == "customer" || spk == "speaker_1" || spk == "spk_1" || spk == "1":
+			case "customer", "speaker_1", "spk_1", "1":
 				spk = "customer"
 			default:
 				if i > 0 && seg.Start-prevEnd >= 1.2 {
@@ -160,18 +160,18 @@ func (s *Server) callSemanticQcLLM(ctx context.Context, tenantID uint64, text st
 			if tr.Speaker == "customer" {
 				role = "客户"
 			}
-			transcriptBuilder.WriteString(fmt.Sprintf("[%s %.1fs-%.1fs] %s\n", role, tr.Start, tr.End, tr.Text))
+			fmt.Fprintf(&transcriptBuilder, "[%s %.1fs-%.1fs] %s\n", role, tr.Start, tr.End, tr.Text)
 		}
 	} else {
 		transcriptBuilder.WriteString(text)
 	}
-	dialogue := store.TruncateRunes(transcriptBuilder.String(), 6000)
+	dialog := store.TruncateRunes(transcriptBuilder.String(), 6000)
 
 	systemPrompt := "你是企业呼叫中心语义质检专家。请严格只输出一个 JSON 对象，不要包含 markdown 代码块。" +
 		"字段：llm_score(0-100整数), summary(中文1-2句总结通话核心诉求与处理结果), " +
 		"sentiment(positive|neutral|negative), compliance_issues(字符串数组，礼仪/违规/推诿问题，无则空数组), " +
 		"highlights(字符串数组，坐席亮点，最多3条)。"
-	userPrompt := "请对以下通话转写进行语义质检评分：\n" + dialogue
+	userPrompt := "请对以下通话转写进行语义质检评分：\n" + dialog
 
 	var (
 		endpoint string

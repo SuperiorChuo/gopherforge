@@ -162,7 +162,7 @@ func RegisterGenerateImage(registry *agentcore.ToolRegistry, generate ImageGener
 			ModelID: preferredModelID,
 		})
 		if err != nil {
-			return nil, agentcore.NewRecoverableToolError("image_generation_failed", err.Error())
+			return nil, agentcore.NewRecoverableToolError("image_generation_failed", "image generation failed; check AI provider configuration or prompt")
 		}
 		if len(res.Images) == 0 {
 			return nil, agentcore.NewRecoverableToolError("empty_image_result", "image model returned no images")

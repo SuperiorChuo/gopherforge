@@ -145,9 +145,10 @@ func TestPrepaidQuotaAndConcurrentOriginateReservation(t *testing.T) {
 
 	okCount, payReqCount := 0, 0
 	for _, code := range codes {
-		if code == http.StatusOK {
+		switch code {
+		case http.StatusOK:
 			okCount++
-		} else if code == http.StatusPaymentRequired {
+		case http.StatusPaymentRequired:
 			payReqCount++
 		}
 	}

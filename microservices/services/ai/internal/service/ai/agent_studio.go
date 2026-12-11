@@ -584,6 +584,7 @@ func (s *AgentStudioService) ExecuteEvalRun(
 		// Wait until AgentWorker finishes this run or times out.
 		deadline := time.Now().Add(caseTimeout)
 		var finalDetails *agentcore.RunDetails
+	waitLoop:
 		for time.Now().Before(deadline) {
 			det, gerr := s.agents.GetRunDetails(ctx, created.Run.ID)
 			if gerr == nil && det != nil && det.Run.ID > 0 {
@@ -594,11 +595,8 @@ func (s *AgentStudioService) ExecuteEvalRun(
 			}
 			select {
 			case <-ctx.Done():
-				break
+				break waitLoop
 			case <-time.After(poll):
-			}
-			if ctx.Err() != nil {
-				break
 			}
 		}
 

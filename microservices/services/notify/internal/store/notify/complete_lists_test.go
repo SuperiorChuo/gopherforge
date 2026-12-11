@@ -13,13 +13,12 @@ func TestCompleteSetTenantAndSystemTemplates(t *testing.T) {
 	db := testdb.Open(t, &model.Template{})
 	s := &Store{db: db}
 	const count = fullread.BatchSize*2 + 1
-	templates := make([]model.Template, 0, count)
+	templates := make([]model.Template, 0, count*2)
 	for i := 1; i <= count; i++ {
-		tid := uint64(7)
-		if i%2 == 0 {
-			tid = 1
-		}
-		templates = append(templates, model.Template{TenantID: tid, Code: fmt.Sprint(i), TitleTpl: "title", BodyTpl: "body"})
+		templates = append(templates,
+			model.Template{TenantID: 7, Code: fmt.Sprintf("t7_%d", i), TitleTpl: "title", BodyTpl: "body"},
+			model.Template{TenantID: 1, Code: fmt.Sprintf("t1_%d", i), TitleTpl: "title", BodyTpl: "body"},
+		)
 	}
 	if err := db.CreateInBatches(&templates, fullread.BatchSize).Error; err != nil {
 		t.Fatal(err)
@@ -32,19 +31,29 @@ func TestCompleteSetTenantAndSystemTemplates(t *testing.T) {
 		if err != nil || len(got) != count {
 			t.Fatalf("templates=%d %v", len(got), err)
 		}
+		var prevID uint64
 		for i, row := range got {
-			if row.ID != uint64(i+1) || (row.TenantID != 7 && row.TenantID != 1) {
+			if row.TenantID != 7 || row.ID <= prevID {
 				t.Fatalf("template %d: %+v", i, row)
+			}
+			prevID = row.ID
+		}
+	})
+	testdb.Batches(t, db, func() {
+		got, err := s.ListTemplates(0)
+		if err != nil || len(got) != count {
+			t.Fatalf("system templates=%d %v", len(got), err)
+		}
+		for _, row := range got {
+			if row.TenantID != 1 {
+				t.Fatalf("system template leaked: %+v", row)
 			}
 		}
 	})
-	got, err := s.ListTemplates(0)
-	if err != nil || len(got) != count/2 {
-		t.Fatalf("system templates=%d %v", len(got), err)
-	}
-	for _, row := range got {
-		if row.TenantID != 1 {
-			t.Fatalf("system template leaked: %+v", row)
+	testdb.FailLater(t, db, func() {
+		got, err := s.ListTemplates(7)
+		if err == nil || got != nil {
+			t.Fatalf("partial templates=%d err=%v", len(got), err)
 		}
-	}
+	})
 }

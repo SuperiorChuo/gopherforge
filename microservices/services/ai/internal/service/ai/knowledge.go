@@ -309,12 +309,6 @@ func (s *KnowledgeService) CreateDocumentWithOptions(ctx context.Context, opts C
 	}, nil
 }
 
-// storeChunks splits content, embeds it in batches, and persists the chunks
-// under the given document using default chunk sizing.
-func (s *KnowledgeService) storeChunks(ctx context.Context, documentID uint, content string) (int, error) {
-	return s.storeChunksWithConfig(ctx, documentID, content, chunkTargetSize, chunkOverlap)
-}
-
 func (s *KnowledgeService) storeChunksWithConfig(ctx context.Context, documentID uint, content string, targetSize, overlap int) (int, error) {
 	chunks := SplitIntoChunks(content, targetSize, overlap)
 	for start := 0; start < len(chunks); start += embedBatchSize {

@@ -1160,9 +1160,10 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 			accByUser[tk.AssigneeID] = acc
 		}
 		acc.Handled++
-		if tk.Status == model.TaskApproved {
+		switch tk.Status {
+		case model.TaskApproved:
 			acc.Approved++
-		} else if tk.Status == model.TaskRejected {
+		case model.TaskRejected:
 			acc.Rejected++
 		}
 		dur := tk.ActedAt.Sub(tk.CreatedAt).Hours()

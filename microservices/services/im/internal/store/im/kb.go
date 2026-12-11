@@ -51,7 +51,7 @@ func (s *Store) SearchKnowledgeInCollection(tenantID uint64, collectionID *uint6
 	// M1 限制扫描量。PG 生产环境 im_svc 的 search_path 为 im_svc,public，ai 表位于 ai_svc schema，
 	// 因此在 PG 上优先查 ai_svc.*，关系不存在时再回退到未限定表名（兼容 SQLite 测试与单 schema 部署）。
 	chunkTable, docTable := "ai_document_chunks", "ai_documents"
-	if s.db.Dialector.Name() == "postgres" {
+	if s.db.Name() == "postgres" {
 		chunkTable, docTable = "ai_svc.ai_document_chunks", "ai_svc.ai_documents"
 	}
 	useCol := collectionID != nil && *collectionID > 0

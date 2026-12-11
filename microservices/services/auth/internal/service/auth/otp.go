@@ -502,7 +502,7 @@ func otpPepper() []byte {
 
 func hmacOTPHash(tenantID uint, channel, purpose, target, code string) string {
 	mac := hmac.New(sha256.New, otpPepper())
-	_, _ = mac.Write([]byte(fmt.Sprintf("%d|%s|%s|%s|%s", tenantID, channel, purpose, target, code)))
+	_, _ = fmt.Fprintf(mac, "%d|%s|%s|%s|%s", tenantID, channel, purpose, target, code)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
