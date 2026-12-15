@@ -297,13 +297,9 @@ const smokeAvatarPng = Buffer.from(
   'base64',
 );
 
-async function main() {
-  step('health readiness');
-  let response = await request('GET', '/health/ready', 200);
-  assertResponse(response.data?.code === 200 && response.data?.data?.status === 'ok', 'readiness did not return code=200 and status=ok');
-
-  step('captcha image fields');
-  response = await request('GET', '/captcha', 200);
+async function loginWithCaptcha({ emitSteps = false } = {}) {
+  if (emitSteps) step('captcha image fields');
+  let response = await request('GET', '/captcha', 200);
   const captcha = response.data?.data;
   assertResponse(
     response.data?.code === 200 &&
@@ -317,11 +313,11 @@ async function main() {
   );
   const captchaCode = decodeTextCaptchaCode(captcha.image);
 
-  step('captcha verify');
+  if (emitSteps) step('captcha verify');
   response = await request('POST', '/captcha/verify', 200, jsonObject({ key: captcha.key, code: captchaCode }));
   assertResponse(response.data?.code === 200, 'captcha verification did not succeed');
 
-  step('login');
+  if (emitSteps) step('login');
   response = await request(
     'POST',
     '/login',
@@ -340,8 +336,20 @@ async function main() {
       response.data?.data?.user?.username === config.username,
     'login response is missing tokens or user',
   );
-  state.accessToken = getJsonPath(response.data, 'data.access_token');
-  state.refreshToken = getJsonPath(response.data, 'data.refresh_token');
+  return {
+    accessToken: getJsonPath(response.data, 'data.access_token'),
+    refreshToken: getJsonPath(response.data, 'data.refresh_token'),
+  };
+}
+
+async function main() {
+  step('health readiness');
+  let response = await request('GET', '/health/ready', 200);
+  assertResponse(response.data?.code === 200 && response.data?.data?.status === 'ok', 'readiness did not return code=200 and status=ok');
+
+  const initialSession = await loginWithCaptcha({ emitSteps: true });
+  state.accessToken = initialSession.accessToken;
+  state.refreshToken = initialSession.refreshToken;
 
   step('user/me');
   response = await request('GET', '/user/me', 200, '', state.accessToken);
@@ -368,12 +376,45 @@ async function main() {
       response.data.data.refresh_token !== oldRefreshToken,
     'refresh did not rotate refresh_token',
   );
-  state.accessToken = getJsonPath(response.data, 'data.access_token');
-  state.refreshToken = getJsonPath(response.data, 'data.refresh_token');
+  const rotatedAccessToken = getJsonPath(response.data, 'data.access_token');
+  const rotatedRefreshToken = getJsonPath(response.data, 'data.refresh_token');
+  state.accessToken = rotatedAccessToken;
+  state.refreshToken = rotatedRefreshToken;
 
-  step('old refresh token rejected');
+  step('rotated access token accepted before replay');
+  response = await request('GET', '/user/me', 200, '', rotatedAccessToken);
+  assertResponse(
+    response.data?.code === 200 && response.data?.data?.username === config.username,
+    'rotated access token was not accepted before replay',
+  );
+
+  step('old refresh token replay revokes token family');
   response = await request('POST', '/refresh', 401, jsonObject({ refresh_token: oldRefreshToken }));
-  assertResponse(response.data?.code === 401, 'old refresh token was not rejected after rotation');
+  assertResponse(
+    response.data?.code === 401 && response.data?.error_code === 'AUTH_TOKEN_REVOKED',
+    `replayed refresh token did not return 401 AUTH_TOKEN_REVOKED (got code=${response.data?.code}, error_code=${response.data?.error_code})`,
+  );
+  // Auth v2 replay detection revokes the entire token family (fid:<familyID>);
+  // clear state tokens before probing so cleanup does not reuse a revoked session.
+  state.accessToken = '';
+  state.refreshToken = '';
+
+  response = await request('GET', '/user/me', 401, '', rotatedAccessToken);
+  assertResponse(
+    response.data?.code === 401 && response.data?.error_code === 'AUTH_TOKEN_REVOKED',
+    `compromised family access token was not rejected with 401 AUTH_TOKEN_REVOKED (got code=${response.data?.code}, error_code=${response.data?.error_code})`,
+  );
+
+  response = await request('POST', '/refresh', 401, jsonObject({ refresh_token: rotatedRefreshToken }));
+  assertResponse(
+    response.data?.code === 401 && response.data?.error_code === 'AUTH_TOKEN_REVOKED',
+    `compromised family refresh token was not rejected with 401 AUTH_TOKEN_REVOKED (got code=${response.data?.code}, error_code=${response.data?.error_code})`,
+  );
+
+  step('fresh login after refresh family revocation');
+  const freshSession = await loginWithCaptcha();
+  state.accessToken = freshSession.accessToken;
+  state.refreshToken = freshSession.refreshToken;
 
   step('profile update');
   const newNickname = `api-smoke-${config.safeRunId}`;
@@ -882,9 +923,70 @@ async function main() {
     client_secret: oauth2ClientSecret,
   });
   const rotatedAccess = tokenRes.data?.access_token;
-  assertResponse(typeof rotatedAccess === 'string' && rotatedAccess !== oauthAccess, 'oauth2 refresh did not mint a new access token');
+  const rotatedRefresh = tokenRes.data?.refresh_token;
+  assertResponse(
+    typeof rotatedAccess === 'string' &&
+      rotatedAccess !== oauthAccess &&
+      typeof rotatedRefresh === 'string' &&
+      rotatedRefresh !== oauthRefresh,
+    'oauth2 refresh did not mint a rotated access + refresh token pair',
+  );
 
-  step('oauth2 old refresh token rejected');
+  step('oauth2 revoke live access token (200 -> 401)');
+  response = await request('GET', '/oauth2/userinfo', 200, '', rotatedAccess);
+  assertResponse(
+    response.data?.sub !== undefined && response.data?.username === config.username,
+    'rotated oauth2 access token was not accepted before revoke',
+  );
+  response = await requestForm('/oauth2/introspect', 200, {
+    token: rotatedAccess,
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  assertResponse(response.data?.active === true, 'rotated oauth2 access token did not report active before revoke');
+
+  await requestForm('/oauth2/revoke', 200, {
+    token: rotatedAccess,
+    token_type_hint: 'access_token',
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  response = await request('GET', '/oauth2/userinfo', 401, '', rotatedAccess);
+  assertResponse(
+    response.data?.error === 'invalid_token',
+    `revoked oauth2 access token was not rejected with 401 invalid_token (got ${response.data?.error})`,
+  );
+  response = await requestForm('/oauth2/introspect', 200, {
+    token: rotatedAccess,
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  assertResponse(response.data?.active === false, 'revoked oauth2 access token still reports active');
+
+  step('oauth2 old refresh token replay revokes token family');
+  // Revoking only the access token leaves rotatedRefresh valid; rotate it to mint
+  // a live pair, then replay the consumed oauthRefresh to verify family revocation.
+  tokenRes = await requestForm('/oauth2/token', 200, {
+    grant_type: 'refresh_token',
+    refresh_token: rotatedRefresh,
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  const postRevokeAccess = tokenRes.data?.access_token;
+  const postRevokeRefresh = tokenRes.data?.refresh_token;
+  assertResponse(
+    typeof postRevokeAccess === 'string' &&
+      postRevokeAccess !== rotatedAccess &&
+      typeof postRevokeRefresh === 'string' &&
+      postRevokeRefresh !== rotatedRefresh,
+    'oauth2 second refresh did not mint a new access + refresh token pair',
+  );
+  response = await request('GET', '/oauth2/userinfo', 200, '', postRevokeAccess);
+  assertResponse(
+    response.data?.sub !== undefined && response.data?.username === config.username,
+    'oauth2 access token before replay was not accepted',
+  );
+
   tokenRes = await requestForm('/oauth2/token', 400, {
     grant_type: 'refresh_token',
     refresh_token: oauthRefresh,
@@ -892,6 +994,26 @@ async function main() {
     client_secret: oauth2ClientSecret,
   });
   assertResponse(tokenRes.data?.error === 'invalid_grant', 'reused refresh token was not rejected with invalid_grant');
+
+  response = await request('GET', '/oauth2/userinfo', 401, '', postRevokeAccess);
+  assertResponse(
+    response.data?.error === 'invalid_token',
+    `oauth2 access token from replayed family was not rejected with 401 invalid_token (got ${response.data?.error})`,
+  );
+  response = await requestForm('/oauth2/introspect', 200, {
+    token: postRevokeAccess,
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  assertResponse(response.data?.active === false, 'oauth2 access token from replayed family still reports active');
+
+  tokenRes = await requestForm('/oauth2/token', 400, {
+    grant_type: 'refresh_token',
+    refresh_token: postRevokeRefresh,
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  assertResponse(tokenRes.data?.error === 'invalid_grant', 'oauth2 refresh token from replayed family was not revoked');
 
   step('oauth2 client_credentials grant');
   tokenRes = await requestForm('/oauth2/token', 200, {
@@ -907,18 +1029,27 @@ async function main() {
   response = await request('GET', '/oauth2/userinfo', 403, '', ccAccess);
   assertResponse(response.data?.error === 'insufficient_scope', 'client_credentials token should have no user for userinfo');
 
-  step('oauth2 revoke access token');
+  step('oauth2 revoke client_credentials access token');
+  response = await requestForm('/oauth2/introspect', 200, {
+    token: ccAccess,
+    client_id: oauth2ClientId,
+    client_secret: oauth2ClientSecret,
+  });
+  assertResponse(response.data?.active === true, 'client_credentials access token did not report active before revoke');
   await requestForm('/oauth2/revoke', 200, {
-    token: rotatedAccess,
+    token: ccAccess,
+    token_type_hint: 'access_token',
     client_id: oauth2ClientId,
     client_secret: oauth2ClientSecret,
   });
   response = await requestForm('/oauth2/introspect', 200, {
-    token: rotatedAccess,
+    token: ccAccess,
     client_id: oauth2ClientId,
     client_secret: oauth2ClientSecret,
   });
-  assertResponse(response.data?.active === false, 'revoked access token still reports active');
+  assertResponse(response.data?.active === false, 'revoked client_credentials access token still reports active');
+  response = await request('GET', '/oauth2/userinfo', 401, '', ccAccess);
+  assertResponse(response.data?.error === 'invalid_token', 'revoked client_credentials access token did not return 401 invalid_token');
 
   step('oauth2 delete client');
   response = await request('DELETE', `/oauth2/clients/${state.oauth2ClientDbId}`, 200, '', state.accessToken);
