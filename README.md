@@ -1,38 +1,128 @@
 <p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/docs/">
-    <picture>
-      <source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/hero-banner-mobile-dark.png" />
-      <source media="(max-width: 655px)" srcset="docs/screenshots/hero-banner-mobile.png" />
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-banner-dark.png" />
-      <img src="docs/screenshots/hero-banner.png" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台" width="100%" />
-    </picture>
-  </a>
+  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.2.0" width="100%" /></picture></a>
 </p>
 
 <p align="center">
-  <a href="#快速开始"><strong>快速开始</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://superiorchuo.github.io/gopherforge/"><strong>在线体验</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://superiorchuo.github.io/gopherforge/docs/"><strong>文档站</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/SuperiorChuo/gopherforge/wiki"><strong>Wiki</strong></a>
-  &nbsp;·&nbsp;
-  <a href="README.en.md"><strong>English</strong></a>
+  <a href="https://superiorchuo.github.io/gopherforge/"><img src="docs/readme/demo.png" alt="在线体验" width="128" /></a>
+  <a href="#快速开始"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/start-dark.png" /><img src="docs/readme/start.png" alt="快速开始" width="126" /></picture></a>
+  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-dark.png" /><img src="docs/readme/docs.png" alt="开发文档" width="116" /></picture></a>
+  <a href="https://github.com/SuperiorChuo/gopherforge/wiki"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/wiki-dark.png" /><img src="docs/readme/wiki.png" alt="Wiki" width="86" /></picture></a>
+  <a href="README.en.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/english-dark.png" /><img src="docs/readme/english.png" alt="English" width="102" /></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.2.0" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.5-087F98?style=flat&amp;labelColor=474E58" alt="Go 1.27.5" />
-  <img src="https://img.shields.io/badge/React-19-1878B5?style=flat&amp;labelColor=474E58" alt="React 19" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228053?style=flat&amp;labelColor=474E58" alt="MIT License" /></a>
+  <strong>GopherForge</strong> 内置认证、权限与审计。审批、工单、客服和 AI 助手可按需接入。
 </p>
 
-**GopherForge** 为企业后台提供 7 个平台服务和 5 个业务引擎。用户、角色、租户和审计可以直接复用，审批、工单、即时通讯、呼叫中心与 AI 助手按需接入。
+<p align="center">
+  <a name="控制台预览"></a><a href="https://superiorchuo.github.io/gopherforge/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/showcase-dark.webp" /><img src="docs/readme/showcase.webp" alt="管理台概览与 Traefik 网关拓扑，点击进入在线演示" width="100%" /></picture></a>
+  <br />
+  <sub>在线演示使用模拟数据，体验时请填写虚构的账号和密码。</sub>
+</p>
+
+<a name="界面预览"></a>
+
+<details>
+<summary>浏览 10 张界面截图 · 组织架构、网关拓扑、AI 助手、权限追踪等</summary>
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/org-chart.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/org-chart-light.png" />
+        <img alt="HR 组织架构图" src="docs/screenshots/org-chart.png" />
+      </picture>
+      <p align="center"><sub>组织架构与汇报关系</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gateway-topology.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/gateway-topology-light.png" />
+        <img alt="Traefik 网关拓扑" src="docs/screenshots/gateway-topology.png" />
+      </picture>
+      <p align="center"><sub>网关拓扑与健康监控</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-agents.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/ai-agents-light.png" />
+        <img alt="AI Agent 工作台" src="docs/screenshots/ai-agents.png" />
+      </picture>
+      <p align="center"><sub>AI 助手与审批收件箱</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/perm-trace.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/perm-trace-light.png" />
+        <img alt="权限裁决溯源图" src="docs/screenshots/perm-trace.png" />
+      </picture>
+      <p align="center"><sub>权限来源追踪</sub></p>
+    </td>
+  </tr>
+
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/login.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/login-light.png" />
+        <img alt="登录页" src="docs/screenshots/login.png" />
+      </picture>
+      <p align="center"><sub>租户登录与两步验证</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/users.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/users-light.png" />
+        <img alt="用户管理" src="docs/screenshots/users.png" />
+      </picture>
+      <p align="center"><sub>用户与组织权限管理</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/roles.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/roles-light.png" />
+        <img alt="角色与数据范围" src="docs/screenshots/roles.png" />
+      </picture>
+      <p align="center"><sub>角色与数据范围控制</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mysql.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mysql-light.png" />
+        <img alt="数据库监控" src="docs/screenshots/mysql.png" />
+      </picture>
+      <p align="center"><sub>PostgreSQL 与资源监控</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard.png" />
+        <img alt="管理台概览" src="docs/screenshots/dashboard-light.png" />
+      </picture>
+      <p align="center"><sub>管理台概览</sub></p>
+    </td>
+    <td width="50%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/redis.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/redis-light.png" />
+    <img alt="Redis 监控" src="docs/screenshots/redis.png" />
+  </picture>
+<p align="center"><sub>Redis 监控</sub></p>
+    </td>
+  </tr>
+</table>
+
+</details>
 
 ## 快速开始
 
-请在独立的 Linux 测试环境中安装 Git、Make、Docker Engine 24+ 和 Docker Compose v2。使用空数据卷，首次启动时会自动创建数据库并执行迁移。
+在独立的 Linux 测试环境中准备 Git、Make、Docker Engine 24+ 和 Docker Compose v2。首次启动请使用空数据卷，系统会自动建库并执行迁移。
 
 ```bash
 git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
@@ -43,53 +133,6 @@ make compose-up
 ```
 
 在测试机上打开 `http://localhost:8000`，使用开发账号 `admin` / `admin123` 登录并立即修改密码。[查看完整步骤 →](https://github.com/SuperiorChuo/gopherforge/wiki/快速开始)
-
-## 控制台预览
-
-<p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard.png" />
-      <img src="docs/screenshots/dashboard-light.png" alt="GopherForge 控制台概览" width="100%" />
-    </picture>
-  </a>
-  <br/>
-  <sub>在线演示使用浏览器中的模拟数据。请用虚构的账号和密码体验。</sub>
-</p>
-
-## 服务一览
-
-| 分组 | 服务 |
-| --- | --- |
-| [平台服务](#核心平台底座7-微服务--独立迁移器) | 认证、组织与权限、系统管理、日志审计、文件、监控、通知 |
-| [业务引擎](#横向基础设施引擎5-微服务) | AI 助手、流程审批、呼叫中心、即时通讯、工单 |
-| [数据库迁移](microservices/services/migrator) | 独立的 `migrator` 任务，在 Compose 中名为 `migrate` |
-
-<details>
-<summary>展开目录结构</summary>
-
-```text
-gopherforge/
-├── microservices/
-│   ├── services/
-│   │   ├── auth/ identity/ system/ audit/ file/   # 基础认证、RBAC、系统、审计与存储
-│   │   ├── monitor/ notify/ migrator/             # 监控告警、通知中心与独立迁移器
-│   │   ├── cmd/allinone/                          # 可选双模高密度核心入口（6 核合一）
-│   │   ├── ai/ bpm/ cc/ im/ ticket/               # 5 大横向基础引擎（AI Agent / BPM / CC / IM / Ticket）
-│   │   ├── api/                                   # Protobuf / gRPC 契约与生成代码
-│   │   └── shared/                                # 跨服务公共库（启动/鉴权/L1缓存/指标/审计）
-│   ├── web/                                       # React 19 + Ant Design 6 液态玻璃 + PWA/Capacitor + 静态 Demo
-│   ├── docker-compose.yml                         # 单机 Compose 应用栈（12 API + migrate + gateway + frontend）
-│   ├── docker-compose.infra.yml                   # 独立有状态数据栈（PG / Redis / NATS / 可选 MinIO）
-│   ├── docker-stack.yml                           # Docker Swarm 经典 12 微服务滚动栈
-│   └── docker-stack.allinone.yml                  # Docker Swarm 可选高密度核心栈（allinone-core 2×HA）
-├── website/                                       # VitePress 中英文文档站（自动部署至 /docs/）
-├── freeswitch-cc/                                 # FreeSWITCH 媒体服务与 control-api（独立部署）
-├── platform/deploy/                               # Prometheus / Grafana / Alertmanager / Loki / OTel
-└── docs/                                          # 架构设计、部署与安全文档
-```
-
-</details>
 
 ## 启动方式与访问地址
 
@@ -166,76 +209,66 @@ cd microservices/web && npm ci && npm run dev
 | **前端直连** | `http://localhost:3000` | 静态构建入口（生产建议统一经网关） |
 | **健康探针** | `http://localhost:8000/api/v1/health/ready` | 检查接收请求的服务及其依赖 |
 
-> 生产部署（HTTPS、密钥轮换、备份与回滚演练）见 [文档站 · 生产部署指南](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html)。
-
----
-
-## 为什么选择 GopherForge
-
-GopherForge（曾用名 `go-admin-kit`）将独立的 Go 服务与桌面、移动端共用的 React 管理台放在同一仓库中。
-
-| 维度 | 设计取舍 |
-| --- | --- |
-| 部署 | 12 个 API 服务可以分别部署，也可以用两个 `allinone-core` 副本合并运行其中 6 个服务。Traefik 支持主动探活，Swarm 支持 `start-first` 滚动更新。 |
-| 界面 | React 19、TypeScript、Vite 8 与 Ant Design 6 提供深浅双主题、中英文界面、静态资源预压缩及 PWA / Capacitor 移动工作台。 |
-| 访问控制与运维 | 16 分片进程内鉴权缓存通过 Redis Pub/Sub 同步失效。内置 gRPC DNS 发现、RBAC 数据范围、多租户套餐、OAuth2/OIDC、网关策略、告警回放、ACME 证书管理和可视化代码生成器。 |
-| 扩展 | 审批、工单、即时通讯、呼叫中心和 AI 服务可按需接入。选型时可以参考[同类对比](docs/comparison.md)。 |
-
----
+> **上线前** 请替换默认管理员密码、`JWT_SECRET` 及数据库、Redis 和 MinIO 的密钥，并将 `CORS_ALLOW_ORIGINS` 限定为所需来源。HTTPS、密钥轮换、备份与回滚演练见[生产部署指南](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html)。
 
 ## 系统架构
 
-```mermaid
-flowchart LR
-    Client["Web / Mobile / Widget"] --> GW["Traefik Gateway :8000"]
+管理台与移动端通过 Traefik 访问 12 个 API 服务。独立的 `migrator` 任务负责数据库迁移。
 
-    subgraph Core["Core Platform · 7 核心平台底座"]
-        AUTH["auth · JWT / OIDC"]
-        IDT["identity · RBAC / Tenant"]
-        SYS["system · Config / Codegen / TLS"]
-        AUD["audit · Outbox / Logs"]
-        FILE["file · MinIO / Local"]
-        MON["monitor · Gateway / Alerts"]
-        NTF["notify · Inbox / Channels"]
-    end
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/architecture-dark.png" /><img src="docs/readme/architecture.png" alt="Traefik 将请求分发给 7 个平台服务和 5 个业务引擎，独立迁移任务写入 PostgreSQL" width="100%" /></picture>
+</p>
 
-    subgraph Engines["Horizontal Engines · 5 横向基础引擎"]
-        AI["ai · Agent Infra / Hybrid RAG"]
-        BPM["bpm · Workflow / Form Builder"]
-        CC["cc · FreeSWITCH Telephony"]
-        IM["im · Realtime WS Messaging"]
-        TKT["ticket · Ticket & SLA Engine"]
-    end
+<details>
+<summary>查看鉴权、服务发现、数据迁移与呼叫中心的实现</summary>
 
-    GW -. "ForwardAuth" .-> AUTH
-    GW --> Core
-    GW --> Engines
+- **鉴权** 采用独立服务部署时，Traefik 通过 `ForwardAuth` 校验令牌，下游服务读取网关注入的 `X-Auth-*` 请求头。合并部署时，`allinone-core` 中的 6 个服务在进程内验签，并通过 `:8082/internal/verify` 为其他服务提供鉴权。
+- **服务发现** 内部 gRPC 使用 `dns:///` 发现 `monitor`（9081）、`audit`（9082）和 `identity`（9083）。
+- **数据库迁移** 由 `migrator` 单独执行。[SQL 目录](microservices/services/monitor/migrations)中 `000001` 到 `000004` 为 v2.0.0 基线，v2.2.0 的增量迁移已追加至 `000018`。
+- **呼叫中心** 通过 HTTP 控制独立部署的 `freeswitch-cc`。媒体服务通过带有 HMAC 签名的 Webhook 回传话单。
 
-    subgraph Infra["Shared Data & Media"]
-        PG[("PostgreSQL 18 + pgvector")]
-        RD[("Redis 8")]
-        NATS["NATS JetStream"]
-        S3["MinIO S3"]
-        FS["freeswitch-cc · Independent Compose"]
-    end
+</details>
 
-    MIG["migrator · Goose Runner"] --> PG
-    Core --- PG & RD
-    AUTH -- "Events" --> NATS --> AUD
-    FILE --- S3
-    CC <--> FS
+## 服务一览
+
+| 分组 | 服务 |
+| --- | --- |
+| [平台服务](#核心平台底座7-微服务--独立迁移器) | 认证、组织与权限、系统管理、日志审计、文件、监控、通知 |
+| [业务引擎](#横向基础设施引擎5-微服务) | AI 助手、流程审批、呼叫中心、即时通讯、工单 |
+| [数据库迁移](microservices/services/migrator) | 独立的 `migrator` 任务，在 Compose 中名为 `migrate` |
+
+<details>
+<summary>展开目录结构</summary>
+
+```text
+gopherforge/
+├── microservices/
+│   ├── services/
+│   │   ├── auth/ identity/ system/ audit/ file/   # 基础认证、RBAC、系统、审计与存储
+│   │   ├── monitor/ notify/ migrator/             # 监控告警、通知中心与独立迁移器
+│   │   ├── cmd/allinone/                          # 可选双模高密度核心入口（6 核合一）
+│   │   ├── ai/ bpm/ cc/ im/ ticket/               # 5 大横向基础引擎（AI Agent / BPM / CC / IM / Ticket）
+│   │   ├── api/                                   # Protobuf / gRPC 契约与生成代码
+│   │   └── shared/                                # 跨服务公共库（启动/鉴权/L1缓存/指标/审计）
+│   ├── web/                                       # React 19 + Ant Design 6 液态玻璃 + PWA/Capacitor + 静态 Demo
+│   ├── docker-compose.yml                         # 单机 Compose 应用栈（12 API + migrate + gateway + frontend）
+│   ├── docker-compose.infra.yml                   # 独立有状态数据栈（PG / Redis / NATS / 可选 MinIO）
+│   ├── docker-stack.yml                           # Docker Swarm 经典 12 微服务滚动栈
+│   └── docker-stack.allinone.yml                  # Docker Swarm 可选高密度核心栈（allinone-core 2×HA）
+├── website/                                       # VitePress 中英文文档站（自动部署至 /docs/）
+├── freeswitch-cc/                                 # FreeSWITCH 媒体服务与 control-api（独立部署）
+├── platform/deploy/                               # Prometheus / Grafana / Alertmanager / Loki / OTel
+└── docs/                                          # 架构设计、部署与安全文档
 ```
 
-- **双模统一边界鉴权**：经典 12 微服务拆分模式下，网关经 `ForwardAuth` 集中校验令牌，下游服务信任网关注入的 `X-Auth-*` 头；可选的高密度 `allinone-core` 模式下，6 个高频核心域在进程内经 16 分片 L1 缓存直接验签（免除跨容器 `ForwardAuth` 跳），同时继续在 `:8082/internal/verify` 为外部 6 个独立服务（`notify`/`ai`/`bpm`/`cc`/`im`/`ticket`）提供零改动鉴权兼容。
-- **原生 DNS gRPC 服务发现**：内部跨服务 gRPC（`:9081` monitor、`:9082` audit、`:9083` identity）默认走原生 `dns:///` 发现，不再强依赖 Consul 进程。
-- **独立迁移任务** 由 `migrator` 执行。[SQL 目录](microservices/services/monitor/migrations)保留 v2.0.0 的四份基线（`000001`–`000004`），v2.2.0 的增量迁移已追加至 `000018`。
-- **媒体面解耦**：呼叫媒体栈位于独立目录 `freeswitch-cc/`（FreeSWITCH + Go `control-api`），通过 HTTP 控制与 HMAC Webhook 回传话单，不污染业务服务镜像。
-
----
+</details>
 
 ## 能力全景
 
 ### 核心平台底座（7 微服务 + 独立迁移器）
+
+<details>
+<summary>查看认证、组织权限、系统管理、审计、文件、监控与通知的功能</summary>
 
 | 模块 | 核心能力 |
 |---|---|
@@ -247,7 +280,12 @@ flowchart LR
 | **网关治理与可观测（`monitor`）** | Traefik 路由/服务探活、QPS/5xx/P99 监控、按路由发布 IP 黑白名单/限流/维护策略与告警回放；内置告警规则引擎、分布式任务心跳中心、Prometheus / Grafana / Loki / OTel 集成。 |
 | **通知中心（`notify`）** | 站内信、邮件/短信/语音模板引擎、8×16 并发 Outbox 投递、重试与多通道告警触达。 |
 
+</details>
+
 ### 横向基础设施引擎（5 微服务）
+
+<details>
+<summary>查看 AI 助手、审批、呼叫中心、即时通讯与工单的功能</summary>
 
 | 引擎 | 能力概要 |
 |---|---|
@@ -257,104 +295,25 @@ flowchart LR
 | **IM 实时消息引擎（`im`）** | **可定制主题/位置/留资悬浮窗**、坐席工作台（`/` 话术快捷匹配 + **AI 辅助回复建议** + 关联工单直查）、WebSocket + NATS 多副本实时路由、技能组排队、向量知识库 RAG 预答与 MinIO 存储。 |
 | **工单与 SLA 引擎（`ticket`）** | 工单状态机、**多租户工作日历 SLA（FRT 首次响应 + 解决时限 + 超时自动升级）**、条件自动分单规则、内部协同备注、多文件附件、IM 一键转工单；同时作为最小可读的独立业务微服务参考模板。 |
 
-> **v2.0.0 主版本定位说明**：`v2.0.0` 将仓库全面收口为纯净的 **12 微服务通用平台底座 + 横向基础设施引擎脚手架**，移除 4 个垂直业务域（`crm`/`mp`/`pay`/`visibility`）与历史下线的 legacy Hermes，并将数据库迁移重置为 4 份干净的 v2.0.0 基线 SQL（支持全新初始化部署）。如需历史全业务版本，请检出 [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0) 标签；详见 [升级与迁移说明](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html)。
-
----
-
-## 界面预览
-
-以下截图均来自真实运行界面，自动适配你的 GitHub 暗色 / 亮色主题：
-
-<table>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/org-chart.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/org-chart-light.png" />
-        <img alt="HR 组织架构图" src="docs/screenshots/org-chart.png" />
-      </picture>
-      <p align="center"><sub>HR 混合布局组织架构图（GraphCanvas）</sub></p>
-    </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gateway-topology.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/gateway-topology-light.png" />
-        <img alt="Traefik 网关拓扑" src="docs/screenshots/gateway-topology.png" />
-      </picture>
-      <p align="center"><sub>Traefik 网关路由拓扑与双模健康监控</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ai-agents.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/ai-agents-light.png" />
-        <img alt="AI Agent 工作台" src="docs/screenshots/ai-agents.png" />
-      </picture>
-      <p align="center"><sub>AI Agent 基座 · 审批收件箱 / 会话 / MCP 工具</sub></p>
-    </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/perm-trace.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/perm-trace-light.png" />
-        <img alt="权限裁决溯源图" src="docs/screenshots/perm-trace.png" />
-      </picture>
-      <p align="center"><sub>权限诊断可视化裁决溯源图</sub></p>
-    </td>
-  </tr>
-</table>
-
-<details>
-<summary>查看更多控制台界面（登录 / 用户 / 角色 / PostgreSQL / Redis）</summary>
-<br/>
-<table>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/login.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/login-light.png" />
-        <img alt="登录页" src="docs/screenshots/login.png" />
-      </picture>
-      <p align="center"><sub>登录与租户 / 二步验证</sub></p>
-    </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/users.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/users-light.png" />
-        <img alt="用户管理" src="docs/screenshots/users.png" />
-      </picture>
-      <p align="center"><sub>用户与组织权限管理</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/roles.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/roles-light.png" />
-        <img alt="角色与数据范围" src="docs/screenshots/roles.png" />
-      </picture>
-      <p align="center"><sub>角色与数据范围控制</sub></p>
-    </td>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mysql.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mysql-light.png" />
-        <img alt="数据库监控" src="docs/screenshots/mysql.png" />
-      </picture>
-      <p align="center"><sub>PostgreSQL 与资源监控</sub></p>
-    </td>
-  </tr>
-</table>
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/redis.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/redis-light.png" />
-    <img alt="Redis 监控" src="docs/screenshots/redis.png" width="85%" />
-  </picture>
-</p>
 </details>
 
----
+<details>
+<summary>从旧版本升级</summary>
+
+从 `v2.0.0` 起，主线保留 12 个 API 服务与独立迁移任务，移除了 `crm`、`mp`、`pay`、`visibility` 和旧版 Hermes。需要早期业务模块时，请查看 [v1.1.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0)。跨版本迁移前请先阅读[升级与迁移说明](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html)。
+
+</details>
+
+## 为什么选择 GopherForge
+
+GopherForge（原名 `go-admin-kit`）将 Go 服务和 React 管理台放在同一个仓库，桌面端和移动端共用一套前端。
+
+| 维度 | 设计取舍 |
+| --- | --- |
+| 部署 | 12 个 API 服务可以分别部署，也可以用两个 `allinone-core` 副本合并运行其中 6 个服务。Traefik 支持主动探活，Swarm 支持 `start-first` 滚动更新。 |
+| 界面 | React 19、TypeScript、Vite 8 与 Ant Design 6 提供深浅双主题、中英文界面、静态资源预压缩及 PWA / Capacitor 移动工作台。 |
+| 访问控制与运维 | 16 分片进程内鉴权缓存通过 Redis Pub/Sub 同步失效。内置 gRPC DNS 发现、RBAC 数据范围、多租户套餐、OAuth2/OIDC、网关策略、告警回放、ACME 证书管理和可视化代码生成器。 |
+| 扩展 | 审批、工单、即时通讯、呼叫中心和 AI 服务可按需接入。选型时可以参考[同类对比](docs/comparison.md)。 |
 
 ## 技术栈一览
 
@@ -366,14 +325,16 @@ flowchart LR
 | **可观测与存储** | Prometheus · Grafana · Alertmanager · Loki / Promtail · OpenTelemetry / Jaeger · MinIO S3 |
 | **交付与工程** | Docker Compose · Docker Swarm（`start-first`）· GitHub Actions · Playwright E2E · 全中文 Conventional Commits |
 
----
-
 ## 文档与协作
 
-- [最新版本](https://github.com/SuperiorChuo/gopherforge/releases/latest) · [更新日志](CHANGELOG.md) · [持续集成](https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml)
-- **文档站**：[快速上手](https://superiorchuo.github.io/gopherforge/docs/guide/getting-started.html) · [架构总览](https://superiorchuo.github.io/gopherforge/docs/guide/architecture.html) · [生产部署](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html) · [版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html) · [常见问题 FAQ](https://superiorchuo.github.io/gopherforge/docs/reference/faq.html)
-- **项目规范**：[贡献指南](CONTRIBUTING.md)（提交标题与正文均须使用中文）· [行为准则](CODE_OF_CONDUCT.md) · [安全说明](SECURITY.md) · [公开范围说明](docs/sync-policy.md)
-- **安全提醒**：生产上线前请务必替换默认管理员密码、`JWT_SECRET`、数据库/Redis/MinIO 密钥并收敛 `CORS_ALLOW_ORIGINS`。
+| 目标 | 入口 |
+| --- | --- |
+| 了解项目 | [快速上手](https://superiorchuo.github.io/gopherforge/docs/guide/getting-started.html) · [架构总览](https://superiorchuo.github.io/gopherforge/docs/guide/architecture.html) · [常见问题](https://superiorchuo.github.io/gopherforge/docs/reference/faq.html) |
+| 部署与维护 | [生产部署](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html) · [版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html) · [安全说明](SECURITY.md) |
+| 跟进版本 | [最新版本](https://github.com/SuperiorChuo/gopherforge/releases/latest) · [更新日志](CHANGELOG.md) · [持续集成](https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml) |
+| 参与开发 | [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [公开范围说明](docs/sync-policy.md) |
+
+提交时请使用中文编写标题和正文。
 
 ## License
 
