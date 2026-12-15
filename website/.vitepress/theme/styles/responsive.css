@@ -1,145 +1,69 @@
-@media (hover: hover) {
-  .VPButton:hover { transform: translateY(-2px); }
-  .VPButton.brand:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 14px 34px rgba(79, 70, 229, 0.4); }
-  .VPFeature:hover { border-color: rgba(99, 102, 241, 0.38) !important; transform: translateY(-6px); box-shadow: inset 0 1px 0 var(--gf-glass-highlight), 0 28px 62px rgba(79, 70, 229, 0.15); }
-  .VPFeature:hover .icon { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 12px 26px rgba(79, 70, 229, 0.24); }
-  .VPDocFooter .pager-link:hover { transform: translateY(-2px); }
+@media (max-width: 1150px) {
+  .VPNav .VPNavBarMenuLink { font-size: 13px; padding-inline: 9px; }
+  .VPNav .VPNavBarSearch { padding-left: 18px; }
+  .VPNav .DocSearch-Button { width: auto; }
+  .hero-inner { grid-template-columns: 49% 51%; }
+  .hero-copy p { font-size: clamp(13px, 1.5vw, 15px); max-width: 100%; }
+  .service-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-
-@media (min-width: 768px) and (max-width: 1080px) {
-  .VPNavBar:not(.has-sidebar) .wrapper { padding: 0 18px; }
-  .gopherforge-nav-mark { width: 28px; height: 28px; margin-right: 7px; }
-  .VPNavBarTitle .title > span { font-size: 14px; }
-  .VPNavBarMenuLink,
-  .VPNavBarMenuGroup .button { padding: 0 8px !important; font-size: 12.5px !important; }
-  .VPNavBarSearch { padding-left: 12px !important; }
-  .DocSearch-Button { padding: 0 10px !important; }
-  .DocSearch-Button-Placeholder,
-  .DocSearch-Button-Keys { display: none !important; }
+@media (max-width: 990px) {
+  .VPNav .DocSearch-Button { background: none; padding: 0; border: none; }
+  .VPNav .DocSearch-Button-Keys, .VPNav .DocSearch-Button-Placeholder { display: none; }
+  .gf-wrap { width: 91%; }
+  .hero-copy h1 { font-size: 6.55vw; }
+  .hero-copy p { font-size: clamp(13px, 1.81vw, 16px); }
+  .tech-strip { font-size: 1.55vw; padding-inline: 0; }
+  .journey-cards .gf-icon { width: 17px; top: 12%; }
 }
-
-@media (max-width: 1080px) {
-  .VPHomeHero { min-height: auto; padding: calc(var(--vp-nav-height) + 48px) var(--gf-home-pad) 36px !important; }
-  .VPHomeHero .container { flex-direction: column !important; gap: 0; text-align: center; }
-  .VPHomeHero .main { order: 1 !important; flex: none; width: 100% !important; max-width: 660px !important; }
-  .VPHomeHero .image { order: 2 !important; flex: none; width: 100%; min-width: 0; margin: 28px auto 0 !important; }
-  .VPHomeHero .image-container { width: 100% !important; max-width: 548px; height: 460px !important; transform: none !important; }
-  .hero-eyebrow { margin-right: auto; margin-left: auto; }
-  .VPHero .name,
-  .VPHero .text,
-  .VPHero .tagline { margin-right: auto !important; margin-left: auto !important; }
-  .VPHero .actions,
-  .hero-stack { justify-content: center !important; }
+@media (max-width: 767px) {
+  .VPNav .VPNavBarSearch { margin-right: 0; }
+  .hero-art { width: 111%; margin-left: -4%; }
+  .hero-actions { gap: 9px; }
+  .hero-actions a { padding: 0 15px; gap: 7px; }
+  .journey-cards { gap: 10px; }
+  .journey-cards a { padding: 14px; gap: 8px; }
+  .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .VPFooter .container { justify-content: center; }
 }
-
-@media (max-width: 959px) {
-  :root {
-    --gf-home-pad: 48px;
-  }
-  .home-release-bar { flex-wrap: wrap; }
-  .release-notes { margin-left: 0; }
-  .journey-glass { grid-template-columns: 1fr; }
-  .journey-terminal { max-width: 620px; width: 100%; justify-self: center; transform: none; }
-  .VPDoc .content-container { border-radius: 20px; padding: 30px 26px 24px; }
+@media (max-width: 655px) {
+  :root { --vp-nav-height: 58px; }
+  .VPNav .VPNavBarTitle .title { font-size: 18px; }
+  .gf-hero { background: linear-gradient(170deg, var(--vp-c-bg) 6%, var(--vp-c-bg-alt) 49%, var(--gf-sky) 103%); }
+  .hero-inner { display: flex; flex-direction: column; text-align: center; padding: 32px 0 12px; gap: 2px; }
+  .hero-copy { width: 100%; max-width: 480px; }
+  .hero-copy h1 { font-size: clamp(38px, 10.85vw, 65px); letter-spacing: -.056em; }
+  .hero-copy h2 { font-size: clamp(19px, 5.5vw, 27px); }
+  .hero-copy p { max-width: 26em; margin-inline: auto; font-size: clamp(13px, 3.4vw, 16px); line-height: 1.8; text-wrap: balance; }
+  .hero-copy p br { display: none; }
+  .hero-actions { justify-content: center; margin-top: 20px; gap: 12px; }
+  .hero-actions a { padding-inline: 18px; }
+  .hero-art { width: 93%; max-width: 402px; margin: 9px auto 0; }
+  .hero-art::before { inset: -25% -80% -20%; mask-image: linear-gradient(0deg, black 15%, transparent); }
+  .tech-strip { display: grid; grid-template-columns: repeat(3, 1fr); font-size: clamp(11px, 3.1vw, 14px); gap: 16px 4px; }
+  .tech-strip span { gap: .45em; }
+  .journey-cards { grid-template-columns: 1fr; }
+  .journey-cards a { padding: 16px; grid-template-columns: 60px 1fr; align-items: center; gap: 13px; }
+  .journey-cards small { margin-top: 2px; }
+  .journey-cards .gf-icon { right: 4%; top: 17px; }
+  .kit { margin: 0; }
+  .journey-cards a span:nth-child(2) { padding-right: 14px; }
+  .service-switch button, .showcase-tab { font-size: 12px; padding: 7px 9px; }
+  .service-grid { gap: 9px; }
+  .service-grid a { padding: 12px; gap: 9px; }
+  .service-grid .gf-icon { width: 19px; height: 19px; }
+  .service-grid small { font-size: 11px; }
+  .showcase-frame img { border-radius: 8px; }
 }
-
-@media (max-width: 639px) {
-  :root {
-    --vp-nav-height: 64px;
-    --gf-home-pad: 24px;
-    --gf-glass-blur: blur(16px) saturate(1.35);
-  }
-  .glass-aurora { animation: none; filter: blur(76px); will-change: auto; }
-  .glass-aurora-three,
-  .glass-noise { display: none; }
-  .VPNavBar .wrapper { padding: 0 14px; }
-  .gopherforge-nav-mark { width: 30px; height: 30px; margin-right: 8px; }
-  .VPNavBarTitle .title > span { font-size: 14px; }
-  .VPHomeHero { padding: calc(var(--vp-nav-height) + 36px) var(--gf-home-pad) 28px !important; }
-  .VPHomeHero::before { top: 50px; width: 120vw; }
-  .hero-eyebrow { margin-bottom: 16px; padding: 6px 11px; font-size: 11px; letter-spacing: 0.06em; }
-  .VPHero .name { max-width: 100% !important; font-size: clamp(34px, 10vw, 44px) !important; line-height: 1.08 !important; }
-  .VPHero .text { max-width: 100% !important; margin-top: 10px !important; font-size: clamp(20px, 6vw, 28px) !important; line-height: 1.28 !important; }
-  .VPHero .tagline { padding-top: 16px !important; font-size: 14px !important; line-height: 1.72 !important; }
-  .VPHero .actions { justify-content: center; padding-top: 22px !important; }
-  .VPButton { min-height: 42px; padding: 0 16px !important; font-size: 13px !important; }
-  .hero-stack { gap: 8px 14px; margin-top: 18px; font-size: 11px; }
-  .VPHomeHero .image { width: 100%; min-width: 0; margin: 24px auto 0 !important; }
-  .VPHomeHero .image-container { width: 100% !important; max-width: 100%; height: auto !important; }
-  .VPHomeHero .image-bg { width: 220px !important; height: 220px !important; }
-  .hero-forge { width: 100%; height: auto; perspective: none; }
-  .hero-forge-window { position: relative; top: 0; left: 0; width: 100%; min-height: 0; border-radius: 18px; transform: none; }
-  .hero-window-top { height: 42px; padding: 0 12px; }
-  .hero-window-content { padding: 14px; }
-  .hero-brand-core { gap: 10px; text-align: left; }
-  .hero-brand-core img { width: 44px; height: 44px; border-radius: 12px; }
-  .hero-brand-core strong { font-size: 13px; }
-  .hero-window-path > span,
-  .hero-float-card,
-  .hero-metrics { display: none; }
-  .hero-service-map { height: 158px; margin-top: 12px; }
-  .hero-service { padding: 4px 7px; font-size: 11px; }
-  .hero-service-gateway { top: 10px; left: 10px; }
-  .hero-service-auth { top: 10px; right: 10px; }
-  .hero-service-system { bottom: 38px; left: 10px; }
-  .hero-service-bpm { right: 10px; bottom: 38px; }
-  .hero-service-data { bottom: 8px; }
-  .hero-service-core { width: 44px; height: 44px; border-radius: 14px; font-size: 13px; }
-  .hero-map-line { width: 32%; }
-  .hero-map-line-one { top: 38px; left: 18%; }
-  .hero-map-line-two { top: 38px; right: 18%; }
-  .hero-map-line-three { bottom: 52px; left: 18%; }
-  .hero-map-line-four { right: 18%; bottom: 52px; }
-  .VPFeatures { padding: 20px var(--gf-home-pad) 72px !important; }
-  .VPFeatures .item { padding: 7px !important; }
-  .VPFeature .box { padding: 22px !important; }
-  .home-release-shell { margin-top: 4px; }
-  .home-release-bar { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; padding: 13px 14px; font-size: 12px; }
-  .release-boundary { min-width: 0; }
-  .release-divider { display: none; }
-  .release-demo { grid-column: 1 / 3; }
-  .release-notes { grid-column: 1 / 3; }
-  .home-journey { padding-top: 20px; padding-bottom: 72px; }
-  .home-journey-heading { margin-bottom: 28px; }
-  .home-journey-heading h2 { font-size: 28px; }
-  .home-journey-heading > p { font-size: 14px; }
-  .journey-glass { gap: 24px; border-radius: 20px; padding: 22px 18px; }
-  .journey-copy > h3 { font-size: 22px; }
-  .journey-copy li { gap: 12px; }
-  .journey-resources { grid-template-columns: 1fr; }
-  .terminal-body { padding: 18px 14px; }
-  .terminal-command { gap: 7px; }
-  .terminal-command code { font-size: 12px; }
-  .home-showcase { padding-bottom: 76px; }
-  .home-showcase-heading { margin-bottom: 24px; }
-  .home-showcase-heading h2 { font-size: 26px; }
-  .home-showcase-heading p { font-size: 13px; }
-  .showcase-tabs { gap: 6px; margin-bottom: 16px; }
-  .showcase-tab { padding: 6px 11px; font-size: 12px; }
-  .showcase-frame { border-radius: 18px; padding: 7px; }
-  .showcase-frame > a { border-radius: 13px; }
-  .showcase-frame figcaption { align-items: flex-start; flex-direction: column; gap: 5px; padding: 11px 5px 3px; }
-  .showcase-frame figcaption a { margin-left: 0; }
-  .showcase-facts { align-items: flex-start; flex-direction: column; gap: 8px; margin-left: 7px; }
-  .VPDoc { padding: 24px 14px 72px !important; }
-  .VPDoc .content-container { border-radius: 18px; padding: 27px 20px 20px; backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .vp-doc h1 { font-size: 29px; }
-  .vp-doc h1::before { margin-bottom: 16px; }
-  .vp-doc blockquote { padding: 12px 14px 12px 16px; }
-  .vp-doc div[class*='language-'] { margin: 16px 0; border-radius: 13px; }
-  .vp-doc div[class*='language-'] .vp-code { font-size: 12px; line-height: 1.7; }
+@media (max-width: 380px) {
+  .VPNav .VPNavBarTitle .title { font-size: 17px; }
+  .journey-cards a { padding: 12px; grid-template-columns: 49px 1fr; gap: 11px; }
+  .kit { width: 47px; }
+  .service-grid { grid-template-columns: 1fr; }
+  .tech-strip { width: 96%; font-size: 10.5px; }
+  .tech-strip span { gap: .28em; }
+  .hero-actions a { padding-inline: 13px; font-size: 13px; }
 }
-
-@media (max-width: 360px) {
-  :root {
-    --gf-home-pad: 16px;
-  }
-  .hero-service { gap: 4px; padding: 4px 6px; font-size: 11px; letter-spacing: 0.01em; }
-  .terminal-command code { font-size: 12px; overflow-wrap: anywhere; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
-  .glass-aurora { will-change: auto; }
+  .VPHome *, .VPNav *, .VPDoc *, .VPSidebar * { transition: none !important; animation: none !important; }
+  .journey-cards a:hover, .service-grid a:hover, .get-started:hover { transform: none; }
 }

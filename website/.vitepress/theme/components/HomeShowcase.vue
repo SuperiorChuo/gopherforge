@@ -53,11 +53,10 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <section class="home-showcase">
+  <section class="home-showcase gf-wrap">
     <div class="home-showcase-heading">
-      <span class="section-kicker">{{ isEnglish ? 'REAL INTERFACE' : '真实界面' }}</span>
-      <h2>{{ isEnglish ? 'The console, not a mockup' : '这里展示的就是控制台' }}</h2>
-      <p>{{ isEnglish ? 'Every screenshot follows the current light or dark theme. Switch views below or open the demo to explore the same routes with mock data.' : '所有截图都会跟随当前亮暗主题切换；切换下方视图或打开在线 Demo，页面、路由和交互与真实控制台一致。' }}</p>
+      <h2>{{ isEnglish ? 'Explore the console' : '控制台预览' }}</h2>
+      <p>{{ isEnglish ? 'Switch between console views or open the live demo with sample data.' : '切换查看不同模块的截图，或打开使用模拟数据的在线演示。' }}</p>
     </div>
 
     <div class="showcase-tabs" role="tablist" :aria-label="isEnglish ? 'Console screenshots' : '控制台界面视图'">
@@ -95,11 +94,5 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         <a :href="SITE_META.urls.demo" target="_blank" rel="noopener noreferrer">{{ isEnglish ? 'Open Live Demo' : '打开在线 Demo' }} <span>→</span></a>
       </figcaption>
     </figure>
-
-    <ul class="showcase-facts" :aria-label="isEnglish ? 'Interface facts' : '界面说明'">
-      <li>{{ isEnglish ? 'Real application routes' : '真实应用路由' }}</li>
-      <li>{{ isEnglish ? 'Mock data is clearly labelled' : '演示数据明确标注' }}</li>
-      <li>{{ isEnglish ? 'Light and dark themes' : '亮暗双主题' }}</li>
-    </ul>
   </section>
 </template>

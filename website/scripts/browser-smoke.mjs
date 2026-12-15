@@ -39,6 +39,8 @@ const cases = [
   { name: 'zh-home-dark-desktop', path: '/', width: 1280, height: 900, scheme: 'dark', home: true },
   { name: 'zh-home-light-mobile', path: '/', width: 390, height: 844, scheme: 'light', home: true },
   { name: 'zh-home-dark-320', path: '/', width: 320, height: 740, scheme: 'dark', home: true },
+  { name: 'zh-home-light-655', path: '/', width: 655, height: 840, scheme: 'light', home: true },
+  { name: 'en-home-dark-656', path: '/en/', width: 656, height: 840, scheme: 'dark', home: true },
   { name: 'en-home-light-768', path: '/en/', width: 768, height: 1024, scheme: 'light', home: true },
   { name: 'en-home-dark-1024', path: '/en/', width: 1024, height: 768, scheme: 'dark', home: true },
   { name: 'en-home-light-desktop', path: '/en/', width: 1280, height: 900, scheme: 'light', home: true },
@@ -64,6 +66,52 @@ const launchBrowser = async () => {
   }
 }
 
+const checkMobileMenu = async (page, entry) => {
+  const menu = page.locator('button.VPNavBarHamburger')
+  assert.ok(await menu.isVisible(), entry.name + ': mobile menu trigger')
+  await menu.click()
+  await page.locator('.VPNavScreen a').first().waitFor({ state: 'visible' })
+  assert.equal(await menu.getAttribute('aria-expanded'), 'true', entry.name + ': menu expanded')
+  await menu.click()
+  await page.locator('.VPNavScreen').waitFor({ state: 'hidden' })
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false', entry.name + ': menu closed')
+}
+
+const checkHome = async (page, entry) => {
+  const { name, scheme, path } = entry
+  const release = page.locator('.gf-hero .release-version')
+  const releaseText = await release.innerText()
+  assert.ok(releaseText.includes(path === '/' ? '查看版本更新' : 'Release notes'), name + ': release label')
+  const tag = releaseText.match(/v\d+\.\d+\.\d+/)?.[0]
+  assert.ok(tag, name + ': release tag')
+  assert.equal(await release.getAttribute('href'), 'https://github.com/SuperiorChuo/gopherforge/releases/tag/' + tag)
+  assert.equal(await page.locator('.journey-cards a:visible').count(), 3, name + ': guide links')
+
+  const buttons = page.locator('.service-switch button')
+  const services = page.locator('.service-grid a:visible')
+  const core = await services.allTextContents()
+  assert.equal(await buttons.first().getAttribute('aria-pressed'), 'true', name + ': platform selected')
+  assert.equal(core.length, 7, name + ': platform services')
+  await buttons.nth(1).click()
+  assert.equal(await buttons.nth(1).getAttribute('aria-pressed'), 'true', name + ': engines selected')
+  const engines = await services.allTextContents()
+  assert.equal(engines.length, 5, name + ': business engines')
+  assert.equal(new Set([...core, ...engines]).size, 12, name + ': distinct services')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth),
+    name + ': horizontal overflow after switching services')
+  await buttons.first().click()
+  assert.deepEqual(await services.allTextContents(), core, name + ': platform services restored')
+
+  await page.locator('.command-list summary').click()
+  assert.equal(await page.locator('.terminal-command code:visible').count(), 3, name + ': commands expanded')
+  const screenshot = page.locator('.showcase-frame img')
+  await screenshot.scrollIntoViewIfNeeded()
+  await screenshot.evaluate(image => image.decode())
+  const file = scheme === 'dark' ? 'dashboard.png' : 'dashboard-light.png'
+  assert.equal(await screenshot.getAttribute('src'), '/gopherforge/docs/screenshots/' + file, name + ': themed screenshot')
+  assert.equal(await screenshot.evaluate(image => image.naturalWidth), 1432, name + ': screenshot loaded')
+}
+
 let browser
 try {
   await waitForServer()
@@ -83,51 +131,52 @@ try {
     page.on('pageerror', error => issues.push(`pageerror: ${error.message}`))
     const response = await page.goto(`${base}${entry.path}`, { waitUntil: 'networkidle', timeout: 60_000 })
     assert.equal(response?.status(), 200, `${entry.name}: HTTP status`)
-    if (entry.home) {
-      await page.locator('.showcase-frame').scrollIntoViewIfNeeded()
-      await page.locator('.showcase-frame img').evaluate(image => image.complete
-        ? undefined
-        : new Promise(resolve => image.addEventListener('load', resolve, { once: true })))
-    }
+    if (entry.width <= 655) await checkMobileMenu(page, entry)
+    if (entry.home) await checkHome(page, entry)
     const metrics = await page.evaluate(({ home, checkTable }) => {
-      const missingAlt = [...document.images].filter(image => !image.hasAttribute('alt')).length
-      const iframeWithoutTitle = [...document.querySelectorAll('iframe')].filter(frame => !frame.title).length
-      const heroMain = home ? document.querySelector('.VPHomeHero .main')?.getBoundingClientRect() : null
-      const heroWindow = home ? document.querySelector('.hero-forge-window')?.getBoundingClientRect() : null
-      const firstTable = checkTable ? document.querySelector('.vp-doc table') : null
+      const withinPage = (selector) => {
+        const element = document.querySelector(selector)
+        const rect = element?.getBoundingClientRect()
+        return Boolean(rect && rect.width > 0 && rect.height > 0 && rect.left >= -1 &&
+          rect.right <= document.documentElement.clientWidth + 1 && getComputedStyle(element).visibility !== 'hidden')
+      }
+      const article = document.querySelector('.VPDoc .content-container')
+      const table = checkTable ? document.querySelector('.vp-doc table') : null
       return {
         clientWidth: document.documentElement.clientWidth,
         scrollWidth: document.documentElement.scrollWidth,
+        dark: document.documentElement.classList.contains('dark'),
         h1: document.querySelectorAll('h1').length,
-        missingAlt,
-        iframeWithoutTitle,
-        release: home ? Boolean(document.querySelector('.home-release-bar')) : null,
-        commands: home ? [...document.querySelectorAll('.terminal-command code')].map(node => node.textContent?.trim()) : [],
-        screenshotWidth: home ? document.querySelector('.showcase-frame img')?.naturalWidth : null,
-        floats: home ? getComputedStyle(document.querySelector('.hero-float-card')).display : null,
-        heroMainVisible: heroMain ? heroMain.width > 0 && heroMain.height > 0 && heroMain.left >= -1 && heroMain.right <= document.documentElement.clientWidth + 1 : null,
-        heroWindowVisible: heroWindow ? heroWindow.width > 0 && heroWindow.height > 0 && heroWindow.left >= -2 && heroWindow.right <= document.documentElement.clientWidth + 2 : null,
-        articleFilter: home ? null : getComputedStyle(document.querySelector('.VPDoc .content-container')).backdropFilter,
-        articleWidth: home ? null : Math.round(document.querySelector('.VPDoc .content-container').getBoundingClientRect().width),
-        tableOverflowX: firstTable ? getComputedStyle(firstTable).overflowX : null,
+        missingAlt: [...document.images].filter(image => !image.hasAttribute('alt')).length,
+        iframeWithoutTitle: [...document.querySelectorAll('iframe')].filter(frame => !frame.title).length,
+        commands: home ? [...document.querySelectorAll('.terminal-command code')].map(node => node.textContent.trim()) : [],
+        heroCopy: home && withinPage('.gf-hero .hero-copy'),
+        heroArt: home && withinPage('.gf-hero .hero-art'),
+        heroLoaded: home && document.querySelector('.gf-hero .hero-art img')?.naturalWidth > 0,
+        articleWidth: article?.getBoundingClientRect().width,
+        articleMaxWidth: article && getComputedStyle(article).maxWidth,
+        tableOverflowX: table && getComputedStyle(table).overflowX,
       }
     }, { home: entry.home, checkTable: Boolean(entry.checkTable) })
-    assert.equal(metrics.scrollWidth, metrics.clientWidth, `${entry.name}: horizontal overflow`)
-    assert.equal(metrics.h1, 1, `${entry.name}: exactly one h1`)
-    assert.equal(metrics.missingAlt, 0, `${entry.name}: image alt`)
-    assert.equal(metrics.iframeWithoutTitle, 0, `${entry.name}: iframe title`)
-    assert.deepEqual(issues, [], `${entry.name}: console/page errors`)
+    assert.equal(metrics.scrollWidth, metrics.clientWidth, entry.name + ': horizontal overflow')
+    assert.equal(metrics.dark, entry.scheme === 'dark', entry.name + ': color scheme')
+    assert.equal(metrics.h1, 1, entry.name + ': exactly one h1')
+    assert.equal(metrics.missingAlt, 0, entry.name + ': image alt')
+    assert.equal(metrics.iframeWithoutTitle, 0, entry.name + ': iframe title')
+    assert.deepEqual(issues, [], entry.name + ': console/page errors')
     if (entry.home) {
-      assert.equal(metrics.release, true, `${entry.name}: release bar`)
       assert.deepEqual(metrics.commands, ['make compose-up', 'make smoke-api', 'make test'])
-      assert.equal(metrics.screenshotWidth, 1432, `${entry.name}: showcase loaded`)
-      assert.equal(metrics.heroMainVisible, true, `${entry.name}: hero copy visible and unclipped`)
-      assert.equal(metrics.heroWindowVisible, true, `${entry.name}: hero visual visible and unclipped`)
-      if (entry.width <= 390) assert.equal(metrics.floats, 'none', `${entry.name}: simplified hero`)
+      assert.ok(metrics.heroCopy, entry.name + ': hero copy visible and unclipped')
+      assert.ok(metrics.heroArt && metrics.heroLoaded, entry.name + ': hero artwork loaded and visible')
     } else {
-      assert.ok(metrics.articleFilter === 'none' || metrics.articleFilter.includes('blur(14px)'), `${entry.name}: article filter`)
-      if (entry.width === 1440) assert.equal(metrics.articleWidth, 840, `${entry.name}: wide article`)
-      if (entry.checkTable) assert.equal(metrics.tableOverflowX, 'auto', `${entry.name}: table horizontal scroll`)
+      const prefix = entry.path.startsWith('/en/') ? '/gopherforge/docs/en/' : '/gopherforge/docs/'
+      assert.equal(await page.locator('.doc-path a').getAttribute('href'), prefix, entry.name + ': breadcrumb home')
+      assert.ok(metrics.articleWidth > 0 && metrics.articleWidth <= metrics.clientWidth, entry.name + ': article width')
+      if (entry.width === 1440) {
+        assert.equal(metrics.articleMaxWidth, '840px', entry.name + ': article width cap')
+        assert.ok(metrics.articleWidth <= 840, entry.name + ': article respects available space')
+      }
+      if (entry.checkTable) assert.equal(metrics.tableOverflowX, 'auto', entry.name + ': table horizontal scroll')
     }
     results.push({ name: entry.name, ...metrics })
     await context.close()

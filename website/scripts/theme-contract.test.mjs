@@ -13,14 +13,12 @@ const [
   responsive,
   heroComponent,
   journeyComponent,
-  releaseComponent,
   showcaseComponent,
   zhHome,
   enHome,
   config,
   zhArchitecture,
   enArchitecture,
-  appTokens,
   zhDist,
   enDist,
   siteMeta,
@@ -57,14 +55,12 @@ const [
   read('../.vitepress/theme/styles/responsive.css'),
   read('../.vitepress/theme/components/HeroForge.vue'),
   read('../.vitepress/theme/components/HomeJourney.vue'),
-  read('../.vitepress/theme/components/HomeReleaseBar.vue'),
   read('../.vitepress/theme/components/HomeShowcase.vue'),
   read('../index.md'),
   read('../en/index.md'),
   read('../.vitepress/config.mts'),
   read('../guide/architecture.md'),
   read('../en/guide/architecture.md'),
-  read('../../microservices/web/src/index.css'),
   read('../.vitepress/dist/index.html'),
   read('../.vitepress/dist/en/index.html'),
   read('../.vitepress/site-meta.ts'),
@@ -95,101 +91,131 @@ const [
   read('../../microservices/docker-compose.yml'),
 ])
 
-test('文档站沿用控制台品牌色并拆分主题职责', () => {
-  for (const path of [
-    './styles/foundation.css',
-    './styles/home.css',
-    './styles/docs.css',
-    './styles/responsive.css',
-  ]) {
-    assert.match(themeEntry, new RegExp(path.replaceAll('.', '\\.')))
-  }
+const base = '/gopherforge/docs/'
+const homepages = [
+  { lang: '中文', prefix: base, page: parse(zhDist), releaseLabel: '查看版本更新' },
+  { lang: '英文', prefix: base + 'en/', page: parse(enDist), releaseLabel: 'Release notes' },
+]
+const commands = ['make compose-up', 'make smoke-api', 'make test']
+const text = node => node.textContent.replace(/\s+/g, ' ').trim()
+const href = node => node.getAttribute('href')
 
-  for (const color of ['#6366f1', '#7c3aed', '#0ea5e9']) {
-    assert.ok(`${foundation}${homeStyles}`.toLowerCase().includes(color), `文档主题缺少品牌色 ${color}`)
+test('文档站使用统一品牌色、独立首页组件与明暗主题', () => {
+  for (const sheet of ['foundation', 'home', 'docs', 'responsive']) {
+    assert.ok(themeEntry.includes('./styles/' + sheet + '.css'))
   }
-  assert.match(appTokens.toLowerCase(), /--c-primary:\s*#6366f1/)
-})
-
-test('中英文首页具备同构 Hero、六项能力与独立交付路径', () => {
-  for (const [name, markdown] of [['中文', zhHome], ['英文', enHome]]) {
-    assert.match(markdown, /pageClass: gopherforge-home/)
-    assert.equal((markdown.match(/^  - icon:/gm) ?? []).length, 6, `${name}首页能力卡数量应为 6`)
-    assert.match(markdown, /hero:\n/)
+  const css = (foundation + homeStyles).toLowerCase()
+  for (const color of ['#225bee', '#101c36', '#ff851c']) {
+    assert.ok(css.includes(color), '文档主题缺少品牌色 ' + color)
   }
-
-  assert.match(themeEntry, /home-hero-image/)
+  assert.match(foundation, /\.dark\b/)
+  assert.match(themeEntry, /home-hero-before/)
   assert.match(themeEntry, /home-features-after/)
-  assert.match(heroComponent, /hero-forge-window/)
-  assert.match(journeyComponent, /withBase\(`\$\{link\}\.html`\)/)
-})
-
-test('品牌资源遵循 VitePress base 且语言首页回链由 locale 决定', () => {
-  assert.match(themeEntry, /withBase\('\/brand\/gopherforge-mark\.svg'\)/)
-  assert.match(heroComponent, /withBase\('\/brand\/gopherforge-mark\.svg'\)/)
-  assert.doesNotMatch(`${themeEntry}${heroComponent}`, /\/gopherforge\/docs\/brand/)
-  assert.doesNotMatch(config, /logoLink:/)
-  assert.match(config, /siteTitle: 'GopherForge 文档'/)
-  assert.match(config, /siteTitle: 'GopherForge Docs'/)
-
-  assert.match(zhDist, /class="title" href="\/gopherforge\/docs\/"/)
-  assert.match(enDist, /class="title" href="\/gopherforge\/docs\/en\/"/)
-  for (const html of [zhDist, enDist]) {
-    assert.match(html, /src="\/gopherforge\/docs\/brand\/gopherforge-mark\.svg"/)
+  for (const component of ['HeroForge', 'HomeJourney', 'HomeShowcase']) {
+    assert.ok(themeEntry.includes(component))
   }
-  assert.match(zhDist, /href="\/gopherforge\/docs\/guide\/getting-started\.html"/)
-  assert.match(enDist, /href="\/gopherforge\/docs\/en\/guide\/getting-started\.html"/)
+  for (const markdown of [zhHome, enHome]) {
+    assert.match(markdown, /^layout:\s*home\s*$/m)
+    assert.match(markdown, /^pageClass:\s*gopherforge-home\s*$/m)
+    assert.doesNotMatch(markdown, /^## /m)
+  }
 })
 
-test('移动菜单、窄屏与减少动效规则保持可用', () => {
-  const navBlock = foundation.match(/\.VPNav \{[\s\S]*?\n\}/)?.[0] ?? ''
-  assert.doesNotMatch(navBlock, /backdrop-filter/)
-  assert.match(foundation, /\.VPNavBar \{[\s\S]*?backdrop-filter:/)
-  assert.match(foundation, /\.VPNavScreen \{[\s\S]*?backdrop-filter:/)
-  assert.match(responsive, /@media \(max-width: 639px\)/)
-  assert.match(responsive, /@media \(prefers-reduced-motion: reduce\)/)
+test('移动端、减少动效、宽屏正文与表格滚动规则可用', () => {
+  assert.match(responsive, /@media\s*\(\s*max-width:\s*655px\s*\)/)
+  assert.match(responsive, /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/)
+  assert.match(docsStyles, /\.VPDoc\.has-aside\s+\.content-container\b[^{}]*\{[^}]*max-width:\s*840px/)
+  assert.match(docsStyles, /\.vp-doc\s+table\b[^{}]*\{[^}]*overflow-x:\s*auto/)
+  assert.match(config, /property:\s*'og:title'/)
+  assert.match(config, /property:\s*'og:image'/)
+  assert.match(config, /activeMatch:\s*'\^\/modules\/'/)
 })
 
-test('细节打磨：首页信息收敛、明暗过渡与正文玻璃细节', () => {
-  // 明暗渐变双伪元素交叉淡化，切换主题不跳变
-  assert.match(foundation, /body::before,\nbody::after/)
-  assert.match(foundation, /\.dark body::after \{ opacity: 1; \}/)
-  assert.match(foundation, /body \{\n  min-width: 320px;\n  overflow-x: hidden;\n  background-color: var\(--vp-c-bg\);/)
-  // 自定义滚动条明暗两套
-  assert.match(foundation, /::-webkit-scrollbar-thumb/)
-  assert.match(foundation, /\.dark \* \{ scrollbar-color:/)
-  // 版本边界前置，上手路径合并资源入口，截图跟随主题
-  assert.match(themeEntry, /home-hero-after/)
-  assert.match(releaseComponent, /SITE_META\.release\.tag/)
-  assert.match(releaseComponent, /Live Demo uses mock data|在线 Demo 使用演示数据/)
-  assert.match(journeyComponent, /journey-resources/)
+test('静态首页按语言回链，品牌资源遵循 VitePress base', async () => {
+  assert.match(themeEntry, /withBase\(['"]\/brand\/gopherforge-mark\.svg['"]\)/)
+  for (const component of [heroComponent, journeyComponent]) {
+    assert.match(component, /\bwithBase\(/)
+    assert.doesNotMatch(component, /\/gopherforge\/docs\/brand/)
+  }
+  assert.doesNotMatch(config, /logoLink:/)
+  for (const file of ['gopherforge-mark.svg', 'assembly.webp', 'kits.webp', 'plus-jakarta-sans.woff2']) {
+    await access(new URL('../.vitepress/dist/brand/' + file, import.meta.url))
+  }
+  const sprite = parse(await read('../.vitepress/dist/brand/icons.svg'))
+  const symbols = new Set(sprite.querySelectorAll('symbol').map(node => base + 'brand/icons.svg#' + node.id))
+  for (const { page, prefix, lang } of homepages) {
+    const title = page.querySelector('.VPNavBarTitle a.title')
+    assert.equal(href(title), prefix, lang + '导航首页')
+    assert.equal(text(title), 'GopherForge')
+    assert.equal(title.querySelector('img').getAttribute('src'), base + 'brand/gopherforge-mark.svg')
+    assert.equal(page.querySelectorAll('h1').length, 1)
+    assert.match(text(page.querySelector('.gf-hero .hero-copy h1')), /Gopher\s*Forge/)
+    const artwork = page.querySelector('.gf-hero .hero-art img')
+    assert.equal(artwork.getAttribute('src'), base + 'brand/assembly.webp')
+    assert.ok(artwork.getAttribute('alt')?.trim())
+    const actions = page.querySelectorAll('.gf-hero a').map(href)
+    assert.ok(actions.includes(prefix + 'guide/getting-started.html'), lang + '快速开始')
+    assert.ok(actions.includes('https://superiorchuo.github.io/gopherforge/'), lang + '在线演示')
+    assert.equal(page.querySelectorAll('.tech-strip span').length, 6)
+    assert.equal(page.querySelectorAll('.tech-strip use').length, 6)
+    for (const icon of page.querySelectorAll('.VPHome .gf-icon use')) {
+      assert.ok(symbols.has(href(icon)), lang + '图标引用不存在 ' + href(icon))
+    }
+  }
+})
+
+test('中英文首页静态输出三篇指南、两组服务和示例命令', async () => {
+  const serviceNames = [...compose.matchAll(/^  ([\w-]+-service):/gm)].map(match => match[1]).sort()
+  assert.equal(serviceNames.length, 12)
+  for (const { page, prefix, lang } of homepages) {
+    const cards = page.querySelectorAll('.journey-cards a')
+    assert.deepEqual(cards.map(href), ['getting-started', 'architecture', 'extend'].map(path => prefix + 'guide/' + path + '.html'))
+    const wiki = 'https://github.com/SuperiorChuo/gopherforge/wiki' + (lang === '英文' ? '/GopherForge-Wiki' : '')
+    assert.equal(href(page.querySelector('.journey .home-row a')), wiki)
+    const buttons = page.querySelectorAll('.service-switch button')
+    assert.deepEqual(buttons.map(node => node.getAttribute('aria-pressed')), ['true', 'false'])
+    const services = page.querySelectorAll('.service-grid a')
+    assert.deepEqual(services.map(node => text(node.querySelector('small'))).sort(), serviceNames)
+    const hidden = services.filter(node => /display:\s*none/.test(node.getAttribute('style')))
+    assert.equal(hidden.length, 5, lang + '首页默认展示七个平台服务')
+    assert.equal(new Set(services.map(href)).size, 12, lang + '服务链接不应重复')
+    for (const link of [...cards, ...services, ...page.querySelectorAll('.more-guides a')]) {
+      const target = href(link)
+      assert.ok(text(link), lang + '入口缺少标题')
+      assert.ok(target.startsWith(prefix), lang + '入口链接缺少语言路径 ' + target)
+      const relative = target.slice(base.length).split('#')[0]
+      await access(new URL('../.vitepress/dist/' + relative, import.meta.url))
+    }
+    assert.deepEqual(page.querySelectorAll('.terminal-command code').map(text), commands)
+  }
+})
+
+test('中英文指南构建后保留正文、目录与对应语言的首页链接', async () => {
+  for (const { prefix } of homepages) {
+    const output = '../.vitepress/dist/' + prefix.slice(base.length) + 'guide/getting-started.html'
+    const page = parse(await read(output))
+    assert.equal(href(page.querySelector('.doc-path a')), prefix)
+    assert.equal(page.querySelectorAll('.VPDoc .vp-doc h1').length, 1)
+    assert.ok(page.querySelector('.VPDoc.has-aside .content-container'))
+    assert.ok(page.querySelector('.VPSidebar a[href="' + prefix + 'guide/architecture.html"]'))
+  }
+})
+
+test('控制台预览明确标注演示数据，默认截图面板与激活标签对应', () => {
   assert.match(showcaseComponent, /isDark\.value/)
-  assert.match(showcaseComponent, /width="1432" height="895"/)
-  assert.match(homeStyles, /\.home-release-bar \{/)
-  assert.match(homeStyles, /\.journey-resources \{[\s\S]*?grid-template-columns: repeat\(3, 1fr\);/)
-  assert.match(responsive, /\.journey-resources \{ grid-template-columns: 1fr; \}/)
-  assert.match(responsive, /\.hero-float-card,\n  \.hero-metrics \{ display: none; \}/)
-  assert.doesNotMatch(`${zhHome}${enHome}`, /^## /m)
-  // 正文降低整页滤镜负担，宽屏提高有效阅读宽度，全断点表格可横向滚动
-  assert.match(foundation, /--gf-article-bg:/)
-  assert.match(foundation, /--gf-home-max:\s*1200px/)
-  assert.match(docsStyles, /background: var\(--gf-article-bg\)/)
-  assert.match(docsStyles, /backdrop-filter: blur\(14px\) saturate\(1\.25\)/)
-  assert.match(docsStyles, /\.VPDoc\.has-aside \.content-container \{ max-width: 840px !important;/)
-  assert.match(docsStyles, /\.vp-doc table \{[\s\S]*?overflow-x: auto;/)
-  assert.match(docsStyles, /\.vp-doc div\[class\*='language-'\] > span\.lang/)
-  assert.doesNotMatch(themeEntry, /nav-bar-title-after/)
-  assert.match(showcaseComponent, /role="tabpanel"/)
-  assert.match(responsive, /\.glass-aurora \{ animation: none;/)
-  assert.match(responsive, /\.glass-aurora-three,\n  \.glass-noise \{ display: none; \}/)
-  assert.match(responsive, /backdrop-filter: none;/)
-  assert.match(docsStyles, /\.vp-doc blockquote::before/)
-  assert.match(docsStyles, /\.vp-doc h1::before/)
-  assert.match(docsStyles, /\.VPFooter::before/)
-  // 发布分享元信息
-  assert.match(config, /property: 'og:title'/)
-  assert.match(config, /property: 'og:image'/)
-  assert.match(config, /activeMatch: '\^\/modules\/'/)
+  for (const { page, lang } of homepages) {
+    const panel = page.querySelector('.showcase-frame[role="tabpanel"]')
+    const active = page.querySelectorAll('[role="tab"][aria-selected="true"]')
+    assert.equal(active.length, 1)
+    assert.equal(active[0].getAttribute('aria-controls'), panel.id)
+    assert.equal(panel.getAttribute('aria-labelledby'), active[0].id)
+    const image = panel.querySelector('img')
+    assert.match(image.getAttribute('src'), /^\/gopherforge\/docs\/screenshots\/dashboard(?:-light)?\.png$/)
+    assert.ok(image.getAttribute('alt')?.trim())
+    assert.equal(image.getAttribute('width'), '1432')
+    assert.equal(image.getAttribute('height'), '895')
+    assert.match(text(page.querySelector('.VPHome')), lang === '中文' ? /演示数据|模拟数据/ : /mock data|sample data/i)
+  }
 })
 
 test('公开事实与仓库真源一致，首页不展示虚构命令或状态', () => {
@@ -215,7 +241,12 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
   assert.match(siteMeta, new RegExp(`goServices: ${apiServices}`))
   assert.match(siteMeta, new RegExp(`releaseImages: ${images.size}`))
   assert.match(heroComponent, /SITE_META\.architecture\.goServices/)
-  assert.doesNotMatch(heroComponent, /All systems operational|全系统运行正常|100%|>LIVE</)
+  assert.match(heroComponent, /SITE_META\.urls\.demo/)
+  for (const { page } of homepages) {
+    const hero = text(page.querySelector('.gf-hero'))
+    assert.match(hero, new RegExp(String(apiServices)))
+    assert.doesNotMatch(hero, /All systems operational|全系统运行正常|100%|\bLIVE\b(?!\s+DEMO)/)
+  }
 
   for (const page of [zhObservability, enObservability]) {
     assert.match(page, /--profile monitoring/)
@@ -231,21 +262,24 @@ test('公开事实与仓库真源一致，首页不展示虚构命令或状态',
     assert.doesNotMatch(page, /唯一硬依赖|only hard requirement/)
   }
 
-  const version = '2.1.0'
+  const version = changelog.match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1]
+  assert.ok(version, 'CHANGELOG 应包含已发布的版本')
   const tag = `v${version}`
   const url = `https://github.com/SuperiorChuo/gopherforge/releases/tag/${tag}`
   const released = siteMeta.match(/release:\s*\{([^}]+)\}/)?.[1] ?? ''
   assert.ok(released.includes(`version: '${version}'`))
   assert.ok(released.includes(`tag: '${tag}'`))
   assert.ok(released.includes(`url: '${url}'`))
-  assert.ok(changelog.includes(`\n## [${version}]`))
-  assert.match(releaseComponent, /:href="SITE_META\.release\.url"/)
-  for (const [html, label] of [[zhDist, '正式版'], [enDist, 'Stable']]) {
-    const bar = parse(html).querySelector('.home-release-bar')
-    const link = bar.querySelector('a.release-version')
-    assert.equal(link.getAttribute('href'), url)
-    assert.equal(link.textContent.trim(), `${label} ${tag}`)
-    assert.doesNotMatch(bar.textContent, /v2\.1\.0\s+(?:候选|candidate)/i)
+  assert.match(heroComponent, /SITE_META\.release\.tag/)
+  assert.match(heroComponent, /SITE_META\.release\.url/)
+  for (const { page, releaseLabel } of homepages) {
+    const links = page.querySelectorAll('.gf-hero a.release-version')
+    assert.equal(links.length, 1)
+    const [link] = links
+    assert.equal(href(link), url)
+    assert.ok(text(link).includes(tag), text(link))
+    assert.ok(text(link).includes(releaseLabel), text(link))
+    assert.doesNotMatch(text(link), /候选|candidate/i)
   }
 })
 

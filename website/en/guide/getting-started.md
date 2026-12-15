@@ -2,25 +2,38 @@
 description: Start the GopherForge gateway, 12 API services, standalone migrator, embedded AI worker, React, PostgreSQL, Redis and NATS with Docker Compose.
 ---
 
-# Getting Started
+# Run GopherForge locally {#getting-started}
 
-GopherForge is an open-source Go microservices & horizontal engines scaffold. The main stack includes the Traefik gateway, 12 API services (7 platform core + 5 horizontal engines), standalone `migrator`, embedded AI worker inside `ai-service`, React 19 console and PostgreSQL/Redis/NATS. Start the call-center media stack (`freeswitch-cc`) separately; external providers require configuration.
+Start the gateway, Go services and React console with Docker Compose, then sign in for the first time.
 
 ## Requirements
 
-- Docker Engine **24+** and Docker Compose v2; [Docker Desktop](https://www.docker.com/products/docker-desktop/) is recommended on macOS and Windows
-- Optional local development: Go **1.27.5+** (both the language and build baseline are 1.27.5), Node.js **20.19+ / 22.12+** (24 recommended)
+::: info Before you start
+Use a separate test environment with an empty database. Install Git, Make, Docker Engine **24+** and Docker Compose v2. On macOS and Windows, use [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+:::
 
-## One-command startup
+For local development without application containers, install Go **1.27.5+** and Node.js **20.19+ / 22.12+** (24 recommended).
+
+## Start the services {#one-command-startup}
+
+This example uses `v2.2.0`. Check the ports and credentials in `microservices/.env` before running the last command.
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
-cp microservices/.env.example microservices/.env
+cp -n microservices/.env.example microservices/.env
 make compose-up
 ```
 
-Initial build time depends on machine resources and network access. Then:
+The stack includes Traefik, 12 API services, the standalone `migrator`, the AI worker inside `ai-service`, the React 19 console, PostgreSQL, Redis and NATS. Start the call center media stack (`freeswitch-cc`) separately and configure external providers as needed.
+
+## Check the gateway
+
+```bash
+curl -i http://127.0.0.1:8000/api/v1/health/ready
+```
+
+After the first build, check for `HTTP 200` and `data.status` equal to `ok`, then open the gateway to sign in.
 
 | Entry | URL |
 |------|------|

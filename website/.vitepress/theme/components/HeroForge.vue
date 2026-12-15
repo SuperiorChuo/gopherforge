@@ -1,61 +1,59 @@
 <script setup lang="ts">
-import { useData, withBase } from 'vitepress'
 import { computed } from 'vue'
+import { useData, withBase } from 'vitepress'
 import { SITE_META } from '../../site-meta'
-import DinggaoWaveCanvas from './DinggaoWaveCanvas.vue'
-import SpecularWindowRim from './SpecularWindowRim.vue'
+import ForgeIcon from './ForgeIcon.vue'
 
 const { lang } = useData()
-const isEnglish = computed(() => lang.value.startsWith('en'))
+const en = computed(() => lang.value.startsWith('en'))
+const { stack } = SITE_META
+const tech = [
+  ['Go', stack.go.split('.').slice(0, 2).join('.')],
+  ['React', `React ${stack.react}`],
+  ['Antdesign', `Ant Design ${stack.antd}`],
+  ['Postgresql', 'PostgreSQL'],
+  ['Redis', 'Redis'],
+  ['Docker', 'Docker'],
+]
 </script>
 
 <template>
-  <div class="hero-forge" aria-hidden="true">
-    <div class="hero-forge-window">
-      <SpecularWindowRim :radius="24" />
-      <DinggaoWaveCanvas />
-      <div class="hero-window-rim" />
-      <div class="hero-window-top">
-        <div class="hero-window-lights"><i /><i /><i /></div>
-        <div class="hero-window-path"><span>gopherforge / platform</span><em class="hero-version">{{ SITE_META.release.tag }}</em></div>
-        <div class="hero-window-live">OSS</div>
-      </div>
-      <div class="hero-window-content">
-        <div class="hero-brand-core">
-          <img :src="withBase('/brand/gopherforge-mark.svg')" alt="" width="62" height="62" />
-          <div>
-            <span>{{ isEnglish ? 'REFERENCE STACK' : '参考架构' }}</span>
-            <strong>{{ isEnglish ? `${SITE_META.architecture.goServices} API services + migrator · 1 gateway` : `${SITE_META.architecture.goServices} 个 API 服务 + migrator · 1 个网关` }}</strong>
-          </div>
-        </div>
-
-        <div class="hero-service-map">
-          <div class="hero-map-line hero-map-line-one" />
-          <div class="hero-map-line hero-map-line-two" />
-          <div class="hero-map-line hero-map-line-three" />
-          <div class="hero-map-line hero-map-line-four" />
-          <div class="hero-service hero-service-gateway"><i />TRAEFIK</div>
-          <div class="hero-service hero-service-auth"><i />AUTH</div>
-          <div class="hero-service hero-service-system"><i />SYSTEM</div>
-          <div class="hero-service hero-service-bpm"><i />BPM</div>
-          <div class="hero-service hero-service-data"><i />DATA</div>
-          <div class="hero-service-core"><span>GF</span><i /></div>
-        </div>
-
-        <div class="hero-metrics">
-          <div><span>{{ isEnglish ? 'Go services' : 'Go 服务' }}</span><strong>{{ SITE_META.architecture.goServices }}</strong><i>{{ isEnglish ? 'by domain' : '按域拆分' }}</i></div>
-          <div><span>{{ isEnglish ? 'Release images' : '发布镜像' }}</span><strong>{{ SITE_META.architecture.releaseImages }}</strong><i>{{ isEnglish ? 'per release' : '每个版本' }}</i></div>
-          <div><span>{{ isEnglish ? 'License' : '许可证' }}</span><strong>MIT</strong><i>{{ isEnglish ? 'open source' : '开源' }}</i></div>
+  <section class="gf-hero">
+    <div class="gf-wrap hero-inner">
+      <div class="hero-copy">
+        <a class="release-version" :href="SITE_META.release.url" target="_blank" rel="noopener">
+          <span>{{ SITE_META.release.tag }}</span> {{ en ? 'Release notes' : '查看版本更新' }}
+          <ForgeIcon name="ArrowUpRight" />
+        </a>
+        <h1>Gopher<em>Forge</em></h1>
+        <h2>{{ en ? 'Open-source Go microservices' : '开源 Go 微服务脚手架' }}</h2>
+        <p v-if="en">One React console for {{ SITE_META.architecture.goServices }} API services.<br>Start with roles and tenants. Add workflows, tickets and AI when you need them.</p>
+        <p v-else>用一套 React 管理台连接 {{ SITE_META.architecture.goServices }} 个 API 服务。<br>从权限和多租户起步，按需接入审批、工单与 AI。</p>
+        <div class="hero-actions">
+          <a class="get-started" :href="withBase(en ? '/en/guide/getting-started.html' : '/guide/getting-started.html')">
+            {{ en ? 'Get started' : '快速开始' }} <ForgeIcon name="ArrowRight" />
+          </a>
+          <a class="open-demo" :href="SITE_META.urls.demo" target="_blank" rel="noopener">
+            <ForgeIcon name="CirclePlay" /> {{ en ? 'Live demo' : '在线体验' }}
+          </a>
         </div>
       </div>
+      <div class="hero-art">
+        <svg class="draft-lines" viewBox="0 0 600 390" fill="none" aria-hidden="true">
+          <path d="M-20 275L485 25M142 402L624 166M58 94L558 342" stroke="currentColor" stroke-width=".9" stroke-dasharray="4 5"/>
+          <path d="M31 57h12m-6-6v12M540 51h13m-6.5-6.5v13M560 346h12m-6-6v12M45 333h12m-6-6v12" stroke="currentColor" stroke-width="1.35"/>
+          <path d="M119 81h6v6h-6zM502 115h7v7h-7zM11 255h6v6h-6zM428 373h5v5h-5z" fill="var(--gf-orange)"/>
+        </svg>
+        <img :src="withBase('/brand/assembly.webp')" width="1536" height="1024" fetchpriority="high"
+          :alt="en ? 'A gopher engineer with a modular server' : '戴橙色耳罩的地鼠工程师与模块化服务器'" />
+      </div>
     </div>
-    <div class="hero-float-card hero-float-security">
-      <span class="hero-float-icon">✓</span>
-      <div><strong>RBAC</strong><small>{{ isEnglish ? 'Gateway enforced' : '网关统一鉴权' }}</small></div>
-    </div>
-    <div class="hero-float-card hero-float-telemetry">
-      <span class="hero-wave"><i /><i /><i /><i /></span>
-      <div><strong>OTel</strong><small>{{ isEnglish ? 'Optional tracing' : '可选链路追踪' }}</small></div>
+  </section>
+  <div class="tech-line">
+    <div class="tech-strip gf-wrap">
+      <span v-for="[name, title] in tech" :key="name" :aria-label="name === 'Go' ? 'Go ' + title : undefined">
+        <ForgeIcon :name="name" />{{ title }}
+      </span>
     </div>
   </div>
 </template>

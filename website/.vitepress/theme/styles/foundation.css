@@ -1,300 +1,88 @@
-/* GopherForge docs — Obsidian Aurora Glass
- * 与控制台共享 indigo / violet / cyan 品牌色，保持暗色与亮色双主题。
- */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/brand/plus-jakarta-sans.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
 
 :root {
-  --gf-home-max: 1200px;
-  --gf-home-pad: 64px;
-  --gf-indigo-soft: #818cf8;
-  --gf-success: #34d399;
-  --gf-glass-blur: blur(26px) saturate(1.75) brightness(1.05);
-  --gf-glass-border: rgba(79, 70, 229, 0.18);
-  --gf-glass-highlight: rgba(255, 255, 255, 0.95);
-  --gf-glass-bg: rgba(255, 255, 255, 0.68);
-  --gf-glass-bg-strong: rgba(255, 255, 255, 0.82);
-  --gf-article-bg: rgba(255, 255, 255, 0.88);
-  --gf-shadow: 0 24px 60px rgba(37, 99, 235, 0.13);
-  --vp-c-brand-1: #4f46e5;
-  --vp-c-brand-2: #6366f1;
-  --vp-c-brand-3: #7c3aed;
-  --vp-c-brand-soft: rgba(99, 102, 241, 0.13);
-  --vp-c-bg: #f6f8ff;
-  --vp-c-bg-alt: rgba(239, 244, 255, 0.78);
-  --vp-c-bg-elv: rgba(255, 255, 255, 0.86);
-  --vp-c-bg-soft: rgba(245, 247, 255, 0.74);
-  --vp-c-divider: rgba(51, 65, 85, 0.1);
-  --vp-c-border: rgba(79, 70, 229, 0.13);
-  --vp-c-gutter: rgba(79, 70, 229, 0.09);
-  --vp-code-block-color: rgba(226, 232, 240, 0.88);
-  --vp-code-lang-color: rgba(148, 163, 184, 0.78);
-  --vp-code-copy-code-border-color: rgba(148, 163, 184, 0.24);
-  --vp-code-copy-code-bg: rgba(15, 23, 42, 0.72);
-  --vp-code-copy-code-hover-border-color: rgba(129, 140, 248, 0.55);
-  --vp-code-copy-code-hover-bg: rgba(30, 35, 66, 0.92);
-  --vp-code-copy-code-active-text: #e0e7ff;
-  --vp-c-text-1: #172033;
-  --vp-c-text-2: #526078;
-  --vp-c-text-3: #7c8aa2;
-  --vp-nav-bg-color: rgba(247, 249, 255, 0.68);
-  --vp-sidebar-bg-color: rgba(246, 248, 255, 0.66);
-  --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(105deg, #4338ca 4%, #6366f1 44%, #7c3aed 92%);
-  --vp-home-hero-image-background-image: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(14, 165, 233, 0.2));
-  --vp-home-hero-image-filter: blur(68px);
-  --vp-layout-max-width: 1480px;
-  --vp-nav-height: 72px;
-  --vp-nav-logo-height: 34px;
-  color-scheme: light;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
+  --vp-font-family-base: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --vp-font-family-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --vp-c-brand-1: #225bee;
+  --vp-c-brand-2: #174adf;
+  --vp-c-brand-3: #225bee;
+  --vp-c-brand-soft: #eaf1ff;
+  --vp-c-bg: #fff;
+  --vp-c-bg-alt: #f6faff;
+  --vp-c-bg-soft: #f5f8fd;
+  --vp-c-text-1: #101c36;
+  --vp-c-text-2: #52627c;
+  --vp-c-text-3: #64748e;
+  --vp-c-divider: #e3e9f3;
+  --vp-c-gutter: var(--vp-c-divider);
+  --vp-sidebar-bg-color: var(--vp-c-bg);
+  --vp-layout-max-width: 1504px;
+  --vp-sidebar-width: 260px;
+  --vp-nav-height: clamp(64px, 5.65vw, 76px);
+  --gf-orange: #ff851c;
+  --gf-sky: #e2efff;
+  --gf-grid: #7099e329;
+  --gf-draft: #7499db;
+  --gf-shadow: 0 6px 20px #162f660c;
 }
 
 .dark {
-  --gf-glass-border: rgba(148, 163, 184, 0.16);
-  --gf-glass-highlight: rgba(255, 255, 255, 0.12);
-  --gf-glass-bg: rgba(15, 17, 32, 0.62);
-  --gf-glass-bg-strong: rgba(13, 15, 29, 0.84);
-  --gf-article-bg: rgba(10, 12, 24, 0.86);
-  --gf-shadow: 0 28px 70px rgba(0, 0, 0, 0.4);
-  --vp-c-brand-1: #a5b4fc;
-  --vp-c-brand-2: #818cf8;
-  --vp-c-brand-3: #c4b5fd;
-  --vp-c-brand-soft: rgba(99, 102, 241, 0.17);
-  --vp-c-bg: #070812;
-  --vp-c-bg-alt: rgba(9, 11, 23, 0.8);
-  --vp-c-bg-elv: rgba(18, 20, 38, 0.86);
-  --vp-c-bg-soft: rgba(20, 22, 42, 0.64);
-  --vp-c-divider: rgba(148, 163, 184, 0.12);
-  --vp-c-border: rgba(148, 163, 184, 0.14);
-  --vp-c-gutter: rgba(148, 163, 184, 0.1);
-  --vp-code-block-color: rgba(226, 232, 240, 0.88);
-  --vp-code-lang-color: rgba(148, 163, 184, 0.78);
-  --vp-code-copy-code-border-color: rgba(148, 163, 184, 0.22);
-  --vp-code-copy-code-bg: rgba(15, 23, 42, 0.64);
-  --vp-code-copy-code-hover-border-color: rgba(129, 140, 248, 0.5);
-  --vp-code-copy-code-hover-bg: rgba(30, 35, 66, 0.92);
-  --vp-code-copy-code-active-text: #e0e7ff;
-  --vp-c-text-1: rgba(244, 247, 255, 0.94);
-  --vp-c-text-2: rgba(203, 213, 225, 0.72);
-  --vp-c-text-3: rgba(148, 163, 184, 0.62);
-  --vp-nav-bg-color: rgba(7, 8, 18, 0.67);
-  --vp-sidebar-bg-color: rgba(7, 8, 18, 0.69);
-  --vp-home-hero-name-background: linear-gradient(105deg, #c7d2fe 0%, #818cf8 42%, #c4b5fd 82%, #67e8f9 115%);
-  --vp-home-hero-image-background-image: linear-gradient(135deg, rgba(99, 102, 241, 0.4), rgba(124, 58, 237, 0.22), rgba(14, 165, 233, 0.24));
-  color-scheme: dark;
+  --vp-c-brand-1: #83aaff;
+  --vp-c-brand-2: #a0bdff;
+  --vp-c-brand-3: #3064f4;
+  --vp-c-brand-soft: #173261;
+  --vp-c-bg: #0b1425;
+  --vp-c-bg-alt: #0c192f;
+  --vp-c-bg-soft: #122038;
+  --vp-c-bg-elv: #121f34;
+  --vp-c-text-1: #edf3ff;
+  --vp-c-text-2: #b0bfd9;
+  --vp-c-text-3: #9daecb;
+  --vp-c-divider: #22334d;
+  --gf-sky: #16396c;
+  --gf-grid: #608bdf32;
+  --gf-draft: #638ada;
+  --gf-shadow: 0 6px 24px #0307162e;
 }
 
-html {
-  background: var(--vp-c-bg);
-  scroll-behavior: smooth;
+html { min-width: 320px; }
+body { font-weight: 500; }
+::selection { background: color-mix(in srgb, var(--vp-c-brand-1) 22%, transparent); }
+.gf-icon { width: 1.22em; height: 1.22em; flex: none; }
+.VPNav .VPNavBar, .VPNav .VPNavBar.home { background: var(--vp-c-bg); box-shadow: 0 1px var(--vp-c-divider); }
+.VPNav .VPNavBar .divider-line { background: transparent; }
+.VPNav .VPNavBarTitle .title {
+  font-size: clamp(19px, 1.62vw, 23px);
+  letter-spacing: -.052em;
+  font-weight: 800;
+  gap: .43em;
+  border-bottom: 0;
 }
-
-body {
-  min-width: 320px;
-  overflow-x: hidden;
-  background-color: var(--vp-c-bg);
-  transition: background-color 0.35s ease;
-  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-}
-
-/* 明暗氛围渐变层：双伪元素交叉淡化，切换主题不跳变 */
-body::before,
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -2;
-  pointer-events: none;
-  transition: opacity 0.35s ease;
-}
-
-body::before {
-  background:
-    radial-gradient(circle at 12% 12%, rgba(99, 102, 241, 0.11), transparent 29rem),
-    radial-gradient(circle at 88% 28%, rgba(14, 165, 233, 0.08), transparent 25rem);
-}
-
-body::after {
-  background:
-    radial-gradient(circle at 10% 8%, rgba(79, 70, 229, 0.16), transparent 30rem),
-    radial-gradient(circle at 88% 30%, rgba(124, 58, 237, 0.1), transparent 28rem);
-  opacity: 0;
-}
-
-.dark body::before { opacity: 0; }
-.dark body::after { opacity: 1; }
-
-::selection {
-  color: #fff;
-  background: rgba(99, 102, 241, 0.58);
-}
-
-/* 自定义滚动条（明暗两套） */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(99, 102, 241, 0.3) transparent;
-}
-
-*::-webkit-scrollbar { width: 9px; height: 9px; }
-*::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 99px;
-  background-clip: padding-box;
-  background-color: rgba(99, 102, 241, 0.26);
-}
-
-*::-webkit-scrollbar-thumb:hover { background-color: rgba(99, 102, 241, 0.5); }
-.dark * { scrollbar-color: rgba(148, 163, 184, 0.24) transparent; }
-.dark *::-webkit-scrollbar-thumb { background-color: rgba(148, 163, 184, 0.22); }
-.dark *::-webkit-scrollbar-thumb:hover { background-color: rgba(148, 163, 184, 0.42); }
-
-:focus-visible {
-  outline: 2px solid rgba(99, 102, 241, 0.72);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
-
-.Layout {
-  isolation: isolate;
-  background: transparent;
-}
-
-/* Ambient background */
-.glass-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.glass-aurora {
-  position: absolute;
-  border-radius: 50%;
-  opacity: 0.46;
-  filter: blur(100px);
-  will-change: transform;
-}
-
-.glass-aurora-one {
-  top: -280px;
-  left: -220px;
-  width: 760px;
-  height: 760px;
-  background: rgba(79, 70, 229, 0.42);
-  animation: aurora-one 24s ease-in-out infinite alternate;
-}
-
-.glass-aurora-two {
-  top: 18%;
-  right: -260px;
-  width: 660px;
-  height: 660px;
-  background: rgba(14, 165, 233, 0.28);
-  animation: aurora-two 29s ease-in-out infinite alternate;
-}
-
-.glass-aurora-three {
-  bottom: -320px;
-  left: 30%;
-  width: 700px;
-  height: 700px;
-  background: rgba(124, 58, 237, 0.26);
-  animation: aurora-three 32s ease-in-out infinite alternate;
-}
-
-html:not(.dark) .glass-aurora { opacity: 0.34; }
-
-.glass-grid {
-  position: absolute;
-  inset: 0;
-  opacity: 0.55;
-  background-image:
-    linear-gradient(rgba(99, 102, 241, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(99, 102, 241, 0.07) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 95% 72% at 50% 20%, #000 10%, transparent 74%);
-}
-
-.glass-noise {
-  position: absolute;
-  inset: 0;
-  opacity: 0.022;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.72'/%3E%3C/svg%3E");
-}
-
-@keyframes aurora-one { to { transform: translate(140px, 100px) scale(1.08); } }
-@keyframes aurora-two { to { transform: translate(-130px, 90px) scale(0.94); } }
-@keyframes aurora-three { to { transform: translate(90px, -110px) scale(1.1); } }
-
-/* Navigation */
-.VPNav {
-  border-bottom: 1px solid var(--gf-glass-border);
-  background: var(--vp-nav-bg-color);
-  box-shadow: inset 0 1px 0 var(--gf-glass-highlight), 0 12px 36px rgba(15, 23, 42, 0.04);
-}
-
-/* 滤镜不能挂在 VPNav：它会成为移动端 fixed 菜单的包含块并把菜单高度压成 0。 */
-.VPNavBar {
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-}
-
-.VPNavScreen {
-  background: var(--vp-nav-bg-color) !important;
-  backdrop-filter: blur(28px) saturate(1.55);
-  -webkit-backdrop-filter: blur(28px) saturate(1.55);
-}
-
-.VPNavBar .divider-line,
-.VPNavBar:not(.home) .divider-line { background: transparent !important; }
-
-/* 消除 272px 侧栏边界处的双层半透明背景接缝（底色统一由 VPNav 承载） */
+.gopherforge-nav-mark { width: 1.47em; height: 1.6em; }
+.VPNavBar .VPNavBarMenuLink { font-weight: 550; }
+.VPNav .VPSocialLink { color: var(--vp-c-text-1); }
+.VPNav .VPSocialLink svg { width: 21px; height: 21px; }
+.VPNav .VPNavBarSearch { margin-right: auto; }
+.VPNav .DocSearch-Button-Placeholder { font-size: 13px; font-weight: 500; }
+.VPNav .DocSearch-Button-Keys { margin-left: auto; }
+.VPNav .DocSearch-Button-Key { background: var(--vp-c-bg); }
+.VPNav .DocSearch-Button { border-radius: 9px; }
 @media (min-width: 960px) {
-  .VPNavBar:not(.home.top) .content-body { background-color: transparent !important; }
-  .VPNavBarTitle.has-sidebar .title { border-bottom-color: transparent !important; }
+  .VPNav .VPNavBar:not(.has-sidebar) .container { max-width: 1220px; width: min(89.3vw, 100%); }
+  .VPNav .DocSearch-Button {
+    width: clamp(160px, 17vw, 235px);
+    height: 36px;
+    background: var(--vp-c-bg-soft);
+    border: 1px solid var(--vp-c-divider);
+    padding: 0 10px;
+  }
+  .VPNav .DocSearch-Button:hover { border-color: var(--vp-c-brand-1); }
 }
-
-.gopherforge-nav-mark {
-  flex: 0 0 auto;
-  margin-right: 10px;
-  border-radius: 11px;
-  filter: drop-shadow(0 7px 13px rgba(79, 70, 229, 0.28));
-}
-
-.VPNavBarTitle .title > span {
-  font-size: 16px;
-  font-weight: 720;
-  letter-spacing: -0.015em;
-}
-
-.VPNavBarMenuLink,
-.VPNavBarMenuGroup .button {
-  color: var(--vp-c-text-2) !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  transition: color 0.22s ease, background-color 0.22s ease !important;
-}
-
-.VPNavBarMenuLink:hover,
-.VPNavBarMenuLink.active,
-.VPNavBarMenuGroup:hover .button { color: var(--vp-c-brand-1) !important; }
-
-.DocSearch-Button,
-.VPNavBarSearchButton {
-  border: 1px solid var(--gf-glass-border) !important;
-  border-radius: 13px !important;
-  background: var(--gf-glass-bg) !important;
-  box-shadow: inset 0 1px 0 var(--gf-glass-highlight) !important;
-  backdrop-filter: blur(14px) saturate(1.4);
-}
-
-.VPNavBarAppearance .VPSwitch,
-.VPNavBarTranslations .button,
-.VPNavBarExtra .button {
-  border-color: var(--gf-glass-border) !important;
-  background: var(--gf-glass-bg) !important;
-  box-shadow: inset 0 1px 0 var(--gf-glass-highlight);
-}
+.VPFooter { font-size: 13px; color: var(--vp-c-text-2); }
+.VPFooter .container { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; max-width: 1220px; }

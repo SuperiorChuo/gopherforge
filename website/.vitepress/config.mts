@@ -27,9 +27,9 @@ const zhSidebar = {
     {
       text: '指南',
       items: [
-        { text: '快速上手（15 分钟）', link: '/guide/getting-started' },
+        { text: '快速开始', link: '/guide/getting-started' },
         { text: '架构总览', link: '/guide/architecture' },
-        { text: '二次开发：加一个业务服务', link: '/guide/extend' },
+        { text: '二次开发', link: '/guide/extend' },
       ],
     },
   ],
@@ -96,9 +96,9 @@ const enSidebar = {
     {
       text: 'Guide',
       items: [
-        { text: 'Getting Started (15 min)', link: '/en/guide/getting-started' },
+        { text: 'Getting Started', link: '/en/guide/getting-started' },
         { text: 'Architecture', link: '/en/guide/architecture' },
-        { text: 'Extending: Add a Service', link: '/en/guide/extend' },
+        { text: 'Extending the stack', link: '/en/guide/extend' },
       ],
     },
   ],
@@ -160,6 +160,24 @@ const enSidebar = {
   ],
 }
 
+// Keep deployment, module and frontend guides accessible while reading the introduction.
+zhSidebar['/guide/'].push(
+  { text: '开发手册', items: [
+    { text: '功能模块', link: '/modules/' },
+    { text: '前端开发', link: '/frontend/overview' },
+    { text: 'API 参考', link: '/reference/api' },
+  ] },
+  { text: '运维指南', items: zhSidebar['/reference/'][0].items.slice(1, 4) },
+)
+enSidebar['/en/guide/'].push(
+  { text: 'Development', items: [
+    { text: 'Modules', link: '/en/modules/' },
+    { text: 'Frontend', link: '/en/frontend/overview' },
+    { text: 'API reference', link: '/en/reference/api' },
+  ] },
+  { text: 'Operations', items: enSidebar['/en/reference/'][0].items.slice(1, 4) },
+)
+
 export default defineConfig({
   title: 'GopherForge',
   description: zhDescription,
@@ -168,8 +186,8 @@ export default defineConfig({
   head: [
     ['meta', { name: 'algolia-site-verification', content: 'F83830458D62489E' }],
     ['link', { rel: 'icon', href: '/gopherforge/docs/brand/gopherforge-mark.svg', type: 'image/svg+xml' }],
-    ['meta', { name: 'theme-color', content: '#f6f8ff', media: '(prefers-color-scheme: light)' }],
-    ['meta', { name: 'theme-color', content: '#070812', media: '(prefers-color-scheme: dark)' }],
+    ['meta', { name: 'theme-color', content: '#ffffff', media: '(prefers-color-scheme: light)' }],
+    ['meta', { name: 'theme-color', content: '#0b1425', media: '(prefers-color-scheme: dark)' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
   // 教程里的 localhost 入口地址不是死链
@@ -243,14 +261,13 @@ export default defineConfig({
       label: '简体中文',
       lang: 'zh-CN',
       themeConfig: {
-        siteTitle: 'GopherForge 文档',
+        siteTitle: 'GopherForge',
         nav: [
           { text: '指南', link: '/guide/getting-started', activeMatch: '^/guide/' },
           { text: '前端开发', link: '/frontend/overview', activeMatch: '^/frontend/' },
           { text: '功能模块', link: '/modules/', activeMatch: '^/modules/' },
-          { text: '参考', link: '/reference/api', activeMatch: '^/reference/' },
+          { text: 'API 参考', link: '/reference/api', activeMatch: '^/reference/' },
           { text: '更新日志', link: '/changelog', activeMatch: '^/changelog' },
-          { text: '在线 Demo', link: 'https://superiorchuo.github.io/gopherforge/' },
         ],
         sidebar: zhSidebar,
         sidebarMenuLabel: '菜单',
@@ -277,14 +294,13 @@ export default defineConfig({
       lang: 'en-US',
       description: enDescription,
       themeConfig: {
-        siteTitle: 'GopherForge Docs',
+        siteTitle: 'GopherForge',
         nav: [
           { text: 'Guide', link: '/en/guide/getting-started', activeMatch: '^/en/guide/' },
           { text: 'Frontend', link: '/en/frontend/overview', activeMatch: '^/en/frontend/' },
           { text: 'Modules', link: '/en/modules/', activeMatch: '^/en/modules/' },
-          { text: 'Reference', link: '/en/reference/api', activeMatch: '^/en/reference/' },
+          { text: 'API', link: '/en/reference/api', activeMatch: '^/en/reference/' },
           { text: 'Changelog', link: '/en/changelog', activeMatch: '^/en/changelog' },
-          { text: 'Live Demo', link: 'https://superiorchuo.github.io/gopherforge/' },
         ],
         sidebar: enSidebar,
         outline: { label: 'On this page', level: [2, 3] },

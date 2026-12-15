@@ -1,102 +1,96 @@
 <p align="center">
   <a href="https://superiorchuo.github.io/gopherforge/docs/en/">
-    <img src="docs/screenshots/hero-banner.png" alt="GopherForge — Enterprise Go Microservices & Operations Platform" width="100%" />
+    <picture>
+      <source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/hero-banner-en-mobile-dark.png" />
+      <source media="(max-width: 655px)" srcset="docs/screenshots/hero-banner-en-mobile.png" />
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-banner-en-dark.png" />
+      <img src="docs/screenshots/hero-banner-en.png" alt="GopherForge · Open-source Go microservices and React admin console" width="100%" />
+    </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong>Open-Source Enterprise Go Microservices &amp; Horizontal Engines Scaffold</strong><br/>
-  12 Independent Microservices (7 Core Platform + 5 Horizontal Engines, Optional <code>allinone-core</code>) · React 19 Liquid Glass UI · Zero-Downtime Traefik Governance
-</p>
-
-<p align="center">
-  <a href="https://github.com/SuperiorChuo/gopherforge/releases/latest"><img src="https://img.shields.io/github/v/release/SuperiorChuo/gopherforge?style=flat-square&label=Release&color=4f46e5" alt="Latest Release" /></a>
-  <a href="https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/SuperiorChuo/gopherforge/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.5-0891b2?style=flat-square" alt="Go 1.27.5" />
-  <img src="https://img.shields.io/badge/React-19-2563eb?style=flat-square" alt="React 19" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
-</p>
-
-<p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/"><strong>Live Demo</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://superiorchuo.github.io/gopherforge/docs/en/"><strong>Documentation</strong></a>
-  &nbsp;·&nbsp;
   <a href="#quick-start"><strong>Quick Start</strong></a>
   &nbsp;·&nbsp;
-  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
+  <a href="https://superiorchuo.github.io/gopherforge/"><strong>Live Demo</strong></a>
   &nbsp;·&nbsp;
-  <a href="README.md"><strong>中文文档</strong></a>
+  <a href="https://superiorchuo.github.io/gopherforge/docs/en/"><strong>Docs</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/SuperiorChuo/gopherforge/wiki/GopherForge-Wiki"><strong>Wiki</strong></a>
+  &nbsp;·&nbsp;
+  <a href="README.md"><strong>中文</strong></a>
 </p>
-
-<br/>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.png" />
-    <img alt="GopherForge Console Overview" src="docs/screenshots/dashboard.png" width="100%" />
-  </picture>
-  <sub>Automatically adapts to your GitHub light/dark theme · Live Demo runs on front-end mock data (any credentials work)</sub>
+  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.2.0" /></a>
+  <img src="https://img.shields.io/badge/Go-1.27.5-087F98?style=flat&amp;labelColor=474E58" alt="Go 1.27.5" />
+  <img src="https://img.shields.io/badge/React-19-1878B5?style=flat&amp;labelColor=474E58" alt="React 19" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228053?style=flat&amp;labelColor=474E58" alt="MIT License" /></a>
 </p>
 
----
-
-## Why GopherForge
-
-Most Go admin scaffolds stop at monoliths and Vue templates. **GopherForge** (formerly `go-admin-kit`) is built as a pure microservices monorepo scaffold from day one — pairing a production-grade 7-service platform base with 5 reusable horizontal infrastructure engines:
-
-| Pillar | What you get |
-|---|---|
-| **Microservices-First + Optional High-Density Core** | Run 12 independent Go microservices out of the box (7 core platform + 5 horizontal engines), or optionally consolidate the 6 high-frequency core services into a 2-replica HA `allinone-core` modular monolith (**-80%** core containers, **-65%** core RSS, zero `ForwardAuth` hops on core routes) with 5s pre-drain + 1s Traefik active healthcheck for true zero-502 `start-first` rollouts. |
-| **Modern React Liquid Glass UI Across Desktop & Mobile** | React 19 + TypeScript + Vite 8 + Ant Design 6 featuring the Dinggao Liquid Glass visual system, dark/light dual themes, zh/en i18n, level-9 precompressed static assets, and a PWA / Capacitor mobile shell. |
-| **High-Throughput Production Core Out of the Box** | 16-shard in-process L1 auth cache with Redis Pub/Sub invalidation (**-99%** auth Redis commands), native Consul-free `dns:///` gRPC discovery, RBAC with data scopes, multi-tenant packages, OAuth2/OIDC provider, Traefik gateway policy governance & alert replay, ACME edge TLS lifecycle, and a visual code generator. |
-| **5 Reusable Horizontal Engines** | Decoupled, production-tested horizontal infrastructure engines (**AI Agent Infra**, **BPM Workflow & Form Builder**, **FreeSWITCH Call Center**, **IM Real-Time Messaging**, and **Ticket & SLA Engine**) with zero vertical industry lock-in — see [comparison](docs/comparison.md). |
-
----
+**GopherForge** gives you seven platform services and five business modules for building an admin console. Start with users, roles, tenants and audit logs. Add approvals, tickets, messaging, a call center or an AI assistant as needed.
 
 ## Quick Start
 
-Requires **Docker Desktop / Docker Engine 24+**. One command brings up the shared network, stateful data stack, and application stack (data and app stacks are isolated so rebuilding services never touches database volumes):
+Use an isolated Linux test environment with Git, Make, Docker Engine 24+ and Docker Compose v2. Start with a fresh data volume. Compose sets up PostgreSQL and runs migrations on first launch.
 
 ```bash
-git clone --branch v2.1.0 https://github.com/SuperiorChuo/gopherforge.git
-cd gopherforge/microservices && cp .env.example .env
-cd .. && make compose-up
+git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
+cd gopherforge
+cp -n microservices/.env.example microservices/.env
+# Check ports and secrets in microservices/.env before starting.
+make compose-up
 ```
 
-<details>
-<summary>Pull official multi-arch images from GHCR (linux/amd64 · linux/arm64, 15 images)</summary>
+Open `http://localhost:8000` on the test host. Sign in with the development account `admin` / `admin123` and change the password immediately. [Full setup guide →](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started.html)
 
-```bash
-cd microservices
-export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
-docker compose pull && docker compose up -d --no-build
+## Console Preview
+
+<p align="center">
+  <a href="https://superiorchuo.github.io/gopherforge/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard.png" />
+      <img src="docs/screenshots/dashboard-light.png" alt="GopherForge admin console" width="100%" />
+    </picture>
+  </a>
+  <br/>
+  <sub>The live demo uses sample data in your browser. Use fictional credentials.</sub>
+</p>
+
+## Services at a Glance
+
+| Group | Services |
+| --- | --- |
+| [Platform](#core-platform-7-microservices--migrator) | Authentication, identity and access, system settings, audit logs, files, monitoring, notifications |
+| [Business modules](#horizontal-infrastructure-engines-5-microservices) | AI assistant, workflow approvals, call center, messaging, tickets |
+| [Database migrations](microservices/services/migrator) | A dedicated `migrator` job named `migrate` in Compose |
+
+<details>
+<summary>Explore the repository</summary>
+
+```text
+gopherforge/
+├── microservices/
+│   ├── services/                  # Go services, shared packages, API contracts and migrator
+│   ├── web/                       # React admin console, mobile shell and static demo
+│   ├── docker-compose.yml         # API services, migrations, gateway and frontend
+│   ├── docker-compose.infra.yml   # PostgreSQL, Redis, NATS and optional MinIO
+│   ├── docker-stack.yml           # Swarm deployment for the individual services
+│   └── docker-stack.allinone.yml  # Optional combined core
+├── website/                       # English and Chinese VitePress docs
+├── freeswitch-cc/                 # FreeSWITCH media stack and control API
+├── platform/deploy/               # Monitoring and tracing configuration
+└── docs/                          # Architecture, operations and security guides
 ```
 
 </details>
 
-<details>
-<summary>Optional high-density mode: Swarm Dual-Mode allinone-core (2×HA core + 6 standalone microservices)</summary>
+## Startup Options and Endpoints
 
-```bash
-cd microservices
-export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
-# Consolidates the 6 core domains (auth/identity/system/audit/file/monitor) into 2 HA zero-hop replicas
-# with compat ports 8081–8086 & gRPC 9081–9083 so the remaining 6 services (notify/ai/bpm/cc/im/ticket) connect unchanged.
-docker compose -f docker-stack.allinone.yml config \
-  | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
-  | docker stack deploy --resolve-image never -c - gak-core
-```
-
-See [docs/deployment.md](docs/deployment.md) and the [Deployment Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment).
-
-</details>
+`make compose-up` creates a shared network and starts PostgreSQL, Redis and NATS before building the application. `make compose-down` removes the application containers and leaves the data stack running. For the alternatives below, prepare `microservices/.env` as shown in [Quick Start](#quick-start) and start from the repository root.
 
 <details>
-<summary>Without make: equivalent three Docker Compose commands</summary>
+<summary>Run Docker Compose without Make</summary>
 
 ```bash
 cd microservices
@@ -108,13 +102,80 @@ docker compose --profile compose-fallback up -d --build
 
 </details>
 
+<details>
+<summary>Pull prebuilt images from GHCR</summary>
+
+The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.2.0) for image and platform availability.
+
+```bash
+make -C microservices compose-infra
+cd microservices
+export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
+export IMAGE_TAG=v2.2.0
+docker compose --profile compose-fallback pull
+docker compose --profile compose-fallback up -d --no-build
+```
+
+</details>
+
+<details>
+<summary>Run six core services together on Swarm</summary>
+
+This command deploys just two replicas of `allinone-core`. Set up Swarm, the shared overlay network, the data stack and migrations first. Deploy the gateway, frontend, `notify` and five business modules separately. Keep each core route assigned to a single deployment mode.
+
+```bash
+cd microservices
+export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
+export IMAGE_TAG=v2.2.0
+docker compose -f docker-stack.allinone.yml config \
+  | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
+  | docker stack deploy --resolve-image never -c - gak-core
+```
+
+See [docs/deployment.md](docs/deployment.md) and the [Deployment Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment.html).
+
+</details>
+
+<details>
+<summary>Debug a Go service and the React app locally</summary>
+
+Configure each process to use the test environment. Run each command in a separate terminal from the repository root.
+
+```bash
+# 1. Start the data stack.
+make -C microservices compose-infra
+
+# 2. Start the service under development.
+cd microservices/services/auth && go run ./cmd
+
+# 3. Start Vite with hot module replacement.
+cd microservices/web && npm ci && npm run dev
+```
+
+See [local development](LOCAL_SETUP.md) for dependencies and verification steps.
+
+</details>
+
 | Entrypoint | Default URL | Notes |
 |---|---|---|
-| **Unified Gateway (recommended)** | `http://localhost:8000` | Local dev credentials: `admin` / `admin123` |
+| **Unified Gateway (recommended)** | `http://localhost:8000` | Console and API via Traefik |
 | **Frontend Direct** | `http://localhost:3000` | Static bundle (route via gateway in production) |
 | **Readiness Probe** | `http://localhost:8000/api/v1/health/ready` | Service & dependency readiness check |
 
-> Production hardening (HTTPS, secret rotation, backups, rollback rehearsal) → [Deployment Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment).
+> Production hardening (HTTPS, secret rotation, backups, rollback rehearsal) → [Deployment Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment.html).
+
+---
+
+## Why GopherForge
+
+GopherForge (formerly `go-admin-kit`) combines independent Go services with a shared React console for desktop and mobile.
+
+| Design | What you can use |
+| --- | --- |
+| Deployment | Run 12 API services separately or use two replicas of `allinone-core` to combine six services. Traefik supports active health checks and Swarm supports `start-first` updates. |
+| User interface | React 19, TypeScript, Vite 8 and Ant Design 6 with light and dark themes, Chinese and English translations, precompressed assets and a PWA / Capacitor mobile shell. |
+| Access and operations | A 16-shard local authorization cache with Redis Pub/Sub invalidation, DNS-based gRPC discovery, RBAC, tenant packages, OAuth2/OIDC, gateway policies, alert replay, ACME certificates and a visual code generator. |
+| Extensions | Use approvals, tickets, messaging, telephony and AI separately. See the [comparison](docs/comparison.md). |
 
 ---
 
@@ -124,7 +185,7 @@ docker compose --profile compose-fallback up -d --build
 flowchart LR
     Client["Web / Mobile / Widget"] --> GW["Traefik Gateway :8000"]
 
-    subgraph Core["Core Platform (7 Services + Migrator)"]
+    subgraph Core["Core Platform (7 Services)"]
         AUTH["auth · JWT / OIDC"]
         IDT["identity · RBAC / Tenant"]
         SYS["system · Config / Codegen / TLS"]
@@ -132,7 +193,6 @@ flowchart LR
         FILE["file · MinIO / Local"]
         MON["monitor · Gateway / Alerts"]
         NTF["notify · Inbox / Channels"]
-        MIG["migrator · Goose Runner"]
     end
 
     subgraph Engines["Horizontal Engines (5 Services)"]
@@ -155,6 +215,7 @@ flowchart LR
         FS["freeswitch-cc · Independent Compose"]
     end
 
+    MIG["migrator · Goose Runner"] --> PG
     Core --- PG & RD
     AUTH -- "Events" --> NATS --> AUD
     FILE --- S3
@@ -163,7 +224,7 @@ flowchart LR
 
 - **Dual-mode gateway identity**: In the default 12-service mode, Traefik verifies JWT/sessions centrally via `ForwardAuth` and injects trusted `X-Auth-*` headers. In optional high-density `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache (eliminating the `ForwardAuth` hop) while continuing to serve `:8082/internal/verify` for the remaining 6 external services (`notify`, `ai`, `bpm`, `cc`, `im`, `ticket`).
 - **Consul-free native DNS gRPC**: Internal gRPC discovery (`:9081` monitor, `:9082` audit, `:9083` identity) defaults to native `dns:///` resolution (`CONSUL_ADDR=disabled`), removing the runtime Consul dependency.
-- **Standalone migration runner & v2.x forward-only migrations**: `monitor/migrations/` starts from 4 clean v2.0.0 baseline files (`000001`–`000004`, covering all 9 schemas and 73 tables) plus additive v2.1.0 migrations (`000005`–`000007` for PAT, AI Wave 2 infra, and HR Org Chart), executed independently by `migrator`.
+- **Database migrations** run through `migrator`. The [SQL directory](microservices/services/monitor/migrations) contains the four v2.0.0 baseline files (`000001`–`000004`) and forward migrations through `000018` in v2.2.0.
 - **Decoupled media plane**: `freeswitch-cc/` runs FreeSWITCH + Go `control-api` in its own Compose stack, controlled over HTTP with HMAC CDR webhooks.
 
 ---
@@ -172,7 +233,7 @@ flowchart LR
 
 ### Core Platform (7 Microservices + Migrator)
 
-- **Auth & OAuth2/OIDC (`auth`)**: invite-only registration, JWT rotation/revocation, captcha, TOTP 2FA, IP/account brute-force protection, personal access tokens (`sk-gf-*`), full OAuth2 (PKCE / `client_credentials`) + OIDC (`RS256` `id_token`, JWKS).
+- **Auth & OAuth2/OIDC (`auth`)**: invite-only registration, JWT rotation/revocation, captcha, TOTP 2FA, IP/account brute-force protection, personal access tokens (`gf_pat_*`), full OAuth2 (PKCE / `client_credentials`) + OIDC (`RS256` `id_token`, JWKS).
 - **RBAC, HR Org Chart & Multi-tenancy (`identity`)**: users, roles, visual permission trace graph, departments with **HR hybrid org-chart (dotted-line reporting & hiring headcounts)**, posts, menu sitemap graph, data scopes, shared-schema `tenant_id` isolation, tenant packages and per-tenant hot settings.
 - **System, Edge TLS & Codegen (`system`)**: dictionaries, notices, DB hot config, SMS providers/templates, ACME HTTP-01 edge TLS lifecycle with Traefik hot reload, and visual CRUD/relation code generator.
 - **Audit & Event Bus (`audit`)**: NATS JetStream batch ingestion, concurrent transactional Outbox, outbound signed webhooks, operation/login/business audit logs and retention policies.
@@ -190,7 +251,7 @@ flowchart LR
 | **IM Real-Time Messaging (`im`)** | **Customizable theme/position/pre-chat visitor widget**, live agent desk (`/` quick-reply search, **AI reply suggestions**, linked ticket drawer), WebSocket + NATS multi-replica hub, skill-group queueing, vector RAG pre-answers & MinIO attachments |
 | **Ticket & SLA Engine (`ticket`)** | State machine, **multi-tenant business-hours SLA (FRT + resolution + overdue escalation)**, auto-routing rules, internal team notes, multi-file attachments, one-click escalation from IM — also serves as a clean reference microservice template |
 
-> **v2.0.0 major-version scope**: `v2.0.0` refocuses GopherForge into a clean **12-microservice platform & horizontal engines scaffold**, removing the 4 vertical business domains (`crm`, `mp`, `pay`, `visibility`) and decommissioned legacy Hermes, and resetting SQL migrations to a clean 4-file `v2.0.0` baseline for fresh deployments. For the historical full-business snapshot, check out tag [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0). See [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade).
+> **v2.0.0 major-version scope**: `v2.0.0` refocuses GopherForge into a clean **12-microservice platform & horizontal engines scaffold**, removing the 4 vertical business domains (`crm`, `mp`, `pay`, `visibility`) and decommissioned legacy Hermes, and resetting SQL migrations to a clean 4-file `v2.0.0` baseline for fresh deployments. For the historical full-business snapshot, check out tag [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0). See [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html).
 
 ---
 
@@ -276,6 +337,12 @@ flowchart LR
     </td>
   </tr>
 </table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/redis.png" />
+    <img alt="Redis monitoring" src="docs/screenshots/redis-light.png" width="85%" />
+  </picture>
+</p>
 </details>
 
 ---
@@ -294,7 +361,8 @@ flowchart LR
 
 ## Documentation, Security & Contributing
 
-- **Docs**: [Getting Started](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started) · [Architecture](https://superiorchuo.github.io/gopherforge/docs/en/guide/architecture) · [Deployment](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment) · [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade) · [FAQ](https://superiorchuo.github.io/gopherforge/docs/en/reference/faq)
+- [Latest release](https://github.com/SuperiorChuo/gopherforge/releases/latest) · [Changelog](CHANGELOG.md) · [CI](https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml)
+- **Docs**: [Getting Started](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started.html) · [Architecture](https://superiorchuo.github.io/gopherforge/docs/en/guide/architecture.html) · [Deployment](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment.html) · [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html) · [FAQ](https://superiorchuo.github.io/gopherforge/docs/en/reference/faq.html)
 - **Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md) (commit subject and body must be written in Chinese) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [docs/sync-policy.md](docs/sync-policy.md)
 - **Security**: see [SECURITY.md](SECURITY.md). Replace default credentials, `JWT_SECRET`, DB/Redis/MinIO secrets and tighten `CORS_ALLOW_ORIGINS` before production use. Note that optional cookie sessions use `HttpOnly` + `SameSite=Lax` without a general CSRF-token layer; assess cookie-authenticated writes for your deployment.
 

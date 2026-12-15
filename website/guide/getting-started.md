@@ -2,26 +2,38 @@
 description: 用 Docker Compose 拉起 GopherForge 网关、12 个 API 服务、独立迁移器 migrator、内嵌 AI worker、React 前端及 PostgreSQL、Redis、NATS。
 ---
 
-# 快速上手
+# 在本地启动 GopherForge {#快速上手}
 
-GopherForge 是开源 Go 微服务架构脚手架与横向引擎底座。主应用包括 Traefik 网关、12 个 API 服务（7 核心平台 + 5 横向引擎）、独立迁移器（`migrator`）、内嵌于 `ai-service` 的 AI worker、React 19 管理台和 PostgreSQL/Redis/NATS；呼叫媒体栈（`freeswitch-cc`）另行启动。外部供应商需用户自行配置。
+用 Docker Compose 启动网关、Go 服务和 React 管理台，完成第一次登录。
 
-## 环境要求
+## 准备环境 {#环境要求}
 
-- Docker Engine **24+** 与 Docker Compose v2；macOS / Windows 推荐使用 [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- 可选本地开发：Go **1.27.5+**（仓库语言与构建基线均为 1.27.5）、Node.js **20.19+ / 22.12+**（推荐 24）
+::: info 运行前检查
+准备独立测试环境与空数据库，安装 Git、Make、Docker Engine **24+** 和 Compose v2。macOS 或 Windows 可使用 [Docker Desktop](https://www.docker.com/products/docker-desktop/)。
+:::
 
-## 一键启动
+如需在本机开发，另请安装 Go **1.27.5+** 和 Node.js **20.19+ / 22.12+**（推荐 24）。
+
+## 启动服务 {#一键启动}
+
+以下以 `v2.2.0` 为例。复制配置模板后，检查 `microservices/.env` 中的端口和密钥，再执行最后一行。
 
 ```bash
-git clone https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
-cp microservices/.env.example microservices/.env
+cp -n microservices/.env.example microservices/.env
 make compose-up
-# 或在仓库根目录：make compose-up
 ```
 
-首次构建耗时取决于机器资源和网络。完成后：
+主应用包含 Traefik 网关、12 个 API 服务、独立迁移任务 `migrator`、内嵌于 `ai-service` 的 AI worker、React 19 管理台及 PostgreSQL、Redis、NATS。呼叫中心的媒体栈（`freeswitch-cc`）需另行启动，外部供应商需单独配置。
+
+## 验证网关
+
+```bash
+curl -i http://127.0.0.1:8000/api/v1/health/ready
+```
+
+首次构建耗时取决于机器资源和网络。收到 `HTTP 200` 且 `data.status` 为 `ok` 后，打开统一网关登录。
 
 | 入口 | 地址 |
 |------|------|

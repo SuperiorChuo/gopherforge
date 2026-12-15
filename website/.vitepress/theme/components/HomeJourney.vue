@@ -1,108 +1,82 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
-import { computed } from 'vue'
 import { SITE_META } from '../../site-meta'
+import ForgeIcon from './ForgeIcon.vue'
 
 const { lang } = useData()
-const isEnglish = computed(() => lang.value.startsWith('en'))
-const pageLink = (link: string) => withBase(`${link}.html`)
-
-const copy = computed(() => isEnglish.value ? {
-  kicker: 'FROM START TO DEPLOYMENT',
-  title: 'Run the stack first.<br><span>Then add what you need.</span>',
-  description: 'The quick start covers setup, the architecture guide explains the boundaries, and the extension guide shows where a new service belongs.',
-  pathTitle: 'Three steps',
-  pathDescription: 'Start it, understand it, extend it.',
-  steps: [
-    { number: '01', title: 'Start', text: 'Bring up the stack and sign in within 15 minutes.', link: '/en/guide/getting-started', linkText: 'Quick start' },
-    { number: '02', title: 'Understand', text: 'See how services are split, how the gateway authenticates and where data flows.', link: '/en/guide/architecture', linkText: 'View architecture' },
-    { number: '03', title: 'Extend', text: 'Add business services without touching the platform core.', link: '/en/guide/extend', linkText: 'Extend the stack' },
-  ],
-  resources: [
-    { title: 'Frontend', text: 'Request layer, routing and page conventions', link: '/en/frontend/overview' },
-    { title: 'API reference', text: 'Gateway rules, endpoints and OpenAPI coverage', link: '/en/reference/api' },
-    { title: 'Deployment', text: 'Secrets, TLS, backups and rollback checklist', link: '/en/reference/deployment' },
-  ],
-  terminal: 'One Compose layout, local to server',
-  commands: SITE_META.homepageCommands,
-  ready: 'READY',
-} : {
-  kicker: '从启动到部署',
-  title: '先把项目跑起来，<br><span>再按需要往里加。</span>',
-  description: '快速上手讲启动，架构页讲边界，二次开发讲如何加服务；每一步都有对应文档。',
-  pathTitle: '三步上手',
-  pathDescription: '启动、看懂、扩展。',
-  steps: [
-    { number: '01', title: '启动', text: '15 分钟拉起技术栈并完成首次登录。', link: '/guide/getting-started', linkText: '快速上手' },
-    { number: '02', title: '理解', text: '弄清服务怎么分、网关怎么鉴权、数据怎么流。', link: '/guide/architecture', linkText: '查看架构' },
-    { number: '03', title: '扩展', text: '用领域服务加业务，不碰平台底座。', link: '/guide/extend', linkText: '二次开发' },
-  ],
-  resources: [
-    { title: '前端开发', text: '请求层、路由权限与页面规范', link: '/frontend/overview' },
-    { title: 'API 参考', text: '网关约定、接口速查与 OpenAPI 覆盖', link: '/reference/api' },
-    { title: '生产部署', text: '密钥、TLS、备份与回滚检查清单', link: '/reference/deployment' },
-  ],
-  terminal: '本地与部署共用 Compose 编排',
-  commands: SITE_META.homepageCommands,
-  ready: 'READY',
-})
+const en = computed(() => lang.value.startsWith('en'))
+const link = (path: string) => withBase(`${en.value ? '/en' : ''}/${path}.html`)
+const engines = ref(false)
+const cards = [
+  ['getting-started', '本地启动', '用 Compose 启动管理台。', 'Run locally', 'Start the console with Docker Compose.'],
+  ['architecture', '架构总览', '从网关追踪到 Go 服务。', 'Architecture', 'Trace a request from the gateway to Go.'],
+  ['extend', '二次开发', '给项目添加一个业务服务。', 'Extend the stack', 'Connect a new service to the gateway.'],
+]
+const services = [
+  ['auth', 'KeyRound', '认证', 'Authentication', 'auth'],
+  ['identity', 'Users', '组织与权限', 'Access control', 'rbac'],
+  ['system', 'Settings2', '系统管理', 'System', 'system'],
+  ['audit', 'ScrollText', '审计', 'Audit', 'audit'],
+  ['file', 'Folder', '文件', 'Files', 'file'],
+  ['monitor', 'Activity', '监控', 'Monitoring', 'observability'],
+  ['notify', 'Bell', '通知', 'Notifications', 'notify'],
+  ['ai', 'Sparkles', 'AI 助手', 'AI assistants', 'ai'],
+  ['bpm', 'Workflow', '流程审批', 'Workflows', 'bpm'],
+  ['im', 'MessagesSquare', '即时通讯', 'Messaging', 'im'],
+  ['cc', 'Headphones', '呼叫中心', 'Call center', 'cc'],
+  ['ticket', 'Tickets', '工单', 'Tickets', 'ticket'],
+]
 </script>
 
 <template>
-  <section class="home-journey">
-    <div class="home-journey-heading">
-      <span class="section-kicker">{{ copy.kicker }}</span>
-      <h2 v-html="copy.title" />
-      <p>{{ copy.description }}</p>
-    </div>
-
-    <div class="journey-glass">
-      <div class="journey-copy">
-        <span class="journey-label">WORKFLOW / 01—03</span>
-        <h3>{{ copy.pathTitle }}</h3>
-        <p>{{ copy.pathDescription }}</p>
-        <ol>
-          <li v-for="step in copy.steps" :key="step.number">
-            <span class="journey-number">{{ step.number }}</span>
-            <div>
-              <strong>{{ step.title }}</strong>
-              <p>{{ step.text }}</p>
-              <a :href="pageLink(step.link)">{{ step.linkText }} <span>→</span></a>
-            </div>
-          </li>
-        </ol>
+  <div class="gf-wrap">
+    <section class="journey">
+      <div class="home-row">
+        <h2>{{ en ? 'Start here' : '从这里开始' }}</h2>
+        <a :href="SITE_META.urls.repository + (en ? '/wiki/GopherForge-Wiki' : '/wiki')">
+          {{ en ? 'Project wiki' : '项目 Wiki' }} <ForgeIcon name="ArrowUpRight" />
+        </a>
       </div>
+      <div class="journey-cards">
+        <a v-for="([path, title, details, titleEn, detailsEn], index) in cards" :key="path" :href="link('guide/' + path)">
+          <span class="kit" aria-hidden="true" :style="{ backgroundPosition: index * 50 + '% center' }"></span>
+          <span><b>{{ en ? titleEn : title }}</b><small>{{ en ? detailsEn : details }}</small></span>
+          <ForgeIcon name="ArrowUpRight" />
+        </a>
+      </div>
+    </section>
 
-      <div class="journey-terminal">
-        <div class="terminal-top">
-          <span><i /><i /><i /></span>
-          <small>gopherforge — zsh</small>
-        </div>
-        <div class="terminal-body">
-          <span class="terminal-badge">{{ copy.terminal }}</span><span class="terminal-cursor" aria-hidden="true" />
-          <div v-for="(command, index) in copy.commands" :key="command" class="terminal-command">
-            <span class="terminal-prompt">❯</span>
-            <code>{{ command }}</code>
-            <span class="terminal-result"><i />{{ index === copy.commands.length - 1 ? copy.ready : 'OK' }}</span>
-          </div>
-          <div class="terminal-chart" aria-hidden="true">
-            <span style="--bar: 42%" /><span style="--bar: 64%" /><span style="--bar: 52%" />
-            <span style="--bar: 78%" /><span style="--bar: 69%" /><span style="--bar: 92%" />
-            <span style="--bar: 84%" /><span style="--bar: 100%" /><span style="--bar: 94%" />
-          </div>
-          <div class="terminal-status">
-            <span><i /> API</span><span><i /> WEB</span><span><i /> DATA</span>
-          </div>
+    <section class="explore">
+      <div class="home-row">
+        <h2>{{ en ? 'Explore services' : '探索服务' }}</h2>
+        <div class="service-switch" role="group" :aria-label="en ? 'Filter services' : '服务类型'">
+          <button type="button" :aria-pressed="!engines" @click="engines = false">{{ en ? 'Platform' : '平台服务' }} 7</button>
+          <button type="button" :aria-pressed="engines" @click="engines = true">{{ en ? 'Engines' : '业务引擎' }} 5</button>
         </div>
       </div>
-    </div>
+      <div class="service-grid">
+        <a v-for="([id, icon, title, titleEn, slug], index) in services" v-show="engines === (index >= 7)"
+          :key="id" :href="link('modules/' + slug)">
+          <ForgeIcon :name="icon" />
+          <span><b>{{ en ? titleEn : title }}</b><small>{{ id }}-service</small></span>
+        </a>
+      </div>
+    </section>
 
-    <nav class="journey-resources" :aria-label="isEnglish ? 'More documentation' : '更多文档'">
-      <a v-for="resource in copy.resources" :key="resource.link" :href="pageLink(resource.link)">
-        <span>{{ resource.title }}</span>
-        <small>{{ resource.text }}</small>
-        <i aria-hidden="true">→</i>
-      </a>
-    </nav>
-  </section>
+    <details class="command-list">
+      <summary>{{ en ? 'Development commands and guides' : '常用开发命令与文档' }}</summary>
+      <p>{{ en ? 'From the repository root, after completing setup' : '完成环境配置后，在仓库根目录执行。' }}</p>
+      <div v-for="(cmd, i) in SITE_META.homepageCommands" :key="cmd" class="terminal-command">
+        <code>{{ cmd }}</code>
+        <span>{{ (en ? ['Start services', 'Check the API', 'Run tests'] : ['启动服务', '验证 API', '运行测试'])[i] }}</span>
+      </div>
+      <div class="more-guides">
+        <a :href="link('frontend/overview')">{{ en ? 'Frontend' : '前端开发' }}</a>
+        <a :href="link('reference/api')">{{ en ? 'API reference' : 'API 参考' }}</a>
+        <a :href="link('reference/deployment')">{{ en ? 'Deployment' : '生产部署' }}</a>
+        <a :href="link('reference/upgrade')">{{ en ? 'Upgrades' : '版本升级' }}</a>
+      </div>
+    </details>
+  </div>
 </template>
