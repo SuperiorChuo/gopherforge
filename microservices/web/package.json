@@ -42,7 +42,7 @@
     "sip.js": "^0.21.2"
   },
   "devDependencies": {
-    "@capacitor/android": "^8.6.3",
+    "@capacitor/android": "^9.1.1",
     "@capacitor/cli": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
     "@playwright/test": "^1.65.2",
