@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs, { type Dayjs } from 'dayjs'
 import {
@@ -77,24 +77,36 @@ export default function BpmDelegationDrawer({ open, onClose }: BpmDelegationDraw
     reason?: string
   }>()
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const [list, startable] = await Promise.all([
         listDelegations(isPlatform ? 'all' : 'my'),
         listStartableDefinitions().catch(() => [] as BpmDefinition[]),
       ])
+      if (reqId !== reqIdRef.current) return
       setRules(list)
       setDefs(startable)
     } catch {
       // 拦截器提示
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [isPlatform])
 
   useEffect(() => {
-    if (open) void load()
+    if (!open) return
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [open, load])
 
   const userOptions = useMemo(

@@ -2,6 +2,8 @@
 
 monitor 服务 + platform/deploy 配置，提供从健康检查到告警闭环、链路追踪的完整可观测栈。
 
+双模 Swarm 可选用 `prometheus.allinone-fscc.yml`。该配置按任务采集业务指标，副本持续不足 3 分钟或 ESL 指标连续缺失时告警。仅在部署了 FreeSWITCH control-api 时启用。
+
 ## 控制台内置监控页
 
 - **服务器监控**：CPU/内存/磁盘/负载实时图表 + **微服务健康总览**（并发探测各服务 `/ready`，不健康的排最前，10 秒自刷）

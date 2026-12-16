@@ -30,9 +30,10 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/bootstrap"
 	"github.com/go-admin-kit/services/shared/pkg/database"
+	"github.com/go-admin-kit/services/shared/pkg/dbschema"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
-	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -238,13 +239,19 @@ func run(ctx context.Context) error {
 	knowledgeSvc.SetModelRouter(modelRouter)
 	insightSvc := aisvc.NewInsightServiceWithDB(database.DB, providers)
 	insightSvc.SetModelRouter(modelRouter)
-	if err := database.DB.AutoMigrate(
-		&localmodel.AIGeneratedImage{},
-		&localmodel.AIAgentTrigger{},
-		&localmodel.AIAgentEvalSuite{},
-		&localmodel.AIAgentEvalRun{},
-	); err != nil {
-		logger.Warn("ai studio automigrate failed", logger.Err(err))
+	configureSchema, err := dbschema.StartupDDL(database.DB)
+	if err != nil {
+		return err
+	}
+	if configureSchema {
+		if err := database.DB.AutoMigrate(
+			&localmodel.AIGeneratedImage{},
+			&localmodel.AIAgentTrigger{},
+			&localmodel.AIAgentEvalSuite{},
+			&localmodel.AIAgentEvalRun{},
+		); err != nil {
+			logger.Warn("ai studio automigrate failed", logger.Err(err))
+		}
 	}
 	imageStore := aisvc.NewImageStore(database.DB)
 	handler := aihandler.NewHandler(

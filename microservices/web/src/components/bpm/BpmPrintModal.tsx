@@ -62,9 +62,13 @@ function formatPrintableValue(
   return String(value)
 }
 
-function formatDurationHours(createdAt: string, finishedAt?: string): string {
+function formatDurationHours(createdAt: string, finishedAt?: string, fallbackNow?: string): string {
   const start = new Date(createdAt).getTime()
-  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now()
+  const end = finishedAt
+    ? new Date(finishedAt).getTime()
+    : fallbackNow
+      ? new Date(fallbackNow).getTime()
+      : NaN
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return '-'
   const hours = (end - start) / 3600000
   if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`
@@ -80,15 +84,26 @@ export default function BpmPrintModal({ instanceId, open, onClose }: BpmPrintMod
   const { t } = useTranslation()
   const userMap = useUserNameMap()
   const sheetRef = useRef<HTMLDivElement>(null)
-  const [loading, setLoading] = useState(false)
+  const [prevOpen, setPrevOpen] = useState(open)
+  const [prevInstanceId, setPrevInstanceId] = useState(instanceId)
+  const [loading, setLoading] = useState(Boolean(open && instanceId))
   const [instance, setInstance] = useState<BpmInstance | null>(null)
   const [items, setItems] = useState<BpmTimelineItem[]>([])
   const [diagram, setDiagram] = useState<BpmDiagram | null>(null)
+  const [printedAt, setPrintedAt] = useState('')
+
+  if (open !== prevOpen || instanceId !== prevInstanceId) {
+    setPrevOpen(open)
+    setPrevInstanceId(instanceId)
+    if (open && instanceId) {
+      setLoading(true)
+    }
+  }
 
   useEffect(() => {
     if (!open || !instanceId) return
     let alive = true
-    setLoading(true)
+    const snapshotAt = new Date().toISOString()
     Promise.all([
       getInstance(instanceId, true),
       getInstanceTimeline(instanceId, true).catch(() => [] as BpmTimelineItem[]),
@@ -99,6 +114,7 @@ export default function BpmPrintModal({ instanceId, open, onClose }: BpmPrintMod
         setInstance(inst)
         setItems(tl)
         setDiagram(dg)
+        setPrintedAt(snapshotAt)
       })
       .catch(() => {
         if (alive) setInstance(null)
@@ -222,7 +238,7 @@ export default function BpmPrintModal({ instanceId, open, onClose }: BpmPrintMod
                 <div style={{ fontSize: 12, color: '#475569', marginTop: 6 }}>
                   {t('审批单号：')}#{instance.id} &nbsp;|&nbsp; {t('业务类型：')}
                   {instance.biz_type || '-'} &nbsp;|&nbsp; {t('打印时间：')}
-                  {formatDateTime(new Date().toISOString())}
+                  {printedAt ? formatDateTime(printedAt) : '-'}
                 </div>
               </div>
               <div
@@ -275,7 +291,7 @@ export default function BpmPrintModal({ instanceId, open, onClose }: BpmPrintMod
                   </th>
                   <td style={{ border: '1px solid #cbd5e1', padding: '7px 10px', fontSize: 12 }}>
                     {instance.finished_at ? formatDateTime(instance.finished_at) : t('进行中')}（
-                    {formatDurationHours(instance.created_at, instance.finished_at)}）
+                    {formatDurationHours(instance.created_at, instance.finished_at, printedAt)}）
                   </td>
                 </tr>
               </tbody>

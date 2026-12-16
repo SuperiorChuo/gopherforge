@@ -12,6 +12,7 @@ import (
 	"time"
 
 	identityv1 "github.com/go-admin-kit/services/api/gen/identity/v1"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 var (
@@ -20,11 +21,11 @@ var (
 
 	fallbackHTTPClient = &http.Client{
 		Timeout: 3 * time.Second,
-		Transport: &http.Transport{
+		Transport: observability.WrapHTTPTransport(&http.Transport{
 			MaxIdleConns:        100,
 			MaxIdleConnsPerHost: 32,
 			IdleConnTimeout:     90 * time.Second,
-		},
+		}),
 	}
 )
 

@@ -80,6 +80,41 @@ Security conventions: host ports bind loopback only, all external traffic goes t
 - **Redis 8**: rate limiting, online users, token blacklist, permission cache.
 - **NATS JetStream**: decouples login events from auth to audit (durable consumption).
 
+## Runtime isolation and recovery
+
+The standalone migrator applies versions 94–96. Set `GAK_RUNTIME_ROLES=1` in the Swarm deployment environment file to provision seven database logins after migration. Services verify the schema with `GAK_SCHEMA_MODE=verify`. Existing notification tables keep their location. Fresh installations use `notify_svc`.
+
+| Domain | Database behavior |
+| --- | --- |
+| Ticket and BPM | Strict mode requires a tenant. Background scans explicitly request worker access. |
+| Core, AI, CC, IM and notifications | Mixed mode protects calls with a tenant, including raw SQL. Legacy calls without context retain worker access within their grants. |
+| IM knowledge search | The AI service handles both vector and keyword search within one tenant and collection. Only two confirmed empty results create a knowledge gap. |
+
+Core replicas receive traffic once dependencies and listeners are ready. Each module elects a worker using a PostgreSQL session lock. The audit consumer commits each receipt and record together. Scheduled AI triggers reuse the same run after restart for a given trigger and scheduled instant.
+
+On macOS, run `scripts/ops/install-pg-pull-macos.sh user@host` with Go and verified SSH access. The user agent writes encrypted archives under `~/Library/Application Support/GoAdminKit/pg-pull/archives` after verifying the decrypted SHA-256 digest. Protect a separate offline copy of `~/.config/gak-backup/identity.agekey`. Monitor available space because source retention never deletes local copies.
+
+### Multi-host deployment and failover drills
+
+PostgreSQL and Redis run on one host by default. See `scripts/ops/ha/README.md` in the repository for the deployment steps and isolated drills. The drills use temporary data on separate networks. Recovery time after a physical host failure requires a multi-host test.
+
+| Component | Activation and acceptance |
+| --- | --- |
+| PostgreSQL | Initialize a physical standby on an empty volume on another host. Pause writes, fence the old primary and check WAL replay before manual promotion. Set `GAK_DB_HOST` and `GAK_DB_PORT` for application services, migrations and role provisioning. |
+| Redis | Run one data node and one Sentinel on each of three independent hosts. Applications discover the primary with a restricted account and authenticate separately to Redis. Migrate active sessions and token revocations before cutover. |
+| Swarm | `swarm-ha.py` renders the core and business stacks with pinned image digests. Operators deploy after preflight confirms at least two eligible nodes, shared storage and per-node reports. Verify actual task placement and health after rollout. |
+
+Plan redundancy separately for the gateway, messaging and object storage. Keep encrypted off-host backups because physical replication also propagates accidental deletions.
+
+### Single-host recovery and rollout safeguards
+
+| Operation | Tools and limitations |
+| --- | --- |
+| Resource usage | `scripts/ops/resource-report.py` groups samples by service. 100% CPU represents one logical core. `monitor-quota.py` previews limits for five monitoring components and can restore the recorded limits. |
+| Database recovery | `scripts/ops/restore-drill.sh` restores the primary and paired call-center archives in separate containers. Any SQL error fails the drill. Point-in-time recovery requires a physical base, continuous WAL, bounded slot retention and a trusted connection. See `scripts/ops/pitr/README.md`. |
+| Files and messages | `scripts/ops/assets/install-macos.sh` reuses the database backup's age identity. It stores encrypted uploads, MinIO objects and JetStream snapshots in the Mac user's private directory. Pause writes for a consistent snapshot across systems. |
+| Rollback | Single-host rollouts check gateway responses before and after updates. A timeout or automatic rollback stops the next update. Preview `swarm-ha.py rollback` with both bundles and their node reports before applying a managed stack rollback. Database migrations remain in place. |
+
 ## Frontend
 
 React 19 + TypeScript + Vite 8 + Ant Design 6, Redux Toolkit, Axios interceptors unwrapping the `{code, message, data}` envelope with transparent token refresh. Dual dark/light themes.

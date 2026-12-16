@@ -50,29 +50,34 @@ export function exportConversationTranscript(
   conv: ImConversation,
   messages: ImMessage[],
   format: 'md' | 'txt' | 'json',
+  t: TFunction,
 ) {
   const pid = conv.public_id.slice(0, 8)
   let content = ''
   let mime = 'text/plain;charset=utf-8'
-  let ext = format
+  const ext = format
+  const visitorDisplay = conv.visitor_name || `#${conv.visitor_id}`
+  const statusDisplay = statusLabel(conv.status, t)
   if (format === 'json') {
     content = JSON.stringify({ conversation: conv, messages }, null, 2)
     mime = 'application/json;charset=utf-8'
   } else if (format === 'md') {
     const lines = [
-      `# IM 会话记录 (${conv.public_id})`,
+      t('# IM 会话记录 ({{id}})', { id: conv.public_id }),
       '',
-      `- 访客: ${conv.visitor_name || `#${conv.visitor_id}`}`,
-      `- 状态: ${conv.status}`,
-      `- 创建时间: ${conv.created_at}`,
-      conv.summary ? `- 会话小结: ${conv.summary}` : '',
-      conv.qa_score != null ? `- AI 质检: ${conv.qa_score} 分 (${conv.qa_risk_level || 'low'})` : '',
+      t('- 访客: {{name}}', { name: visitorDisplay }),
+      t('- 状态: {{status}}', { status: statusDisplay }),
+      t('- 创建时间: {{time}}', { time: conv.created_at }),
+      conv.summary ? t('- 会话小结: {{summary}}', { summary: conv.summary }) : '',
+      conv.qa_score != null
+        ? t('- AI 质检: {{score}} 分 ({{risk}})', { score: conv.qa_score, risk: conv.qa_risk_level || 'low' })
+        : '',
       '',
       '---',
       '',
     ].filter(Boolean)
     for (const m of messages) {
-      const tag = m.visibility === 'internal' ? '[内部备注]' : `[${m.sender_type}]`
+      const tag = m.visibility === 'internal' ? t('[内部备注]') : `[${m.sender_type}]`
       const text = messagePlainText(m.content) || m.content
       lines.push(`**${tag} #${m.seq}** (${m.created_at})`)
       lines.push('')
@@ -83,12 +88,12 @@ export function exportConversationTranscript(
     mime = 'text/markdown;charset=utf-8'
   } else {
     const lines = [
-      `IM 会话记录: ${conv.public_id}`,
-      `访客: ${conv.visitor_name || `#${conv.visitor_id}`} | 状态: ${conv.status}`,
+      t('IM 会话记录: {{id}}', { id: conv.public_id }),
+      t('访客: {{name}} | 状态: {{status}}', { name: visitorDisplay, status: statusDisplay }),
       '----------------------------------------',
     ]
     for (const m of messages) {
-      const tag = m.visibility === 'internal' ? '[内部备注]' : `[${m.sender_type}]`
+      const tag = m.visibility === 'internal' ? t('[内部备注]') : `[${m.sender_type}]`
       const text = messagePlainText(m.content) || m.content
       lines.push(`[${m.created_at}] ${tag} #${m.seq}: ${text}`)
     }

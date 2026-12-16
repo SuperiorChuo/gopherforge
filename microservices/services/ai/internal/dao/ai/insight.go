@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -19,11 +20,11 @@ func NewInsightDAO(db *gorm.DB) *InsightDAO {
 	return &InsightDAO{db: db}
 }
 
-func (d *InsightDAO) dbWithContext(ctx context.Context) *gorm.DB {
-	if ctx == nil {
-		ctx = context.Background()
+func insightTenant(ctx context.Context) (uint, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return 0, ctx.Err()
 	}
-	return d.db.WithContext(ctx)
+	return tenant.Require(ctx)
 }
 
 // NameCount is one aggregation bucket.
@@ -52,7 +53,11 @@ type OperationStats struct {
 // LoginStatsSinceContext aggregates login_logs created at or after since.
 func (d *InsightDAO) LoginStatsSinceContext(ctx context.Context, since time.Time) (*LoginStats, error) {
 	stats := &LoginStats{}
-	db := d.dbWithContext(ctx)
+	tenantID, err := insightTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	db := d.db.WithContext(ctx)
 
 	row := struct {
 		Total     int64
@@ -65,7 +70,7 @@ func (d *InsightDAO) LoginStatsSinceContext(ctx context.Context, since time.Time
 		        COUNT(*) FILTER (WHERE status = 1) AS success,
 		        COUNT(*) FILTER (WHERE status <> 1) AS failed,
 		        COUNT(DISTINCT ip) AS unique_ips
-		 FROM login_logs WHERE created_at >= $1`, since,
+		 FROM login_logs WHERE tenant_id = ? AND created_at >= ?`, tenantID, since,
 	).Scan(&row).Error; err != nil {
 		return nil, err
 	}
@@ -77,8 +82,8 @@ func (d *InsightDAO) LoginStatsSinceContext(ctx context.Context, since time.Time
 	if err := db.Raw(
 		`SELECT message AS name, COUNT(*) AS count
 		 FROM login_logs
-		 WHERE created_at >= $1 AND status <> 1 AND message <> ''
-		 GROUP BY message ORDER BY count DESC LIMIT 5`, since,
+		 WHERE tenant_id = ? AND created_at >= ? AND status <> 1 AND message <> ''
+		 GROUP BY message ORDER BY count DESC LIMIT 5`, tenantID, since,
 	).Scan(&stats.FailureReasons).Error; err != nil {
 		return nil, err
 	}
@@ -89,7 +94,11 @@ func (d *InsightDAO) LoginStatsSinceContext(ctx context.Context, since time.Time
 // since.
 func (d *InsightDAO) OperationStatsSinceContext(ctx context.Context, since time.Time) (*OperationStats, error) {
 	stats := &OperationStats{}
-	db := d.dbWithContext(ctx)
+	tenantID, err := insightTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	db := d.db.WithContext(ctx)
 
 	row := struct {
 		Total     int64
@@ -98,7 +107,7 @@ func (d *InsightDAO) OperationStatsSinceContext(ctx context.Context, since time.
 	if err := db.Raw(
 		`SELECT COUNT(*) AS total,
 		        COUNT(*) FILTER (WHERE status >= 400) AS error_rows
-		 FROM operation_logs WHERE created_at >= $1`, since,
+		 FROM operation_logs WHERE tenant_id = ? AND created_at >= ?`, tenantID, since,
 	).Scan(&row).Error; err != nil {
 		return nil, err
 	}
@@ -108,8 +117,8 @@ func (d *InsightDAO) OperationStatsSinceContext(ctx context.Context, since time.
 	if err := db.Raw(
 		`SELECT module AS name, COUNT(*) AS count
 		 FROM operation_logs
-		 WHERE created_at >= $1 AND module <> ''
-		 GROUP BY module ORDER BY count DESC LIMIT 5`, since,
+		 WHERE tenant_id = ? AND created_at >= ? AND module <> ''
+		 GROUP BY module ORDER BY count DESC LIMIT 5`, tenantID, since,
 	).Scan(&stats.ByModule).Error; err != nil {
 		return nil, err
 	}
@@ -117,8 +126,8 @@ func (d *InsightDAO) OperationStatsSinceContext(ctx context.Context, since time.
 	if err := db.Raw(
 		`SELECT username AS name, COUNT(*) AS count
 		 FROM operation_logs
-		 WHERE created_at >= $1 AND username <> ''
-		 GROUP BY username ORDER BY count DESC LIMIT 5`, since,
+		 WHERE tenant_id = ? AND created_at >= ? AND username <> ''
+		 GROUP BY username ORDER BY count DESC LIMIT 5`, tenantID, since,
 	).Scan(&stats.ByActor).Error; err != nil {
 		return nil, err
 	}

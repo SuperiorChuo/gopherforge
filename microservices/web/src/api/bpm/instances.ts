@@ -36,8 +36,11 @@ export const startFormInstance = (
   })
 
 /** 我发起的 */
-export const listMyInstances = (params: BpmInstanceListParams) =>
-  request.get<unknown, PageResponse<BpmInstance>>('/api/v1/bpm/instances/my', { params })
+export const listMyInstances = (
+  params: BpmInstanceListParams,
+  config?: { silent?: boolean; signal?: AbortSignal },
+) =>
+  request.get<unknown, PageResponse<BpmInstance>>('/api/v1/bpm/instances/my', { params, ...config })
 
 /** 撤销（仅发起人，且首个审批节点尚无人审过 §3.3） */
 export const cancelInstance = (id: number) =>
@@ -126,8 +129,11 @@ export const getBpmStats = (days?: number) =>
   request.get<unknown, BpmStats>('/api/v1/bpm/stats', { params: days ? { days } : undefined })
 
 /** 全部实例（M3 管理视图）：仅平台管理员可见（后端 403 拦非管理员） */
-export const listAllInstances = (params: BpmInstanceListParams & { keyword?: string }) =>
-  request.get<unknown, PageResponse<BpmInstance>>('/api/v1/bpm/instances', { params })
+export const listAllInstances = (
+  params: BpmInstanceListParams & { keyword?: string },
+  config?: { silent?: boolean; signal?: AbortSignal },
+) =>
+  request.get<unknown, PageResponse<BpmInstance>>('/api/v1/bpm/instances', { params, ...config })
 
 /** 被退回后修改快照重新提交（M2）：全链路 round+1 重新展开；form_snapshot 缺省=按原快照重提 */
 export const resubmitInstance = (id: number, formSnapshot?: Record<string, unknown>) =>

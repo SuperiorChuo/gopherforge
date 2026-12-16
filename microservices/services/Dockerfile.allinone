@@ -11,22 +11,29 @@ FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
+ARG GOPROXY=https://proxy.golang.org,direct
+ARG GOSUMDB=sum.golang.org
 WORKDIR /app
-ENV GOPROXY=https://goproxy.cn,direct
-ENV GOSUMDB=sum.golang.google.cn
 
 COPY services/go.mod services/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY services/shared/pkg ./shared/pkg
 COPY services/api/gen ./api/gen
-COPY services/cmd/allinone ./cmd/allinone
-COPY services/auth ./auth
-COPY services/identity ./identity
-COPY services/system ./system
-COPY services/audit ./audit
-COPY services/file ./file
-COPY services/monitor ./monitor
+COPY services/cmd/allinone/*.go ./cmd/allinone/
+COPY services/auth/internal ./auth/internal
+COPY services/auth/module ./auth/module
+COPY services/identity/internal ./identity/internal
+COPY services/identity/module ./identity/module
+COPY services/system/internal ./system/internal
+COPY services/system/module ./system/module
+COPY services/audit/internal ./audit/internal
+COPY services/audit/module ./audit/module
+COPY services/file/internal ./file/internal
+COPY services/file/module ./file/module
+COPY services/monitor/docs ./monitor/docs
+COPY services/monitor/internal ./monitor/internal
+COPY services/monitor/module ./monitor/module
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

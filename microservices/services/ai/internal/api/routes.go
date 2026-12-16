@@ -96,16 +96,18 @@ func SetupRoutesWithDeps(
 		protected.POST("/image", handler.Image)
 		protected.GET("/images/:id", handler.GetGeneratedImage)
 
-		// AI 模型配置管理
+		// Global AI model catalog management (platform operators only; /models/enabled
+		// stays readable for authenticated tenants to populate chat/agent selectors).
+		modelGuard := middleware.PlatformAdminMiddleware()
 		protected.GET("/models/enabled", modelHandler.ListEnabledModels)
-		protected.POST("/models/discover", middleware.PermissionMiddleware("ai:model:list"), modelHandler.DiscoverModels)
-		protected.POST("/models/batch", middleware.PermissionMiddleware("ai:model:create"), modelHandler.BatchImportModels)
-		protected.GET("/models", middleware.PermissionMiddleware("ai:model:list"), modelHandler.ListModels)
-		protected.GET("/models/:id", middleware.PermissionMiddleware("ai:model:list"), modelHandler.GetModel)
-		protected.POST("/models/:id/test", middleware.PermissionMiddleware("ai:model:list"), modelHandler.TestModel)
-		protected.POST("/models", middleware.PermissionMiddleware("ai:model:create"), modelHandler.CreateModel)
-		protected.PUT("/models/:id", middleware.PermissionMiddleware("ai:model:update"), modelHandler.UpdateModel)
-		protected.DELETE("/models/:id", middleware.PermissionMiddleware("ai:model:delete"), modelHandler.DeleteModel)
+		protected.POST("/models/discover", modelGuard, middleware.PermissionMiddleware("ai:model:list"), modelHandler.DiscoverModels)
+		protected.POST("/models/batch", modelGuard, middleware.PermissionMiddleware("ai:model:create"), modelHandler.BatchImportModels)
+		protected.GET("/models", modelGuard, middleware.PermissionMiddleware("ai:model:list"), modelHandler.ListModels)
+		protected.GET("/models/:id", modelGuard, middleware.PermissionMiddleware("ai:model:list"), modelHandler.GetModel)
+		protected.POST("/models/:id/test", modelGuard, middleware.PermissionMiddleware("ai:model:list"), modelHandler.TestModel)
+		protected.POST("/models", modelGuard, middleware.PermissionMiddleware("ai:model:create"), modelHandler.CreateModel)
+		protected.PUT("/models/:id", modelGuard, middleware.PermissionMiddleware("ai:model:update"), modelHandler.UpdateModel)
+		protected.DELETE("/models/:id", modelGuard, middleware.PermissionMiddleware("ai:model:delete"), modelHandler.DeleteModel)
 
 		// AI 调用记录与统计
 		protected.GET("/usage/logs", middleware.PermissionMiddleware("ai:usage:list"), usageHandler.ListUsageLogs)

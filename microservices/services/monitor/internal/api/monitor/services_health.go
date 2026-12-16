@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
 
@@ -77,11 +78,11 @@ type ServiceHealthRow struct {
 
 var healthProbeClient = &http.Client{
 	Timeout: 3 * time.Second,
-	Transport: &http.Transport{
+	Transport: observability.WrapHTTPTransport(&http.Transport{
 		MaxIdleConns:        64,
 		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     90 * time.Second,
-	},
+	}),
 }
 
 // GetServicesHealth handles GET /monitor/services — concurrent readiness sweep.

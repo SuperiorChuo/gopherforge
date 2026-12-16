@@ -3,19 +3,33 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/form"
 	"github.com/go-admin-kit/services/bpm/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 	"gorm.io/gorm"
+)
+
+var (
+	autoTokenSeq          atomic.Uint64
+	bpmAIReviewHTTPClient = &http.Client{
+		Timeout:   16 * time.Second,
+		Transport: observability.WrapHTTPTransport(nil),
+	}
 )
 
 func saveVars(tx *gorm.DB, inst *model.ProcessInstance, vars instVars) error {
@@ -30,7 +44,7 @@ func saveVars(tx *gorm.DB, inst *model.ProcessInstance, vars instVars) error {
 // ApproveWithForm 同意并支持按节点 fieldPerms=editable 回写表单快照。
 func (e *Engine) ApproveWithForm(tenantID, taskID, userID uint64, comment string, formUpdates map[string]any) (*Effects, error) {
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err
@@ -92,6 +106,9 @@ func (e *Engine) ApproveWithForm(tenantID, taskID, userID uint64, comment string
 	if err != nil {
 		return nil, err
 	}
+	if err := e.drainPendingAuto(eff); err != nil {
+		return nil, err
+	}
 	return eff, nil
 }
 
@@ -107,7 +124,7 @@ func (e *Engine) ReturnToNode(tenantID, taskID, userID uint64, to, targetNodeID,
 		return nil, ErrReturnTarget
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err
@@ -163,9 +180,12 @@ func (e *Engine) ReturnToNode(tenantID, taskID, userID uint64, to, targetNodeID,
 			return err
 		}
 		vars := parseVars(inst.Variables)
-		if len(vars.Parallel) > 0 {
+		if len(vars.Parallel) > 0 || len(vars.PendingAuto) > 0 {
 			vars.Parallel = nil
-			_ = saveVars(tx, inst, vars)
+			vars.PendingAuto = nil
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
 		}
 
 		eff.Instance = inst
@@ -190,6 +210,9 @@ func (e *Engine) ReturnToNode(tenantID, taskID, userID uint64, to, targetNodeID,
 	if err != nil {
 		return nil, err
 	}
+	if err := e.drainPendingAuto(eff); err != nil {
+		return nil, err
+	}
 	return eff, nil
 }
 
@@ -197,7 +220,7 @@ func (e *Engine) ReturnToNode(tenantID, taskID, userID uint64, to, targetNodeID,
 func (e *Engine) Remind(tenantID, instanceID, userID uint64, isAdmin bool, note string) (*model.ProcessInstance, []model.Task, error) {
 	var outInst *model.ProcessInstance
 	var pendingTasks []model.Task
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		inst, err := lockInstance(tx, instanceID, tenantID)
 		if err != nil {
 			return err
@@ -236,7 +259,7 @@ func (e *Engine) Remind(tenantID, instanceID, userID uint64, isAdmin bool, note 
 // Resume 管理员人工恢复挂起（suspended）的流程实例：支持修补表单快照或指定兜底审批人后重新进入当前节点。
 func (e *Engine) Resume(tenantID, instanceID, adminUserID uint64, formPatch map[string]any, overrideAssignees map[string][]uint64, comment string) (*Effects, error) {
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		inst, err := lockInstance(tx, instanceID, tenantID)
 		if err != nil {
 			return err
@@ -317,13 +340,230 @@ func (e *Engine) Resume(tenantID, instanceID, adminUserID uint64, formPatch map[
 	if err != nil {
 		return nil, err
 	}
+	if err := e.drainPendingAuto(eff); err != nil {
+		return nil, err
+	}
 	return eff, nil
 }
 
-// execWebhookNode 执行自动化 Webhook 节点（经 webhookx SSRF 防护校验）。
-func (e *Engine) execWebhookNode(tx *gorm.DB, inst *model.ProcessInstance, node *flow.Node) error {
-	if node.Webhook == nil || strings.TrimSpace(node.Webhook.URL) == "" {
-		return fmt.Errorf("webhook url 为空")
+type webhookOutcome struct {
+	URL        string
+	Method     string
+	StatusCode int
+	Snippet    string
+}
+
+type aiReviewOutcome struct {
+	Model   string
+	Summary string
+}
+
+func newAutoNodeToken() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return fmt.Sprintf("auto-%d-%d", time.Now().UnixNano(), autoTokenSeq.Add(1))
+}
+
+// enqueuePendingAuto 在当前事务内记录自动化节点待执行凭证并更新游标，
+// 让当前事务尽快提交释放连接与 FOR UPDATE 行锁；外部 HTTP/LLM 调用推迟到事务外执行。
+func (e *Engine) enqueuePendingAuto(tx *gorm.DB, inst *model.ProcessInstance, node *flow.Node, eff *Effects) error {
+	token := newAutoNodeToken()
+	vars := parseVars(inst.Variables)
+	vars.PendingAuto = append(vars.PendingAuto, pendingAutoNode{
+		Token:     token,
+		NodeID:    node.ID,
+		NodeType:  node.Type,
+		ClaimedAt: time.Now(),
+	})
+	if err := saveVars(tx, inst, vars); err != nil {
+		return err
+	}
+	inst.CurrentNodeID = node.ID
+	if err := tx.Model(inst).Update("current_node_id", node.ID).Error; err != nil {
+		return err
+	}
+	snapshotCopy := make(model.JSONB, len(inst.FormSnapshot))
+	copy(snapshotCopy, inst.FormSnapshot)
+	eff.pendingAuto = append(eff.pendingAuto, pendingAutoWork{
+		Token:         token,
+		TenantID:      inst.TenantID,
+		InstanceID:    inst.ID,
+		DefinitionKey: inst.DefinitionKey,
+		Title:         inst.Title,
+		BizType:       inst.BizType,
+		BizID:         inst.BizID,
+		FormSnapshot:  snapshotCopy,
+		Node:          node,
+	})
+	return nil
+}
+
+// drainPendingAuto 在任何 DB 事务之外依次执行所有已登记的自动化节点外部调用，
+// 每次调用完成后开启独立短事务（FOR UPDATE）幂等校验凭证、写日志并继续推进。
+func (e *Engine) drainPendingAuto(eff *Effects) error {
+	if eff == nil || len(eff.pendingAuto) == 0 {
+		return nil
+	}
+	for steps := 0; len(eff.pendingAuto) > 0; steps++ {
+		if steps >= flow.MaxNodes {
+			eff.pendingAuto = nil
+			return errors.New("自动化节点推进步数超限，疑似定义异常")
+		}
+		if eff.Instance != nil && eff.Instance.Status != model.InstRunning {
+			eff.pendingAuto = nil
+			return nil
+		}
+		work := eff.pendingAuto[0]
+		eff.pendingAuto = eff.pendingAuto[1:]
+
+		switch work.Node.Type {
+		case flow.TypeWebhook:
+			res, callErr := e.invokeWebhook(work)
+			if err := e.settleWebhookNode(work, res, callErr, eff); err != nil {
+				eff.pendingAuto = nil
+				return err
+			}
+		case flow.TypeAIReview:
+			res, callErr := e.invokeAIReview(work)
+			if err := e.settleAIReviewNode(work, res, callErr, eff); err != nil {
+				eff.pendingAuto = nil
+				return err
+			}
+		default:
+			eff.pendingAuto = nil
+			return fmt.Errorf("不支持异步执行的自动化节点类型: %s", work.Node.Type)
+		}
+	}
+	return nil
+}
+
+func consumePendingAutoToken(vars *instVars, token string) bool {
+	for i, item := range vars.PendingAuto {
+		if item.Token == token {
+			vars.PendingAuto = append(vars.PendingAuto[:i], vars.PendingAuto[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) settleWebhookNode(work pendingAutoWork, res *webhookOutcome, callErr error, eff *Effects) error {
+	prevPending := len(eff.pendingAuto)
+	err := dbscope.Tenant(e.db, work.TenantID).Transaction(func(tx *gorm.DB) error {
+		inst, err := lockInstance(tx, work.InstanceID, work.TenantID)
+		if err != nil {
+			return err
+		}
+		eff.Instance = inst
+		vars := parseVars(inst.Variables)
+		if !consumePendingAutoToken(&vars, work.Token) {
+			return nil // 已被其他并发动作清理或幂等落库，避免重复推进
+		}
+		if inst.Status != model.InstRunning {
+			return saveVars(tx, inst, vars)
+		}
+		sc, node, err := e.loadNode(tx, inst, work.Node.ID)
+		if err != nil {
+			return err
+		}
+		if callErr != nil {
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
+			if node.Webhook != nil && node.Webhook.OnError == "continue" {
+				writeLog(tx, inst, node.ID, 0, model.ActionWebhook, 0,
+					map[string]any{"status": "error_continued", "error": callErr.Error()})
+				return e.advanceFrom(tx, inst, sc, node, eff)
+			}
+			return e.suspend(tx, inst, node.ID, "Webhook 自动化节点执行失败，实例挂起待处理",
+				map[string]any{"error": callErr.Error()})
+		}
+		if vars.AutoOutputs == nil {
+			vars.AutoOutputs = map[string]any{}
+		}
+		vars.AutoOutputs[node.ID] = map[string]any{
+			"status_code": res.StatusCode,
+			"response":    res.Snippet,
+		}
+		if err := saveVars(tx, inst, vars); err != nil {
+			return err
+		}
+		writeLog(tx, inst, node.ID, 0, model.ActionWebhook, 0, map[string]any{
+			"url":         res.URL,
+			"method":      res.Method,
+			"status_code": res.StatusCode,
+			"response":    res.Snippet,
+		})
+		return e.advanceFrom(tx, inst, sc, node, eff)
+	})
+	if err != nil {
+		eff.pendingAuto = eff.pendingAuto[:prevPending]
+		return err
+	}
+	return nil
+}
+
+func (e *Engine) settleAIReviewNode(work pendingAutoWork, res *aiReviewOutcome, callErr error, eff *Effects) error {
+	prevPending := len(eff.pendingAuto)
+	err := dbscope.Tenant(e.db, work.TenantID).Transaction(func(tx *gorm.DB) error {
+		inst, err := lockInstance(tx, work.InstanceID, work.TenantID)
+		if err != nil {
+			return err
+		}
+		eff.Instance = inst
+		vars := parseVars(inst.Variables)
+		if !consumePendingAutoToken(&vars, work.Token) {
+			return nil // 已被其他并发动作清理或幂等落库
+		}
+		if inst.Status != model.InstRunning {
+			return saveVars(tx, inst, vars)
+		}
+		sc, node, err := e.loadNode(tx, inst, work.Node.ID)
+		if err != nil {
+			return err
+		}
+		if callErr != nil {
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
+			if node.AIReview != nil && node.AIReview.OnError == "suspend" {
+				return e.suspend(tx, inst, node.ID, "AI 审查节点执行失败，实例挂起待处理",
+					map[string]any{"error": callErr.Error()})
+			}
+			writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0,
+				map[string]any{"status": "fallback_continued", "error": callErr.Error()})
+			return e.advanceFrom(tx, inst, sc, node, eff)
+		}
+		if vars.AutoOutputs == nil {
+			vars.AutoOutputs = map[string]any{}
+		}
+		vars.AutoOutputs[node.ID] = map[string]any{
+			"model":   res.Model,
+			"summary": res.Summary,
+		}
+		if err := saveVars(tx, inst, vars); err != nil {
+			return err
+		}
+		writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0, map[string]any{
+			"model":   res.Model,
+			"summary": res.Summary,
+		})
+		return e.advanceFrom(tx, inst, sc, node, eff)
+	})
+	if err != nil {
+		eff.pendingAuto = eff.pendingAuto[:prevPending]
+		return err
+	}
+	return nil
+}
+
+// invokeWebhook 在 DB 事务之外执行自动化 Webhook 节点（经 webhookx SSRF 防护校验，带严格超时）。
+func (e *Engine) invokeWebhook(work pendingAutoWork) (*webhookOutcome, error) {
+	node := work.Node
+	if node == nil || node.Webhook == nil || strings.TrimSpace(node.Webhook.URL) == "" {
+		return nil, fmt.Errorf("webhook url 为空")
 	}
 	timeout := time.Duration(node.Webhook.TimeoutSec) * time.Second
 	if timeout <= 0 || timeout > 30*time.Second {
@@ -333,7 +573,7 @@ func (e *Engine) execWebhookNode(tx *gorm.DB, inst *model.ProcessInstance, node 
 	defer cancel()
 
 	if _, err := webhookx.ValidateEndpoint(ctx, node.Webhook.URL, e.WebhookPolicy); err != nil {
-		return fmt.Errorf("webhook 目标地址被安全策略拦截: %w", err)
+		return nil, fmt.Errorf("webhook 目标地址被安全策略拦截: %w", err)
 	}
 	method := strings.ToUpper(strings.TrimSpace(node.Webhook.Method))
 	if method == "" {
@@ -344,29 +584,29 @@ func (e *Engine) execWebhookNode(tx *gorm.DB, inst *model.ProcessInstance, node 
 	if method != http.MethodGet {
 		if tpl := strings.TrimSpace(node.Webhook.BodyTemplate); tpl != "" {
 			r := strings.NewReplacer(
-				"{{instance_id}}", strconv.FormatUint(inst.ID, 10),
-				"{{title}}", inst.Title,
-				"{{biz_type}}", inst.BizType,
-				"{{biz_id}}", inst.BizID,
+				"{{instance_id}}", strconv.FormatUint(work.InstanceID, 10),
+				"{{title}}", work.Title,
+				"{{biz_type}}", work.BizType,
+				"{{biz_id}}", work.BizID,
 				"{{node_id}}", node.ID,
 			)
 			bodyReader = strings.NewReader(r.Replace(tpl))
 		} else {
 			payload, _ := json.Marshal(map[string]any{
-				"instance_id":   inst.ID,
-				"definition_key": inst.DefinitionKey,
-				"title":         inst.Title,
-				"biz_type":      inst.BizType,
-				"biz_id":        inst.BizID,
-				"node_id":       node.ID,
-				"form_snapshot": json.RawMessage(inst.FormSnapshot),
+				"instance_id":    work.InstanceID,
+				"definition_key": work.DefinitionKey,
+				"title":          work.Title,
+				"biz_type":       work.BizType,
+				"biz_id":         work.BizID,
+				"node_id":        node.ID,
+				"form_snapshot":  json.RawMessage(work.FormSnapshot),
 			})
 			bodyReader = bytes.NewReader(payload)
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, node.Webhook.URL, bodyReader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
@@ -378,7 +618,7 @@ func (e *Engine) execWebhookNode(tx *gorm.DB, inst *model.ProcessInstance, node 
 	}
 	resp, err := webhookx.NewClient(e.WebhookPolicy, timeout).Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
@@ -387,41 +627,24 @@ func (e *Engine) execWebhookNode(tx *gorm.DB, inst *model.ProcessInstance, node 
 		snippet = snippet[:300]
 	}
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet)
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet)
 	}
-	vars := parseVars(inst.Variables)
-	if vars.AutoOutputs == nil {
-		vars.AutoOutputs = map[string]any{}
-	}
-	vars.AutoOutputs[node.ID] = map[string]any{
-		"status_code": resp.StatusCode,
-		"response":    snippet,
-	}
-	_ = saveVars(tx, inst, vars)
-	writeLog(tx, inst, node.ID, 0, model.ActionWebhook, 0, map[string]any{
-		"url":         node.Webhook.URL,
-		"method":      method,
-		"status_code": resp.StatusCode,
-		"response":    snippet,
-	})
-	return nil
+	return &webhookOutcome{
+		URL:        node.Webhook.URL,
+		Method:     method,
+		StatusCode: resp.StatusCode,
+		Snippet:    snippet,
+	}, nil
 }
 
-// execAIReviewNode 执行 AI 审查自动化节点：调用配置的 OpenAI 兼容端点对表单快照做风险预审，
-// 未配置时平滑降级记档并放行，绝不阻塞审批流。
-func (e *Engine) execAIReviewNode(tx *gorm.DB, inst *model.ProcessInstance, node *flow.Node) error {
+// invokeAIReview 在 DB 事务之外执行 AI 审查自动化节点：调用配置的 OpenAI 兼容端点对表单快照做风险预审。
+func (e *Engine) invokeAIReview(work pendingAutoWork) (*aiReviewOutcome, error) {
+	node := work.Node
+	if node == nil || node.AIReview == nil {
+		return &aiReviewOutcome{}, nil
+	}
 	cfg := node.AIReview
-	if cfg == nil {
-		return nil
-	}
 	baseURL := strings.TrimRight(strings.TrimSpace(e.AIAPIBase), "/")
-	if baseURL == "" {
-		writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0, map[string]any{
-			"decision": "skipped",
-			"summary":  "未配置 AI 服务地址，已自动放行供后续审批人参考",
-		})
-		return nil
-	}
 	endpoint := baseURL
 	if !strings.HasSuffix(endpoint, "/chat/completions") {
 		if strings.HasSuffix(endpoint, "/v1") {
@@ -442,28 +665,28 @@ func (e *Engine) execAIReviewNode(tx *gorm.DB, inst *model.ProcessInstance, node
 		"temperature": 0.1,
 		"messages": []map[string]string{
 			{"role": "system", "content": "你是企业审批流程 AI 初审助手。请简洁输出中文审查建议（不超过 200 字），并明确指出是否存在明显合规/金额/缺失风险。"},
-			{"role": "user", "content": fmt.Sprintf("审批标题：%s\n审查要求：%s\n表单快照：%s", inst.Title, cfg.Prompt, string(inst.FormSnapshot))},
+			{"role": "user", "content": fmt.Sprintf("审批标题：%s\n审查要求：%s\n表单快照：%s", work.Title, cfg.Prompt, string(work.FormSnapshot))},
 		},
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if tok := strings.TrimSpace(e.AIInternalToken); tok != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+tok)
 		httpReq.Header.Set("X-Internal-Token", tok)
 	}
-	resp, err := (&http.Client{Timeout: 16 * time.Second}).Do(httpReq)
+	resp, err := bpmAIReviewHTTPClient.Do(httpReq)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("AI review HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("AI review HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {
 		Choices []struct {
@@ -473,21 +696,10 @@ func (e *Engine) execAIReviewNode(tx *gorm.DB, inst *model.ProcessInstance, node
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
-		return fmt.Errorf("AI review response invalid")
+		return nil, fmt.Errorf("AI review response invalid")
 	}
-	summary := strings.TrimSpace(parsed.Choices[0].Message.Content)
-	vars := parseVars(inst.Variables)
-	if vars.AutoOutputs == nil {
-		vars.AutoOutputs = map[string]any{}
-	}
-	vars.AutoOutputs[node.ID] = map[string]any{
-		"model":   modelName,
-		"summary": summary,
-	}
-	_ = saveVars(tx, inst, vars)
-	writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0, map[string]any{
-		"model":   modelName,
-		"summary": summary,
-	})
-	return nil
+	return &aiReviewOutcome{
+		Model:   modelName,
+		Summary: strings.TrimSpace(parsed.Choices[0].Message.Content),
+	}, nil
 }

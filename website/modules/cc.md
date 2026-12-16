@@ -2,6 +2,8 @@
 
 **cc 服务**（呼叫中台）与 `freeswitch-cc/`（FreeSWITCH 媒体 + control-api）组成呼叫中心：中台下指令、媒体面执行，事件经 HMAC 回传。
 
+每通外呼用独立的通话 ID 关联预占、挂机和计费。系统在保存话单时记录结算任务，扣费失败自动重试。同一通话重复送达只扣一次。
+
 ## 能力清单
 
 - **架构**：中台 `cc` 服务经 HTTP 控制 FreeSWITCH control-api；媒体进程独立 compose，便于单独升级；事件回传带 HMAC 签名。

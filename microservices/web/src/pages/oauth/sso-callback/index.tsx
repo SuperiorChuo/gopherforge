@@ -10,6 +10,25 @@ import { applyLoginResult, fetchCurrentUser, fetchUserMenus } from '@/store/slic
 import { setTokens } from '@/utils/request'
 import { message } from '@/utils/feedback'
 
+type SSOCallbackInit =
+  | { kind: 'error'; error: string }
+  | { kind: 'exchange'; slug: string; code: string; state: string }
+
+function parseSSOCallbackInit(paramSlug: string | undefined, incompleteMessage: string): SSOCallbackInit {
+  const qs = new URLSearchParams(window.location.search)
+  const errParam = qs.get('error')
+  if (errParam) {
+    return { kind: 'error', error: qs.get('error_description') || errParam }
+  }
+  const slug = paramSlug || qs.get('provider') || ''
+  const code = qs.get('code') || ''
+  const state = qs.get('state') || ''
+  if (!slug || !code || !state) {
+    return { kind: 'error', error: incompleteMessage }
+  }
+  return { kind: 'exchange', slug, code, state }
+}
+
 export default function SSOCallbackPage() {
   const { t } = useTranslation()
   const dispatch = useAppDispatch()
@@ -17,33 +36,21 @@ export default function SSOCallbackPage() {
   const params = useParams<{ slug?: string }>()
   const [totpForm] = Form.useForm()
 
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [init] = useState<SSOCallbackInit>(() =>
+    parseSSOCallbackInit(params.slug, t('SSO 回调参数不完整，请返回登录页重试')),
+  )
+  const [loading, setLoading] = useState(() => init.kind === 'exchange')
+  const [error, setError] = useState<string | null>(() => (init.kind === 'error' ? init.error : null))
   const [challengeId, setChallengeId] = useState<string | null>(null)
   const [useRecoveryCode, setUseRecoveryCode] = useState(false)
   const ranRef = useRef(false)
 
   useEffect(() => {
+    if (init.kind !== 'exchange') return
     if (ranRef.current) return
     ranRef.current = true
 
-    const qs = new URLSearchParams(window.location.search)
-    const errParam = qs.get('error')
-    if (errParam) {
-      setError(qs.get('error_description') || errParam)
-      setLoading(false)
-      return
-    }
-    const slug = params.slug || qs.get('provider') || ''
-    const code = qs.get('code') || ''
-    const state = qs.get('state') || ''
-    if (!slug || !code || !state) {
-      setError(t('SSO 回调参数不完整，请返回登录页重试'))
-      setLoading(false)
-      return
-    }
-
-    exchangeSSOCallback(slug, { code, state })
+    exchangeSSOCallback(init.slug, { code: init.code, state: init.state })
       .then(async (res) => {
         if (res.requires_totp && res.totp_challenge_id) {
           setChallengeId(res.totp_challenge_id)
@@ -66,7 +73,7 @@ export default function SSOCallbackPage() {
         setError(err instanceof Error ? err.message : t('SSO 登录失败'))
         setLoading(false)
       })
-  }, [dispatch, navigate, params.slug, t])
+  }, [dispatch, init, navigate, t])
 
   const handleTotpVerify = async () => {
     if (!challengeId) return

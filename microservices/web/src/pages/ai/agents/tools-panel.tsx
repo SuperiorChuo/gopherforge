@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -78,33 +78,47 @@ export default function AgentToolsPanel({ canWrite, onToolsChanged }: AgentTools
   const [customSaving, setCustomSaving] = useState(false)
   const [customForm] = Form.useForm()
 
+  const mcpReqIdRef = useRef(0)
+  const customReqIdRef = useRef(0)
+
   const loadMCP = useCallback(async () => {
+    const reqId = ++mcpReqIdRef.current
     setMcpLoading(true)
     try {
       const res = await listMCPServers()
-      setMcpServers(res.list ?? [])
+      if (reqId === mcpReqIdRef.current) setMcpServers(res.list ?? [])
     } catch {
       // handled by interceptor
     } finally {
-      setMcpLoading(false)
+      if (reqId === mcpReqIdRef.current) setMcpLoading(false)
     }
   }, [])
 
   const loadCustom = useCallback(async () => {
+    const reqId = ++customReqIdRef.current
     setCustomLoading(true)
     try {
       const res = await listCustomTools()
-      setCustomTools(res.list ?? [])
+      if (reqId === customReqIdRef.current) setCustomTools(res.list ?? [])
     } catch {
       // handled by interceptor
     } finally {
-      setCustomLoading(false)
+      if (reqId === customReqIdRef.current) setCustomLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void loadMCP()
-    void loadCustom()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (!alive) return
+      void loadMCP()
+      void loadCustom()
+    })
+    return () => {
+      alive = false
+      mcpReqIdRef.current += 1
+      customReqIdRef.current += 1
+    }
   }, [loadMCP, loadCustom])
 
   const openMCPModal = (record?: AIMCPServer) => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -44,6 +44,7 @@ import GlassSegmented from '@/components/common/GlassSegmented'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { PrecisionDampedDial } from '@/components/dinggao'
+import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDurationSec } from '../desk/helpers'
 
 const { Text } = Typography
@@ -57,30 +58,42 @@ const RANGE_OPTIONS = [
 export default function ImStatsPage() {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const userMap = useUserNameMap()
   const [days, setDays] = useState(7)
   const [stats, setStats] = useState<ImStats | null>(null)
   const [supervisor, setSupervisor] = useState<ImSupervisorOverview | null>(null)
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
 
+  const reqIdRef = useRef(0)
+
   const loadAll = useCallback(async (d: number) => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const [stRes, supRes] = await Promise.all([
         getImStats(d),
         getSupervisorOverview().catch(() => null),
       ])
+      if (reqId !== reqIdRef.current) return
       setStats(stRes.stats)
       if (supRes) setSupervisor(supRes)
     } catch {
-      message.error(t('获取统计失败'))
+      if (reqId === reqIdRef.current) message.error(t('获取统计失败'))
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [t])
 
   useEffect(() => {
-    void loadAll(days)
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadAll(days)
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [days, loadAll])
 
   async function onExportCsv() {
@@ -113,7 +126,7 @@ export default function ImStatsPage() {
     {
       title: t('坐席'),
       dataIndex: 'display_name',
-      render: (v: string, row) => v || t('坐席 #{{id}}', { id: row.agent_user_id }),
+      render: (v: string, row) => v || displayUserName(userMap, row.agent_user_id),
     },
     { title: t('关闭会话'), dataIndex: 'closed', width: 100, sorter: (a, b) => a.closed - b.closed },
     {

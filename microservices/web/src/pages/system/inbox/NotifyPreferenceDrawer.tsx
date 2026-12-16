@@ -28,15 +28,20 @@ interface Props {
 
 export default function NotifyPreferenceDrawer({ open, onClose }: Props) {
   const { t } = useTranslation()
-  const [loading, setLoading] = useState(false)
+  const [prevOpen, setPrevOpen] = useState(open)
+  const [loading, setLoading] = useState(open)
   const [saving, setSaving] = useState(false)
   const [form] = Form.useForm<Omit<NotifyUserPreference, 'user_id'>>()
   const dndEnabled = Form.useWatch('dnd_enabled', form)
 
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) setLoading(true)
+  }
+
   useEffect(() => {
     if (!open) return
     let alive = true
-    setLoading(true)
     getMyNotifyPreference()
       .then((pref) => {
         if (alive) {

@@ -358,7 +358,8 @@ export default function MobileTasksPage() {
         />
         {tab === 'todo' && list.length > 0 && (
           <Button
-            size="small"
+            size="middle"
+            className="m-touch-btn"
             type={batchMode ? 'primary' : 'default'}
             icon={<CheckSquareOutlined />}
             onClick={() => {
@@ -383,7 +384,8 @@ export default function MobileTasksPage() {
             </Checkbox>
             <Space size={6}>
               <Button
-                size="small"
+                size="middle"
+                className="m-touch-btn"
                 type="primary"
                 disabled={selectedIds.length === 0}
                 onClick={() => setBatchAction('approve')}
@@ -391,7 +393,8 @@ export default function MobileTasksPage() {
                 {t('批量同意')}
               </Button>
               <Button
-                size="small"
+                size="middle"
+                className="m-touch-btn"
                 danger
                 disabled={selectedIds.length === 0}
                 onClick={() => setBatchAction('reject')}

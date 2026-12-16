@@ -47,8 +47,16 @@ func NewNotificationAPI() *NotificationAPI {
 	}
 }
 
-// NewNotificationAPIWithService 从注入的公告服务创建 NotificationAPI 实例。
-// 广播器（Broadcaster）保留默认实现。
+const notificationWSReadLimit = 4 * 1024
+
+var (
+	notificationWSWriteWait  = 10 * time.Second
+	notificationWSPongWait   = 60 * time.Second
+	notificationWSPingPeriod = (notificationWSPongWait * 9) / 10
+)
+
+// NewNotificationAPIWithService constructs a NotificationAPI with an injected notice service.
+// The broadcaster uses the default shared instance.
 func NewNotificationAPIWithService(noticeService systemsvc.NoticeService) *NotificationAPI {
 	return &NotificationAPI{
 		noticeService: noticeService,
@@ -63,7 +71,7 @@ func (a *NotificationAPI) CreateTicket(c *gin.Context) {
 		return
 	}
 	username, _ := c.Get("username")
-	// 票据携带租户，WS 连接侧据此下发本租户的公告
+	// Embed tenant_id in the ticket so the WebSocket handler serves tenant-scoped active notices.
 	tenantID := uint(1)
 	if v, ok := c.Get("tenant_id"); ok {
 		if id, ok := v.(uint); ok && id > 0 {
@@ -103,19 +111,32 @@ func (a *NotificationAPI) Connect(c *gin.Context) {
 	stream, unsubscribe := a.broadcaster.Subscribe(claims.UserID)
 	defer unsubscribe()
 
-	// 用票据里的租户查激活公告（NoticeDAO 按 ctx 租户过滤）
+	conn.SetReadLimit(notificationWSReadLimit)
+	_ = conn.SetReadDeadline(time.Now().Add(notificationWSPongWait))
+	conn.SetPongHandler(func(string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(notificationWSPongWait))
+		return nil
+	})
+
+	// Query active notices scoped to the tenant embedded in the WebSocket ticket.
 	noticeCtx := context.WithValue(c.Request.Context(), middleware.TenantIDContextKey, jwt.NormalizeTenantID(claims.TenantID))
-	a.sendActiveNoticeMessages(noticeCtx, conn)
+	if !a.sendActiveNoticeMessages(noticeCtx, conn) {
+		return
+	}
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for {
-			if _, _, err := conn.NextReader(); err != nil {
+			if _, _, err := conn.ReadMessage(); err != nil {
 				return
 			}
+			_ = conn.SetReadDeadline(time.Now().Add(notificationWSPongWait))
 		}
 	}()
+
+	ping := time.NewTicker(notificationWSPingPeriod)
+	defer ping.Stop()
 
 	for {
 		select {
@@ -123,27 +144,38 @@ func (a *NotificationAPI) Connect(c *gin.Context) {
 			return
 		case <-c.Request.Context().Done():
 			return
-		case message := <-stream:
+		case message, ok := <-stream:
+			if !ok {
+				return
+			}
+			_ = conn.SetWriteDeadline(time.Now().Add(notificationWSWriteWait))
 			if err := conn.WriteJSON(message); err != nil {
+				return
+			}
+		case <-ping.C:
+			_ = conn.SetWriteDeadline(time.Now().Add(notificationWSWriteWait))
+			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}
 		}
 	}
 }
 
-func (a *NotificationAPI) sendActiveNoticeMessages(ctx context.Context, conn *websocket.Conn) {
+func (a *NotificationAPI) sendActiveNoticeMessages(ctx context.Context, conn *websocket.Conn) bool {
 	notices, err := a.noticeService.GetActiveListContext(ctx, nil)
 	if err != nil {
 		if logger.Logger != nil {
 			logger.Warn("failed to load active notices for notification websocket", logger.Err(err))
 		}
-		return
+		return true
 	}
 	for _, notice := range notices {
+		_ = conn.SetWriteDeadline(time.Now().Add(notificationWSWriteWait))
 		if err := conn.WriteJSON(systemsvc.NotificationMessageFromNotice(&notice)); err != nil {
-			return
+			return false
 		}
 	}
+	return true
 }
 
 func parseNotificationClaims(c *gin.Context) (*jwt.Claims, error) {

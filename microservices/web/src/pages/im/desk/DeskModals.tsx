@@ -19,6 +19,7 @@ import { FileAddOutlined, SearchOutlined } from '@ant-design/icons'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import TicketDetailDrawer from '@/components/ticket/TicketDetailDrawer'
 import { message } from '@/utils/feedback'
+import { withBaseUrl } from '@/utils/baseUrl'
 import { formatDateTime } from '@/utils/format'
 import { createTicket, listTickets, STATUS_META, type Ticket } from '@/api/ticket'
 import {
@@ -174,27 +175,29 @@ function VisitorDrawerContent({
   const [tagsSaving, setTagsSaving] = useState(false)
   const [contactSaving, setContactSaving] = useState(false)
   const [noteSaving, setNoteSaving] = useState(false)
-  const [linkedTickets, setLinkedTickets] = useState<Ticket[]>([])
+  const activePublicId = active?.public_id
+  const [linkedTicketsState, setLinkedTicketsState] = useState<{ pid: string; list: Ticket[] }>({
+    pid: '',
+    list: [],
+  })
   const [ticketDetailId, setTicketDetailId] = useState<number | null>(null)
+  const linkedTickets =
+    activePublicId && linkedTicketsState.pid === activePublicId ? linkedTicketsState.list : []
 
   useEffect(() => {
-    const pid = active?.public_id
-    if (!pid) {
-      setLinkedTickets([])
-      return
-    }
+    if (!activePublicId) return
     let alive = true
-    listTickets({ conversation_public_id: pid, page: 1, page_size: 10 })
+    listTickets({ conversation_public_id: activePublicId, page: 1, page_size: 10 })
       .then((res) => {
-        if (alive) setLinkedTickets(res.list || [])
+        if (alive) setLinkedTicketsState({ pid: activePublicId, list: res.list || [] })
       })
       .catch(() => {
-        if (alive) setLinkedTickets([])
+        if (alive) setLinkedTicketsState({ pid: activePublicId, list: [] })
       })
     return () => {
       alive = false
     }
-  }, [active?.public_id])
+  }, [activePublicId])
 
   async function onSaveTags(nextTags: string[]) {
     if (!active) return
@@ -583,9 +586,9 @@ function VisitorDrawerContent({
         ticketId={ticketDetailId}
         onClose={() => setTicketDetailId(null)}
         onChanged={() => {
-          if (active?.public_id) {
-            listTickets({ conversation_public_id: active.public_id, page: 1, page_size: 10 })
-              .then((res) => setLinkedTickets(res.list || []))
+          if (activePublicId) {
+            listTickets({ conversation_public_id: activePublicId, page: 1, page_size: 10 })
+              .then((res) => setLinkedTicketsState({ pid: activePublicId, list: res.list || [] }))
               .catch(() => {})
           }
         }}
@@ -804,7 +807,7 @@ function CreateTicketModalBody({
       })
       message.success(t('已创建工单 {{n}}', { n: tk.ticket_no }))
       onCreated()
-      window.open(`/ticket?keyword=${encodeURIComponent(tk.ticket_no)}`, '_blank')
+      window.open(withBaseUrl(`/ticket?keyword=${encodeURIComponent(tk.ticket_no)}`), '_blank', 'noopener,noreferrer')
     } catch (e: unknown) {
       message.error(e instanceof Error ? e.message : t('创建工单失败'))
     } finally {

@@ -136,12 +136,14 @@ export function setAgentPresence(status: string, displayName?: string) {
 export function listAgentConversations(
   scope: 'all' | 'mine' | 'queue' | 'bot' | 'offline' | 'closed' = 'all',
   skillGroupId?: number,
+  config?: { silent?: boolean; signal?: AbortSignal },
 ) {
   return request.get('/api/v1/im/agent/conversations', {
     params: {
       scope,
       skill_group_id: skillGroupId || undefined,
     },
+    ...config,
   }) as Promise<{ list: ImConversation[]; scope: string }>
 }
 
@@ -563,9 +565,14 @@ export type ImMessageHit = ImMessage & {
   conversation_status: string
 }
 
-export function searchImMessages(keyword: string, limit = 30) {
+export function searchImMessages(
+  keyword: string,
+  limit = 30,
+  config?: { silent?: boolean; signal?: AbortSignal },
+) {
   return request.get('/api/v1/im/agent/messages/search', {
     params: { keyword, limit },
+    ...config,
   }) as Promise<{ list: ImMessageHit[]; keyword: string }>
 }
 

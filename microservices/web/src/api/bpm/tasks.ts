@@ -7,10 +7,16 @@ import type { BpmInstanceStatus, BpmTask, BpmTaskDetail } from './types'
 // ---------------------------------------------------------------------
 
 export type BpmTaskListParams = PageRequest & { keyword?: string }
+export type BpmReadConfig = { silent?: boolean; signal?: AbortSignal }
 
-/** 我的待办（silent 供 CRM 页探测 BPM 可用性复用） */
-export const listTodoTasks = (params: BpmTaskListParams, silent = false) =>
-  request.get<unknown, PageResponse<BpmTask>>('/api/v1/bpm/tasks/todo', { params, silent })
+/** 我的待办（silent 供 CRM 页与命令面板探测复用） */
+export const listTodoTasks = (
+  params: BpmTaskListParams,
+  configOrSilent: boolean | BpmReadConfig = false,
+) => {
+  const config = typeof configOrSilent === 'boolean' ? { silent: configOrSilent } : configOrSilent
+  return request.get<unknown, PageResponse<BpmTask>>('/api/v1/bpm/tasks/todo', { params, ...config })
+}
 
 /** 我的已办 */
 export const listDoneTasks = (params: BpmTaskListParams) =>

@@ -17,7 +17,8 @@ type uploadSessionGovernanceStore interface {
 	ListByTenantContext(ctx context.Context, tenantID uint, limit int) ([]localmodel.UploadSession, error)
 	CountPendingByTenantContext(ctx context.Context, tenantID uint) (int64, error)
 	ListExpiredIDsContext(ctx context.Context, before time.Time, limit int) ([]uint, error)
-	ListActiveIDsContext(ctx context.Context, limit int) ([]uint, error)
+	ListAllActiveIDsContext(ctx context.Context) ([]uint, error)
+	ListActiveIDsByTenantContext(ctx context.Context, tenantID uint) ([]uint, error)
 }
 
 // OrphanCleanupResult summarizes removed expired upload sessions and orphan chunk directories.
@@ -70,8 +71,8 @@ func (s *FileService) ListUploadSessionsContext(ctx context.Context, limit int) 
 	return rows, nil
 }
 
-// CleanupOrphanChunksContext prunes expired chunked-upload sessions and removes
-// any orphaned disk chunk staging directories no longer referenced by an active session.
+// CleanupOrphanChunksContext prunes expired chunked-upload sessions across all tenants
+// and removes any orphaned disk chunk staging directories no longer referenced by an active session.
 func (s *FileService) CleanupOrphanChunksContext(ctx context.Context, maxAgeHours int) (*OrphanCleanupResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -86,29 +87,32 @@ func (s *FileService) CleanupOrphanChunksContext(ctx context.Context, maxAgeHour
 	}
 
 	gov, hasGov := s.sessionDAO.(uploadSessionGovernanceStore)
-	if hasGov && gov != nil {
-		expiredIDs, err := gov.ListExpiredIDsContext(ctx, cutoff, 200)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range expiredIDs {
-			dir := filepath.Join(chunksRootDir(), strconv.FormatUint(uint64(id), 10))
-			res.FreedBytes += dirSizeBytes(dir)
-			_ = os.RemoveAll(dir)
-			if err := s.sessionDAO.DeleteContext(ctx, id); err == nil {
-				res.ExpiredSessions++
-			}
+	if !hasGov || gov == nil {
+		return res, nil
+	}
+
+	unscopedCtx := tenant.DisableScope(ctx)
+
+	expiredIDs, err := gov.ListExpiredIDsContext(unscopedCtx, cutoff, 200)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range expiredIDs {
+		dir := filepath.Join(chunksRootDir(), strconv.FormatUint(uint64(id), 10))
+		res.FreedBytes += dirSizeBytes(dir)
+		_ = os.RemoveAll(dir)
+		if err := s.sessionDAO.DeleteContext(unscopedCtx, id); err == nil {
+			res.ExpiredSessions++
 		}
 	}
 
-	activeSet := map[uint]struct{}{}
-	if hasGov && gov != nil {
-		activeIDs, err := gov.ListActiveIDsContext(ctx, 2000)
-		if err == nil {
-			for _, id := range activeIDs {
-				activeSet[id] = struct{}{}
-			}
-		}
+	activeIDs, err := gov.ListAllActiveIDsContext(unscopedCtx)
+	if err != nil {
+		return nil, err
+	}
+	activeSet := make(map[uint]struct{}, len(activeIDs))
+	for _, id := range activeIDs {
+		activeSet[id] = struct{}{}
 	}
 
 	root := chunksRootDir()
@@ -129,6 +133,11 @@ func (s *FileService) CleanupOrphanChunksContext(ctx context.Context, maxAgeHour
 		}
 		if _, active := activeSet[uint(idVal)]; active {
 			continue
+		}
+		if maxAgeHours > 0 {
+			if info, infoErr := entry.Info(); infoErr == nil && info.ModTime().After(cutoff) {
+				continue
+			}
 		}
 		orphanPath := filepath.Join(root, entry.Name())
 		res.FreedBytes += dirSizeBytes(orphanPath)
@@ -160,5 +169,20 @@ func (s *FileService) enrichStatsGovernance(ctx context.Context, tenantID uint, 
 			*stats.PendingUploadSessions = count
 		}
 	}
-	*stats.StaleChunkBytes = dirSizeBytes(chunksRootDir())
+	isPlatformAdmin, _ := ctx.Value(tenant.PlatformAdminContextKey).(bool)
+	if isPlatformAdmin {
+		*stats.StaleChunkBytes = dirSizeBytes(chunksRootDir())
+		return
+	}
+	if ok && gov != nil {
+		ids, err := gov.ListActiveIDsByTenantContext(ctx, tenantID)
+		if err == nil {
+			var tenantChunkBytes int64
+			root := chunksRootDir()
+			for _, id := range ids {
+				tenantChunkBytes += dirSizeBytes(filepath.Join(root, strconv.FormatUint(uint64(id), 10)))
+			}
+			*stats.StaleChunkBytes = tenantChunkBytes
+		}
+	}
 }

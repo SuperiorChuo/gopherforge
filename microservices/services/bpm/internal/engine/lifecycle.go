@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"strings"
 	"time"
@@ -14,7 +15,7 @@ import (
 // 各审批节点以"该节点历史最大 round+1"重新展开，旧 round 任务不复活。
 func (e *Engine) Resubmit(tenantID, instanceID, userID uint64, formSnapshot []byte) (*Effects, error) {
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		inst, err := lockInstance(tx, instanceID, tenantID)
 		if err != nil {
 			return err
@@ -59,6 +60,9 @@ func (e *Engine) Resubmit(tenantID, instanceID, userID uint64, formSnapshot []by
 	if err != nil {
 		return nil, err
 	}
+	if err := e.drainPendingAuto(eff); err != nil {
+		return nil, err
+	}
 	return eff, nil
 }
 
@@ -68,7 +72,7 @@ func (e *Engine) Resubmit(tenantID, instanceID, userID uint64, formSnapshot []by
 // 选择放弃而不是被迫重提（§3.3 M2 放宽方向）。
 func (e *Engine) Cancel(tenantID, instanceID, userID uint64) (*Effects, error) {
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		inst, err := lockInstance(tx, instanceID, tenantID)
 		if err != nil {
 			return err
@@ -92,6 +96,13 @@ func (e *Engine) Cancel(tenantID, instanceID, userID uint64) (*Effects, error) {
 			Where("instance_id = ? AND status = ?", inst.ID, model.TaskPending).
 			Update("status", model.TaskCanceled).Error; err != nil {
 			return err
+		}
+		vars := parseVars(inst.Variables)
+		if len(vars.PendingAuto) > 0 {
+			vars.PendingAuto = nil
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
 		}
 		eff.Instance = inst
 		writeLog(tx, inst, "", 0, model.ActionCancel, userID, nil)
@@ -236,18 +247,18 @@ const (
 func (e *Engine) HandleTimeout(tenantID, taskID uint64) (string, *Effects, error) {
 	// 无锁预读决策；自动动作在事务内二次校验（markTask 条件更新兜底并发）
 	var task model.Task
-	if err := e.db.Where("id = ? AND tenant_id = ?", taskID, tenantID).First(&task).Error; err != nil {
+	if err := dbscope.Tenant(e.db, tenantID).Where("id = ? AND tenant_id = ?", taskID, tenantID).First(&task).Error; err != nil {
 		return TimeoutOutcomeSkip, nil, nil
 	}
 	if task.Status != model.TaskPending {
 		return TimeoutOutcomeSkip, nil, nil
 	}
 	var inst model.ProcessInstance
-	if err := e.db.Where("id = ?", task.InstanceID).First(&inst).Error; err != nil ||
+	if err := dbscope.Tenant(e.db, tenantID).Where("id = ?", task.InstanceID).First(&inst).Error; err != nil ||
 		inst.Status != model.InstRunning {
 		return TimeoutOutcomeSkip, nil, nil
 	}
-	sc, node, err := e.loadNode(e.db, &inst, task.NodeID)
+	sc, node, err := e.loadNode(dbscope.Tenant(e.db, tenantID), &inst, task.NodeID)
 	if err != nil || node == nil || node.Type != flow.TypeApproval {
 		return TimeoutOutcomeSkip, nil, nil
 	}
@@ -261,7 +272,7 @@ func (e *Engine) HandleTimeout(tenantID, taskID uint64) (string, *Effects, error
 			return TimeoutOutcomeSkip, nil, nil
 		}
 		eff := &Effects{}
-		err = e.db.Transaction(func(tx *gorm.DB) error {
+		err = dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 			lockedInst, err := lockInstance(tx, inst.ID, tenantID)
 			if err != nil {
 				return err
@@ -313,7 +324,7 @@ func (e *Engine) HandleTimeout(tenantID, taskID uint64) (string, *Effects, error
 	}
 
 	eff := &Effects{}
-	err = e.db.Transaction(func(tx *gorm.DB) error {
+	err = dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		lockedInst, err := lockInstance(tx, inst.ID, tenantID)
 		if err != nil {
 			return err
@@ -345,6 +356,9 @@ func (e *Engine) HandleTimeout(tenantID, taskID uint64) (string, *Effects, error
 		return TimeoutOutcomeSkip, nil, err
 	}
 	if action == flow.TimeoutAutoPass {
+		if err := e.drainPendingAuto(eff); err != nil {
+			return TimeoutOutcomeSkip, nil, err
+		}
 		return TimeoutOutcomePass, eff, nil
 	}
 	return TimeoutOutcomeReject, eff, nil
@@ -358,7 +372,7 @@ func (e *Engine) Terminate(tenantID, instanceID, operatorID uint64, reason strin
 		return nil, ErrTerminateReason
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		inst, err := lockInstance(tx, instanceID, tenantID)
 		if err != nil {
 			return err
@@ -370,6 +384,13 @@ func (e *Engine) Terminate(tenantID, instanceID, operatorID uint64, reason strin
 			Where("instance_id = ? AND status = ?", inst.ID, model.TaskPending).
 			Update("status", model.TaskCanceled).Error; err != nil {
 			return err
+		}
+		vars := parseVars(inst.Variables)
+		if len(vars.PendingAuto) > 0 {
+			vars.PendingAuto = nil
+			if err := saveVars(tx, inst, vars); err != nil {
+				return err
+			}
 		}
 		eff.Instance = inst
 		writeLog(tx, inst, "", 0, model.ActionTerminate, operatorID,

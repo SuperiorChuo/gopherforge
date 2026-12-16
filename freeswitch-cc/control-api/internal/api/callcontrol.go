@@ -55,6 +55,7 @@ func (s *Server) listChannels(c *gin.Context) {
 }
 
 type originateReq struct {
+	CallID  string `json:"call_id"`
 	FromExt string `json:"from_ext" binding:"required"`
 	To      string `json:"to" binding:"required"`
 	// Gateway 可选：指定 sofia 网关名（SIP 线路）直接桥接外呼（CRM 选线路）；
@@ -69,6 +70,8 @@ type originateReq struct {
 }
 
 // eoaRe 只放行预付费限时挂断这一种形态，其余一律拒绝（ESL 注入面收敛）。
+var callUUIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
 var eoaRe = regexp.MustCompile(`^sched_hangup \+[0-9]{1,6} [a-z_]{1,32}$`)
 
 // originateCall handles POST /v1/calls/originate：点击外呼——先振铃坐席分机，
@@ -95,6 +98,13 @@ func (s *Server) originateCall(c *gin.Context) {
 	}
 	if req.TenantID > 0 {
 		extraVars += fmt.Sprintf(",cc_tenant_id=%d", req.TenantID)
+	}
+	if req.CallID != "" {
+		if !callUUIDRe.MatchString(req.CallID) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid call_id"})
+			return
+		}
+		extraVars += ",origination_uuid=" + req.CallID
 	}
 	extraVars += ",cc_risk_checked=1"
 	var cmd string
@@ -125,6 +135,7 @@ func (s *Server) originateCall(c *gin.Context) {
 }
 
 type announceReq struct {
+	CallID          string `json:"call_id"`
 	To              string `json:"to" binding:"required"`
 	File            string `json:"file" binding:"required"`
 	Gateway         string `json:"gateway"`
@@ -180,6 +191,13 @@ func (s *Server) announceCall(c *gin.Context) {
 	}
 	if req.TenantID > 0 {
 		extra += fmt.Sprintf(",cc_tenant_id=%d", req.TenantID)
+	}
+	if req.CallID != "" {
+		if !callUUIDRe.MatchString(req.CallID) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid call_id"})
+			return
+		}
+		extra += ",origination_uuid=" + req.CallID
 	}
 	if req.VoiceID > 0 {
 		extra += fmt.Sprintf(",cc_voice_id=%d", req.VoiceID)

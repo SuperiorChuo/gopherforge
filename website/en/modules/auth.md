@@ -2,6 +2,8 @@
 
 The **auth service** owns the end-to-end authentication chain — from passwordless/MFA sign-in, enterprise SSO, and OIDC identity issuance to unified gateway verification.
 
+Session recovery loads identity and permissions independently of menus. After two retries for temporary errors, you can retry manually or sign in again. Required and voluntary password changes both require 8–128 UTF-8 bytes including ASCII uppercase, lowercase and a digit.
+
 ## Capabilities
 
 - **Multiple sign-in methods**:

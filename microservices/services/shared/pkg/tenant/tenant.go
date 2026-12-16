@@ -62,7 +62,8 @@ func DisableScope(ctx context.Context) context.Context {
 	return context.WithValue(ctx, disableScopeKey{}, true)
 }
 
-func scopeDisabled(ctx context.Context) bool {
+// ScopeDisabled reports an explicit platform or background scope.
+func ScopeDisabled(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
@@ -163,7 +164,7 @@ func applyTenantQuery(db *gorm.DB) {
 		return
 	}
 	ctx := db.Statement.Context
-	if scopeDisabled(ctx) {
+	if ScopeDisabled(ctx) {
 		return
 	}
 	tenantID := FromContext(ctx)
@@ -189,7 +190,7 @@ func applyTenantCreate(db *gorm.DB) {
 		return
 	}
 	ctx := db.Statement.Context
-	if scopeDisabled(ctx) {
+	if ScopeDisabled(ctx) {
 		return
 	}
 	tenantID := FromContext(ctx)

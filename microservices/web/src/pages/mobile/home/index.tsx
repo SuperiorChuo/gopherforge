@@ -88,6 +88,7 @@ export default function MobileHomePage() {
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const { hasPerm, isSuperAdmin } = usePermission()
   const [lastLogin, setLastLogin] = useState<LoginLog | null>(null)
+  const [hour, setHour] = useState(() => new Date().getHours())
   const [state, setState] = useState<HomeState>({
     health: hidden,
     online: hidden,
@@ -99,6 +100,7 @@ export default function MobileHomePage() {
   })
 
   const load = useCallback(() => {
+    setHour(new Date().getHours())
     const canHealth = hasPerm('system:monitor:server')
     const canOnline = hasPerm('system:online-user:list')
     const canAlerts = hasPerm('system:alert:list')
@@ -238,7 +240,6 @@ export default function MobileHomePage() {
     }
   }, [load])
 
-  const hour = new Date().getHours()
   const name = isSuperAdmin ? t('管理员') : userInfo?.nickname || userInfo?.username || ''
 
   return (

@@ -187,10 +187,7 @@ func collectPostgresSlowQueries(db *gorm.DB) alertMetricSource {
 		if db == nil {
 			return 0, errors.New("postgres database is not configured")
 		}
-		var count int64
-		err := db.WithContext(ctx).Raw(
-			"SELECT COUNT(*) FROM pg_stat_activity WHERE state = 'active' AND query_start < NOW() - INTERVAL '10 seconds'",
-		).Scan(&count).Error
+		count, err := monitordao.NewMySQLDAO(db).GetSlowQueryCountContext(ctx)
 		if err != nil {
 			return 0, err
 		}

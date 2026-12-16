@@ -1,0 +1,53 @@
+name: gak-pitr
+x-archive: &archive
+  image: ${PITR_IMAGE:?Set the primary's exact image digest}
+  pull_policy: never
+  user: postgres
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  entrypoint: [bash, /opt/gak-pitr/pitr.sh]
+  environment:
+    PITR_REPO: /archive
+    PITR_HOST: ${PITR_HOST:?Set the private TLS endpoint}
+    PITR_PORT: ${PITR_PORT:-5432}
+    PITR_DB: ${PITR_DB:-postgres}
+    PITR_USER: ${PITR_USER:?Set the dedicated replication role}
+    PITR_SLOT: ${PITR_SLOT:-gak_pitr}
+    PITR_SSLMODE: verify-full
+    PITR_SSLROOTCERT: /run/pitr-ca.crt
+    PGPASSFILE: /run/pitr.pgpass
+    PITR_MIN_FREE_MIB: ${PITR_MIN_FREE_MIB:-2048}
+    PITR_MIN_SLOT_HEADROOM_MIB: ${PITR_MIN_SLOT_HEADROOM_MIB:-64}
+    PITR_MAX_SEAL_AGE_SECONDS: ${PITR_MAX_SEAL_AGE_SECONDS:-900}
+  volumes:
+    - type: bind
+      source: ${PITR_ARCHIVE_DIR:?Pre-create the dedicated archive filesystem}
+      target: /archive
+      bind: {create_host_path: false}
+    - type: bind
+      source: .
+      target: /opt/gak-pitr
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${PITR_PASSFILE_HOST:?Mount the private libpq passfile}
+      target: /run/pitr.pgpass
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${PITR_CA_HOST:?Mount the database CA}
+      target: /run/pitr-ca.crt
+      read_only: true
+      bind: {create_host_path: false}
+services:
+  receiver:
+    <<: *archive
+    command: [receive]
+    restart: unless-stopped
+    stop_grace_period: 30s
+  admin:
+    <<: *archive
+    profiles: [tools]
+    command: [status]

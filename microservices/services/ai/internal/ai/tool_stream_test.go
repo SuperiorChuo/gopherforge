@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenAICompatStreamToolsTextAndToolCalls(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	t.Run("streams text deltas and usage", func(t *testing.T) {
 		var sawStream bool
 		var sawIncludeUsage bool
@@ -115,6 +116,7 @@ func TestOpenAICompatStreamToolsTextAndToolCalls(t *testing.T) {
 }
 
 func TestAnthropicStreamToolsTextAndToolUse(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	t.Run("streams text deltas and tool_use blocks", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")

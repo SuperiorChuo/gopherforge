@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 )
 
 const (
@@ -47,12 +49,12 @@ func DiscoverModels(ctx context.Context, provider, baseURL, apiKey, apiVersion s
 			rawBase = defaultOpenAIBaseURL
 		}
 	}
-	parsedURL, err := url.Parse(rawBase)
-	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || strings.TrimSpace(parsedURL.Host) == "" {
-		return nil, fmt.Errorf("invalid base_url: must be a valid http(s) URL")
+	policy := OutboundPolicy()
+	if _, err := webhookx.ValidateEndpoint(ctx, rawBase, policy); err != nil {
+		return nil, fmt.Errorf("invalid base_url: %w", err)
 	}
 
-	client := &http.Client{Timeout: discoverModelsTimeout}
+	client := newOutboundHTTPClientWithPolicy(policy, discoverModelsTimeout)
 	apiKey = strings.TrimSpace(apiKey)
 
 	switch prov {

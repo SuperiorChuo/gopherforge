@@ -2,9 +2,7 @@ package main
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
-	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
 	auditmod "github.com/go-admin-kit/services/audit/module"
@@ -18,27 +16,6 @@ import (
 )
 
 var coreModules = []string{"auth", "identity", "system", "audit", "file", "monitor"}
-
-var draining atomic.Bool
-
-// BeginDrain marks this allinone replica as draining so load-balancer health
-// probes (/internal/lb-health and /api/v1/health/ready) immediately return 503
-// while in-flight and late-arriving business requests continue succeeding 200.
-func BeginDrain() {
-	draining.Store(true)
-}
-
-// RegisterLBHealthRoute mounts the zero-log, zero-DB load-balancer probe
-// endpoint before rate-limiting and access logging.
-func RegisterLBHealthRoute(router *gin.Engine) {
-	router.GET("/internal/lb-health", func(c *gin.Context) {
-		if draining.Load() {
-			c.Status(http.StatusServiceUnavailable)
-			return
-		}
-		c.Status(http.StatusOK)
-	})
-}
 
 // ParseModules resolves the requested module list ("core" / "" -> all 6 core
 // platform modules; otherwise comma-separated module names).
@@ -77,20 +54,14 @@ func ParseModules(spec string) ([]string, error) {
 
 // MountModules attaches the shared health endpoints, zero-hop in-process auth
 // verification middleware, and each selected domain module onto router.
-func MountModules(router *gin.Engine, deps sharedapi.Dependencies, modules []string) error {
+func MountModules(router *gin.Engine, deps sharedapi.Dependencies, modules []string, ready *replicaReadiness) error {
 	// Register health routes once at the composition root.
 	healthAPI := health.NewWithClients(deps.DB, deps.Redis)
 	rootAPI := router.Group("/api/v1")
 	rootAPI.GET("/health", healthAPI.Health)
 	rootAPI.GET("/health/check", healthAPI.HealthCheck)
 	rootAPI.GET("/health/live", healthAPI.Liveness)
-	rootAPI.GET("/health/ready", func(c *gin.Context) {
-		if draining.Load() {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"code": http.StatusServiceUnavailable, "status": "draining"})
-			return
-		}
-		healthAPI.Readiness(c)
-	})
+	rootAPI.GET("/health/ready", ready.serveReadiness)
 
 	// Zero-hop in-process authentication: replaces Traefik ForwardAuth HTTP
 	// sub-request with in-memory JWT + L1 cache verification.

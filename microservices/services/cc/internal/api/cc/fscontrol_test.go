@@ -83,7 +83,7 @@ func newFSTestRouter(t *testing.T, base string) *gin.Engine {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	if err := db.AutoMigrate(&store.Call{}, &store.WebhookLog{}, &store.Agent{},
-		&store.CCRate{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{},
+		&store.CCRate{}, &store.CCRateVersion{}, &store.CCPrepaidHold{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{},
 		&store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

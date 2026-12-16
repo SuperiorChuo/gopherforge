@@ -11,9 +11,9 @@ import (
 	"time"
 
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
+	"github.com/go-admin-kit/services/shared/pkg/dbschema"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/ticket/internal/model"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -32,7 +32,7 @@ type Store struct {
 }
 
 func Open(dsn string) (*Store, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{PrepareStmt: true})
+	db, err := dbscope.Open(dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -43,6 +43,13 @@ func Open(dsn string) (*Store, error) {
 // NewWithDB wraps an existing gorm.DB (tests inject sqlite in-memory).
 func NewWithDB(db *gorm.DB) (*Store, error) {
 	s := &Store{db: db}
+	configure, err := dbschema.StartupDDL(db)
+	if err != nil {
+		return nil, err
+	}
+	if !configure {
+		return s, nil
+	}
 	if err := db.AutoMigrate(
 		&model.Ticket{},
 		&model.TicketEvent{},
@@ -54,7 +61,42 @@ func NewWithDB(db *gorm.DB) (*Store, error) {
 	); err != nil {
 		return nil, err
 	}
+	if err := s.ensureIndexes(); err != nil {
+		return nil, err
+	}
 	return s, nil
+}
+
+// ensureIndexes creates idempotent composite and partial indexes covering hot
+// ticket list, SLA escalation/warning cron, analytics, and event timeline paths.
+// All DDL statements are compatible with both PostgreSQL and SQLite.
+func (s *Store) ensureIndexes() error {
+	for _, stmt := range indexStatements() {
+		if err := s.db.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("ensure index (%s): %w", stmt, err)
+		}
+	}
+	return nil
+}
+
+func indexStatements() []string {
+	return []string{
+		// Hot SLA/overdue queries and dashboard stats per tenant.
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_tenant_status_due ON ticket_tickets (tenant_id, status, due_at)`,
+		// Agent queue / scope=mine / unassigned filters.
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_tenant_assignee_status ON ticket_tickets (tenant_id, assignee_user_id, status)`,
+		// Time-window analytics & breakdowns per tenant.
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_tenant_created ON ticket_tickets (tenant_id, created_at)`,
+		// Default ticket list excluding merged tickets with optional status filter.
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_tenant_merged_status ON ticket_tickets (tenant_id, merged_into_id, status)`,
+		// Default newest-first list pagination per tenant (and with status filter).
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_tenant_id_desc ON ticket_tickets (tenant_id, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_tenant_status_id_desc ON ticket_tickets (tenant_id, status, id DESC)`,
+		// Cross-tenant 2-minute SLA warning & escalation worker scans.
+		`CREATE INDEX IF NOT EXISTS idx_ticket_tickets_active_due ON ticket_tickets (due_at) WHERE status IN ('open', 'in_progress') AND due_at IS NOT NULL`,
+		// Event timeline replay per ticket.
+		`CREATE INDEX IF NOT EXISTS idx_ticket_events_tenant_ticket_id ON ticket_events (tenant_id, ticket_id, id)`,
+	}
 }
 
 func (s *Store) EnqueueNotification(tenantID, userID uint64, templateCode, refType, refID string, vars map[string]string) error {
@@ -66,7 +108,7 @@ func (s *Store) EnqueueNotification(tenantID, userID uint64, templateCode, refTy
 	job := model.NotificationJob{TenantID: tenantID, DedupeKey: key, UserID: userID,
 		TemplateCode: templateCode, RefType: refType, RefID: refID, VarsJSON: payload,
 		Status: "pending", NextAt: time.Now()}
-	return s.db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "dedupe_key"}}, DoNothing: true}).Create(&job).Error
+	return dbscope.Tenant(s.db, tenantID).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "dedupe_key"}}, DoNothing: true}).Create(&job).Error
 }
 
 func (s *Store) ClaimNotificationJobs(limit int, lease time.Duration) ([]model.NotificationJob, error) {
@@ -80,7 +122,7 @@ func (s *Store) ClaimNotificationJobs(limit int, lease time.Duration) ([]model.N
 	// PostgreSQL timestamps have microsecond precision. The persisted deadline
 	// doubles as a fencing token, so return exactly the value written to DB.
 	now := time.Now().Truncate(time.Microsecond)
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Worker(s.db).Transaction(func(tx *gorm.DB) error {
 		q := tx.Where("status = ? AND next_at <= ?", "pending", now).Order("id").Limit(limit)
 		if tx.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
@@ -112,7 +154,7 @@ func notificationResult(result *gorm.DB) error {
 }
 
 func (s *Store) FinishNotificationJob(job model.NotificationJob) error {
-	return notificationResult(s.db.Where("id = ? AND status = ? AND next_at = ?", job.ID, "pending", job.NextAt).
+	return notificationResult(dbscope.Worker(s.db).Where("id = ? AND status = ? AND next_at = ?", job.ID, "pending", job.NextAt).
 		Delete(&model.NotificationJob{}))
 }
 
@@ -134,7 +176,7 @@ func (s *Store) RetryNotificationJob(job model.NotificationJob, maxAttempts int,
 		}
 		updates["next_at"] = time.Now().Add(time.Duration(1<<uint(shift)) * time.Minute)
 	}
-	return notificationResult(s.db.Model(&model.NotificationJob{}).
+	return notificationResult(dbscope.Worker(s.db).Model(&model.NotificationJob{}).
 		Where("id = ? AND status = ? AND next_at = ?", job.ID, "pending", job.NextAt).Updates(updates))
 }
 
@@ -306,7 +348,7 @@ func (s *Store) applyTicketFilter(q *gorm.DB, f TicketFilter) *gorm.DB {
 }
 
 func (s *Store) ListTickets(tenantID uint64, f TicketFilter) ([]model.Ticket, int64, error) {
-	q := s.applyTicketFilter(tenantQ(s.db.Model(&model.Ticket{}), tenantID), f)
+	q := s.applyTicketFilter(tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Ticket{}), tenantID), f)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -319,7 +361,7 @@ func (s *Store) ListTickets(tenantID uint64, f TicketFilter) ([]model.Ticket, in
 
 func (s *Store) GetTicket(id, tenantID uint64) (*model.Ticket, error) {
 	var t model.Ticket
-	err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&t).Error
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&t).Error
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +452,7 @@ func (s *Store) CreateTicket(ctx context.Context, tenantID uint64, in CreateTick
 		FirstResponseDueAt:   frtDueAt,
 	}
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		var matchedRule *model.TicketRoutingRule
 		if t.AssigneeUserID == 0 {
 			if rule := matchRoutingRuleTx(tx, tenantID, t); rule != nil {
@@ -481,7 +523,7 @@ type UpdateTicketInput struct {
 // editor's status/assignment. PostgreSQL serializes writers on this tenant row.
 func (s *Store) withLockedTicket(ctx context.Context, id, tenantID uint64, mutate func(*gorm.DB, *model.Ticket) error) (*model.Ticket, error) {
 	var t model.Ticket
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		if err := tenantQ(tx, tenantID).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&t).Error; err != nil {
 			return err
 		}
@@ -742,9 +784,12 @@ func enqueueTicketNotification(tx *gorm.DB, t *model.Ticket, ev *model.TicketEve
 }
 
 func (s *Store) ListEvents(ticketID, tenantID uint64) ([]model.TicketEvent, error) {
-	return fullread.All[model.TicketEvent](tenantQ(s.db.Model(&model.TicketEvent{}), tenantID).
+	var list []model.TicketEvent
+	err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.TicketEvent{}), tenantID).
 		Where("ticket_id = ?", ticketID).
-		Order("id ASC"))
+		Order("id ASC").
+		Find(&list).Error
+	return list, err
 }
 
 // ListOverdueForNotify returns open/in_progress tickets past due_at (for inbox push).
@@ -755,7 +800,7 @@ func (s *Store) ListOverdueForNotify(limit int) ([]model.Ticket, error) {
 	}
 	now := time.Now()
 	var list []model.Ticket
-	err := s.db.Where(
+	err := dbscope.Worker(s.db).Where(
 		"due_at IS NOT NULL AND due_at < ? AND status IN ?",
 		now, []string{model.StatusOpen, model.StatusInProgress},
 	).Order("due_at ASC").Limit(limit).Find(&list).Error
@@ -774,7 +819,7 @@ func (s *Store) ListDueSoonForNotify(withinHours, limit int) ([]model.Ticket, er
 	now := time.Now()
 	until := now.Add(time.Duration(withinHours) * time.Hour)
 	var list []model.Ticket
-	err := s.db.Where(
+	err := dbscope.Worker(s.db).Where(
 		"due_at IS NOT NULL AND due_at > ? AND due_at <= ? AND status IN ?",
 		now, until, []string{model.StatusOpen, model.StatusInProgress},
 	).Order("due_at ASC").Limit(limit).Find(&list).Error
@@ -797,7 +842,7 @@ type Stats struct {
 
 func (s *Store) Stats(tenantID, me uint64) (Stats, error) {
 	var st Stats
-	base := tenantQ(s.db.Model(&model.Ticket{}), tenantID)
+	base := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Ticket{}), tenantID)
 	count := func(dest *int64, conds ...any) error {
 		q := base.Session(&gorm.Session{})
 		if len(conds) > 0 {

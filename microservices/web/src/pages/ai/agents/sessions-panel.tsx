@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Card, Drawer, Space, Spin, Table, Tag, Typography } from 'antd'
 import { EyeOutlined, MessageOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -31,21 +31,32 @@ export default function AgentSessionsPanel({ onSelectRun }: SessionsPanelProps) 
   const [detailLoading, setDetailLoading] = useState(false)
   const [detail, setDetail] = useState<AgentSessionDetails | null>(null)
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const res = await listAgentSessions({ page, page_size: pageSize })
+      if (reqId !== reqIdRef.current) return
       setSessions(res.list ?? [])
       setTotal(res.total ?? 0)
     } catch {
       // handled
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [page, pageSize])
 
   useEffect(() => {
-    void load()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [load])
 
   const openSession = async (id: number) => {

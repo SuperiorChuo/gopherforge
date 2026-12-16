@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { HarmonicWaveField, SpecularBeamFrame } from '@/components/dinggao'
+import HarmonicWaveField from '@/components/dinggao/HarmonicWaveField'
+import SpecularBeamFrame from '@/components/dinggao/SpecularBeamFrame'
 import '@/styles/result-pages.css'
 
 interface SpaceResultProps {

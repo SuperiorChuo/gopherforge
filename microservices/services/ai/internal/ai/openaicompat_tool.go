@@ -145,7 +145,7 @@ func (p *OpenAICompatProvider) CompleteTools(ctx context.Context, request ToolCh
 	}
 	req.Header.Set("Content-Type", "application/json")
 	p.setAuthHeaders(req)
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return ToolChatResponse{}, fmt.Errorf("%s tool request: %w", p.Name(), err)
 	}
@@ -200,7 +200,7 @@ func (p *OpenAICompatProvider) StreamTools(
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	p.setAuthHeaders(req)
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return ToolChatResponse{}, fmt.Errorf("%s tool request: %w", p.Name(), err)
 	}

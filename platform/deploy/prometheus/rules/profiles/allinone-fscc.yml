@@ -1,0 +1,66 @@
+# This profile is only loaded with the combined core and FreeSWITCH deployment.
+# Keep minimums aligned with docker-stack.allinone.yml and docker-stack.yml.
+groups:
+  - name: allinone-fscc
+    rules:
+      - alert: FsccEslMetricsMissing
+        expr: absent_over_time(fscc_esl_up{job="fscc-control-api"}[5m])
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "呼叫中心 ESL 指标缺失"
+          description: "检查 control-api 的网络、服务发现和 /metrics 采集。"
+
+      # A target removed from DNS no longer has an up time series. Build an
+      # independent inventory so zero discovered targets also trigger an alert.
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: monitor }
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: auth }
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: identity }
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: system }
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: audit }
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: file }
+      - record: gak:required_replicas
+        expr: vector(2)
+        labels: { service: ai }
+      - record: gak:required_replicas
+        expr: vector(1)
+        labels: { service: im }
+      - record: gak:required_replicas
+        expr: vector(1)
+        labels: { service: cc }
+      - record: gak:required_replicas
+        expr: vector(1)
+        labels: { service: ticket }
+      - record: gak:required_replicas
+        expr: vector(1)
+        labels: { service: notify }
+      - record: gak:required_replicas
+        expr: vector(1)
+        labels: { service: bpm }
+      - record: gak:ready_replicas
+        expr: |
+          sum by (service) (up{job=~"go-admin-kit-backend|go-admin-kit-services"})
+          or on (service) (0 * gak:required_replicas)
+      - alert: ServiceReplicasMissing
+        expr: gak:ready_replicas < on (service) gak:required_replicas
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} 健康副本不足"
+          description: "已采集到 {{ $value }} 个健康副本，请核对 Swarm 任务和 DNS。"
+      - record: gak:http_p95_seconds:5m
+        expr: histogram_quantile(0.95, sum by (le, service, instance) (rate(go_admin_kit_http_request_duration_seconds_bucket[5m])))
+      - record: gak:cpu_wait_ratio:5m
+        expr: rate(node_pressure_cpu_waiting_seconds_total{job="node"}[5m])

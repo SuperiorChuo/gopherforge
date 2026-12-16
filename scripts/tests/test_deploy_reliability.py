@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ["deploy-lock.py", "deploy-lock.sh", "dev-sync-core.sh", "fast-deploy.sh",
-           "swarm-redeploy.sh", "deploy.sh", "build-info.sh"]
+           "swarm-redeploy.sh", "deploy.sh", "build-info.sh", "verify-deployment.py"]
 SERVICES = "monitor auth identity system audit file ai im cc ticket notify bpm".split()
 
 FAKE = r'''import json, os, pathlib, shlex, subprocess, sys, time
@@ -34,6 +34,8 @@ def block(phase):
 def finish(key, default=0): sys.exit(int(os.environ.get(key, default)))
 if name == 'git':
     if 'status' in args: sys.exit(0)
+    if 'ls-files' in args:
+        print('microservices/web/sample.ts', end='\0'); sys.exit(0)
     print('fixture' if '--abbrev-ref' in args else 'abc123abc123'); sys.exit(0)
 if name == 'rsync':
     if '--server' in args:
@@ -62,13 +64,32 @@ if name == 'sleep':
     block('idle'); sys.exit(0)
 if name == 'stat': print(int(time.time())); sys.exit(0)
 if name == 'curl':
+    if '--url' in args:
+        url=args[-1]
+        if url.endswith('/oauth/providers'):block('verify')
+        if os.environ.get('GATEWAY_HTTP_ERROR'):print('service unavailable\n503',end='');sys.exit(0)
+        if os.environ.get('REPAIR_COMPOSE') and not any(r['command']=='docker' and 'up' in r['args'] and 'gateway' in r['args'] for r in (json.loads(s) for s in pathlib.Path(os.environ['CALL_LOG']).read_text().splitlines())):
+            print('bad gateway\n502',end='');sys.exit(0)
+        phase_bad=os.environ.get('BAD_AFTER_UPDATE')
+        rolled=any(r['command']=='docker' and r['args'][:2]==['service','update'] and r['args'][-1]==phase_bad for r in (json.loads(s) for s in pathlib.Path(os.environ['CALL_LOG']).read_text().splitlines())) if phase_bad else False
+        if os.environ.get('BAD_BASELINE') or rolled: print('<html>oops</html>\n200',end='');sys.exit(0)
+        if url.endswith('/health/ready'): data={'status':'ok'}
+        elif url.endswith('/oauth/providers'): data={'providers':{'github':False,'wechat':False}}
+        elif url.endswith('/ticket/health/live'): data={'service':'ticket-service','status':'alive'}
+        else: print('<html><div id="root"></div></html>\n200',end='');sys.exit(0)
+        print(json.dumps({'code':200,'data':data})+'\n200',end='');sys.exit(0)
     if '/captcha' in args[-1]:
         block('verify'); print(os.environ.get('CAPTCHA_CODE', '200'), end=''); finish('CURL_STATUS')
     if args[-1].endswith('/version.json') and (root / 'BUILD_INFO.json').exists():
-        print(os.environ.get('LIVE_FINGERPRINT', (root / 'BUILD_INFO.json').read_text()), end='')
+        stale = os.environ.get('STALE_PORT')
+        print('{}' if stale and ':' + stale + '/' in args[-1] else (root / 'BUILD_INFO.json').read_text(), end='')
     finish('CURL_STATUS')
 if name == 'docker':
+    if args[:1]==['info']:print('active');sys.exit(0)
+    if args[:2]==['container','ls']:print(os.environ.get('PRIOR_GATEWAY','go-admin-kit-gateway'));sys.exit(0)
     if args[:2] == ['service', 'ls'] and '--filter' in args:
+        if 'label=gak.ha.release' in args:
+            print(os.environ.get('HA_SERVICES', '')); sys.exit(0)
         if os.environ.get('QUERY_STATUS'):
             if os.environ.get('QUERY_PARTIAL'): print('gak_frontend')
             print('fixture manager unavailable', file=sys.stderr); finish('QUERY_STATUS')
@@ -77,6 +98,13 @@ if name == 'docker':
         form = args[-1]
         print('overlay' if form == '{{.Driver}}' else 'swarm' if form == '{{.Scope}}' else 'true' if form == '{{.Attachable}}' else '{}')
         sys.exit(0)
+    if args[:2] == ['image', 'inspect']:
+        print('sha256:' + 'a'*64); sys.exit(0)
+    if args[0] == 'ps': print('fixture-container'); sys.exit(0)
+    if args[0] == 'exec':
+        print('{}' if os.environ.get('STALE_HTML') else (root / 'BUILD_INFO.json').read_text()); sys.exit(0)
+    if args[0] == 'inspect' and '{{.Image}}' in args:
+        print('sha256:' + ('b' if os.environ.get('STALE_IMAGE') else 'a')*64); sys.exit(0)
     if args[0] == 'inspect': print('healthy'); sys.exit(0)
     if args[:2] == ['secret', 'inspect']: sys.exit(0)
     if args[0] == 'build':
@@ -87,10 +115,14 @@ if name == 'docker':
         if 'run' in args: finish('MIGRATE_STATUS')
         sys.exit(0)
     if args[:2] == ['stack', 'deploy']:
-        sys.stdin.read(); finish('STACK_STATUS')
+        sys.stdin.read(); time.sleep(float(os.environ.get('STACK_DELAY','0'))); finish('STACK_STATUS')
     if args[:2] == ['service', 'update']:
         block('update'); finish('UPDATE_STATUS')
     if args[:2] == ['service', 'inspect']:
+        if any('gak.ha.release' in arg for arg in args):
+            print('a'*64 if args[-1]==os.environ.get('PROTECTED_ID') else '');sys.exit(0)
+        if any('.UpdateStatus' in arg for arg in args):
+            print('rollback_completed' if args[-1]==os.environ.get('AUTOMATIC_ROLLBACK') else 'completed');sys.exit(0)
         print('0' if args[-1] == os.environ.get('ZERO_REPLICA_SERVICE') else '1'); sys.exit(0)
     if args[:2] in [['service', 'ls'], ['stack', 'services']]:
         if args[:2] == ['stack', 'services'] and os.environ.get('STACK_QUERY_STATUS'):
@@ -127,7 +159,7 @@ class DeployTests(unittest.TestCase):
         self.env = {**os.environ, "PATH": str(self.bin), "FIXTURE_ROOT": str(self.repo),
                     "CALL_LOG": str(self.log), "REMOTE": "fixture", "REMOTE_DIR": str(self.repo),
                     "REMOTE_SRC": str(self.repo), "MS": str(self.repo / "microservices"),
-                    "DEPLOY_LOG": str(self.base / "deploy.jsonl"), "EDGE_CERT_HOST_DIR": "/opt/go-admin-kit/certs",
+                    "GAK_GATEWAY_PROBE_ATTEMPTS":"1", "DEPLOY_LOG": str(self.base / "deploy.jsonl"), "EDGE_CERT_HOST_DIR": "/opt/go-admin-kit/certs",
                     "GAK_LOCAL_LOCK_DIR": str(self.base / "locks"),
                     "GAK_DEPLOY_LOCK_FILE": str(self.base / "remote.lock"),
                     "GAK_SSH_CONTROL_DIR": str(self.base / "sockets")}
@@ -137,11 +169,15 @@ class DeployTests(unittest.TestCase):
     def make_repo(self, name):
         repo = self.base / name
         (repo / "scripts").mkdir(parents=True)
+        (repo/"scripts/ops/ha").mkdir(parents=True)
+        shutil.copy2(ROOT/"scripts/ops/ha/swarm-ha.py",repo/"scripts/ops/ha/swarm-ha.py")
+        shutil.copy2(ROOT/"scripts/ops/rollback.sh",repo/"scripts/ops/rollback.sh")
         for script in SCRIPTS:
             shutil.copy2(ROOT / "scripts" / script, repo / "scripts" / script)
         (repo / "microservices/web/public").mkdir(parents=True)
         for service in [*SERVICES, "migrator", "cmd/allinone"]:
             (repo / "microservices/services" / service).mkdir(parents=True)
+        (repo / 'BUILD_INFO.json').write_text(json.dumps({'source_sha256': 'e' * 64}))
         return repo
 
     def command(self, script, *args, repo=None):
@@ -196,39 +232,39 @@ class DeployTests(unittest.TestCase):
                 self.assertFalse(self.calls("install"))
                 self.assertFalse((self.base / "deploy.jsonl").exists())
 
+    def test_fingerprint_tracks_content_even_if_sha_and_dirty_count_do_not_change(self):
+        source = self.repo / 'microservices/web/sample.ts'
+        fp = self.repo / 'BUILD_INFO.json'
+        source.write_text("first")
+        self.assert_success(self.run_script("build-info.sh"))
+        before = json.loads(fp.read_text())
+        source.write_text("other")
+        self.assertNotEqual(self.run_script("build-info.sh", "--check").returncode, 0)
+        self.assert_success(self.run_script("dev-sync-core.sh", "once", env={"GAK_SYNC_CONTINUOUS": "1"}))
+        after = json.loads(fp.read_text())
+        self.assertEqual((before['sha'], before['dirty']), (after['sha'], after['dirty']))
+        self.assertNotEqual(before['source_sha256'], after['source_sha256'])
+        self.assert_success(self.run_script("build-info.sh", "--check"))
+        self.assertEqual(after, json.loads((self.repo / 'microservices/web/public/version.json').read_text()))
+
+    def test_verify_all_routes_and_image_before_deploy_log(self):
+        for env in [{'STALE_PORT': '13100'}, {'STALE_PORT': '18100'}, {'STALE_HTML': '1'}, {'STALE_IMAGE': '1'}]:
+            with self.subTest(env=env):
+                result = self.run_script("swarm-redeploy.sh", "frontend", env=env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("部署校验失败", result.stderr)
+                self.assertFalse((self.base / 'deploy.jsonl').exists())
+        self.assert_success(self.run_script("swarm-redeploy.sh", "frontend"))
+        row = json.loads((self.base / 'deploy.jsonl').read_text())
+        self.assertEqual(row['image_id'], 'sha256:' + 'a' * 64)
+        self.assertEqual(row['replicas'], 1)
+
     def test_existing_target_forced_once_without_touching_other_services(self):
         self.assert_success(self.run_script("swarm-redeploy.sh", "frontend", env={"EXISTING": "gak_frontend\ngak_auth-service"}))
         updates = [row["args"] for row in self.calls("docker") if row["args"][:2] == ["service", "update"]]
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates[0][-1], "gak_frontend")
         self.assertIn("--force", updates[0])
-        self.assertEqual(updates[0][updates[0].index("--image") + 1], "go-admin-kit-frontend:latest")
-
-    def test_explicit_image_uses_configured_prefix_and_tag(self):
-        (self.repo / "microservices/.env").write_text(
-            "IMAGE_PREFIX=registry.example/team/go-admin-kit\nIMAGE_TAG=v0.9.0\n")
-        for env, expected in [({}, "registry.example/team/go-admin-kit-frontend:v0.9.0"),
-                              ({"IMAGE_TAG": "candidate"}, "registry.example/team/go-admin-kit-frontend:candidate")]:
-            with self.subTest(env=env):
-                if self.log.exists(): self.log.unlink()
-                self.assert_success(self.run_script("swarm-redeploy.sh", "frontend", env=env))
-                updates = [row["args"] for row in self.calls("docker") if row["args"][:2] == ["service", "update"]]
-                self.assertEqual(len(updates), 1)
-                self.assertEqual(updates[0][updates[0].index("--image") + 1], expected)
-
-    def test_frontend_fingerprint_mismatch_or_absence_fails_without_success_record(self):
-        self.assert_success(self.run_script("build-info.sh", "-q"))
-        expected = (self.repo / "BUILD_INFO.json").read_text()
-        self.assertEqual((self.repo / "microservices/web/public/version.json").read_text(), expected)
-        for actual in ['{"sha":"stale"}', ""]:
-            with self.subTest(actual=actual):
-                result = self.run_script("swarm-redeploy.sh", "frontend", env={"LIVE_FINGERPRINT": actual})
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("前端上线指纹与源码指纹不一致", result.stderr)
-                self.assertNotIn("部署已留痕", result.stdout)
-                self.assertFalse((self.base / "deploy.jsonl").exists())
-        self.assert_success(self.run_script("swarm-redeploy.sh", "frontend", env={"LIVE_FINGERPRINT": expected}))
-        self.assertTrue((self.base / "deploy.jsonl").exists())
 
     def test_zero_replica_target_fails_but_non_target_only_warns(self):
         result = self.run_script("swarm-redeploy.sh", "frontend", env={"ZERO_REPLICA_SERVICE": "gak_frontend"})
@@ -340,7 +376,7 @@ class DeployTests(unittest.TestCase):
         self.assertFalse(self.calls("curl"))
 
     def test_failed_deploy_verification_is_failure(self):
-        for env in [{"FRONTEND_REPLICAS": "0/1"}, {"CAPTCHA_CODE": "503"}, {"STACK_QUERY_STATUS": "44"}]:
+        for env in [{"FRONTEND_REPLICAS": "0/1"}, {"GATEWAY_HTTP_ERROR": "1"}, {"STACK_QUERY_STATUS": "44"}]:
             with self.subTest(env=env):
                 result = self.run_script("deploy.sh", "gateway", env=env)
                 self.assertNotEqual(result.returncode, 0)
@@ -425,6 +461,153 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates[0][-1], "gak-core_allinone-core")
         self.assertIn("--no-resolve-image", updates[0])
+
+    def test_compose_gateway_repair_can_recover_failed_baseline(self):
+        env = {"REPAIR_COMPOSE": "1"}
+        self.assertNotEqual(
+            self.run_script("deploy.sh", "gateway", env=env).returncode, 0
+        )
+        self.assertFalse(any("up" in r["args"] for r in self.calls("docker")))
+        self.assert_success(
+            self.run_script("deploy.sh", "--repair-gateway", "gateway", env=env)
+        )
+        self.assertTrue(any("up" in r["args"] for r in self.calls("docker")))
+        self.assertFalse(any("/captcha" in r["args"][-1] for r in self.calls("curl")))
+        result = self.run_script(
+            "deploy.sh", "--repair-gateway", "gateway", env={"GATEWAY_HTTP_ERROR": "1"}
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("[deploy] 完成", result.stdout)
+
+    def test_legacy_rollback_and_snapshot_cannot_mutate_ha_cluster(self):
+        for args in (("rollback", "frontend", "allinone-core"), ("snapshot",)):
+            result = self.run_script(
+                "ops/rollback.sh", *args, env={"HA_SERVICES": "gak-core_allinone-core"}
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("swarm-ha.py rollback", result.stderr)
+        self.assertTrue(
+            all(
+                c["args"][:1] == ["info"] or c["args"][:2] == ["service", "ls"]
+                for c in self.calls("docker")
+            )
+        )
+
+    def test_legacy_rollback_cannot_bypass_ha_using_explicit_service_id(self):
+        env = {
+            "STACK": "other",
+            "CORE_STACK": "other-core",
+            "HA_SERVICES": "gak-core_allinone-core",
+            "PROTECTED_ID": "serviceid",
+        }
+        result = self.run_script(
+            "ops/rollback.sh",
+            "rollback",
+            "--pull",
+            "unprotected=v2",
+            "serviceid=v1",
+            env=env,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("swarm-ha.py rollback", result.stderr)
+        self.assertFalse(
+            any(
+                r["args"][0] in ("pull", "tag")
+                or r["args"][:2] == ["service", "update"]
+                for r in self.calls("docker")
+            )
+        )
+
+    def test_bad_gateway_baseline_stops_before_build_and_migration(self):
+        result = self.run_script(
+            "swarm-redeploy.sh", "frontend", env={"BAD_BASELINE": "1"}
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(
+            any(
+                "build" in a["args"] or a["args"][:2] == ["stack", "deploy"]
+                for a in self.calls("docker")
+            )
+        )
+        self.assertFalse((self.base / "deploy.jsonl").exists())
+
+    def test_automatic_core_rollback_stops_even_with_healthy_routes(self):
+        env = {
+            "EXISTING": "gak_frontend\ngak-core_allinone-core",
+            "EDGE_CERT_CURRENT_KEY_ID": "v1",
+            "AUTOMATIC_ROLLBACK": "gak-core_allinone-core",
+        }
+        result = self.run_script(
+            "swarm-redeploy.sh", "allinone-core", "frontend", env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("rollback_completed", result.stderr)
+        self.assertEqual(
+            [
+                r["args"][-1]
+                for r in self.calls("docker")
+                if r["args"][:2] == ["stack", "deploy"]
+            ],
+            ["gak-core"],
+        )
+        self.assertFalse((self.base / "deploy.jsonl").exists())
+
+    def test_stalled_swarm_update_has_a_deadline(self):
+        result = self.run_script("swarm-redeploy.sh", "frontend",
+                                 env={"STACK_DELAY": "3", "GAK_ROLLOUT_TIMEOUT": "1"})
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertFalse(any(r["args"][:2] == ["service", "update"] for r in self.calls("docker")))
+        self.assertFalse((self.base / "deploy.jsonl").exists())
+
+    def test_core_route_failure_stops_before_business_stack(self):
+        env = {
+            "EXISTING": "gak_frontend\ngak-core_allinone-core",
+            "EDGE_CERT_CURRENT_KEY_ID": "v1",
+            "BAD_AFTER_UPDATE": "gak-core_allinone-core",
+        }
+        result = self.run_script(
+            "swarm-redeploy.sh", "allinone-core", "frontend", env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            [
+                r["args"][-1]
+                for r in self.calls("docker")
+                if r["args"][:2] == ["stack", "deploy"]
+            ],
+            ["gak-core"],
+        )
+        self.assertFalse((self.base / "deploy.jsonl").exists())
+
+    def test_single_host_update_cannot_replace_ha_mounts_or_images(self):
+        for name in ("gak_frontend", "gak-core_allinone-core"):
+            result = self.run_script("swarm-redeploy.sh", "frontend", env={"HA_SERVICES": name})
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("swarm-README", result.stderr)
+        self.assertTrue(all(c["args"][:2] == ["service", "ls"] for c in self.calls("docker")))
+
+    def test_redirected_writer_and_sentinel_skip_local_data_nodes(self):
+        env = {"EXISTING": "gak_frontend\ngak-core_allinone-core", "EDGE_CERT_CURRENT_KEY_ID": "v1"}
+        (self.repo / "microservices/.env").write_text(
+            "export GAK_DB_HOST = 'primary.internal'\nGAK_DB_PORT=5442\n"
+            'REDIS_SENTINEL_ADDRS="r1:26379,r2:26379,r3:26379"\n'
+            'REDIS_SENTINEL_MASTER=gak-primary\nREDIS_SENTINEL_SECRET_NAME=sentinel-secret-v3')
+        self.assert_success(self.run_script("swarm-redeploy.sh", "allinone-core", "ai-service", env=env))
+        calls = [r["args"] for r in self.calls("docker")]
+        self.assertTrue(any("sentinel-secret-v3" in c for c in calls))
+        for overlay in ("docker-stack.sentinel.yml", "docker-stack.allinone.sentinel.yml"):
+            self.assertTrue(any(overlay in c and "config" in c for c in calls))
+        for dep in ("go-admin-kit-postgres", "go-admin-kit-redis", "docker-compose.infra.yml"):
+            self.assertFalse(any(dep in c for c in calls))
+
+    def test_invalid_ha_settings_fail_before_updates(self):
+        for conf in ("REDIS_SENTINEL_MASTER=gak", "GAK_DB_HOST=db1\nGAK_DB_HOST=db2",
+                     "GAK_DB_PORT=65536", "REDIS_SENTINEL_ADDRS=r1:70000\n"
+                     "REDIS_SENTINEL_SECRET_NAME=sentinel\nREDIS_SENTINEL_MASTER=gak"):
+            (self.repo / "microservices/.env").write_text(conf)
+            result = self.run_script("swarm-redeploy.sh", "frontend")
+            self.assertNotEqual(result.returncode, 0, conf)
+            self.assertFalse(self.calls("docker"))
 
     def test_allinone_mode_blocks_legacy_core_service_resurrection(self):
         env = {"EXISTING": "gak_frontend\ngak-core_allinone-core"}

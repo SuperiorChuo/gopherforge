@@ -62,6 +62,7 @@ func TestModelPortRequiresTenantBeforeLoadingModel(t *testing.T) {
 }
 
 func TestModelPortMapsKernelContractAndRecordsUsage(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var providerCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		providerCalls.Add(1)
@@ -111,6 +112,7 @@ func TestModelPortMapsKernelContractAndRecordsUsage(t *testing.T) {
 }
 
 func TestModelPortSanitizesProviderErrorForKernel(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	const upstreamBody = "SECRET-UPSTREAM-BODY internal-gateway-host"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -166,6 +168,7 @@ func TestModelPortSanitizesProviderErrorForKernel(t *testing.T) {
 // 本地 provider 错误（不含上游正文）必须原样透传：它们正是可诊断的原因，
 // 一律收敛成 "model provider call failed" 会把 run.error_message 变成一句废话。
 func TestModelPortKeepsLocalProviderErrorDetail(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		// HTTP 200 但零个 choice：属 provider 层本地校验失败，不是上游错误体。
@@ -218,6 +221,7 @@ func TestKnowledgeSearchRejectsUnknownFieldsBeforeCallingBackend(t *testing.T) {
 }
 
 func TestModelPortCompleteStreamForwardsDeltasAndRecordsUsage(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, strings.Join([]string{

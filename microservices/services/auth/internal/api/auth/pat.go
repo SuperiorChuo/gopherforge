@@ -73,6 +73,7 @@ func (a *PATAPI) Create(c *gin.Context) {
 		response.BadRequest(c, "invalid token creation request")
 		return
 	}
+	req.Scopes = authsvc.NormalizePATScopes(req.Scopes)
 	if authsvc.IsPrivilegedPATScopes(req.Scopes) {
 		if !requireStepUpToken(c, a.stepUpService, a.auditService, authsvc.StepUpScopePATCreatePrivileged) {
 			return

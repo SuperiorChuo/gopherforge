@@ -160,13 +160,23 @@ func TestPhase3StepUpEnforcementAcrossHighRiskEndpoints(t *testing.T) {
 		t.Fatalf("narrow read PAT should succeed without step-up, got %d %s", wReadPAT.Code, wReadPAT.Body.String())
 	}
 
-	// 3. Privileged PAT creation (`*`) WITHOUT Step-Up token is BLOCKED with 403 AUTH_STEP_UP_REQUIRED!
-	wPrivNoSU := httptest.NewRecorder()
-	reqPrivNoSU := httptest.NewRequest(http.MethodPost, "/api/v1/user/tokens", strings.NewReader(`{"name":"admin-cli","scopes":["*"]}`))
-	reqPrivNoSU.Header.Set("Content-Type", "application/json")
-	r.ServeHTTP(wPrivNoSU, reqPrivNoSU)
-	if wPrivNoSU.Code != http.StatusForbidden || !strings.Contains(wPrivNoSU.Body.String(), "AUTH_STEP_UP_REQUIRED") {
-		t.Fatalf("privileged PAT without step-up = %d %s, want 403 AUTH_STEP_UP_REQUIRED", wPrivNoSU.Code, wPrivNoSU.Body.String())
+	// 3. Privileged PAT creation (`*`, blank/comma-only scopes, or mutating scopes) WITHOUT Step-Up token is BLOCKED with 403 AUTH_STEP_UP_REQUIRED!
+	for _, payload := range []string{
+		`{"name":"admin-cli","scopes":["*"]}`,
+		`{"name":"blank-space","scopes":[" "]}`,
+		`{"name":"blank-comma","scopes":[","]}`,
+		`{"name":"blank-mixed","scopes":["", " , "]}`,
+		`{"name":"embedded-star","scopes":["ticket:read,*"]}`,
+		`{"name":"mutating-create","scopes":["ticket:create"]}`,
+		`{"name":"mutating-update","scopes":["ticket:update"]}`,
+	} {
+		wPrivNoSU := httptest.NewRecorder()
+		reqPrivNoSU := httptest.NewRequest(http.MethodPost, "/api/v1/user/tokens", strings.NewReader(payload))
+		reqPrivNoSU.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(wPrivNoSU, reqPrivNoSU)
+		if wPrivNoSU.Code != http.StatusForbidden || !strings.Contains(wPrivNoSU.Body.String(), "AUTH_STEP_UP_REQUIRED") {
+			t.Fatalf("privileged PAT %s without step-up = %d %s, want 403 AUTH_STEP_UP_REQUIRED", payload, wPrivNoSU.Code, wPrivNoSU.Body.String())
+		}
 	}
 
 	// With valid Step-Up token (single-use), privileged PAT creation succeeds, replay fails!

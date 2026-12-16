@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Button, Card, Drawer, Input, Popconfirm, Skeleton, Space, Tag, Typography } from 'antd'
 import { ArrowLeftOutlined, FormOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons'
@@ -56,13 +56,22 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
   const [users, setUsers] = useState<SystemUser[]>([])
   const [roles, setRoles] = useState<SystemRole[]>([])
   const [loading, setLoading] = useState(true)
+  const [prevDefinitionId, setPrevDefinitionId] = useState(definitionId)
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [publishErrors, setPublishErrors] = useState<string[]>([])
+  const onBackRef = useRef(onBack)
+  useLayoutEffect(() => {
+    onBackRef.current = onBack
+  }, [onBack])
+
+  if (definitionId !== prevDefinitionId) {
+    setPrevDefinitionId(definitionId)
+    setLoading(true)
+  }
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
     getDefinition(definitionId)
       .then((d) => {
         if (!alive) return
@@ -73,7 +82,7 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
       })
       .catch(() => {
         // 加载失败提示已由拦截器弹出，返回列表
-        if (alive) onBack()
+        if (alive) onBackRef.current()
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -81,7 +90,6 @@ export default function FlowDesigner({ definitionId, readOnly = false, onBack }:
     return () => {
       alive = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [definitionId])
 
   useEffect(() => {

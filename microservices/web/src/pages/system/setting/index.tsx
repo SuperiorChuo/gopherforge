@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Tabs, Card, Input, Button, Form, InputNumber, Select, Collapse, Skeleton, Tag, Space, Alert,
@@ -471,19 +471,30 @@ function SettingGroupPanel({ group, refreshKey }: { group: string; refreshKey: n
   const [list, setList] = useState<SystemSetting[]>([])
   const [loading, setLoading] = useState(true)
   const [loadedGroup, setLoadedGroup] = useState<string | null>(null)
+  const loadKey = `${group}:${refreshKey}`
+  const [prevLoadKey, setPrevLoadKey] = useState(loadKey)
+  const reqIdRef = useRef(0)
   const { hasPerm } = usePermission()
   const canUpdate = hasPerm('system:setting:update')
 
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey)
+    setLoading(true)
+  }
+
   const fetchSettings = async (targetGroup = group) => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const res = await getSettingList(targetGroup)
-      setList(res ?? [])
+      if (reqId === reqIdRef.current) setList(Array.isArray(res) ? res : [])
     } catch {
-      message.error(t('加载设置失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载设置失败'))
     } finally {
-      setLoading(false)
-      setLoadedGroup(targetGroup)
+      if (reqId === reqIdRef.current) {
+        setLoading(false)
+        setLoadedGroup(targetGroup)
+      }
     }
   }
 
@@ -491,25 +502,25 @@ function SettingGroupPanel({ group, refreshKey }: { group: string; refreshKey: n
   // 不再在面板内占一整行高度)
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
+    const reqId = ++reqIdRef.current
     getSettingList(group)
       .then((res) => {
-        if (!cancelled) setList(res ?? [])
+        if (!cancelled && reqId === reqIdRef.current) setList(Array.isArray(res) ? res : [])
       })
       .catch(() => {
-        if (!cancelled) message.error(t('加载设置失败'))
+        if (!cancelled && reqId === reqIdRef.current) message.error(t('加载设置失败'))
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!cancelled && reqId === reqIdRef.current) {
           setLoading(false)
           setLoadedGroup(group)
         }
       })
     return () => {
       cancelled = true
+      reqIdRef.current += 1
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group, refreshKey])
+  }, [group, refreshKey, t])
 
   const initialLoading = loadedGroup !== group
 
@@ -575,22 +586,34 @@ function TenantSettingPanel() {
   const { hasPerm } = usePermission()
   const canUpdate = hasPerm('system:setting:update')
 
-  const fetchSettings = async () => {
+  const reqIdRef = useRef(0)
+
+  const fetchSettings = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
-      setList(await getTenantSettingList())
+      const res = await getTenantSettingList()
+      if (reqId === reqIdRef.current) setList(Array.isArray(res) ? res : [])
     } catch {
-      message.error(t('加载租户设置失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载租户设置失败'))
     } finally {
-      setLoading(false)
-      setLoaded(true)
+      if (reqId === reqIdRef.current) {
+        setLoading(false)
+        setLoaded(true)
+      }
     }
-  }
+  }, [t])
 
   useEffect(() => {
-    fetchSettings()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void fetchSettings()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
+  }, [fetchSettings])
 
   const byKey = new Map(list.map((s) => [s.setting_key, s]))
   const cards: SystemSetting[] = loaded
@@ -646,22 +669,32 @@ function SettingSnapshotsDrawer({
   const [remark, setRemark] = useState('')
   const [viewing, setViewing] = useState<SystemSettingSnapshot | null>(null)
 
-  const loadSnapshots = async () => {
+  const reqIdRef = useRef(0)
+
+  const loadSnapshots = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const res = await listSettingSnapshots(50)
-      setSnapshots(res ?? [])
+      if (reqId === reqIdRef.current) setSnapshots(Array.isArray(res) ? res : [])
     } catch {
-      message.error(t('加载配置快照失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载配置快照失败'))
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
-  }
+  }, [t])
 
   useEffect(() => {
-    if (open) void loadSnapshots()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+    if (!open) return
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadSnapshots()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
+  }, [open, loadSnapshots])
 
   const handleCreate = async () => {
     const trimmed = name.trim()

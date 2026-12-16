@@ -23,7 +23,7 @@ func newRiskRouter(t *testing.T, fsBase string) (*gin.Engine, *Server) {
 	}
 	if err := db.AutoMigrate(
 		&store.Call{}, &store.Agent{},
-		&store.CCRate{}, &store.CCBillingAccount{},
+		&store.CCRate{}, &store.CCRateVersion{}, &store.CCPrepaidHold{}, &store.CCBillingAccount{},
 		&store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)

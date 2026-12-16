@@ -258,8 +258,8 @@ export const EVENT_KIND_META: Record<string, { label: string; color?: string }> 
 
 type PageResult<T> = { list: T[]; total: number }
 
-export function listTickets(params: Record<string, unknown>) {
-  return request.get('/api/v1/ticket/tickets', { params }) as Promise<PageResult<Ticket>>
+export function listTickets(params: Record<string, unknown>, config?: { silent?: boolean }) {
+  return request.get('/api/v1/ticket/tickets', { params, ...config }) as Promise<PageResult<Ticket>>
 }
 
 export function getTicket(id: number) {

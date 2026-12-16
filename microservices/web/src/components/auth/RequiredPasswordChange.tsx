@@ -1,6 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Form, Input, Modal } from 'antd'
-import { isAxiosError } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { useStore } from 'react-redux'
 import { changePassword } from '@/api/auth'
@@ -10,7 +9,8 @@ import type { RootState } from '@/store'
 import { requiredPasswordChanged } from '@/store/slices/authSlice'
 import type { ChangePasswordRequest } from '@/types'
 import { message } from '@/utils/feedback'
-import { meetsPasswordPolicy } from '@/utils/password-policy'
+import { passwordPolicyHint, passwordPolicyRule } from '@/utils/password-policy'
+import { passwordChangeError } from '@/utils/password-change-error'
 
 export default function RequiredPasswordChange({ mobile = false }: { mobile?: boolean }) {
   const userRevision = useAppSelector((state) => state.auth.userRevision)
@@ -26,7 +26,7 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
   const inFlight = useRef(false)
   const submitWrapRef = useRef<HTMLDivElement>(null)
   const clickedSubmitRef = useRef(false)
-  const passwordRule = t('新密码须为 8–32 个 UTF-8 字节，且包含英文大写字母、小写字母和数字。')
+  const passwordRule = t(passwordPolicyHint)
 
   async function submit(values: ChangePasswordRequest): Promise<boolean> {
     if (inFlight.current) return false
@@ -40,20 +40,9 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
       return true
     } catch (error) {
       if (store.getState().auth.userRevision !== userRevision) return false
-      const body = isAxiosError<{ error_code?: string; message?: string }>(error) ? error.response?.data : undefined
-      switch (body?.error_code) {
-        case 'AUTH_OLD_PASSWORD_INCORRECT':
-          form.setFields([{ name: 'old_password', errors: [t('当前密码不正确')] }])
-          break
-        case 'AUTH_PASSWORD_RECENTLY_USED':
-          form.setFields([{ name: 'new_password', errors: [t('这个密码近期使用过，请选择不同的新密码。')] }])
-          break
-        case 'AUTH_PASSWORD_VALIDATION_FAILED':
-          form.setFields([{ name: 'new_password', errors: [passwordRule] }])
-          break
-        default:
-          message.error(body?.message || (error instanceof Error && error.message) || t('密码修改失败'))
-      }
+      const failure = passwordChangeError(error, t)
+      if (failure.field) form.setFields([{ name: failure.field, errors: [failure.message] }])
+      else message.error(failure.message)
       return false
     } finally {
       inFlight.current = false
@@ -98,12 +87,7 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
         tooltip={passwordRule}
         rules={[
           { required: true, message: t('请输入新密码') },
-          {
-            validator(_, value) {
-              if (!value || meetsPasswordPolicy(value)) return Promise.resolve()
-              return Promise.reject(new Error(passwordRule))
-            },
-          },
+          passwordPolicyRule(passwordRule),
         ]}
       >
         <Input.Password autoComplete="new-password" />

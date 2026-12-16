@@ -449,7 +449,7 @@ export default function ChainView({
               onClick={() => {
                 const nb: DesignerBranch = {
                   id: genNodeId(),
-                  name: `并行分支 ${branches.length + 1}`,
+                  name: t('并行分支 {{n}}', { n: branches.length + 1 }),
                   expr: null,
                   next: null,
                   chain: [],
@@ -534,7 +534,7 @@ export default function ChainView({
               onClick={() => {
                 const nb: DesignerBranch = {
                   id: genNodeId(),
-                  name: `条件 ${branches.length}`,
+                  name: t('条件 {{n}}', { n: branches.length }),
                   expr: { op: 'and', items: [] },
                   next: null,
                   chain: [],

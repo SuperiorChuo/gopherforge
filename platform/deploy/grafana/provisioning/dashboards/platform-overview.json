@@ -82,7 +82,7 @@
       }
     },
     {
-      "title": "Dead Tuples",
+      "title": "PostgreSQL Deadlocks & Temp Bytes",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
@@ -92,10 +92,37 @@
       },
       "targets": [
         {
-          "expr": "pg_stat_user_tables_n_dead_tup",
-          "legendFormat": "{{relname}}"
+          "expr": "rate(pg_stat_database_deadlocks[5m])",
+          "legendFormat": "{{datname}} deadlocks/s"
+        },
+        {
+          "expr": "rate(pg_stat_database_temp_bytes[5m])",
+          "legendFormat": "{{datname}} temp bytes/s"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*temp bytes/s$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "Bps"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "title": "Go Memory (per service)",

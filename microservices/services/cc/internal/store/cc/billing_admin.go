@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"time"
 
 	"gorm.io/gorm"
@@ -167,7 +168,7 @@ func (s *Store) GenerateBills(ctx context.Context, period string) (int, error) {
 
 // ListBills 列账单：tenantID>0 只看该租户；0=全部（平台侧）。period 可空=全部账期。
 func (s *Store) ListBills(ctx context.Context, tenantID uint64, period string) ([]CCBill, error) {
-	db := s.db.WithContext(ctx).Model(&CCBill{})
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCBill{})
 	if tenantID > 0 {
 		db = db.Where("tenant_id = ?", tenantID)
 	}
@@ -192,7 +193,7 @@ func (s *Store) GetBill(ctx context.Context, id uint64) (*CCBill, error) {
 // 单租户单月量级可控）。
 func (s *Store) ChargesInRange(ctx context.Context, tenantID uint64, from, to time.Time) ([]CCCallCharge, error) {
 	var list []CCCallCharge
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND created_at >= ? AND created_at < ?", EnsureTenant(tenantID), from, to).
 		Order("id ASC").Limit(maxChargesExport).Find(&list).Error
 	return list, err

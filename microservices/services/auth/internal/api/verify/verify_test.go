@@ -9,13 +9,17 @@ import (
 
 	miniredis "github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/go-admin-kit/services/auth/internal/config"
+	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
 	"github.com/go-admin-kit/services/shared/pkg/cache"
 	"github.com/go-admin-kit/services/shared/pkg/consoleauth"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	jwtpkg "github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
 	goredis "github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 func setVerifyJWTConfig(t *testing.T) {
@@ -372,5 +376,128 @@ func TestIsPATRestrictedRequestBlocksPhase2SecurityRoutes(t *testing.T) {
 	}
 	if isPATRestrictedRequest(http.MethodGet, "/api/v1/auth/sso/providers") {
 		t.Error("GET /api/v1/auth/sso/providers is public and must not be flagged")
+	}
+	for _, tc := range []struct {
+		method string
+		uri    string
+	}{
+		{http.MethodPut, "/api/v1/users/9/password"},
+		{http.MethodPut, "/api/v1/users/9/password/"},
+		{http.MethodPut, "/api/v1/users/../users/9/password"},
+		{http.MethodPost, "/api/v1/users/9/reset-password"},
+	} {
+		if !isPATRestrictedRequest(tc.method, tc.uri) {
+			t.Errorf("isPATRestrictedRequest(%s, %s) = false, want true", tc.method, tc.uri)
+		}
+	}
+}
+
+func TestVerifyPATScopedPlatformAdminAndPasswordResetBlocking(t *testing.T) {
+	setupVerifyTestRedis(t)
+
+	db, err := gorm.Open(sqlite.Open("file:verify-pat-security?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&model.User{}, &model.PersonalAccessToken{}); err != nil {
+		t.Fatalf("automigrate: %v", err)
+	}
+	root := model.User{TenantID: 1, Username: "platform-root", Password: "x", Status: 1, IsPlatformAdmin: true}
+	if err := db.Create(&root).Error; err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+
+	patSvc := authsvc.NewPATServiceWithDB(db).WithSyncLastUsed(true)
+	scopedPAT, err := patSvc.CreateContext(context.Background(), 1, root.ID, authsvc.CreatePATRequest{
+		Name:   "scoped-read-test",
+		Scopes: []string{"ticket:read"},
+	})
+	if err != nil {
+		t.Fatalf("create scoped PAT: %v", err)
+	}
+	wildcardPAT, err := patSvc.CreateContext(context.Background(), 1, root.ID, authsvc.CreatePATRequest{
+		Name:   "wildcard-admin-test",
+		Scopes: []string{"*"},
+	})
+	if err != nil {
+		t.Fatalf("create wildcard PAT: %v", err)
+	}
+
+	rootWithRole := &model.User{Username: "platform-root", Status: 1, IsPlatformAdmin: true, Roles: []model.Role{{Code: "super_admin"}}}
+	rootWithRole.ID = root.ID
+	handler := NewHandler(nil, &fakeUserStore{user: rootWithRole}, &fakePermissionStore{}).WithPATService(patSvc)
+
+	// 1. ForwardAuth: scoped PAT of a platform admin MUST emit X-Auth-Platform-Admin: 0 and narrowed permissions.
+	recScoped := performVerify(t, handler, func(req *http.Request) {
+		req.Header.Set("Authorization", "Bearer "+scopedPAT.Plain)
+		req.Header.Set("X-Forwarded-Method", http.MethodGet)
+		req.Header.Set("X-Forwarded-Uri", "/api/v1/tickets")
+	})
+	if recScoped.Code != http.StatusOK {
+		t.Fatalf("scoped PAT verify = %d, want 200; body=%s", recScoped.Code, recScoped.Body.String())
+	}
+	if got := recScoped.Header().Get(HeaderPlatformAdmin); got != "0" {
+		t.Fatalf("scoped PAT %s = %q, want 0", HeaderPlatformAdmin, got)
+	}
+	if got := recScoped.Header().Get(HeaderPermissions); got != "ticket:read" {
+		t.Fatalf("scoped PAT %s = %q, want ticket:read", HeaderPermissions, got)
+	}
+	if got := recScoped.Header().Get(HeaderTokenType); got != gatewayauth.TokenTypePAT {
+		t.Fatalf("scoped PAT %s = %q, want %q", HeaderTokenType, got, gatewayauth.TokenTypePAT)
+	}
+
+	// 2. ForwardAuth: wildcard PAT of a platform admin keeps X-Auth-Platform-Admin: 1 and wildcard permissions.
+	recWildcard := performVerify(t, handler, func(req *http.Request) {
+		req.Header.Set("Authorization", "Bearer "+wildcardPAT.Plain)
+		req.Header.Set("X-Forwarded-Method", http.MethodGet)
+		req.Header.Set("X-Forwarded-Uri", "/api/v1/tickets")
+	})
+	if recWildcard.Code != http.StatusOK {
+		t.Fatalf("wildcard PAT verify = %d, want 200; body=%s", recWildcard.Code, recWildcard.Body.String())
+	}
+	if got := recWildcard.Header().Get(HeaderPlatformAdmin); got != "1" {
+		t.Fatalf("wildcard PAT %s = %q, want 1", HeaderPlatformAdmin, got)
+	}
+	if got := recWildcard.Header().Get(HeaderPermissions); got != "*" {
+		t.Fatalf("wildcard PAT %s = %q, want *", HeaderPermissions, got)
+	}
+
+	// 3. ForwardAuth: BOTH scoped and wildcard PATs are blocked on PUT /api/v1/users/:id/password.
+	for _, token := range []string{scopedPAT.Plain, wildcardPAT.Plain} {
+		recPwd := performVerify(t, handler, func(req *http.Request) {
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Forwarded-Method", http.MethodPut)
+			req.Header.Set("X-Forwarded-Uri", "/api/v1/users/9/password")
+		})
+		if recPwd.Code != http.StatusForbidden {
+			t.Fatalf("ForwardAuth PAT PUT /api/v1/users/9/password = %d, want 403", recPwd.Code)
+		}
+	}
+
+	// 4. InProcessAuthMiddleware enforces identical scoped PAT platform-admin stripping and password-reset blocking.
+	gin.SetMode(gin.TestMode)
+	inProc := gin.New()
+	inProc.Use(handler.InProcessAuthMiddleware())
+	inProc.GET("/api/v1/tickets", func(c *gin.Context) {
+		c.String(http.StatusOK, c.GetHeader(HeaderPlatformAdmin)+"|"+c.GetHeader(HeaderPermissions))
+	})
+	inProc.PUT("/api/v1/users/:id/password", func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	wInScoped := httptest.NewRecorder()
+	reqInScoped := httptest.NewRequest(http.MethodGet, "/api/v1/tickets", nil)
+	reqInScoped.Header.Set("Authorization", "Bearer "+scopedPAT.Plain)
+	inProc.ServeHTTP(wInScoped, reqInScoped)
+	if wInScoped.Code != http.StatusOK || wInScoped.Body.String() != "0|ticket:read" {
+		t.Fatalf("InProcess scoped PAT = %d %q, want 200 0|ticket:read", wInScoped.Code, wInScoped.Body.String())
+	}
+
+	wInPwd := httptest.NewRecorder()
+	reqInPwd := httptest.NewRequest(http.MethodPut, "/api/v1/users/9/password", nil)
+	reqInPwd.Header.Set("Authorization", "Bearer "+wildcardPAT.Plain)
+	inProc.ServeHTTP(wInPwd, reqInPwd)
+	if wInPwd.Code != http.StatusForbidden {
+		t.Fatalf("InProcess PAT PUT /api/v1/users/9/password = %d, want 403", wInPwd.Code)
 	}
 }

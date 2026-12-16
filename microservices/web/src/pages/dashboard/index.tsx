@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, Row, Col, Skeleton, Tag, Tooltip, Space, Button, Modal, Progress, Typography } from 'antd'
 import {
@@ -43,6 +43,7 @@ import { getEnabledAIModels } from '@/api/ai/model'
 import { getAiStatus } from '@/api/ai'
 import type { Notice } from '@/types'
 import { usePermission } from '@/hooks/usePermission'
+import { ACT_TENANT_CHANGE_EVENT, getActTenantId } from '@/utils/request'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import CountUpValue from '@/components/common/CountUpValue'
@@ -286,28 +287,42 @@ export default function DashboardPage() {
   const navigate = useNavigate()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const { hasPerm, isSuperAdmin } = usePermission()
-  const cacheKey = `${userInfo?.tenant_id ?? 0}:${userInfo?.id ?? 0}`
-  const initialSnap = getCachedSnapshot(cacheKey)
-  const [stats, setStats] = useState(
-    () => initialSnap?.stats ?? { users: 0, roles: 0, permissions: 0, menus: 0 },
-  )
-  const [loading, setLoading] = useState(() => !initialSnap)
-  const [trend, setTrend] = useState<LoginTrendItem[] | null>(() => initialSnap?.trendByDays[7] ?? null)
-  const [trendDays, setTrendDays] = useState(7)
-  const [trendFetching, setTrendFetching] = useState(false)
-  const [onlineCount, setOnlineCount] = useState<number | null>(() => initialSnap?.onlineCount ?? null)
-  const [notices, setNotices] = useState<Notice[] | null>(() => initialSnap?.notices ?? null)
-  const [lastLogin, setLastLogin] = useState<LoginLog | null>(() => initialSnap?.lastLogin ?? null)
-  const [weather, setWeather] = useState<LiveWeather | null>(null)
-
+  const [actTenantId, setActTenantId] = useState<string | null>(() => getActTenantId())
   const canUsers = hasPerm('system:user:list')
   const canRoles = hasPerm('system:role:list')
   const canPerms = hasPerm('system:permission:list')
   const canMenus = hasPerm('system:menu:list')
   const canTrend = hasPerm('system:log:login')
   const canOnline = hasPerm('system:online-user:list')
+  const cacheKey = `${actTenantId ?? userInfo?.tenant_id ?? 0}:${userInfo?.id ?? 0}`
+  const initialSnap = getCachedSnapshot(cacheKey)
+  const [stats, setStats] = useState(
+    () => initialSnap?.stats ?? { users: 0, roles: 0, permissions: 0, menus: 0 },
+  )
+  const [loading, setLoading] = useState(() => !initialSnap)
+  const [trend, setTrend] = useState<LoginTrendItem[] | null>(() => (!canTrend ? [] : (initialSnap?.trendByDays[7] ?? null)))
+  const [trendDays, setTrendDays] = useState(7)
+  const [trendFetching, setTrendFetching] = useState(false)
+  const [onlineCount, setOnlineCount] = useState<number | null>(() => initialSnap?.onlineCount ?? null)
+  const [notices, setNotices] = useState<Notice[] | null>(() => initialSnap?.notices ?? null)
+  const [lastLogin, setLastLogin] = useState<LoginLog | null>(() => initialSnap?.lastLogin ?? null)
+  const [weather, setWeather] = useState<LiveWeather | null>(null)
+  const [hour] = useState(() => new Date().getHours())
+  const overviewReqIdRef = useRef(0)
+  const trendReqIdRef = useRef(0)
+  const opsReqIdRef = useRef(0)
 
   useEffect(() => {
+    const syncActTenant = () => setActTenantId(getActTenantId())
+    window.addEventListener(ACT_TENANT_CHANGE_EVENT, syncActTenant)
+    return () => window.removeEventListener(ACT_TENANT_CHANGE_EVENT, syncActTenant)
+  }, [])
+
+  useEffect(() => {
+    const reqId = ++overviewReqIdRef.current
+    let cancelled = false
+    const isCurrent = () => !cancelled && overviewReqIdRef.current === reqId
+
     // 只请求有权限的模块，无权限的卡片直接不展示；
     // 用户/角色/权限 3 张计数卡合并为单次 /api/v1/users/summary（1 条聚合 SQL，免 3 次分页+Preload），
     // 若后端版本较旧暂未提供该聚合端点则自动回落至原 3 路列表查询。
@@ -316,6 +331,7 @@ export default function DashboardPage() {
       tasks.push(
         getIdentitySummary()
           .then((summary) => {
+            if (!isCurrent()) return
             setStats((s) => {
               const next = {
                 ...s,
@@ -328,10 +344,29 @@ export default function DashboardPage() {
             })
           })
           .catch(() => {
+            if (!isCurrent()) return
             const fallbacks: Promise<unknown>[] = []
-            if (canUsers) fallbacks.push(getUserList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, users: r.total }))))
-            if (canRoles) fallbacks.push(getRoleList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, roles: r.total }))))
-            if (canPerms) fallbacks.push(getPermissionList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, permissions: r.total }))))
+            if (canUsers) {
+              fallbacks.push(
+                getUserList({ page: 1, page_size: 1 }).then((r) => {
+                  if (isCurrent()) setStats((s) => ({ ...s, users: r.total }))
+                }),
+              )
+            }
+            if (canRoles) {
+              fallbacks.push(
+                getRoleList({ page: 1, page_size: 1 }).then((r) => {
+                  if (isCurrent()) setStats((s) => ({ ...s, roles: r.total }))
+                }),
+              )
+            }
+            if (canPerms) {
+              fallbacks.push(
+                getPermissionList({ page: 1, page_size: 1 }).then((r) => {
+                  if (isCurrent()) setStats((s) => ({ ...s, permissions: r.total }))
+                }),
+              )
+            }
             return Promise.allSettled(fallbacks)
           }),
       )
@@ -340,6 +375,7 @@ export default function DashboardPage() {
     tasks.push(
       getSystemDashboardSummary()
         .then((summary) => {
+          if (!isCurrent()) return
           if (canMenus && typeof summary.menu_count === 'number') {
             setStats((s) => {
               const next = { ...s, menus: summary.menu_count! }
@@ -356,52 +392,86 @@ export default function DashboardPage() {
           patchSnapshot(cacheKey, (snap) => ({ ...snap, notices: nextNotices }))
         })
         .catch(() => {
+          if (!isCurrent()) return
           const fallbacks: Promise<unknown>[] = []
-          if (canMenus) fallbacks.push(getMenuList({ page: 1, page_size: 1 }).then((r) => setStats((s) => ({ ...s, menus: r.total }))))
-          if (canOnline) fallbacks.push(getOnlineUserCount().then(setOnlineCount).catch(() => setOnlineCount(null)))
-          fallbacks.push(getActiveNotices().then(setNotices).catch(() => setNotices([])))
+          if (canMenus) {
+            fallbacks.push(
+              getMenuList({ page: 1, page_size: 1 }).then((r) => {
+                if (isCurrent()) setStats((s) => ({ ...s, menus: r.total }))
+              }),
+            )
+          }
+          if (canOnline) {
+            fallbacks.push(
+              getOnlineUserCount()
+                .then((n) => { if (isCurrent()) setOnlineCount(n) })
+                .catch(() => { if (isCurrent()) setOnlineCount(null) }),
+            )
+          }
+          fallbacks.push(
+            getActiveNotices()
+              .then((list) => { if (isCurrent()) setNotices(list) })
+              .catch(() => { if (isCurrent()) setNotices([]) }),
+          )
           return Promise.allSettled(fallbacks)
         }),
     )
-    Promise.allSettled(tasks).finally(() => setLoading(false))
+    void Promise.allSettled(tasks).finally(() => {
+      if (isCurrent()) setLoading(false)
+    })
 
-    if (!canTrend) {
-      setTrend([])
-    }
     getLastLogin()
       .then((res) => {
+        if (!isCurrent()) return
         setLastLogin(res)
         patchSnapshot(cacheKey, (snap) => ({ ...snap, lastLogin: res }))
       })
-      .catch(() => setLastLogin(null))
-    loadWeather().then(setWeather)
-    // 权限在进入布局前已加载完成，挂载时值即最终值
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+      .catch(() => {
+        if (isCurrent()) setLastLogin(null)
+      })
+    loadWeather().then((w) => {
+      if (isCurrent()) setWeather(w)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [cacheKey, canMenus, canOnline, canPerms, canRoles, canUsers])
 
   // 趋势图随天数切换单独拉取;切换期间保留旧图并雾化,数据到位后一次成型
   useEffect(() => {
     if (!canTrend) return
+    const reqId = ++trendReqIdRef.current
+    let cancelled = false
+    const isCurrent = () => !cancelled && trendReqIdRef.current === reqId
     const cachedTrend = getCachedSnapshot(cacheKey)?.trendByDays[trendDays]
-    if (cachedTrend) {
-      setTrend(cachedTrend)
+    void Promise.resolve().then(() => {
+      if (!isCurrent()) return
+      if (cachedTrend) {
+        setTrend(cachedTrend)
+      }
+      setTrendFetching(!cachedTrend)
+      getLoginTrend(trendDays)
+        .then((items) => {
+          if (!isCurrent()) return
+          setTrend(items)
+          patchSnapshot(cacheKey, (snap) => ({
+            ...snap,
+            trendByDays: { ...snap.trendByDays, [trendDays]: items },
+          }))
+        })
+        .catch(() => {
+          if (isCurrent()) setTrend([])
+        })
+        .finally(() => {
+          if (isCurrent()) setTrendFetching(false)
+        })
+    })
+    return () => {
+      cancelled = true
     }
-    setTrendFetching(!cachedTrend)
-    getLoginTrend(trendDays)
-      .then((items) => {
-        setTrend(items)
-        patchSnapshot(cacheKey, (snap) => ({
-          ...snap,
-          trendByDays: { ...snap.trendByDays, [trendDays]: items },
-        }))
-      })
-      .catch(() => setTrend([]))
-      .finally(() => setTrendFetching(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trendDays])
+  }, [cacheKey, canTrend, trendDays])
 
-  const now = new Date()
-  const hour = now.getHours()
   const greeting =
     hour < 6 ? '凌晨好' : hour < 12 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
   const wKind = weather?.weather ? weatherKind(weather.weather, hour) : null
@@ -505,13 +575,14 @@ export default function DashboardPage() {
   })
   const [aiModelCount, setAiModelCount] = useState<number | null>(() => initialSnap?.aiModelCount ?? null)
   const [kbDocCount, setKbDocCount] = useState<number>(() => initialSnap?.kbDocCount ?? 0)
-  const onboardingKey = `gf_onboarding_dismissed_${userInfo?.tenant_id ?? 1}`
-  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(
-    () => localStorage.getItem(onboardingKey) === '1',
-  )
+  const onboardingKey = `gf_onboarding_dismissed_${actTenantId ?? userInfo?.tenant_id ?? 1}`
+  const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({})
+  const onboardingDismissed = Boolean(dismissedKeys[onboardingKey]) || localStorage.getItem(onboardingKey) === '1'
 
   useEffect(() => {
-    let alive = true
+    const reqId = ++opsReqIdRef.current
+    let cancelled = false
+    const isCurrent = () => !cancelled && opsReqIdRef.current === reqId
     void Promise.allSettled([
       listTodoTasks({ page: 1, page_size: 1 }, true),
       getTicketStats(),
@@ -519,7 +590,7 @@ export default function DashboardPage() {
       getEnabledAIModels(),
       getAiStatus(),
     ]).then(([bpmRes, tkRes, alertRes, aiRes, statusRes]) => {
-      if (!alive) return
+      if (!isCurrent()) return
       const tk = tkRes.status === 'fulfilled' ? tkRes.value : null
       const ticketTotal = tk
         ? Number(tk.open ?? 0) + Number(tk.in_progress ?? 0) + Number(tk.resolved ?? 0) + Number(tk.closed ?? 0)
@@ -532,17 +603,17 @@ export default function DashboardPage() {
         alertsFiring: alertRes.status === 'fulfilled' ? Number(alertRes.value?.firing ?? 0) : 0,
       }
       setOpsStrip(nextOps)
-      let nextAiCount = aiModelCount ?? 0
+      let nextAiCount: number | undefined
       if (aiRes.status === 'fulfilled') {
         const list = Array.isArray(aiRes.value) ? aiRes.value : []
         nextAiCount = list.length
         setAiModelCount(nextAiCount)
       }
-      let nextKbCount = kbDocCount
+      let nextKbCount: number | undefined
       if (statusRes.status === 'fulfilled') {
         nextKbCount = Number(statusRes.value?.kb_documents ?? 0)
         setKbDocCount(nextKbCount)
-        if (nextAiCount === 0 && statusRes.value?.configured) {
+        if ((nextAiCount ?? 0) === 0 && statusRes.value?.configured) {
           nextAiCount = 1
           setAiModelCount(1)
         }
@@ -550,15 +621,14 @@ export default function DashboardPage() {
       patchSnapshot(cacheKey, (snap) => ({
         ...snap,
         opsStrip: nextOps,
-        aiModelCount: nextAiCount,
-        kbDocCount: nextKbCount,
+        aiModelCount: nextAiCount ?? snap.aiModelCount,
+        kbDocCount: nextKbCount ?? snap.kbDocCount,
       }))
     })
     return () => {
-      alive = false
+      cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userInfo?.tenant_id])
+  }, [cacheKey])
 
   const onboardingSteps = [
     {
@@ -820,7 +890,7 @@ export default function DashboardPage() {
               icon={<CloseOutlined />}
               onClick={() => {
                 localStorage.setItem(onboardingKey, '1')
-                setOnboardingDismissed(true)
+                setDismissedKeys((prev) => ({ ...prev, [onboardingKey]: true }))
               }}
             >
               {t('不再提示')}

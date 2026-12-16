@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.2.0" width="100%" /></picture></a>
+  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.3.0" width="100%" /></picture></a>
 </p>
 
 <p align="center">
@@ -125,7 +125,7 @@
 在独立的 Linux 测试环境中准备 Git、Make、Docker Engine 24+ 和 Docker Compose v2。首次启动请使用空数据卷，系统会自动建库并执行迁移。
 
 ```bash
-git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 # 核对 microservices/.env 中的端口与密钥后启动
@@ -154,13 +154,13 @@ docker compose --profile compose-fallback up -d --build
 <details>
 <summary>从 GHCR 拉取预构建镜像</summary>
 
-[发布工作流](.github/workflows/release.yml)包含 15 个镜像，覆盖 `linux/amd64` 和 `linux/arm64`。单机 Compose 使用其中 14 个，另一个是 Swarm 的 `allinone`。使用前请在[发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.2.0)核对镜像与平台。
+[发布工作流](.github/workflows/release.yml)包含 15 个镜像，覆盖 `linux/amd64` 和 `linux/arm64`。单机 Compose 使用其中 14 个，另一个是 Swarm 的 `allinone`。使用前请在[发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0)核对镜像与平台。
 
 ```bash
 make -C microservices compose-infra
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.2.0
+export IMAGE_TAG=v2.3.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -175,7 +175,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.2.0
+export IMAGE_TAG=v2.3.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core
@@ -224,7 +224,7 @@ cd microservices/web && npm ci && npm run dev
 
 - **鉴权** 采用独立服务部署时，Traefik 通过 `ForwardAuth` 校验令牌，下游服务读取网关注入的 `X-Auth-*` 请求头。合并部署时，`allinone-core` 中的 6 个服务在进程内验签，并通过 `:8082/internal/verify` 为其他服务提供鉴权。
 - **服务发现** 内部 gRPC 使用 `dns:///` 发现 `monitor`（9081）、`audit`（9082）和 `identity`（9083）。
-- **数据库迁移** 由 `migrator` 单独执行。[SQL 目录](microservices/services/monitor/migrations)中 `000001` 到 `000004` 为 v2.0.0 基线，v2.2.0 的增量迁移已追加至 `000018`。
+- **独立迁移任务** 由 `migrator` 执行升级和演练。[SQL 目录](microservices/services/monitor/migrations)保留 v2.0.0 的四份基线（`000001`–`000004`，含 `public` 在内共 9 个 schema、73 张表）。`000005`–`000018` 前向增量迁移覆盖 PAT 令牌、AI Wave 2 与 Agent Studio、HR 组织架构与编制、**Auth v2 企业 SSO / OTP / OIDC / Passkey / Step-Up** 及 v2.2.0 的 12 个模块升级；`000093`–`000097` 覆盖呼叫中心原子结算、审计消费回执、AI 调度去重、运行时表结构收口与历史库字段对齐。
 - **呼叫中心** 通过 HTTP 控制独立部署的 `freeswitch-cc`。媒体服务通过带有 HMAC 签名的 Webhook 回传话单。
 
 </details>
@@ -272,13 +272,13 @@ gopherforge/
 
 | 模块 | 核心能力 |
 |---|---|
-| **认证与 OAuth2/OIDC（`auth`）** | 邀请制注册、JWT 刷新与黑名单轮转、图形验证码、TOTP 双因素、登录防爆破、个人访问令牌 PAT（`gf_pat_*`）；完整 OAuth2（PKCE / `client_credentials`）与 OIDC（RS256 `id_token` / JWKS）授权服务端。 |
+| **Auth v2 认证与 OAuth2/OIDC（`auth`）** | 邀请制注册、JWT 多密钥轮转与令牌族吊销、Argon2id 密码升级、图形验证码、登录防爆破、JWT 黑名单、TOTP 双因素防重放、**多租户企业 SSO（OIDC/OAuth2 + 8 预设）**、**邮箱/短信 OTP 无密码登录**、**Passkey / WebAuthn 无密码与硬件 2FA**、**全平台通用 Step-Up 二次确认**、个人访问令牌 PAT（`gf_pat_*`）；完整 OAuth2/OIDC（PKCE / `client_credentials` / RS256 `id_token` / 设备授权流 / `end_session` / 多 `kid` JWKS 零停机轮转）。 |
 | **RBAC、组织架构图与多租户（`identity`）** | 用户、角色、权限（可视化裁决溯源图）、部门与 **HR 混合布局组织架构图（虚线汇报/编制 HC 坑位）**、岗位、菜单站点图与数据范围隔离；共享库 `tenant_id` 多租户、租户套餐越界拦截与热配置覆盖。 |
-| **系统治理、代码生成与边缘 TLS（`system`）** | 字典、公告、DB 热配置、在线用户管理、短信通道/模板/日志、错误码、可视化 CRUD/关联代码生成器；ACME HTTP-01 边缘 TLS 证书自动签发、续期与 Traefik 热加载。 |
-| **审计与事件总线（`audit`）** | NATS JetStream 批量消费、事务 Outbox 并发投递、出站 Webhook 签名派发、操作/登录/业务审计日志与留存治理。 |
-| **文件存储与导入导出（`file`）** | MinIO S3 / 兼容云对象存储 / 本地存储抽象、HMAC 签名短链与通用 Excel 导入导出。 |
-| **网关治理与可观测（`monitor`）** | Traefik 路由/服务探活、QPS/5xx/P99 监控、按路由发布 IP 黑白名单/限流/维护策略与告警回放；内置告警规则引擎、分布式任务心跳中心、Prometheus / Grafana / Loki / OTel 集成。 |
-| **通知中心（`notify`）** | 站内信、邮件/短信/语音模板引擎、8×16 并发 Outbox 投递、重试与多通道告警触达。 |
+| **系统治理、代码生成与边缘 TLS（`system`）** | 字典、公告、DB 热配置与 **版本快照一键回滚**、在线用户管理、短信通道/模板/日志、Webhook HMAC 验签调试与重试、错误码、**AntD v6 + i18n + Playwright E2E 可视化 CRUD/关联代码生成器**；ACME HTTP-01 边缘 TLS 证书自动签发、续期与 Traefik 热加载。 |
+| **审计与事件总线（`audit`）** | NATS JetStream 批量消费、事务 Outbox 并发投递、出站 Webhook 签名派发、**防篡改 SHA-256 哈希链存证与合规导出**、字段级 Diff 对比、操作/登录/业务审计日志与留存治理。 |
+| **文件存储与导入导出（`file`）** | MinIO S3 / 兼容云对象存储 / 本地存储抽象、**5MB 分片断点续传（SHA-256 秒传）与孤儿分片治理**、HMAC 签名短链、安全内嵌预览与通用 Excel 导入导出。 |
+| **网关治理与可观测（`monitor`）** | Traefik 路由/服务探活、QPS/5xx/P99 监控、按路由发布 IP 黑白名单/限流/维护策略与告警回放；内置告警规则引擎（**值班认领/一键静默/计划维护静默窗**）、分布式任务心跳中心、Prometheus / Grafana / Loki / OTel 集成。 |
+| **通知中心（`notify`）** | 站内信、邮件/短信/语音/群机器人模板引擎、**个人通知偏好与跨夜 DND 免打扰**、多渠道投递分析、8×16 并发 Outbox 投递重试与多通道告警触达。 |
 
 </details>
 
@@ -289,11 +289,11 @@ gopherforge/
 
 | 引擎 | 能力概要 |
 |---|---|
-| **AI Agent Infra（`ai`）** | 多模型 AES-GCM 加密热切换、故障转移熔断与探活、**OpenAI 兼容 API 网关（`/v1/chat/completions` + `sk-gf-*` 密钥）**、企业级 Hybrid RAG 知识库（文件上传分块 + RRF + 引用溯源）、**MCP 协议与自定义 HTTP 工具**、Agent Kernel（多轮会话/流式输出/HITL 审批台）与配额审计。 |
-| **审批流与表单引擎（`bpm`）** | 可视化流程设计器（会签/或签/依次/条件分支/**并行网关 Fork-Join**/**SSRF 安全 Webhook 与 AI 预审节点**）、零代码动态表单（明细子表/`visibleWhen` 联动/三态字段权限）、审批编辑回写、任意节点退回、一键催办与挂起恢复。 |
-| **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）** | **跨页不断线 WebPhone 软电话（一键免密上线 + 全局悬浮通话条）**、IVR 流程图、队列/响铃组、录音 `Range/206` 拖动、多租户隔离、**ASR 话者分离与 LLM 语义质检/重评**、语音通知与外呼风控。 |
-| **IM 实时消息引擎（`im`）** | **可定制主题/位置/留资悬浮窗**、坐席工作台（`/` 话术快捷匹配 + **AI 辅助回复建议** + 关联工单直查）、WebSocket + NATS 多副本实时路由、技能组排队、向量知识库 RAG 预答与 MinIO 存储。 |
-| **工单与 SLA 引擎（`ticket`）** | 工单状态机、**多租户工作日历 SLA（FRT 首次响应 + 解决时限 + 超时自动升级）**、条件自动分单规则、内部协同备注、多文件附件、IM 一键转工单；同时作为最小可读的独立业务微服务参考模板。 |
+| **AI Agent Infra（`ai`）** | 多模型 AES-GCM 加密热切换与上游模型发现、故障转移熔断与探活、**OpenAI 兼容 API 网关（`/v1/chat/completions` + `sk-gf-*` 密钥）**、企业级 Hybrid RAG 知识库（文件上传分块与网页同步 + 三路召回调试台 + RRF + 引用溯源）、多模态生图与代码沙箱预览、**MCP 协议与自定义 HTTP 工具**、Agent Kernel（多轮会话与流式输出）、**Agent Studio（Run Trace 瀑布图 / 触发器 / 自动化评测回归 / HITL 审批台）**与配额审计。 |
+| **审批流与表单引擎（`bpm`）** | 可视化流程设计器（会签/或签/依次/条件分支/**并行网关 Fork-Join**/**SSRF 安全 Webhook 与 AI 预审节点**）、零代码动态表单（明细子表/`visibleWhen` 联动/三态字段权限）、**外出时间窗代理、超时自动升级、批量审批、A4 打印归档与瓶颈分析**、审批编辑回写、任意节点退回、一键催办与挂起恢复。 |
+| **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）** | **跨页不断线 WebPhone 软电话（一键免密上线 + 全局悬浮通话条）**、IVR 流程图、队列/响铃组、录音 `Range/206` 拖动、多租户隔离、**话后小结、外呼线索池批次拨打（`SKIP LOCKED`）、ASR 话者分离与 4 维人工/LLM 质检申诉闭环**、坐席状态报表、语音通知与外呼风控。 |
+| **IM 实时消息引擎（`im`）** | **可定制主题/位置/留资悬浮窗**、坐席工作台（`/` 话术快捷匹配 + **AI 辅助回复建议** + **客户 360 画像/内部协同备注/富媒体卡片/实时翻译** + 关联工单直查）、**AI 自动质检评分卡、主管监控大盘与知识盲区 AI 起草入库**、WebSocket + NATS 多副本实时路由、技能组排队、向量知识库 RAG 预答与 MinIO 存储。 |
+| **工单与 SLA 引擎（`ticket`）** | 工单状态机、**拖拽式看板、工单模板、快捷宏与批量操作**、**AI 副驾驶定级/摘要起草、CSAT 满意度与效能大盘**、**多租户工作日历 SLA（FRT 首次响应 + 解决时限 + 超时自动升级）**、条件自动分单规则、内部协同备注、多文件附件、IM 一键转工单；同时作为最小可读的独立业务微服务参考模板。 |
 
 </details>
 
@@ -310,10 +310,13 @@ GopherForge（原名 `go-admin-kit`）将 Go 服务和 React 管理台放在同�
 
 | 维度 | 设计取舍 |
 | --- | --- |
-| 部署 | 12 个 API 服务可以分别部署，也可以用两个 `allinone-core` 副本合并运行其中 6 个服务。Traefik 支持主动探活，Swarm 支持 `start-first` 滚动更新。 |
-| 界面 | React 19、TypeScript、Vite 8 与 Ant Design 6 提供深浅双主题、中英文界面、静态资源预压缩及 PWA / Capacitor 移动工作台。 |
-| 访问控制与运维 | 16 分片进程内鉴权缓存通过 Redis Pub/Sub 同步失效。内置 gRPC DNS 发现、RBAC 数据范围、多租户套餐、OAuth2/OIDC、网关策略、告警回放、ACME 证书管理和可视化代码生成器。 |
+| 部署 | 12 个 API 服务可以分别部署，也可以用两个 `allinone-core` 副本合并运行其中 6 个服务。Swarm 使用 `start-first` 滚动更新，配置了 5 秒排空时间和 1 秒一次的 Traefik 主动探活。 |
+| 界面 | React 19、TypeScript、Vite 8 与 Ant Design 6 提供 Dinggao 液态玻璃设计、深浅双主题、中英文界面、静态资源 9 级 gzip 预压缩及 PWA / Capacitor 移动工作台。 |
+| 认证 | **Auth v2** 支持多租户企业 SSO、邮箱和短信 OTP 无密码登录、Passkey / WebAuthn、通用 Step-Up 二次确认、OAuth2/OIDC 设备授权流和 RP 发起的登出。 |
+| 访问控制与运维 | 16 分片进程内 L1 鉴权缓存通过 Redis Pub/Sub 同步失效。内置 gRPC DNS 发现、RBAC 数据范围、多租户套餐、Traefik 网关策略、告警静默与回放、审计哈希链校验、配置快照、ACME 证书管理和可视化代码生成器。 |
 | 扩展 | 审批、工单、即时通讯、呼叫中心和 AI 服务可按需接入。选型时可以参考[同类对比](docs/comparison.md)。 |
+
+[部署文档](website/reference/deployment.md)记录了合并部署后核心容器从 10 个减至 2 个（减少 80%），核心服务内存占用下降约 65%。[更新日志](CHANGELOG.md)记录的高频鉴权场景中，Redis 命令量下降超过 99%。实际容量取决于部署环境和业务负载。
 
 ## 技术栈一览
 

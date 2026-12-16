@@ -6,9 +6,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type reqBody struct {
@@ -260,5 +266,44 @@ func TestCustomTokenHeader(t *testing.T) {
 	}
 	if got != "tok" {
 		t.Errorf("自定义 token 头 = %q", got)
+	}
+}
+
+func TestDoJSONPropagatesTraceparent(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+	)
+	prevProvider := otel.GetTracerProvider()
+	prevPropagator := otel.GetTextMapPropagator()
+	otel.SetTracerProvider(provider)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+	t.Cleanup(func() {
+		_ = provider.Shutdown(context.Background())
+		otel.SetTracerProvider(prevProvider)
+		otel.SetTextMapPropagator(prevPropagator)
+	})
+
+	var gotTraceparent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotTraceparent = r.Header.Get("traceparent")
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0})
+	}))
+	defer srv.Close()
+
+	ctx, span := otel.Tracer("caller").Start(context.Background(), "notify-call")
+	c := New(srv.URL, "secret", Options{NoRetry: true})
+	if err := c.DoJSON(ctx, http.MethodPost, "/api/v1/notify/internal/send", reqBody{Name: "ping"}, nil); err != nil {
+		t.Fatalf("DoJSON: %v", err)
+	}
+	span.End()
+
+	wantPrefix := "00-" + span.SpanContext().TraceID().String() + "-"
+	if !strings.HasPrefix(gotTraceparent, wantPrefix) {
+		t.Fatalf("outbound traceparent = %q, want prefix %q", gotTraceparent, wantPrefix)
 	}
 }

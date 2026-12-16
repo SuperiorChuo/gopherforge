@@ -40,6 +40,7 @@ type BatchMsg struct {
 }
 
 type MsgMeta struct {
+	EventID   string
 	Subject   string
 	Sequence  uint64
 	Delivered int
@@ -183,6 +184,7 @@ func processBatch(ctx context.Context, msgs []*nats.Msg, cfg ConsumerConfig, js 
 		items = append(items, BatchMsg{
 			Data: msg.Data,
 			Meta: &MsgMeta{
+				EventID:   messageID(msg, meta),
 				Subject:   msg.Subject,
 				Sequence:  meta.Sequence.Stream,
 				Delivered: int(meta.NumDelivered),
@@ -215,6 +217,15 @@ func processBatch(ctx context.Context, msgs []*nats.Msg, cfg ConsumerConfig, js 
 	}
 }
 
+// Older publishers lack a message ID. JetStream preserves the original timestamp
+// and stream sequence on redelivery, including after a consumer restart.
+func messageID(msg *nats.Msg, meta *nats.MsgMetadata) string {
+	if id := msg.Header.Get(nats.MsgIdHdr); id != "" {
+		return id
+	}
+	return fmt.Sprintf("jetstream.%s.%d.%d", meta.Stream, meta.Sequence.Stream, meta.Timestamp.UnixNano())
+}
+
 func processMsg(ctx context.Context, msg *nats.Msg, cfg ConsumerConfig, js nats.JetStreamContext) {
 	meta, err := msg.Metadata()
 	if err != nil {
@@ -223,6 +234,7 @@ func processMsg(ctx context.Context, msg *nats.Msg, cfg ConsumerConfig, js nats.
 		return
 	}
 	m := &MsgMeta{
+		EventID:   messageID(msg, meta),
 		Subject:   msg.Subject,
 		Sequence:  meta.Sequence.Stream,
 		Delivered: int(meta.NumDelivered),
@@ -290,7 +302,11 @@ func nakBackoff(delivered uint64, ackWait time.Duration) time.Duration {
 }
 
 func forwardToDLQ(js nats.JetStreamContext, msg *nats.Msg, cfg ConsumerConfig) error {
-	_, err := js.Publish(cfg.DLQSubject, msg.Data)
+	meta, err := msg.Metadata()
+	if err != nil {
+		return err
+	}
+	_, err = js.Publish(cfg.DLQSubject, msg.Data, nats.MsgId(messageID(msg, meta)))
 	if err != nil {
 		logger.Error("natsx: DLQ forward failed",
 			zap.String("dlq_subject", cfg.DLQSubject),

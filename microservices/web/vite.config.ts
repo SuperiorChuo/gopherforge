@@ -67,12 +67,11 @@ export default defineConfig({
           const base = (info.names[0] ?? 'asset').replace(/\.[^.]+$/, '').split('~')[0]
           return `assets/${base}-[hash][extname]`
         },
-        // 只把「被单个懒加载路由独占的大依赖」单列成组：它们本就不进首屏，
-        // 拆出来只是让路由包更小、缓存更稳。刻意不对 antd/vendor 做分组——
-        // 实测把跨路由共享模块并成大块会放大过量拉取，首屏 JS 从 993KB 涨到
-        // 1218KB（Vite 的自动拆分在本项目已接近最优）。
+        // 将稳定 React 核心单独分组（避免图标/AntD 变更击穿 React 长缓存），
+        // 其余只把「被单个懒加载路由独占的大依赖」单列成组；刻意不对 antd 做大块合包以免首屏过量拉取。
         codeSplitting: {
           groups: [
+            { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 50 },
             { name: 'geo-data', test: /src[\\/]assets[\\/](china-provinces|world-countries)\.json/, priority: 40 },
             { name: 'sip', test: /node_modules[\\/]sip\.js[\\/]/, priority: 30 },
             // 图标不分组时被自动拆成 86 个 1-3KB 碎片，进管理台一次触发

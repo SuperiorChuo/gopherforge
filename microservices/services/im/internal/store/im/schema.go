@@ -3,7 +3,9 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+
 	"github.com/go-admin-kit/services/im/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbschema"
 )
 
 // adminListLimit 兜住管理端「小表全量列表」的单次读取规模（站点、技能组、
@@ -12,23 +14,29 @@ import (
 const adminListLimit = 1000
 
 func (s *Store) migrate() error {
-	if err := s.db.AutoMigrate(
-		&model.Site{},
-		&model.Visitor{},
-		&model.SkillGroup{},
-		&model.AgentSkill{},
-		&model.AgentPresence{},
-		&model.Conversation{},
-		&model.Message{},
-		&model.QuickReply{},
-		&model.KBMiss{},
-		&model.KBDailyStat{},
-		&model.SensitiveWord{},
-	); err != nil {
+	configure, err := dbschema.StartupDDL(s.db)
+	if err != nil {
 		return err
 	}
-	if err := s.ensureIndexes(); err != nil {
-		return err
+	if configure {
+		if err := s.db.AutoMigrate(
+			&model.Site{},
+			&model.Visitor{},
+			&model.SkillGroup{},
+			&model.AgentSkill{},
+			&model.AgentPresence{},
+			&model.Conversation{},
+			&model.Message{},
+			&model.QuickReply{},
+			&model.KBMiss{},
+			&model.KBDailyStat{},
+			&model.SensitiveWord{},
+		); err != nil {
+			return err
+		}
+		if err := s.ensureIndexes(); err != nil {
+			return err
+		}
 	}
 	return s.backfillConversationLastSeq()
 }
@@ -64,12 +72,21 @@ func (s *Store) backfillConversationLastSeq() error {
 // 测试（sqlite）要能真的踩到这条约束，否则并发/自愈行为无法验证。
 // 其余 partial / DESC NULLS LAST 索引是 PG 专属语法，仅 PG 执行。
 func (s *Store) ensureIndexes() error {
-	// 消息按会话 + seq 唯一：seq 由会话计数器原子分配，唯一索引兜底防重，
-	// 同时服务拉取历史（seq > ? ORDER BY seq）。
-	if err := s.db.Exec(
+	// 跨方言（PostgreSQL + SQLite）均建立的核心复合索引：
+	// 1. 消息按会话 + seq 唯一（防重 + 历史拉取 + LastVisitorWaitingTimes）
+	// 2. 消息按会话 + 发送者 + seq DESC（SLA 等待与点踩前序访客问题查找）
+	// 3. 会话按租户 + 创建时间 DESC（运营统计 / 离线留言统计）
+	// 4. 已关闭会话按租户 + 关闭时间 DESC（Stats 关闭聚合 / CSAT 评分分布 / 低分质检列表）
+	commonStmts := []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_im_messages_conv_seq ON im_messages (conversation_id, seq)`,
-	).Error; err != nil {
-		return fmt.Errorf("ensure ux_im_messages_conv_seq: %w", err)
+		`CREATE INDEX IF NOT EXISTS idx_im_messages_conv_sender_seq ON im_messages (conversation_id, sender_type, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_im_conversations_tenant_created_at ON im_conversations (tenant_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_im_conversations_tenant_closed_at ON im_conversations (tenant_id, closed_at DESC) WHERE status = 'closed'`,
+	}
+	for _, stmt := range commonStmts {
+		if err := s.db.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("ensure index (%s): %w", stmt, err)
+		}
 	}
 	if s.db.Name() != "postgres" {
 		return nil
@@ -77,6 +94,8 @@ func (s *Store) ensureIndexes() error {
 	stmts := []string{
 		// widget 断线重发的 client_msg_id 幂等查找
 		`CREATE INDEX IF NOT EXISTS idx_im_messages_conv_client ON im_messages (conversation_id, client_msg_id) WHERE client_msg_id IS NOT NULL`,
+		// 机器人回复点赞/点踩统计（仅索引有反馈的机器人消息，体积极小）
+		`CREATE INDEX IF NOT EXISTS idx_im_messages_bot_feedback ON im_messages (created_at DESC, conversation_id) WHERE sender_type = 'bot' AND feedback <> ''`,
 		// 工作台会话列表：tenant+status 过滤 + last_message_at DESC NULLS LAST 排序
 		`CREATE INDEX IF NOT EXISTS idx_im_conversations_wb_list ON im_conversations (tenant_id, status, last_message_at DESC NULLS LAST)`,
 		// 坐席在接会话数统计 / 我的会话列表

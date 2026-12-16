@@ -355,3 +355,101 @@ func TestPostgresNotificationFailureRollsBack(t *testing.T) {
 		t.Fatalf("wrong audit before/after: %+v", event)
 	}
 }
+
+func TestPostgresEscalationSelectsEligibleTicketsBeforeLimit(t *testing.T) {
+	st, _, _ := postgresFixture(t)
+	checkEscalationBeyondFirstPage(t, st)
+}
+
+func TestPostgresEscalationRechecksSelectedTickets(t *testing.T) {
+	st, _, _ := postgresFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := st.UpsertSLAPolicy(8, model.TicketSLAPolicy{
+		Priority: model.PriorityUrgent, Enabled: true, ResolutionMinutes: 60, EscalateToUserID: 99,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-time.Hour)
+	candidates := make([]model.Ticket, 3)
+	for i := range candidates {
+		tk, err := st.CreateTicket(ctx, 8, CreateTicketInput{Title: "Overdue", CreatorUserID: 5, Priority: model.PriorityUrgent, DueAt: &past})
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidates[i] = *tk
+	}
+	// Both scans must return the same three candidates before either worker can mutate them.
+	scanned := make(chan struct{}, 2)
+	resume := make(chan struct{})
+	var release sync.Once
+	unblock := func() { release.Do(func() { close(resume) }) }
+	defer unblock()
+	if err := st.db.Callback().Query().After("gorm:query").Register("test:pause_escalation_candidates", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*[]model.Ticket); !ok || tx.Statement.Context.Value(writerKey{}) != "scan" {
+			return
+		}
+		scanned <- struct{}{}
+		select {
+		case <-resume:
+		case <-ctx.Done():
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		count int
+		err   error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			n, err := st.EscalateOverdueTickets(context.WithValue(ctx, writerKey{}, "scan"), 50)
+			results <- result{n, err}
+		}()
+	}
+	for range 2 {
+		select {
+		case <-scanned:
+		case <-ctx.Done():
+			t.Fatal("scans timed out")
+		}
+	}
+	if err := st.db.Model(&candidates[0]).Update("status", model.StatusClosed).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Model(&candidates[1]).Update("due_at", time.Now().Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	unblock()
+	var total int
+	for range 2 {
+		result := <-results
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		total += result.count
+	}
+	if total != 1 {
+		t.Fatalf("escalated %d, want 1", total)
+	}
+	for i, candidate := range candidates {
+		tk, err := st.GetTicket(candidate.ID, 8)
+		if err != nil || (tk.EscalatedAt != nil) != (i == 2) {
+			t.Fatalf("ticket %d: %+v, %v", i, tk, err)
+		}
+	}
+	for _, check := range []struct {
+		q     *gorm.DB
+		label string
+	}{
+		{st.db.Model(&model.TicketEvent{}).Where("tenant_id = ? AND kind = ?", 8, model.EventEscalated), "events"},
+		{st.db.Model(&model.NotificationJob{}).Where("tenant_id = ? AND user_id = ?", 8, 99), "notifications"},
+	} {
+		var count int64
+		if err := check.q.Count(&count).Error; err != nil || count != 1 {
+			t.Fatalf("%s=%d, %v", check.label, count, err)
+		}
+	}
+}

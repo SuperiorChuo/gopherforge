@@ -14,6 +14,18 @@ import (
 	"gorm.io/gorm"
 )
 
+// ErrAPIKeyRequiredOnEndpointChange rejects repointing a model with stored
+// credentials to a different base_url or provider without supplying a new key.
+var ErrAPIKeyRequiredOnEndpointChange = errors.New("explicit api_key is required when changing base_url or provider")
+
+func normalizeModelBaseURL(raw string) string {
+	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+func sameNormalizedBaseURL(a, b string) bool {
+	return normalizeModelBaseURL(a) == normalizeModelBaseURL(b)
+}
+
 // AIModelService 模型配置管理服务。
 type AIModelService struct {
 	dao       *dao.AIModelDAO
@@ -146,6 +158,12 @@ func (s *AIModelService) GetUsagePricingByID(ctx context.Context, id uint64) (*A
 
 // CreateModel 创建模型。
 func (s *AIModelService) CreateModel(ctx context.Context, m *localmodel.AIModel) error {
+	if baseURL := strings.TrimSpace(m.BaseURL); baseURL != "" {
+		if err := aiclient.ValidateEndpointURL(ctx, baseURL); err != nil {
+			return fmt.Errorf("invalid base_url: %w", err)
+		}
+	}
+
 	existing, err := s.dao.GetByName(ctx, m.Name)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
@@ -190,6 +208,19 @@ func (s *AIModelService) UpdateModelPatch(ctx context.Context, id uint64, patch 
 	existing, err := s.dao.GetByID(ctx, id)
 	if err != nil {
 		return err
+	}
+
+	baseURLChanged := patch.BaseURL != nil && !sameNormalizedBaseURL(*patch.BaseURL, existing.BaseURL)
+	providerChanged := patch.Provider != nil && strings.TrimSpace(*patch.Provider) != "" &&
+		!strings.EqualFold(strings.TrimSpace(*patch.Provider), strings.TrimSpace(existing.Provider))
+	hasNewAPIKey := patch.APIKey != nil && strings.TrimSpace(*patch.APIKey) != "" && strings.TrimSpace(*patch.APIKey) != "********"
+	if (baseURLChanged || providerChanged) && !hasNewAPIKey && existing.APIKey != "" {
+		return ErrAPIKeyRequiredOnEndpointChange
+	}
+	if patch.BaseURL != nil && strings.TrimSpace(*patch.BaseURL) != "" {
+		if err := aiclient.ValidateEndpointURL(ctx, *patch.BaseURL); err != nil {
+			return fmt.Errorf("invalid base_url: %w", err)
+		}
 	}
 
 	if patch.Name != nil && *patch.Name != "" && *patch.Name != existing.Name {
@@ -265,6 +296,18 @@ func (s *AIModelService) UpdateModel(ctx context.Context, id uint64, updates *lo
 	existing, err := s.dao.GetByID(ctx, id)
 	if err != nil {
 		return err
+	}
+
+	baseURLChanged := updates.BaseURL != "" && !sameNormalizedBaseURL(updates.BaseURL, existing.BaseURL)
+	providerChanged := updates.Provider != "" && !strings.EqualFold(strings.TrimSpace(updates.Provider), strings.TrimSpace(existing.Provider))
+	hasNewAPIKey := strings.TrimSpace(updates.APIKey) != "" && strings.TrimSpace(updates.APIKey) != "********"
+	if (baseURLChanged || providerChanged) && !hasNewAPIKey && existing.APIKey != "" {
+		return ErrAPIKeyRequiredOnEndpointChange
+	}
+	if baseURL := strings.TrimSpace(updates.BaseURL); baseURL != "" {
+		if err := aiclient.ValidateEndpointURL(ctx, baseURL); err != nil {
+			return fmt.Errorf("invalid base_url: %w", err)
+		}
 	}
 
 	if updates.Name != "" && updates.Name != existing.Name {
@@ -416,16 +459,23 @@ func (s *AIModelService) DiscoverUpstreamModels(ctx context.Context, req Discove
 		if err != nil {
 			return nil, fmt.Errorf("load source model: %w", err)
 		}
+		baseURLOverridden := baseURL != "" && !sameNormalizedBaseURL(baseURL, saved.BaseURL)
+		providerOverridden := provider != "" && !strings.EqualFold(provider, strings.TrimSpace(saved.Provider))
+		reusingStoredKey := apiKey == "" || apiKey == "********"
+		if (baseURLOverridden || providerOverridden) && reusingStoredKey {
+			if saved.APIKey != "" || apiKey == "********" {
+				return nil, ErrAPIKeyRequiredOnEndpointChange
+			}
+		} else if reusingStoredKey {
+			apiKey = saved.APIKey
+		}
 		if provider == "" {
 			provider = saved.Provider
 		}
 		if baseURL == "" {
 			baseURL = saved.BaseURL
 		}
-		if apiKey == "" || apiKey == "********" {
-			apiKey = saved.APIKey
-		}
-		if apiVersion == "" && saved.ModelConfig != nil {
+		if apiVersion == "" && !baseURLOverridden && !providerOverridden && saved.ModelConfig != nil {
 			if v, ok := saved.ModelConfig["api_version"].(string); ok {
 				apiVersion = v
 			}
@@ -528,14 +578,21 @@ func (s *AIModelService) BatchImportModels(ctx context.Context, req BatchImportM
 		if err != nil {
 			return nil, fmt.Errorf("load source model: %w", err)
 		}
+		baseURLOverridden := baseURL != "" && !sameNormalizedBaseURL(baseURL, saved.BaseURL)
+		providerOverridden := provider != "" && !strings.EqualFold(provider, strings.TrimSpace(saved.Provider))
+		reusingStoredKey := apiKey == "" || apiKey == "********"
+		if (baseURLOverridden || providerOverridden) && reusingStoredKey {
+			if saved.APIKey != "" || apiKey == "********" {
+				return nil, ErrAPIKeyRequiredOnEndpointChange
+			}
+		} else if reusingStoredKey {
+			apiKey = saved.APIKey
+		}
 		if provider == "" {
 			provider = saved.Provider
 		}
 		if baseURL == "" {
 			baseURL = saved.BaseURL
-		}
-		if apiKey == "" || apiKey == "********" {
-			apiKey = saved.APIKey
 		}
 	}
 	if provider == "" {

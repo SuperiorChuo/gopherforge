@@ -94,7 +94,7 @@ fi
 
 if [ "$WANT_FRONTEND" = 1 ]; then
   echo "[fast] 前端本机构建（tsc -b + vite）"
-  (cd "$MS/web" && npm run build)
+  (cd "$MS/web" && npm test && npm run build && GAK_ACCOUNT_PREVIEW=1 npm run test:account)
   # rsync/dockerignore 都排除 dist 这个名字，产物同步走 .bin/html
   rm -rf "$MS/web/.bin/html"
   mkdir -p "$MS/web/.bin"

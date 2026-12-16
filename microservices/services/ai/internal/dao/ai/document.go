@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -258,22 +259,53 @@ type ChunkMatch struct {
 	Citation     string   `gorm:"-" json:"citation,omitempty"`
 }
 
-// SearchChunksContext runs an exact cosine similarity scan over the tenant's
+// hnswIndexedVectorDims matches the partial HNSW expression index
+// idx_ai_document_chunks_hnsw_1536 ON ai_document_chunks USING hnsw
+// ((embedding::vector(1536)) vector_cosine_ops) WHERE vector_dims(embedding) = 1536.
+const hnswIndexedVectorDims = 1536
+
+func buildVectorSearchQuery(vectorDims int, hasCollection bool) string {
+	collectionClause := ""
+	limitPlaceholder := "$3"
+	if hasCollection {
+		collectionClause = " AND d.collection_id = $3"
+		limitPlaceholder = "$4"
+	}
+	if vectorDims == hnswIndexedVectorDims {
+		return fmt.Sprintf(
+			`SELECT c.document_id, d.title, c.chunk_index, c.content,
+			        1 - ((c.embedding::vector(1536)) <=> $1::vector(1536)) AS score
+			 FROM ai_document_chunks c
+			 JOIN ai_documents d ON d.id = c.document_id
+			 WHERE c.embedding IS NOT NULL AND vector_dims(c.embedding) = 1536 AND d.tenant_id = $2%s
+			 ORDER BY (c.embedding::vector(1536)) <=> $1::vector(1536)
+			 LIMIT %s`,
+			collectionClause, limitPlaceholder,
+		)
+	}
+	return fmt.Sprintf(
+		`SELECT c.document_id, d.title, c.chunk_index, c.content,
+		        1 - (c.embedding <=> $1::vector) AS score
+		 FROM ai_document_chunks c
+		 JOIN ai_documents d ON d.id = c.document_id
+		 WHERE c.embedding IS NOT NULL AND d.tenant_id = $2%s
+		 ORDER BY c.embedding <=> $1::vector
+		 LIMIT %s`,
+		collectionClause, limitPlaceholder,
+	)
+}
+
+// SearchChunksContext runs a cosine similarity search over the tenant's
 // embedded chunks and returns the topK closest matches. Score is 1 - cosine
-// distance, so higher is more similar.
+// distance, so higher is more similar. For 1536-dim vectors it uses the exact
+// partial HNSW expression predicate so PostgreSQL can pick idx_ai_document_chunks_hnsw_1536.
 func (d *DocumentDAO) SearchChunksContext(ctx context.Context, embedding []float32, topK int) ([]ChunkMatch, error) {
 	if topK <= 0 {
 		topK = 5
 	}
 	var matches []ChunkMatch
 	err := d.dbWithContext(ctx).Raw(
-		`SELECT c.document_id, d.title, c.chunk_index, c.content,
-		        1 - (c.embedding <=> $1::vector) AS score
-		 FROM ai_document_chunks c
-		 JOIN ai_documents d ON d.id = c.document_id
-		 WHERE c.embedding IS NOT NULL AND d.tenant_id = $2
-		 ORDER BY c.embedding <=> $1::vector
-		 LIMIT $3`,
+		buildVectorSearchQuery(len(embedding), false),
 		EncodeVector(embedding), tenant.FromContextOrDefault(ctx), topK,
 	).Scan(&matches).Error
 	return matches, err
@@ -290,13 +322,7 @@ func (d *DocumentDAO) SearchChunksFilteredContext(ctx context.Context, embedding
 	}
 	var matches []ChunkMatch
 	err := d.dbWithContext(ctx).Raw(
-		`SELECT c.document_id, d.title, c.chunk_index, c.content,
-		        1 - (c.embedding <=> $1::vector) AS score
-		 FROM ai_document_chunks c
-		 JOIN ai_documents d ON d.id = c.document_id
-		 WHERE c.embedding IS NOT NULL AND d.tenant_id = $2 AND d.collection_id = $3
-		 ORDER BY c.embedding <=> $1::vector
-		 LIMIT $4`,
+		buildVectorSearchQuery(len(embedding), true),
 		EncodeVector(embedding), tenant.FromContextOrDefault(ctx), *collectionID, topK,
 	).Scan(&matches).Error
 	return matches, err

@@ -57,17 +57,27 @@ export default function AgentKernelPage() {
   const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'sessions' | 'tools' | 'triggers' | 'evals'>('agents')
   const [pendingApprovals, setPendingApprovals] = useState(0)
 
+  const pendingReqRef = useRef(0)
+
   const refreshPendingCount = useCallback(async () => {
+    const reqId = ++pendingReqRef.current
     try {
       const res = await listAgentApprovals({ status: 'pending', page: 1, page_size: 1 })
-      setPendingApprovals(res.total ?? 0)
+      if (reqId === pendingReqRef.current) setPendingApprovals(res.total ?? 0)
     } catch {
       // silent
     }
   }, [])
 
   useEffect(() => {
-    void refreshPendingCount()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void refreshPendingCount()
+    })
+    return () => {
+      alive = false
+      pendingReqRef.current += 1
+    }
   }, [refreshPendingCount])
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -106,8 +116,8 @@ export default function AgentKernelPage() {
     setOptionsError(false)
     try {
       const [modelList, toolList] = await Promise.all([getEnabledAIModels(), listAgentTools()])
-      setModels(modelList ?? [])
-      setTools(toolList ?? [])
+      setModels(Array.isArray(modelList) ? modelList : [])
+      setTools(Array.isArray(toolList) ? toolList : [])
     } catch {
       // Request layer already reports the server message.
       // 关键：失败必须显式记错——把服务故障渲染成"暂无已启用模型"是假零值，
@@ -576,7 +586,7 @@ export default function AgentKernelPage() {
           >
             <Select
               placeholder={t('选择已启用的 AI 模型')}
-              options={models.map((m) => ({ value: m.id, label: m.display_name || m.name }))}
+              options={(Array.isArray(models) ? models : []).map((m) => ({ value: m.id, label: m.display_name || m.name }))}
               notFoundContent={
                 optionsError
                   ? <span>{t('模型加载失败')} <Button type="link" size="small" onClick={() => void loadRuntimeOptions()}>{t('重试')}</Button></span>
@@ -600,7 +610,7 @@ export default function AgentKernelPage() {
               mode="multiple"
               allowClear
               placeholder={t('可多选')}
-              options={tools.map((tool) => ({
+              options={(Array.isArray(tools) ? tools : []).map((tool) => ({
                 value: tool.name,
                 label: tool.requires_approval
                   ? `【${t('需审批')}】${tool.name} · ${tool.description}`
@@ -683,7 +693,7 @@ export default function AgentKernelPage() {
                     record.id === detail.definition.latest_version_id ? <Tag color="success">{t('当前')}</Tag> : null,
                 },
               ]}
-              dataSource={detail.versions}
+              dataSource={Array.isArray(detail.versions) ? detail.versions : []}
               pagination={false}
               locale={{ emptyText: <GlassEmpty text={t('尚未发布版本')} compact /> }}
             />

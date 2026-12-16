@@ -19,17 +19,6 @@
         "react-hooks/exhaustive-deps": "off",
         "no-unused-expressions": "off"
       }
-    },
-    {
-      "files": [
-        "src/pages/system/ai-quotas/index.tsx",
-        "src/pages/system/ai-usage/index.tsx",
-        "src/pages/ticket/index.tsx",
-        "src/pages/cc/calls/index.tsx"
-      ],
-      "rules": {
-        "react-hooks/exhaustive-deps": "off"
-      }
     }
   ]
 }

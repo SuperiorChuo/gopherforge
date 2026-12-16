@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
@@ -17,10 +18,16 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	defaultEvalFallbackInterval  = 5 * time.Second
+	defaultMaxConcurrentEvalRuns = 4
+)
+
 var (
-	ErrTriggerNotFound   = errors.New("agent trigger not found")
-	ErrEvalSuiteNotFound = errors.New("agent eval suite not found")
-	ErrEvalRunNotFound   = errors.New("agent eval run not found")
+	ErrTriggerNotFound      = errors.New("agent trigger not found")
+	ErrEvalSuiteNotFound    = errors.New("agent eval suite not found")
+	ErrEvalRunNotFound      = errors.New("agent eval run not found")
+	ErrEvalConcurrencyLimit = errors.New("too many concurrent eval runs")
 )
 
 // AgentStudioService manages Agent Triggers (schedule + webhook) and
@@ -28,19 +35,39 @@ var (
 type AgentStudioService struct {
 	db     *gorm.DB
 	agents *agentcore.Service
-	// PollInterval controls eval run polling cadence (overridable in tests).
+	// PollInterval controls eval polling cadence when RunStreamHub is unavailable (overridable in tests).
 	PollInterval time.Duration
+	// FallbackInterval controls the slow safety ticker when subscribed to RunStreamHub (default 5s).
+	FallbackInterval time.Duration
 	// CaseTimeout bounds waiting time for each eval case run.
 	CaseTimeout time.Duration
+	// MaxConcurrentEvalRuns caps concurrent async StartEvalRun executions (default 4).
+	MaxConcurrentEvalRuns int
+
+	evalSemOnce sync.Once
+	evalSem     chan struct{}
 }
 
 func NewAgentStudioService(db *gorm.DB, agents *agentcore.Service) *AgentStudioService {
 	return &AgentStudioService{
-		db:           db,
-		agents:       agents,
-		PollInterval: 500 * time.Millisecond,
-		CaseTimeout:  90 * time.Second,
+		db:                    db,
+		agents:                agents,
+		PollInterval:          defaultEvalFallbackInterval,
+		FallbackInterval:      defaultEvalFallbackInterval,
+		CaseTimeout:           90 * time.Second,
+		MaxConcurrentEvalRuns: defaultMaxConcurrentEvalRuns,
 	}
+}
+
+func (s *AgentStudioService) evalSemaphore() chan struct{} {
+	s.evalSemOnce.Do(func() {
+		capVal := s.MaxConcurrentEvalRuns
+		if capVal <= 0 {
+			capVal = defaultMaxConcurrentEvalRuns
+		}
+		s.evalSem = make(chan struct{}, capVal)
+	})
+	return s.evalSem
 }
 
 func randomHexToken(bytesLen int) string {
@@ -282,47 +309,6 @@ func (s *AgentStudioService) executeTrigger(ctx context.Context, row *localmodel
 	return res.Run, nil
 }
 
-// FireDueScheduledTriggers claims due scheduled triggers using an optimistic
-// next_run_at fencing update so multi-replica ai-service instances never double-fire.
-func (s *AgentStudioService) FireDueScheduledTriggers(ctx context.Context, limit int) int {
-	if s.agents == nil {
-		return 0
-	}
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	var due []localmodel.AIAgentTrigger
-	if err := s.db.WithContext(ctx).
-		Where("trigger_type = ? AND enabled = ? AND next_run_at IS NOT NULL AND next_run_at <= ?",
-			localmodel.AgentTriggerSchedule, true, now).
-		Order("next_run_at ASC").Limit(limit).Find(&due).Error; err != nil {
-		return 0
-	}
-	fired := 0
-	for i := range due {
-		if ctx.Err() != nil {
-			break
-		}
-		row := due[i]
-		if row.NextRunAt == nil || row.IntervalMinutes <= 0 {
-			continue
-		}
-		next := now.Add(time.Duration(row.IntervalMinutes) * time.Minute)
-		claim := s.db.WithContext(ctx).Model(&localmodel.AIAgentTrigger{}).
-			Where("id = ? AND enabled = ? AND next_run_at = ?", row.ID, true, *row.NextRunAt).
-			Update("next_run_at", next)
-		if claim.Error != nil || claim.RowsAffected != 1 {
-			continue
-		}
-		tCtx := tenant.WithContext(ctx, row.TenantID)
-		if _, err := s.executeTrigger(tCtx, &row, row.CreatedBy, ""); err == nil {
-			fired++
-		}
-	}
-	return fired
-}
-
 // ---------- Eval Suites & Batch Regression ----------
 
 type EvalSuiteInput struct {
@@ -508,6 +494,13 @@ func (s *AgentStudioService) StartEvalRun(ctx context.Context, suiteID, actorID 
 		return nil, agentcore.ErrNoPublishedVersion
 	}
 
+	sem := s.evalSemaphore()
+	select {
+	case sem <- struct{}{}:
+	default:
+		return nil, ErrEvalConcurrencyLimit
+	}
+
 	now := time.Now().UTC()
 	evalRun := &localmodel.AIAgentEvalRun{
 		TenantID:   suite.TenantID,
@@ -522,12 +515,14 @@ func (s *AgentStudioService) StartEvalRun(ctx context.Context, suiteID, actorID 
 		CreatedAt:  now,
 	}
 	if err := s.db.WithContext(ctx).Create(evalRun).Error; err != nil {
+		<-sem
 		return nil, err
 	}
 
 	tenantID := suite.TenantID
 	evalRunID := evalRun.ID
 	go func() {
+		defer func() { <-sem }()
 		bgCtx, cancel := context.WithTimeout(tenant.WithContext(context.Background(), tenantID), 10*time.Minute)
 		defer cancel()
 		_ = s.ExecuteEvalRun(bgCtx, evalRunID, &suite, actorID)
@@ -546,10 +541,6 @@ func (s *AgentStudioService) ExecuteEvalRun(
 ) error {
 	if actorID == 0 {
 		actorID = 1
-	}
-	poll := s.PollInterval
-	if poll <= 0 {
-		poll = 500 * time.Millisecond
 	}
 	caseTimeout := s.CaseTimeout
 	if caseTimeout <= 0 {
@@ -581,24 +572,13 @@ func (s *AgentStudioService) ExecuteEvalRun(
 		}
 		item.RunID = created.Run.ID
 
-		// Wait until AgentWorker finishes this run or times out.
-		deadline := time.Now().Add(caseTimeout)
-		var finalDetails *agentcore.RunDetails
-	waitLoop:
-		for time.Now().Before(deadline) {
-			det, gerr := s.agents.GetRunDetails(ctx, created.Run.ID)
-			if gerr == nil && det != nil && det.Run.ID > 0 {
-				finalDetails = det
-				if det.Run.IsTerminal() || det.Run.Status == agentcore.RunWaitingApproval {
-					break
-				}
-			}
-			select {
-			case <-ctx.Done():
-				break waitLoop
-			case <-time.After(poll):
-			}
+		// Subscribe to RunStreamHub and wake immediately on terminal events, keeping
+		// only a slow safety fallback ticker instead of 500ms GetRunDetails polling.
+		runTenantID := created.Run.TenantID
+		if runTenantID == 0 {
+			runTenantID = tenant.FromContextOrDefault(ctx)
 		}
+		finalDetails := s.waitForEvalRun(ctx, runTenantID, created.Run.ID, caseTimeout)
 
 		item.LatencyMs = time.Since(started).Milliseconds()
 		if finalDetails == nil || finalDetails.Run.ID == 0 {
@@ -658,6 +638,87 @@ func (s *AgentStudioService) ExecuteEvalRun(
 			"results_json":   string(resBytes),
 			"finished_at":    &finished,
 		}).Error
+}
+
+// waitForEvalRun waits for a single agent run to reach a terminal state or waiting_approval.
+// When RunStreamHub is configured, it subscribes and wakes immediately on terminal run
+// notifications, using a single-query GetRun check and only fetching full GetRunDetails once.
+// A slow safety fallback ticker guards against missed notifications or nil hubs.
+func (s *AgentStudioService) waitForEvalRun(
+	ctx context.Context,
+	tenantID uint,
+	runID uint64,
+	caseTimeout time.Duration,
+) *agentcore.RunDetails {
+	waitCtx, cancel := context.WithTimeout(ctx, caseTimeout)
+	defer cancel()
+
+	var streamCh <-chan agentcore.RunStreamFrame
+	if hub := s.agents.StreamHub(); hub != nil && tenantID > 0 {
+		var unsub func()
+		streamCh, unsub = hub.Subscribe(tenantID, runID)
+		defer unsub()
+	}
+
+	fallbackInterval := s.FallbackInterval
+	if streamCh == nil {
+		if s.PollInterval > 0 {
+			fallbackInterval = s.PollInterval
+		}
+	}
+	if fallbackInterval <= 0 {
+		fallbackInterval = defaultEvalFallbackInterval
+	}
+
+	checkDone := func() (*agentcore.RunDetails, bool) {
+		run, err := s.agents.GetRun(waitCtx, runID)
+		if err != nil || run == nil || run.ID == 0 {
+			return nil, false
+		}
+		if !run.IsTerminal() && run.Status != agentcore.RunWaitingApproval {
+			return nil, false
+		}
+		det, derr := s.agents.GetRunDetails(waitCtx, runID)
+		if derr == nil && det != nil && det.Run.ID > 0 {
+			return det, true
+		}
+		return &agentcore.RunDetails{Run: *run}, true
+	}
+
+	// Check once right after subscribing to close any race where the run
+	// finished before Subscribe registered on the hub.
+	if det, done := checkDone(); done {
+		return det
+	}
+
+	ticker := time.NewTicker(fallbackInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-waitCtx.Done():
+			return nil
+		case frame, ok := <-streamCh:
+			if !ok {
+				streamCh = nil
+				continue
+			}
+			if frame.Kind != agentcore.StreamFrameNotify {
+				continue
+			}
+			// Known intermediate step notifications don't need a DB round-trip.
+			if frame.EventType != "" && !frame.IsTerminalEvalEvent() {
+				continue
+			}
+			if det, done := checkDone(); done {
+				return det
+			}
+		case <-ticker.C:
+			if det, done := checkDone(); done {
+				return det
+			}
+		}
+	}
 }
 
 // GradeEvalCaseResult evaluates keyword, forbidden-term, and tool-usage assertions.

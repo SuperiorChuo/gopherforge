@@ -8,8 +8,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func fastDispatcher(target, token string) *Dispatcher {
@@ -80,5 +86,44 @@ func TestHeadersAndBody(t *testing.T) {
 	if gotBody.BizType != "crm_contract" || gotBody.BizID != "42" ||
 		gotBody.Result != "approved" || gotBody.InstanceID != 1 {
 		t.Fatalf("body: %+v", gotBody)
+	}
+}
+
+func TestDeliverPropagatesTraceparent(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+	)
+	prevProvider := otel.GetTracerProvider()
+	prevPropagator := otel.GetTextMapPropagator()
+	otel.SetTracerProvider(provider)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+	t.Cleanup(func() {
+		_ = provider.Shutdown(context.Background())
+		otel.SetTracerProvider(prevProvider)
+		otel.SetTextMapPropagator(prevPropagator)
+	})
+
+	var gotTraceparent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotTraceparent = r.Header.Get("traceparent")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	ctx, span := otel.Tracer("bpm").Start(context.Background(), "deliver-callback")
+	d := fastDispatcher(srv.URL, "sec-token")
+	if err := d.Deliver(ctx, 7, payload()); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	span.End()
+
+	wantPrefix := "00-" + span.SpanContext().TraceID().String() + "-"
+	if !strings.HasPrefix(gotTraceparent, wantPrefix) {
+		t.Fatalf("outbound traceparent = %q, want prefix %q", gotTraceparent, wantPrefix)
 	}
 }

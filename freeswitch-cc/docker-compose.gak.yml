@@ -1,0 +1,11 @@
+# Opt in when cc-service and Prometheus use the shared attachable overlay.
+# Extend the control plane only. Keep PostgreSQL and FreeSWITCH on their existing networks.
+services:
+  control-api:
+    networks:
+      go-admin-kit-net:
+        aliases: [fscc-control-api]
+
+networks:
+  go-admin-kit-net:
+    external: true

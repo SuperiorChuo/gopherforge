@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Space, Form, Grid, Input, Select,
+  Table, Button, Space, Spin, Form, Grid, Input, Select,
   InputNumber, TreeSelect, Row, Col, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
@@ -26,8 +26,8 @@ import { useCrudModal } from '@/hooks/useCrudModal'
 import { useTableQuery } from '@/hooks/useTableQuery'
 import { useTreeQuery } from '@/hooks/useTreeQuery'
 import StatusPill, { EnableStatusPill } from '@/components/common/StatusPill'
-import { FluidToggle } from '@/components/dinggao'
-import MenuSiteMapGraph from './MenuSiteMapGraph'
+import FluidToggle from '@/components/dinggao/FluidToggle'
+const MenuSiteMapGraph = lazy(() => import('./MenuSiteMapGraph'))
 
 interface SearchParams {
   keyword?: string
@@ -322,12 +322,14 @@ export default function MenuPage() {
         )}
       >
         {isChart ? (
-          <MenuSiteMapGraph
-            tree={tree}
-            loading={treeLoading}
-            canEdit={hasPerm('system:menu:update')}
-            onSelectMenu={openEdit}
-          />
+          <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', padding: 64 }}><Spin /></div>}>
+            <MenuSiteMapGraph
+              tree={tree}
+              loading={treeLoading}
+              canEdit={hasPerm('system:menu:update')}
+              onSelectMenu={openEdit}
+            />
+          </Suspense>
         ) : (
         <Table
           rowKey="id"

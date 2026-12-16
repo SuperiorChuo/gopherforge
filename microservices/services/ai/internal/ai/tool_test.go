@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenAICompleteToolsUsesStructuredProtocol(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var got openAIToolRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
@@ -51,6 +52,7 @@ func TestOpenAICompleteToolsUsesStructuredProtocol(t *testing.T) {
 }
 
 func TestOpenAICompleteToolsRejectsProseArguments(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"knowledge_search","arguments":"not-json"}}]},"finish_reason":"tool_calls"}]}`)
 	}))
@@ -63,6 +65,7 @@ func TestOpenAICompleteToolsRejectsProseArguments(t *testing.T) {
 }
 
 func TestAnthropicCompleteToolsMapsContentBlocks(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var got anthropicToolRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {

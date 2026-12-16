@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button,
@@ -77,21 +77,32 @@ export default function AgentEvalsPanel({
     return m
   }, [suites])
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const [sRes, rRes] = await Promise.all([listAgentEvalSuites(), listAgentEvalRuns()])
+      if (reqId !== reqIdRef.current) return
       setSuites(sRes.list ?? [])
       setRuns(rRes.list ?? [])
     } catch {
       // handled
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void load()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [load])
 
   const handleCreateSuite = async () => {

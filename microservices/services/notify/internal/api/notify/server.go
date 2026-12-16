@@ -37,7 +37,7 @@ type Server struct {
 	InternalToken  string
 	Dispatcher     *channel.Dispatcher
 	WebhooksReader *runtimeconfig.WebhooksReader
-	// Outbox 异步外发队列（email/sms/voice/webhooks）；nil 时 internal/send 不做外部投递。
+	// Outbox 异步外发队列（email/sms/voice/webhooks）；未启动 worker 时外发任务保留在数据库。
 	Outbox *Outbox
 	// AlertUserID Prometheus 告警站内信收件人（运维管理员），0 时回退 1。
 	AlertUserID uint64
@@ -50,9 +50,7 @@ func (s *Server) publishRealtimeMessage(ctx context.Context, userID, msgID uint6
 	if s == nil || s.RedisClient == nil || userID == 0 || msgID == 0 {
 		return
 	}
-	if msgType == "" {
-		msgType = "notice"
-	}
+	msgType = store.NormalizeMessageType(msgType, "")
 	raw, err := json.Marshal(realtimePayload{
 		ID:        fmt.Sprintf("inbox-%d", msgID),
 		Type:      msgType,
@@ -70,13 +68,37 @@ func (s *Server) publishRealtimeMessage(ctx context.Context, userID, msgID uint6
 	_ = s.RedisClient.Publish(pubCtx, NotificationRedisChannel, string(raw)).Err()
 }
 
+func (s *Server) publishInboxSync(ctx context.Context, userID uint64, action string) {
+	if s == nil || s.RedisClient == nil || userID == 0 {
+		return
+	}
+	action = strings.TrimSpace(action)
+	if action == "" {
+		action = "sync"
+	}
+	raw, err := json.Marshal(realtimePayload{
+		ID:        fmt.Sprintf("inbox-sync-%d", time.Now().UnixNano()),
+		Type:      "inbox_sync",
+		Content:   action,
+		UserID:    userID,
+		CreatedAt: time.Now(),
+	})
+	if err != nil {
+		return
+	}
+	pubCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_ = s.RedisClient.Publish(pubCtx, NotificationRedisChannel, string(raw)).Err()
+}
+
 func (s *Server) publishRealtimeBatch(ctx context.Context, res *store.BatchSendResult) {
 	if s == nil || s.RedisClient == nil || res == nil || len(res.Recipients) == 0 {
 		return
 	}
+	msgType := store.NormalizeMessageType(res.Rendered.Type, res.Rendered.Code)
 	for _, rec := range res.Recipients {
 		if rec.MessageID > 0 {
-			s.publishRealtimeMessage(ctx, rec.UserID, rec.MessageID, res.Rendered.Type, res.Rendered.Title, res.Rendered.Content, res.Rendered.Link)
+			s.publishRealtimeMessage(ctx, rec.UserID, rec.MessageID, msgType, res.Rendered.Title, res.Rendered.Content, res.Rendered.Link)
 		}
 	}
 }

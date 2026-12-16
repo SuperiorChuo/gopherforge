@@ -8,16 +8,30 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/im/internal/authjwt"
 	"github.com/go-admin-kit/services/im/internal/model"
 	"github.com/go-admin-kit/services/im/internal/store/im"
+	"github.com/go-admin-kit/services/shared/pkg/consoleauth"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	"github.com/go-admin-kit/services/shared/pkg/wsticket"
 	"github.com/gorilla/websocket"
 )
 
 const imWSTicketScope = "im_ws"
+
+var (
+	wsWriteWait  = 10 * time.Second
+	wsPongWait   = 60 * time.Second
+	wsPingPeriod = (wsPongWait * 9) / 10
+)
+
+type wsConvAuth struct {
+	tenantID  uint64
+	visitorID uint64
+}
 
 // checkWSOrigin 校验 WebSocket 握手的 Origin：
 // 1. 无 Origin / "null"（非浏览器、测试客户端、file:// demo）允许；
@@ -77,8 +91,8 @@ type wsTypingPayload struct {
 	Preview              string `json:"preview,omitempty"`
 }
 
-// CreateWebSocketTicket handles POST /api/v1/im/agent/ws/ticket — 签发 60 秒
-// 一次性坐席 WS 握手票据，使坐席端不再把长期 Access JWT 拼在 /im/ws?token= URL 中。
+// CreateWebSocketTicket handles POST /api/v1/im/ws/ticket and POST /api/v1/im/agent/ws/ticket —
+// 签发 60 秒一次性坐席 WS 握手票据，使坐席端不再把长期 Access JWT 拼在 /im/ws?token= URL 中。
 func (s *Server) CreateWebSocketTicket(c *gin.Context) {
 	agent, ok := s.requireAgent(c)
 	if !ok {
@@ -92,7 +106,7 @@ func (s *Server) CreateWebSocketTicket(c *gin.Context) {
 	OK(c, gin.H{"ticket": ticket})
 }
 
-// GET /im/ws?ticket=...（坐席一次性票据）或 ?token=...（访客 guest token / 兼容回退）
+// GET /im/ws?ticket=...（坐席一次性票据）或 ?token=...（访客 guest token / 坐席受控回退）
 func (s *Server) WebSocket(c *gin.Context) {
 	var (
 		isGuest     bool
@@ -106,32 +120,82 @@ func (s *Server) WebSocket(c *gin.Context) {
 			Fail(c, http.StatusUnauthorized, "invalid websocket ticket")
 			return
 		}
+		// 若握手同时经过网关 ForwardAuth 或携带 Bearer/控制台 Cookie，继续校验权限与吊销状态，
+		// 防止已吊销会话或越权账号借用未过期票据。
+		if id, ok := gatewayauth.IdentityFromGinContext(c); ok {
+			if !hasIMAgentGatewayPermission(c) {
+				Fail(c, http.StatusForbidden, "insufficient permissions")
+				return
+			}
+			if uint64(id.UserID) != claims.UserID {
+				Fail(c, http.StatusForbidden, "ticket identity mismatch")
+				return
+			}
+		} else if s.AuthVerifier != nil {
+			if tok := bearer(c); tok != "" {
+				verified, ok := s.verifyAgentToken(c, tok, false, "websocket ticket required")
+				if !ok {
+					return
+				}
+				if verified.UserID != claims.UserID {
+					Fail(c, http.StatusForbidden, "ticket identity mismatch")
+					return
+				}
+			} else if cookieVal, cerr := c.Cookie(consoleauth.SessionCookieName); cerr == nil {
+				if trimmed := strings.TrimSpace(cookieVal); trimmed != "" {
+					verified, ok := s.verifyAgentToken(c, trimmed, true, "websocket ticket required")
+					if !ok {
+						return
+					}
+					if verified.UserID != claims.UserID {
+						Fail(c, http.StatusForbidden, "ticket identity mismatch")
+						return
+					}
+				}
+			}
+		}
 		agentID = claims.UserID
-		// The signed ticket fixes the tenant; request headers cannot override it.
-		agentTenant = authjwt.NormalizeTenantID(claims.TenantID)
+		agentTenant = resolveAgentTenantID(c, claims.TenantID)
 	} else {
-		token := c.Query("token")
+		token := strings.TrimSpace(c.Query("token"))
 		if token == "" {
 			token = bearer(c)
 		}
-		if token == "" {
-			Fail(c, http.StatusUnauthorized, "missing token")
-			return
-		}
-		if g, err := authjwt.ParseGuest(s.Secret, token); err == nil {
-			isGuest = true
-			visitorID = g.VisitorID
-		} else {
-			// Agent tokens are validated with their owner before any subscription:
-			// a query-string token must carry a current IM permission, exactly like
-			// the agent REST group. Tenant comes from the verified identity, not
-			// from client-controlled headers.
-			a, ok := s.verifyAgentToken(c, token)
-			if !ok {
-				return
+		if token != "" {
+			if g, err := authjwt.ParseGuest(s.Secret, token); err == nil {
+				isGuest = true
+				visitorID = g.VisitorID
 			}
-			agentID = a.UserID
-			agentTenant = a.TenantID
+		}
+		if !isGuest {
+			if id, ok := gatewayauth.IdentityFromGinContext(c); ok {
+				if !hasIMAgentGatewayPermission(c) {
+					Fail(c, http.StatusForbidden, "insufficient permissions")
+					return
+				}
+				agentID = uint64(id.UserID)
+				agentTenant = authjwt.NormalizeTenantID(uint64(id.TenantID))
+			} else {
+				fromCookie := false
+				if token == "" {
+					if cookieVal, err := c.Cookie(consoleauth.SessionCookieName); err == nil {
+						if trimmed := strings.TrimSpace(cookieVal); trimmed != "" {
+							token = trimmed
+							fromCookie = true
+						}
+					}
+				}
+				if token == "" {
+					Fail(c, http.StatusUnauthorized, "missing token")
+					return
+				}
+				claims, ok := s.verifyAgentToken(c, token, fromCookie, "websocket ticket required")
+				if !ok {
+					return
+				}
+				agentID = claims.UserID
+				agentTenant = claims.TenantID
+			}
 		}
 	}
 
@@ -142,23 +206,42 @@ func (s *Server) WebSocket(c *gin.Context) {
 	if err != nil {
 		return
 	}
+	conn.SetReadLimit(64 * 1024)
+	_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	conn.SetPongHandler(func(string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
+		return nil
+	})
+
 	out := make(chan []byte, 64)
 	done := make(chan struct{})
 	var closeDoneOnce sync.Once
 	closeDone := func() { closeDoneOnce.Do(func() { close(done) }) }
 
-	// 写入协程：通过 done 信号退出，永不关闭 out，彻底杜绝扇入协程并发 send on closed channel。
+	// 写入协程：统一处理业务帧与协议级 Ping 心跳，设置写超时并在写失败时主动断连。
+	// 通过 done 信号退出且永不关闭 out，杜绝扇入协程并发 send on closed channel。
 	var writeWG sync.WaitGroup
 	writeWG.Add(1)
 	go func() {
 		defer writeWG.Done()
+		ping := time.NewTicker(wsPingPeriod)
+		defer ping.Stop()
 		for {
 			select {
 			case <-done:
 				return
 			case b := <-out:
+				_ = conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
 				if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
 					closeDone()
+					_ = conn.Close()
+					return
+				}
+			case <-ping.C:
+				_ = conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
+				if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+					closeDone()
+					_ = conn.Close()
 					return
 				}
 			}
@@ -178,10 +261,10 @@ func (s *Server) WebSocket(c *gin.Context) {
 	}
 
 	// 扇入订阅：unsub 关闭上游 ch 并监听 done，退出前等待全部扇入和写协程收敛，无泄漏无竞态。
-	conn.SetReadLimit(64 * 1024)
 	var mu sync.Mutex
 	var unsubs []func()
-	subscribedConvs := make(map[string]struct{})
+	subscribedConvs := make(map[string]wsConvAuth)
+	typingAuthCache := make(map[string]wsConvAuth)
 	var subWG sync.WaitGroup
 
 	addSub := func(ch <-chan []byte, unsub func()) {
@@ -248,6 +331,7 @@ func (s *Server) WebSocket(c *gin.Context) {
 		if err != nil {
 			break
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
 		var msg wsClientMsg
 		if err := json.Unmarshal(data, &msg); err != nil {
 			writeJSON(gin.H{"type": "error", "payload": gin.H{"message": "bad json"}})
@@ -288,7 +372,7 @@ func (s *Server) WebSocket(c *gin.Context) {
 				writeJSON(gin.H{"type": "error", "payload": gin.H{"message": "too many subscriptions"}})
 				continue
 			}
-			subscribedConvs[pid] = struct{}{}
+			subscribedConvs[pid] = wsConvAuth{tenantID: conv.TenantID, visitorID: conv.VisitorID}
 			mu.Unlock()
 			if !alreadySub {
 				ch := s.Hub.Subscribe(pid)
@@ -300,35 +384,57 @@ func (s *Server) WebSocket(c *gin.Context) {
 			if err := json.Unmarshal(msg.Payload, &p); err != nil || p.ConversationPublicID == "" {
 				continue
 			}
-			conv, err := s.Store.GetConversationByPublicID(p.ConversationPublicID)
-			if err != nil {
-				continue
+			pid := p.ConversationPublicID
+			mu.Lock()
+			convAuth, ok := subscribedConvs[pid]
+			if !ok {
+				convAuth, ok = typingAuthCache[pid]
+			}
+			mu.Unlock()
+			if !ok {
+				conv, err := s.Store.GetConversationByPublicID(pid)
+				if err != nil {
+					continue
+				}
+				if isGuest {
+					if conv.VisitorID != visitorID {
+						continue
+					}
+				} else if conv.TenantID != 0 && conv.TenantID != agentTenant {
+					continue
+				}
+				convAuth = wsConvAuth{tenantID: conv.TenantID, visitorID: conv.VisitorID}
+				mu.Lock()
+				if len(typingAuthCache) < 64 {
+					typingAuthCache[pid] = convAuth
+				}
+				mu.Unlock()
 			}
 			if isGuest {
-				if conv.VisitorID != visitorID {
+				if convAuth.visitorID != visitorID {
 					continue
 				}
 				preview := strings.TrimSpace(p.Preview)
 				if r := []rune(preview); len(r) > 120 {
 					preview = string(r[:120]) + "…"
 				}
-				s.AgentHub.Publish(conv.TenantID, gin.H{
+				s.AgentHub.Publish(convAuth.tenantID, gin.H{
 					"type": "typing",
 					"payload": gin.H{
-						"conversation_public_id": p.ConversationPublicID,
+						"conversation_public_id": pid,
 						"sender":                 "visitor",
 						"typing":                 p.Typing,
 						"preview":                preview,
 					},
 				})
 			} else {
-				if conv.TenantID != 0 && conv.TenantID != agentTenant {
+				if convAuth.tenantID != 0 && convAuth.tenantID != agentTenant {
 					continue
 				}
-				s.Hub.Publish(p.ConversationPublicID, gin.H{
+				s.Hub.Publish(pid, gin.H{
 					"type": "typing",
 					"payload": gin.H{
-						"conversation_public_id": p.ConversationPublicID,
+						"conversation_public_id": pid,
 						"sender":                 "agent",
 						"typing":                 p.Typing,
 					},

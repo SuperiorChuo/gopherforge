@@ -25,6 +25,7 @@ func (s *Store) SearchMessages(tenantID uint64, keyword string, limit int) ([]Me
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
@@ -225,6 +226,7 @@ func truncate(s string, n int) string {
 // "visitor"；seq <= 0 表示“读到最新一条消息”。返回
 // 调用后的有效游标。
 func (s *Store) MarkRead(c *model.Conversation, reader string, seq int64) (int64, error) {
+	s = s.withTenant(s.db, c.TenantID)
 	var col string
 	var cur int64
 	switch reader {
@@ -340,7 +342,30 @@ func (s *Store) ListMessagesPage(conversationID uint64, beforeSeq int64, limit i
 	return desc, hasMore, nil
 }
 
+func lastVisitorWaitingTimesQuery(dialect string) string {
+	if dialect == "postgres" {
+		return `SELECT DISTINCT ON (conversation_id) conversation_id, sender_type, created_at
+FROM im_messages
+WHERE conversation_id IN ?
+  AND msg_type <> ?
+  AND (visibility IS NULL OR visibility <> ?)
+ORDER BY conversation_id ASC, seq DESC`
+	}
+	return `SELECT conversation_id, sender_type, created_at
+FROM (
+	SELECT conversation_id, sender_type, created_at,
+	       ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY seq DESC) AS rn
+	FROM im_messages
+	WHERE conversation_id IN ?
+	  AND msg_type <> ?
+	  AND (visibility IS NULL OR visibility <> ?)
+) AS latest
+WHERE rn = 1`
+}
+
 // LastVisitorWaitingTimes 批量返回会话中「最后一条未获坐席回复的访客消息时间」，供坐席台 SLA 等待计时使用。
+// PG 使用 DISTINCT ON (conversation_id)，SQLite 使用 ROW_NUMBER() 窗口函数，
+// 严格每会话最多返回 1 行（<= len(ids)），避免旧版 LIMIT len(ids)*10 静默截断高 ID 会话。
 func (s *Store) LastVisitorWaitingTimes(conversationIDs []uint64) (map[uint64]time.Time, error) {
 	out := make(map[uint64]time.Time, len(conversationIDs))
 	ids := dedupIDs(conversationIDs)
@@ -351,28 +376,16 @@ func (s *Store) LastVisitorWaitingTimes(conversationIDs []uint64) (map[uint64]ti
 		ConversationID uint64
 		SenderType     string
 		CreatedAt      time.Time
-		Seq            int64
 	}
-	// 读取这些会话最近的消息按 seq DESC 扫描，单次查询算出每条会话的等待起点
 	var rows []row
-	err := s.db.Model(&model.Message{}).
-		Select("conversation_id, sender_type, created_at, seq").
-		Where("conversation_id IN ? AND msg_type <> ? AND (visibility IS NULL OR visibility <> ?)", ids, "event", "internal").
-		Order("conversation_id ASC, seq DESC").
-		Limit(len(ids) * 10).
-		Scan(&rows).Error
+	err := s.db.Raw(lastVisitorWaitingTimesQuery(s.db.Name()), ids, "event", "internal").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	seenConv := make(map[uint64]bool, len(ids))
 	for _, r := range rows {
-		if seenConv[r.ConversationID] {
-			continue
-		}
 		if r.SenderType == "visitor" {
 			out[r.ConversationID] = r.CreatedAt
 		}
-		seenConv[r.ConversationID] = true
 	}
 	return out, nil
 }

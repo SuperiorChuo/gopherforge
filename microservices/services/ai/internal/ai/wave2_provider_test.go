@@ -14,6 +14,7 @@ import (
 )
 
 func TestAzureNativeProviderURLHeadersAndChatOptions(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotPath, gotQuery, gotAPIKey, gotAuth string
 	var gotBody map[string]any
 
@@ -85,6 +86,7 @@ func TestAzureNativeProviderURLHeadersAndChatOptions(t *testing.T) {
 }
 
 func TestResilientProviderRetryCircuitBreakerAndFailover(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var primaryCalls atomic.Int32
 	primarySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		primaryCalls.Add(1)
@@ -142,6 +144,7 @@ func TestResilientProviderRetryCircuitBreakerAndFailover(t *testing.T) {
 }
 
 func TestResilientProviderDoesNotRetryClient400(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

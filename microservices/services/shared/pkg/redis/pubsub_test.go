@@ -2,6 +2,8 @@ package redis
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,5 +91,24 @@ func TestStringSubscriberCloseIsIdempotent(t *testing.T) {
 	}
 	if err := subscriber.Close(); err != nil {
 		t.Fatalf("second close: %v", err)
+	}
+}
+
+func TestNewStringSubscriberCloseIsIdempotentAndPropagatesError(t *testing.T) {
+	wantErr := errors.New("teardown failed")
+	var calls atomic.Int32
+	sub := NewStringSubscriber(func() error {
+		calls.Add(1)
+		return wantErr
+	})
+
+	if err := sub.Close(); !errors.Is(err, wantErr) {
+		t.Fatalf("first close err = %v, want %v", err, wantErr)
+	}
+	if err := sub.Close(); !errors.Is(err, wantErr) {
+		t.Fatalf("second close err = %v, want %v", err, wantErr)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("close callback calls = %d, want 1", got)
 	}
 }

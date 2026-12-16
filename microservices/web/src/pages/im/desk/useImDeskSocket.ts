@@ -1,5 +1,50 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
-import { createImWsTicket, type ImConversation, type ImMessage } from '@/api/im'
+import { isAxiosError } from 'axios'
+import type { ImConversation, ImMessage } from '@/api/im'
+import request, { getToken } from '@/utils/request'
+
+/**
+ * Request a single-use IM agent WebSocket ticket.
+ * Prefers `POST /api/v1/im/ws/ticket` (canonical P1-1 route), falls back to
+ * `POST /api/v1/im/agent/ws/ticket` on 404, and falls back to `?token=` only
+ * when both ticket endpoints return 404 on older servers.
+ */
+async function resolveImDeskWsUrl(): Promise<string | null> {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  const base = `${proto}://${location.host}/im/ws`
+
+  const requestTicket = async (url: string): Promise<{ ticket?: string; notFound?: boolean }> => {
+    try {
+      const res = (await request.post(url, {}, { silent: true })) as { ticket?: string } | undefined
+      return { ticket: res?.ticket || '' }
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 404) {
+        return { notFound: true }
+      }
+      throw err
+    }
+  }
+
+  const primary = await requestTicket('/api/v1/im/ws/ticket')
+  if (primary.ticket) {
+    return `${base}?ticket=${encodeURIComponent(primary.ticket)}`
+  }
+  if (!primary.notFound) {
+    return null
+  }
+
+  const legacyTicket = await requestTicket('/api/v1/im/agent/ws/ticket')
+  if (legacyTicket.ticket) {
+    return `${base}?ticket=${encodeURIComponent(legacyTicket.ticket)}`
+  }
+  if (!legacyTicket.notFound) {
+    return null
+  }
+
+  const fallbackToken = getToken()
+  if (!fallbackToken) return null
+  return `${base}?token=${encodeURIComponent(fallbackToken)}`
+}
 
 type UseImDeskSocketParams = {
   active: ImConversation | null
@@ -79,20 +124,29 @@ export function useImDeskSocket({
   useEffect(() => {
     if (import.meta.env.VITE_DEMO === '1') return
     let cancelled = false
+    let connecting = false
     let ws: WebSocket | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     let pingTimer: ReturnType<typeof setInterval> | null = null
     let attempt = 0
 
-    const clearTimers = () => {
+    const clearReconnectTimer = () => {
       if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer)
         reconnectTimer = null
       }
+    }
+
+    const clearPingTimer = () => {
       if (pingTimer !== null) {
         clearInterval(pingTimer)
         pingTimer = null
       }
+    }
+
+    const clearTimers = () => {
+      clearReconnectTimer()
+      clearPingTimer()
     }
 
     const scheduleReconnect = () => {
@@ -106,30 +160,42 @@ export function useImDeskSocket({
     }
 
     const openSocket = async () => {
-      if (cancelled) return
-      let ticket = ''
+      if (cancelled || connecting) return
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+      connecting = true
+      let wsUrl: string | null = null
       try {
-        const res = await createImWsTicket()
-        ticket = res?.ticket || ''
+        wsUrl = await resolveImDeskWsUrl()
       } catch {
+        connecting = false
         scheduleReconnect()
         return
       }
-      if (cancelled || !ticket) return
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-      ws = new WebSocket(`${proto}://${location.host}/im/ws?ticket=${encodeURIComponent(ticket)}`)
-      wsRef.current = ws
-      ws.onopen = () => {
+      connecting = false
+      if (cancelled || !wsUrl) return
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+      const sock = new WebSocket(wsUrl)
+      ws = sock
+      wsRef.current = sock
+      sock.onopen = () => {
+        if (cancelled || ws !== sock) {
+          try {
+            sock.close()
+          } catch {
+            /* ignore */
+          }
+          return
+        }
         attempt = 0
         clearTimers()
         pingTimer = setInterval(() => {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping' }))
+          if (ws === sock && sock.readyState === WebSocket.OPEN) {
+            sock.send(JSON.stringify({ type: 'ping' }))
           }
         }, 25000)
         const cur = activeRef.current
-        if (cur && ws) {
-          ws.send(
+        if (cur) {
+          sock.send(
             JSON.stringify({
               type: 'conversation.subscribe',
               payload: { conversation_public_id: cur.public_id },
@@ -138,7 +204,8 @@ export function useImDeskSocket({
         }
         throttledRefreshList()
       }
-      ws.onmessage = (ev) => {
+      sock.onmessage = (ev) => {
+        if (cancelled || ws !== sock) return
         try {
           const msg = JSON.parse(ev.data)
           const cur = activeRef.current
@@ -245,22 +312,52 @@ export function useImDeskSocket({
           /* ignore malformed ws payload */
         }
       }
-      ws.onclose = () => {
-        clearTimers()
-        if (wsRef.current === ws) wsRef.current = null
+      sock.onclose = () => {
+        if (ws !== sock) return
+        clearPingTimer()
+        ws = null
+        if (wsRef.current === sock) wsRef.current = null
         scheduleReconnect()
       }
-      ws.onerror = () => {
-        ws?.close()
+      sock.onerror = () => {
+        if (ws !== sock) return
+        try {
+          sock.close()
+        } catch {
+          /* ignore */
+        }
       }
     }
+
+    const recoverIfNeeded = () => {
+      if (cancelled || connecting) return
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+      attempt = 0
+      clearReconnectTimer()
+      void openSocket()
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') recoverIfNeeded()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', recoverIfNeeded)
 
     void openSocket()
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', recoverIfNeeded)
       clearTimers()
+      const activeSock = ws
+      ws = null
       wsRef.current = null
-      if (ws) ws.close()
+      if (activeSock) {
+        try {
+          activeSock.close()
+        } catch {
+          /* ignore */
+        }
+      }
     }
   }, [markRead, playDing, setActive, setMessages, throttledRefreshList])
 

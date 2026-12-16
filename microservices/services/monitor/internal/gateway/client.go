@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 type Client struct {
@@ -19,7 +21,7 @@ type Client struct {
 }
 
 func NewClient(traefik, prometheus string) *Client {
-	return &Client{strings.TrimRight(traefik, "/"), strings.TrimRight(prometheus, "/"), &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Client{strings.TrimRight(traefik, "/"), strings.TrimRight(prometheus, "/"), &http.Client{Timeout: 5 * time.Second, Transport: observability.WrapHTTPTransport(nil), CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 func (c *Client) get(ctx context.Context, address string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)

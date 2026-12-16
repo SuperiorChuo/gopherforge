@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Card, Dropdown, Grid, Layout, Popconfirm, Select, Space, Tag, Tooltip, Typography } from 'antd'
 import {
   DownloadOutlined,
@@ -75,6 +75,7 @@ const { Text } = Typography
 
 export default function ImDeskPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
   const isWide360 = !!screens.xl
   const [searchParams, setSearchParams] = useSearchParams()
@@ -640,9 +641,9 @@ export default function ImDeskPage() {
           <Tooltip title={soundOn ? t('关闭新消息提示音') : t('开启新消息提示音')}>
             <Button onClick={toggleSound}>{soundOn ? '🔔' : '🔕'}</Button>
           </Tooltip>
-          <Button href="/im/stats">{t('统计')}</Button>
-          <Button href="/im/skills">{t('技能组')}</Button>
-          <Button href="/im/sites">{t('站点')}</Button>
+          <Button onClick={() => navigate('/im/stats')}>{t('统计')}</Button>
+          <Button onClick={() => navigate('/im/skills')}>{t('技能组')}</Button>
+          <Button onClick={() => navigate('/im/sites')}>{t('站点')}</Button>
         </Space>
       }
       style={{ flex: 1, minHeight: 0, height: '100%', display: 'flex', flexDirection: 'column' }}
@@ -748,7 +749,7 @@ export default function ImDeskPage() {
                   ],
                   onClick: ({ key }) => {
                     if (active) {
-                      exportConversationTranscript(active, messages, key as 'md' | 'txt' | 'json')
+                      exportConversationTranscript(active, messages, key as 'md' | 'txt' | 'json', t)
                     }
                   },
                 }}

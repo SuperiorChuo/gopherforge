@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import {
   Button,
   Form,
@@ -32,6 +33,7 @@ import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import StatusPill from '@/components/common/StatusPill'
 import { useTableQuery } from '@/hooks/useTableQuery'
+import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 
 const strategyOptions = [
   { label: '轮询 round_robin', value: 'round_robin' },
@@ -41,8 +43,18 @@ const strategyOptions = [
 
 export default function ImSkillsPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
+  const userMap = useUserNameMap()
+  const userOptions = useMemo(
+    () =>
+      Object.entries(userMap).map(([id, name]) => ({
+        value: Number(id),
+        label: `${name} (#${id})`,
+      })),
+    [userMap],
+  )
   const [createOpen, setCreateOpen] = useState(false)
   const [editRow, setEditRow] = useState<ImSkillGroup | null>(null)
   const [agentsOf, setAgentsOf] = useState<ImSkillGroup | null>(null)
@@ -166,7 +178,7 @@ export default function ImSkillsPage() {
           description="客服排队路由的技能分组与坐席绑定"
           extra={
             <Space wrap>
-              <Button href="/im/desk">{t('坐席工作台')}</Button>
+              <Button onClick={() => navigate('/im/desk')}>{t('坐席工作台')}</Button>
               <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
               <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
                 {t('新建技能组')}
@@ -279,8 +291,15 @@ export default function ImSkillsPage() {
         width={720}
       >
         <Form form={agentForm} layout="inline" className="list-filter-form" style={{ marginBottom: 16 }} onFinish={() => void onAddAgent()}>
-          <Form.Item name="agent_user_id" label={t('用户 ID')} rules={[{ required: true }]}>
-            <InputNumber min={1} placeholder={t('后台 user id')} style={{ width: 140 }} />
+          <Form.Item name="agent_user_id" label={t('坐席')} rules={[{ required: true, message: t('请选择用户') }]}>
+            <Select
+              showSearch
+              allowClear
+              optionFilterProp="label"
+              placeholder={t('请选择用户')}
+              style={{ width: 220 }}
+              options={userOptions}
+            />
           </Form.Item>
           <Form.Item name="max_concurrent" label={t('最大并发')} initialValue={5}>
             <InputNumber min={1} max={50} style={{ width: 100 }} />
@@ -301,7 +320,13 @@ export default function ImSkillsPage() {
           locale={{ emptyText: <GlassEmpty text="尚未绑定坐席" compact /> }}
           columns={[
             { title: t('绑定 ID'), dataIndex: 'id', width: 80 },
-            { title: t('用户 ID'), dataIndex: 'agent_user_id', width: 100 },
+            {
+              title: t('坐席'),
+              dataIndex: 'agent_user_id',
+              width: 150,
+              render: (uid: number, row: ImAgentSkill) =>
+                row.presence?.display_name || displayUserName(userMap, uid),
+            },
             { title: t('最大并发'), dataIndex: 'max_concurrent', width: 100 },
             {
               title: t('状态'),

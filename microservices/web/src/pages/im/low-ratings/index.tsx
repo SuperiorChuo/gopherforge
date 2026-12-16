@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button, Form, Rate, Select, Space, Table, Tag, Typography, Modal, Input,
@@ -23,6 +23,7 @@ import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { useUrlParams } from '@/hooks/useUrlParams'
+import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDateTime } from '@/utils/format'
 import { message } from '@/utils/feedback'
 import { parseQAReport } from '../desk/helpers'
@@ -39,6 +40,7 @@ interface Params {
 export default function ImLowRatingsPage() {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const userMap = useUserNameMap()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
   const [params, setParams] = useUrlParams<Params>({
@@ -76,7 +78,10 @@ export default function ImLowRatingsPage() {
     }, [t]),
   })
 
+  const qaReqIdRef = useRef(0)
+
   const loadQA = useCallback(async () => {
+    const reqId = ++qaReqIdRef.current
     setQaLoading(true)
     try {
       const res = await listQAReports({
@@ -85,18 +90,25 @@ export default function ImLowRatingsPage() {
         risk_level: params.risk_level || undefined,
         days: Number(params.days || 30),
       })
+      if (reqId !== qaReqIdRef.current) return
       setQaList(res?.list ?? [])
       setQaTotal(res?.total ?? 0)
     } catch {
-      message.error(t('加载 AI 质检报告失败'))
+      if (reqId === qaReqIdRef.current) message.error(t('加载 AI 质检报告失败'))
     } finally {
-      setQaLoading(false)
+      if (reqId === qaReqIdRef.current) setQaLoading(false)
     }
   }, [params.days, params.page, params.page_size, params.risk_level, t])
 
   useEffect(() => {
-    if (activeTab === 'qa') {
-      void loadQA()
+    if (activeTab !== 'qa') return
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadQA()
+    })
+    return () => {
+      alive = false
+      qaReqIdRef.current += 1
     }
   }, [activeTab, loadQA])
 
@@ -183,7 +195,8 @@ export default function ImLowRatingsPage() {
       title: t('坐席'),
       dataIndex: 'agent_display_name',
       width: 120,
-      render: (n: string | undefined, row) => n || (row.agent_user_id ? `#${row.agent_user_id}` : '—'),
+      render: (n: string | undefined, row) =>
+        n || (row.agent_user_id ? displayUserName(userMap, row.agent_user_id) : '—'),
     },
     {
       title: t('预览 / 小结'),
@@ -293,7 +306,7 @@ export default function ImLowRatingsPage() {
         <Space orientation="vertical" size={0}>
           <Typography.Text style={{ fontSize: 12.5 }}>{row.visitor_name || `#${row.visitor_id}`}</Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.agent_display_name || (row.agent_user_id ? `#${row.agent_user_id}` : t('机器人'))}
+            {row.agent_display_name || (row.agent_user_id ? displayUserName(userMap, row.agent_user_id) : t('机器人'))}
           </Typography.Text>
         </Space>
       ),
@@ -353,7 +366,7 @@ export default function ImLowRatingsPage() {
                   { label: t('AI 自动质检'), value: 'qa' },
                 ]}
               />
-              <Button href="/im/stats">{t('客服统计')}</Button>
+              <Button onClick={() => navigate('/im/stats')}>{t('客服统计')}</Button>
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => (activeTab === 'qa' ? void loadQA() : void reload())}

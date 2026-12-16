@@ -193,6 +193,53 @@ func tenantCtx(ctx context.Context, tenantID uint) context.Context {
 	return context.WithValue(ctx, middleware.TenantIDContextKey, tenantID)
 }
 
+func actorTenantFromContext(ctx context.Context) uint {
+	if ctx == nil {
+		return 0
+	}
+	if v, ok := ctx.Value(middleware.TenantIDContextKey).(uint); ok && v > 0 {
+		return v
+	}
+	return 0
+}
+
+func actorIsPlatformAdmin(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(middleware.PlatformAdminContextKey).(bool)
+	return v
+}
+
+// checkClientTenantAccess enforces multi-tenant isolation for OAuth2/OIDC clients:
+// explicitly global clients (clientTenantID == 0) and platform administrators may
+// authorize across tenants; otherwise the actor's tenant MUST match clientTenantID.
+func (s *OAuth2ServerService) checkClientTenantAccess(ctx context.Context, clientTenantID, actorTenantID, userID uint) *OAuth2Error {
+	if clientTenantID == 0 || actorIsPlatformAdmin(ctx) {
+		return nil
+	}
+	if actorTenantID == 0 {
+		actorTenantID = actorTenantFromContext(ctx)
+	}
+	if userID > 0 && s.users != nil {
+		if u, err := s.users.GetUserWithRolesContext(ctx, userID); err == nil && u != nil {
+			if u.IsPlatformAdmin {
+				return nil
+			}
+			if actorTenantID == 0 && u.TenantID > 0 {
+				actorTenantID = u.TenantID
+			}
+		}
+	}
+	if actorTenantID == 0 {
+		actorTenantID = 1
+	}
+	if clientTenantID != actorTenantID {
+		return oauth2Err(403, "access_denied", "client is not authorized for your tenant")
+	}
+	return nil
+}
+
 // ValidateAuthorizeRequest runs the pre-consent validation chain. Any failure
 // returns an OAuth2Error and the caller renders an error page — it never emits
 // a redirect built from unvalidated input (open-redirect guard).
@@ -203,6 +250,9 @@ func (s *OAuth2ServerService) ValidateAuthorizeRequest(ctx context.Context, req 
 	client, oerr := s.loadActiveClient(ctx, req.ClientID)
 	if oerr != nil {
 		return nil, oerr
+	}
+	if terr := s.checkClientTenantAccess(ctx, client.TenantID, actorTenantFromContext(ctx), userID); terr != nil {
+		return nil, terr
 	}
 	// redirect_uri must exactly match a registered value.
 	if req.RedirectURI == "" || !containsStr(client.RedirectURIs, req.RedirectURI) {
@@ -250,6 +300,9 @@ func (s *OAuth2ServerService) ValidateAuthorizeRequest(ctx context.Context, req 
 // Approve re-runs the full validation (never trusts the client-submitted view),
 // records consent, mints a single-use code and returns the redirect URL.
 func (s *OAuth2ServerService) Approve(ctx context.Context, userID uint, username string, tenantID uint, req AuthorizeRequest) (string, *OAuth2Error) {
+	if tenantID > 0 {
+		ctx = tenantCtx(ctx, tenantID)
+	}
 	view, oerr := s.ValidateAuthorizeRequest(ctx, req, userID)
 	if oerr != nil {
 		return "", oerr
@@ -289,6 +342,11 @@ func (s *OAuth2ServerService) DenyRedirect(ctx context.Context, req AuthorizeReq
 	client, oerr := s.loadActiveClient(ctx, req.ClientID)
 	if oerr != nil {
 		return "", oerr
+	}
+	if actorTenant := actorTenantFromContext(ctx); actorTenant > 0 {
+		if terr := s.checkClientTenantAccess(ctx, client.TenantID, actorTenant, 0); terr != nil {
+			return "", terr
+		}
 	}
 	if req.RedirectURI == "" || !containsStr(client.RedirectURIs, req.RedirectURI) {
 		return "", oauth2Err(400, "invalid_request", "redirect_uri does not match a registered value")
@@ -360,9 +418,14 @@ func (s *OAuth2ServerService) ExchangeAuthorizationCode(ctx context.Context, cli
 	if err != nil {
 		return nil, oauth2Err(500, "server_error", "failed to read code")
 	}
-	// Bind checks: code must belong to this client and redirect_uri.
+	// Bind checks: code must belong to this client, tenant, and redirect_uri.
 	if payload.ClientID != client.ClientID {
 		return nil, oauth2Err(400, "invalid_grant", "code was issued to another client")
+	}
+	if client.TenantID != 0 && payload.TenantID != 0 && client.TenantID != payload.TenantID {
+		if terr := s.checkClientTenantAccess(ctx, client.TenantID, payload.TenantID, payload.UserID); terr != nil {
+			return nil, oauth2Err(403, "invalid_grant", "authorization code tenant mismatch")
+		}
 	}
 	if payload.RedirectURI != redirectURI {
 		return nil, oauth2Err(400, "invalid_grant", "redirect_uri mismatch")
@@ -396,6 +459,15 @@ func (s *OAuth2ServerService) ExchangeRefreshToken(ctx context.Context, client *
 	}
 	if stored.ClientID != client.ClientID {
 		return nil, oauth2Err(400, "invalid_grant", "refresh token was issued to another client")
+	}
+	if client.TenantID != 0 && stored.TenantID != 0 && client.TenantID != stored.TenantID {
+		var uid uint
+		if stored.UserID != nil {
+			uid = *stored.UserID
+		}
+		if terr := s.checkClientTenantAccess(ctx, client.TenantID, stored.TenantID, uid); terr != nil {
+			return nil, oauth2Err(403, "invalid_grant", "refresh token tenant mismatch")
+		}
 	}
 	tctx := tenantCtx(ctx, stored.TenantID)
 	if stored.RevokedAt != nil {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button,
@@ -49,7 +49,7 @@ export default function TicketGovernanceModal({ open, onClose, onCatalogChanged 
   const { t } = useTranslation()
   const userMap = useUserNameMap()
   const userOptions = Object.entries(userMap).map(([id, name]) => ({ value: Number(id), label: name }))
-  const categoryOptions = TICKET_CATEGORIES.map((c) => ({ value: c, label: c }))
+  const categoryOptions = TICKET_CATEGORIES.map((c) => ({ value: c, label: t(c) }))
 
   const [policies, setPolicies] = useState<TicketSLAPolicyItem[]>([])
   const [savingPriority, setSavingPriority] = useState<string | null>(null)
@@ -65,7 +65,10 @@ export default function TicketGovernanceModal({ open, onClose, onCatalogChanged 
   const [addingTpl, setAddingTpl] = useState(false)
   const [addingMacro, setAddingMacro] = useState(false)
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const [slaRes, ruleRes, tplRes, macroRes] = await Promise.all([
@@ -74,6 +77,7 @@ export default function TicketGovernanceModal({ open, onClose, onCatalogChanged 
         listTicketTemplates(false),
         listTicketMacros(),
       ])
+      if (reqId !== reqIdRef.current) return
       setPolicies(slaRes.list ?? [])
       setRules(ruleRes.list ?? [])
       setTemplates(tplRes.list ?? [])
@@ -81,12 +85,20 @@ export default function TicketGovernanceModal({ open, onClose, onCatalogChanged 
     } catch {
       // handled
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    if (open) void load()
+    if (!open) return
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [open, load])
 
   const updatePolicyLocal = (priority: string, patch: Partial<TicketSLAPolicyItem>) => {

@@ -199,7 +199,7 @@ func TestHangup(t *testing.T) {
 
 func TestOriginateInjectsTenantVar(t *testing.T) {
 	eslc := fakeESL(t, func(cmd string) string {
-		want := "bgapi originate {origination_caller_id_number=9196,origination_caller_id_name=cc-console,originate_timeout=30,cc_tenant_id=2,cc_risk_checked=1}user/1000 9196 XML default"
+		want := "bgapi originate {origination_caller_id_number=9196,origination_caller_id_name=cc-console,originate_timeout=30,cc_tenant_id=2,origination_uuid=550e8400-e29b-41d4-a716-446655440000,cc_risk_checked=1}user/1000 9196 XML default"
 		if cmd != want {
 			t.Errorf("cmd = %q", cmd)
 		}
@@ -208,7 +208,7 @@ func TestOriginateInjectsTenantVar(t *testing.T) {
 	r := newControlServer(eslc)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/calls/originate",
-		strings.NewReader(`{"from_ext":"1000","to":"9196","tenant_id":2}`))
+		strings.NewReader(`{"from_ext":"1000","to":"9196","tenant_id":2,"call_id":"550e8400-e29b-41d4-a716-446655440000"}`))
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -260,7 +260,7 @@ func TestAnnounceRejectsBadFileAndNoRoute(t *testing.T) {
 
 func TestAnnounceInjectsVoiceID(t *testing.T) {
 	eslc := fakeESL(t, func(cmd string) string {
-		if !strings.Contains(cmd, ",cc_voice_id=9") || !strings.Contains(cmd, "cc_announce=1") {
+		if !strings.Contains(cmd, ",cc_voice_id=9") || !strings.Contains(cmd, "cc_announce=1") || !strings.Contains(cmd, "origination_uuid=550e8400-e29b-41d4-a716-446655440000") {
 			t.Errorf("cmd = %q", cmd)
 		}
 		return "+OK Job-UUID: ann-v"
@@ -270,7 +270,7 @@ func TestAnnounceInjectsVoiceID(t *testing.T) {
 	}})
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/calls/announce",
-		strings.NewReader(`{"to":"13800138000","file":"vn9.wav","voice_id":9}`))
+		strings.NewReader(`{"to":"13800138000","file":"vn9.wav","voice_id":9,"call_id":"550e8400-e29b-41d4-a716-446655440000"}`))
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {

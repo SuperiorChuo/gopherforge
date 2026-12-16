@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router-dom'
 import { type ComponentType } from 'react'
+import { domainsForPath, ensureEnShards } from '@/i18n/init'
 import { lazyLoad, type RouteStyleLoader } from './lazyLoad'
 
 // 管理台骨架与页面一样懒加载：静态引它会让登录页背上整个 MainLayout 依赖树
@@ -47,16 +48,20 @@ function registerRoute(
   styles: RouteStyleLoader[] = [],
 ) {
   const normalized = path.startsWith('/') ? path : `/${path}`
+  const i18nShards = domainsForPath(normalized)
   routePrefetchers.set(normalized, () => {
     void factory()
     for (const loadStyle of styles) void loadStyle()
+    if (i18nShards.length) void ensureEnShards(i18nShards)
   })
-  return lazyLoad(factory, styles)
+  return lazyLoad(factory, styles, i18nShards)
 }
 
 /** 鼠标悬停侧栏 / 卡片或浏览器空闲时静默预取目标页 JS 与 CSS 分包，点击切换实现零白屏零等待 */
 export function prefetchRoute(path: string): void {
   const normalized = path.startsWith('/') ? path : `/${path}`
+  const shards = domainsForPath(normalized)
+  if (shards.length) void ensureEnShards(shards)
   if (prefetchedPaths.has(normalized)) return
   const load = routePrefetchers.get(normalized)
   if (!load) return
@@ -137,37 +142,37 @@ const routes: RouteObject[] = [
   },
   {
     path: '/m',
-    element: lazyLoad(() => import('@/pages/mobile/MobileLayout')),
+    element: lazyLoad(() => import('@/pages/mobile/MobileLayout'), [], ['mobile']),
     children: [
-      { index: true, element: lazyLoad(() => import('@/pages/mobile/home')) },
-      { path: 'workbench', element: lazyLoad(() => import('@/pages/mobile/workbench')) },
-      { path: 'inbox', element: lazyLoad(() => import('@/pages/mobile/inbox')) },
-      { path: 'me', element: lazyLoad(() => import('@/pages/mobile/me')) },
-      { path: 'tasks', element: lazyLoad(() => import('@/pages/mobile/tasks')) },
-      { path: 'tasks/:id', element: lazyLoad(() => import('@/pages/mobile/tasks')) },
-      { path: 'bpm/start', element: lazyLoad(() => import('@/pages/mobile/bpm/start')) },
-      { path: 'bpm/instances', element: lazyLoad(() => import('@/pages/mobile/bpm/instances')) },
-      { path: 'tickets', element: lazyLoad(() => import('@/pages/mobile/tickets')) },
-      { path: 'tickets/:id', element: lazyLoad(() => import('@/pages/mobile/tickets')) },
-      { path: 'ops/health', element: lazyLoad(() => import('@/pages/mobile/ops/health')) },
-      { path: 'ops/alerts', element: lazyLoad(() => import('@/pages/mobile/ops/alerts')) },
-      { path: 'ops/jobs', element: lazyLoad(() => import('@/pages/mobile/ops/jobs')) },
-      { path: 'ops/online', element: lazyLoad(() => import('@/pages/mobile/ops/online')) },
-      { path: 'security/login', element: lazyLoad(() => import('@/pages/mobile/security/login-log')) },
-      { path: 'security/events', element: lazyLoad(() => import('@/pages/mobile/security/security-events')) },
-      { path: 'security/operation', element: lazyLoad(() => import('@/pages/mobile/security/operation-log')) },
-      { path: 'security/audit', element: lazyLoad(() => import('@/pages/mobile/security/audit-log')) },
-      { path: 'directory/users', element: lazyLoad(() => import('@/pages/mobile/directory/users')) },
-      { path: 'directory/roles', element: lazyLoad(() => import('@/pages/mobile/directory/roles')) },
-      { path: 'directory/depts', element: lazyLoad(() => import('@/pages/mobile/directory/depts')) },
-      { path: 'directory/tenants', element: lazyLoad(() => import('@/pages/mobile/directory/tenants')) },
-      { path: 'catalog/files', element: lazyLoad(() => import('@/pages/mobile/catalog/files')) },
-      { path: 'catalog/dicts', element: lazyLoad(() => import('@/pages/mobile/catalog/dicts')) },
-      { path: 'catalog/templates', element: lazyLoad(() => import('@/pages/mobile/catalog/templates')) },
-      { path: 'notices', element: lazyLoad(() => import('@/pages/mobile/notices')) },
-      { path: 'me/password', element: lazyLoad(() => import('@/pages/mobile/me/password')) },
-      { path: 'me/totp', element: lazyLoad(() => import('@/pages/mobile/me/totp')) },
-      { path: 'me/logins', element: lazyLoad(() => import('@/pages/mobile/me/logins')) },
+      { index: true, element: lazyLoad(() => import('@/pages/mobile/home'), [], ['mobile']) },
+      { path: 'workbench', element: lazyLoad(() => import('@/pages/mobile/workbench'), [], ['mobile']) },
+      { path: 'inbox', element: lazyLoad(() => import('@/pages/mobile/inbox'), [], ['mobile']) },
+      { path: 'me', element: lazyLoad(() => import('@/pages/mobile/me'), [], ['mobile']) },
+      { path: 'tasks', element: lazyLoad(() => import('@/pages/mobile/tasks'), [], ['mobile', 'bpm']) },
+      { path: 'tasks/:id', element: lazyLoad(() => import('@/pages/mobile/tasks'), [], ['mobile', 'bpm']) },
+      { path: 'bpm/start', element: lazyLoad(() => import('@/pages/mobile/bpm/start'), [], ['mobile', 'bpm']) },
+      { path: 'bpm/instances', element: lazyLoad(() => import('@/pages/mobile/bpm/instances'), [], ['mobile', 'bpm']) },
+      { path: 'tickets', element: lazyLoad(() => import('@/pages/mobile/tickets'), [], ['mobile', 'ticket']) },
+      { path: 'tickets/:id', element: lazyLoad(() => import('@/pages/mobile/tickets'), [], ['mobile', 'ticket']) },
+      { path: 'ops/health', element: lazyLoad(() => import('@/pages/mobile/ops/health'), [], ['mobile', 'monitor']) },
+      { path: 'ops/alerts', element: lazyLoad(() => import('@/pages/mobile/ops/alerts'), [], ['mobile', 'monitor']) },
+      { path: 'ops/jobs', element: lazyLoad(() => import('@/pages/mobile/ops/jobs'), [], ['mobile', 'monitor']) },
+      { path: 'ops/online', element: lazyLoad(() => import('@/pages/mobile/ops/online'), [], ['mobile', 'monitor']) },
+      { path: 'security/login', element: lazyLoad(() => import('@/pages/mobile/security/login-log'), [], ['mobile', 'system']) },
+      { path: 'security/events', element: lazyLoad(() => import('@/pages/mobile/security/security-events'), [], ['mobile', 'system']) },
+      { path: 'security/operation', element: lazyLoad(() => import('@/pages/mobile/security/operation-log'), [], ['mobile', 'system']) },
+      { path: 'security/audit', element: lazyLoad(() => import('@/pages/mobile/security/audit-log'), [], ['mobile', 'system']) },
+      { path: 'directory/users', element: lazyLoad(() => import('@/pages/mobile/directory/users'), [], ['mobile', 'system']) },
+      { path: 'directory/roles', element: lazyLoad(() => import('@/pages/mobile/directory/roles'), [], ['mobile', 'system']) },
+      { path: 'directory/depts', element: lazyLoad(() => import('@/pages/mobile/directory/depts'), [], ['mobile', 'system']) },
+      { path: 'directory/tenants', element: lazyLoad(() => import('@/pages/mobile/directory/tenants'), [], ['mobile', 'system']) },
+      { path: 'catalog/files', element: lazyLoad(() => import('@/pages/mobile/catalog/files'), [], ['mobile', 'system']) },
+      { path: 'catalog/dicts', element: lazyLoad(() => import('@/pages/mobile/catalog/dicts'), [], ['mobile', 'system']) },
+      { path: 'catalog/templates', element: lazyLoad(() => import('@/pages/mobile/catalog/templates'), [], ['mobile', 'system']) },
+      { path: 'notices', element: lazyLoad(() => import('@/pages/mobile/notices'), [], ['mobile', 'system']) },
+      { path: 'me/password', element: lazyLoad(() => import('@/pages/mobile/me/password'), [], ['mobile']) },
+      { path: 'me/totp', element: lazyLoad(() => import('@/pages/mobile/me/totp'), [], ['mobile']) },
+      { path: 'me/logins', element: lazyLoad(() => import('@/pages/mobile/me/logins'), [], ['mobile']) },
       { path: '*', element: <Navigate to="/m" replace /> },
     ],
   },

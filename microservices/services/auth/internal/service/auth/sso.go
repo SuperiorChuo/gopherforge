@@ -30,6 +30,7 @@ import (
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	gojwt "github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	goredis "github.com/redis/go-redis/v9"
@@ -648,46 +649,68 @@ func (s *SSOService) DiscoverOIDCContext(ctx context.Context, rawIssuerURL strin
 	}, nil
 }
 
+var (
+	ssoDefaultTransportOnce sync.Once
+	ssoDefaultTransport     http.RoundTripper
+	ssoDefaultClientOnce    sync.Once
+	ssoDefaultClient        *http.Client
+)
+
 func (s *SSOService) outboundClient() *http.Client {
 	if s != nil && s.httpClient != nil {
 		return s.httpClient
 	}
-	return newSSRFSafeHTTPClient()
+	return defaultSSRFSafeHTTPClient()
+}
+
+func defaultSSRFSafeTransport() http.RoundTripper {
+	ssoDefaultTransportOnce.Do(func() {
+		dialer := &net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}
+		ssoDefaultTransport = observability.WrapHTTPTransport(&http.Transport{
+			Proxy:               nil, // never route through an ambient proxy that could bypass IP checks
+			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        32,
+			MaxIdleConnsPerHost: 16,
+			IdleConnTimeout:     60 * time.Second,
+			TLSHandshakeTimeout: 5 * time.Second,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, fmt.Errorf("%w: invalid address", ErrSSOUnsafeURL)
+				}
+				ips, err := resolveAndValidatePublicIPs(ctx, host)
+				if err != nil {
+					return nil, err
+				}
+				var lastErr error
+				for _, ip := range ips {
+					conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+					if dialErr == nil {
+						return conn, nil
+					}
+					lastErr = dialErr
+				}
+				return nil, lastErr
+			},
+		})
+	})
+	return ssoDefaultTransport
+}
+
+func defaultSSRFSafeHTTPClient() *http.Client {
+	ssoDefaultClientOnce.Do(func() {
+		ssoDefaultClient = newSSRFSafeHTTPClient()
+	})
+	return ssoDefaultClient
 }
 
 func newSSRFSafeHTTPClient() *http.Client {
-	dialer := &net.Dialer{
-		Timeout:   5 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-	transport := &http.Transport{
-		Proxy:               nil, // never route through an ambient proxy that could bypass IP checks
-		MaxIdleConns:        16,
-		IdleConnTimeout:     30 * time.Second,
-		TLSHandshakeTimeout: 5 * time.Second,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid address", ErrSSOUnsafeURL)
-			}
-			ips, err := resolveAndValidatePublicIPs(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			var lastErr error
-			for _, ip := range ips {
-				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-				if dialErr == nil {
-					return conn, nil
-				}
-				lastErr = dialErr
-			}
-			return nil, lastErr
-		},
-	}
 	return &http.Client{
 		Timeout:   ssoHTTPTimeout,
-		Transport: transport,
+		Transport: defaultSSRFSafeTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= ssoMaxRedirects {
 				return errors.New("too many redirects")
@@ -1110,12 +1133,24 @@ func (s *SSOService) exchangeCode(ctx context.Context, provider *localmodel.Auth
 }
 
 type externalIdentity struct {
-	Subject  string
-	Username string
-	Nickname string
-	Email    string
-	Avatar   string
-	Groups   []string
+	Subject       string
+	Username      string
+	Nickname      string
+	Email         string
+	EmailVerified bool
+	Avatar        string
+	Groups        []string
+}
+
+func extractBoolClaimTrue(claims map[string]any, keys ...string) bool {
+	for _, k := range keys {
+		if v, ok := claims[k]; ok {
+			if b, isBool := v.(bool); isBool {
+				return b
+			}
+		}
+	}
+	return false
 }
 
 func (s *SSOService) resolveExternalIdentity(ctx context.Context, provider *localmodel.AuthIdentityProvider, tok *ssoTokenResponse, expectedNonce string) (*externalIdentity, error) {
@@ -1161,6 +1196,12 @@ func (s *SSOService) resolveExternalIdentity(ctx context.Context, provider *loca
 		if err != nil {
 			return nil, err
 		}
+		_, idHasEmail := idClaims["email"]
+		_, idHasEntEmail := idClaims["enterprise_email"]
+		_, idHasVerified := idClaims["email_verified"]
+		if (idHasEmail || idHasEntEmail) && !idHasVerified {
+			delete(merged, "email_verified")
+		}
 		for k, v := range idClaims {
 			merged[k] = v
 		}
@@ -1171,18 +1212,20 @@ func (s *SSOService) resolveExternalIdentity(ctx context.Context, provider *loca
 		return nil, ErrSSOIdentityInvalid
 	}
 	email := strings.ToLower(strings.TrimSpace(firstNonEmptyClaim(merged, "email", "enterprise_email")))
+	emailVerified := extractBoolClaimTrue(merged, "email_verified")
 	username := firstNonEmptyClaim(merged, "preferred_username", "login", "username", "en_name")
 	nickname := firstNonEmptyClaim(merged, "name", "nickname", "display_name", "preferred_username", "login")
 	avatar := firstNonEmptyClaim(merged, "picture", "avatar_url", "avatar")
 	groups := extractStringSliceClaims(merged, "groups", "roles", "realm_roles")
 
 	return &externalIdentity{
-		Subject:  sub,
-		Username: username,
-		Nickname: nickname,
-		Email:    email,
-		Avatar:   avatar,
-		Groups:   groups,
+		Subject:       sub,
+		Username:      username,
+		Nickname:      nickname,
+		Email:         email,
+		EmailVerified: emailVerified,
+		Avatar:        avatar,
+		Groups:        groups,
 	}, nil
 }
 
@@ -1224,8 +1267,14 @@ func (s *SSOService) verifyOrParseIDToken(ctx context.Context, provider *localmo
 		return claims, nil
 	}
 
-	// If provider has no JWKS URL configured, only trust claims obtained directly from the
-	// TLS-authenticated token endpoint response, still enforcing exp/aud/iss/nonce.
+	// If provider has no JWKS URL configured, only trust claims obtained directly from a
+	// TLS-authenticated HTTPS token endpoint response, still enforcing exp/aud/iss/nonce.
+	if !s.allowPrivate {
+		tokenURL, uErr := url.Parse(strings.TrimSpace(provider.TokenURL))
+		if uErr != nil || !strings.EqualFold(tokenURL.Scheme, "https") {
+			return nil, fmt.Errorf("%w: id_token without JWKS requires HTTPS token_url", ErrSSOIdentityInvalid)
+		}
+	}
 	parser := gojwt.NewParser()
 	parsed, _, err := parser.ParseUnverified(rawIDToken, gojwt.MapClaims{})
 	if err != nil {
@@ -1242,31 +1291,36 @@ func (s *SSOService) verifyOrParseIDToken(ctx context.Context, provider *localmo
 }
 
 func validateIDTokenClaims(claims gojwt.MapClaims, provider *localmodel.AuthIdentityProvider, expectedNonce string) error {
-	if expVal, err := claims.GetExpirationTime(); err == nil && expVal != nil {
-		if time.Now().After(expVal.Add(30 * time.Second)) {
-			return fmt.Errorf("%w: id_token expired", ErrSSOIdentityInvalid)
-		}
+	expVal, err := claims.GetExpirationTime()
+	if err != nil || expVal == nil {
+		return fmt.Errorf("%w: id_token missing exp", ErrSSOIdentityInvalid)
+	}
+	if time.Now().After(expVal.Add(30 * time.Second)) {
+		return fmt.Errorf("%w: id_token expired", ErrSSOIdentityInvalid)
 	}
 	if provider.IssuerURL != "" {
-		iss, _ := claims.GetIssuer()
-		if strings.TrimRight(iss, "/") != strings.TrimRight(provider.IssuerURL, "/") {
+		iss, issErr := claims.GetIssuer()
+		if issErr != nil || strings.TrimRight(iss, "/") != strings.TrimRight(provider.IssuerURL, "/") {
 			return fmt.Errorf("%w: id_token issuer mismatch", ErrSSOIdentityInvalid)
 		}
 	}
-	if audList, err := claims.GetAudience(); err == nil && len(audList) > 0 {
-		matched := false
-		for _, a := range audList {
-			if a == provider.ClientID {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return fmt.Errorf("%w: id_token audience mismatch", ErrSSOIdentityInvalid)
+	audList, audErr := claims.GetAudience()
+	if audErr != nil || len(audList) == 0 {
+		return fmt.Errorf("%w: id_token missing aud", ErrSSOIdentityInvalid)
+	}
+	matched := false
+	for _, a := range audList {
+		if a == provider.ClientID {
+			matched = true
+			break
 		}
 	}
+	if !matched {
+		return fmt.Errorf("%w: id_token audience mismatch", ErrSSOIdentityInvalid)
+	}
 	if expectedNonce != "" {
-		if nonce, _ := claims["nonce"].(string); nonce != "" && nonce != expectedNonce {
+		nonce, ok := claims["nonce"].(string)
+		if !ok || nonce == "" || nonce != expectedNonce {
 			return fmt.Errorf("%w: id_token nonce mismatch", ErrSSOIdentityInvalid)
 		}
 	}
@@ -1386,8 +1440,8 @@ func (s *SSOService) matchOrProvisionUser(ctx context.Context, provider *localmo
 		return nil, false, err
 	}
 
-	// 2. Match existing user inside the same tenant by verified email.
-	if ext.Email != "" {
+	// 2. Match existing user inside the same tenant ONLY when the external IdP explicitly verified the email.
+	if ext.Email != "" && ext.EmailVerified {
 		if existing, err := s.userDAO.GetUserByTenantEmailContext(ctx, provider.TenantID, ext.Email); err == nil && existing != nil {
 			_ = s.bindingDAO.CreateContext(ctx, &model.OAuthBinding{
 				UserID:         existing.ID,
@@ -1413,12 +1467,20 @@ func (s *SSOService) matchOrProvisionUser(ctx context.Context, provider *localmo
 		nickname = string([]rune(nickname)[:50])
 	}
 
+	jitEmail := ext.Email
+	if jitEmail != "" && !ext.EmailVerified {
+		// Do not copy an unverified email onto a JIT account if it already belongs to an existing tenant user.
+		if existing, err := s.userDAO.GetUserByTenantEmailContext(ctx, provider.TenantID, jitEmail); err == nil && existing != nil {
+			jitEmail = ""
+		}
+	}
+
 	newUser := &model.User{
 		TenantID:          provider.TenantID,
 		Username:          username,
 		Password:          generateRandomPassword(),
 		Nickname:          nickname,
-		Email:             ext.Email,
+		Email:             jitEmail,
 		Avatar:            ext.Avatar,
 		Status:            1,
 		PasswordChangedAt: &now,

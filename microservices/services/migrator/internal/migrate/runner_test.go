@@ -2,14 +2,19 @@ package migrate
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/go-admin-kit/services/migrator/internal/config"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestParseOptionsDefaultsToUp(t *testing.T) {
@@ -123,6 +128,171 @@ func TestMigrationDSNAppendsConnectTimeout(t *testing.T) {
 			t.Fatalf("dsn = %q, want %s", dsn, want)
 		}
 	}
+}
+
+func TestMigrationDSNAppendsLockTimeout(t *testing.T) {
+	cfg := config.DatabaseConfig{
+		User:     "postgres",
+		Password: "secret",
+		Host:     "127.0.0.1",
+		Port:     5432,
+		DBName:   "go_admin_kit",
+		SSLMode:  "disable",
+	}
+
+	dsn := MigrationDSN(cfg)
+	if !strings.Contains(dsn, "lock_timeout=5s") {
+		t.Fatalf("dsn = %q, want lock_timeout=5s", dsn)
+	}
+	parsed, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("pgconn.ParseConfig(%q) returned error: %v", dsn, err)
+	}
+	if got := parsed.RuntimeParams["lock_timeout"]; got != DefaultLockTimeout {
+		t.Fatalf("RuntimeParams[lock_timeout] = %q, want %q", got, DefaultLockTimeout)
+	}
+}
+
+type recordedExec struct {
+	connID int
+	query  string
+}
+
+type stubLockConnector struct {
+	mu      sync.Mutex
+	nextID  int
+	execs   []recordedExec
+	failSQL string
+	failErr error
+}
+
+func (c *stubLockConnector) Connect(context.Context) (driver.Conn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nextID++
+	return &stubLockConn{id: c.nextID, connector: c}, nil
+}
+
+func (c *stubLockConnector) Driver() driver.Driver { return stubLockDriver{} }
+
+func (c *stubLockConnector) record(connID int, query string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.execs = append(c.execs, recordedExec{connID: connID, query: query})
+	if c.failSQL != "" && query == c.failSQL {
+		return c.failErr
+	}
+	return nil
+}
+
+type stubLockDriver struct{}
+
+func (stubLockDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("unused")
+}
+
+type stubLockConn struct {
+	id        int
+	connector *stubLockConnector
+}
+
+func (c *stubLockConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("unused") }
+func (c *stubLockConn) Close() error                        { return nil }
+func (c *stubLockConn) Begin() (driver.Tx, error)           { return nil, errors.New("unused") }
+func (c *stubLockConn) Ping(context.Context) error          { return nil }
+func (c *stubLockConn) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	if err := c.connector.record(c.id, query); err != nil {
+		return nil, err
+	}
+	return driver.RowsAffected(0), nil
+}
+
+func TestRunWithDBAcquiresAndReleasesAdvisoryLock(t *testing.T) {
+	t.Run("success serializes on pinned connection and sets lock_timeout", func(t *testing.T) {
+		conn := &stubLockConnector{}
+		db := sql.OpenDB(conn)
+		defer db.Close()
+
+		gooseCalled := false
+		err := runWithDB(context.Background(), db, Options{Dir: "./migrations", Command: "up"}, func(_ context.Context, command string, _ *sql.DB, _ string, _ ...string) error {
+			gooseCalled = true
+			if command != "up" {
+				t.Fatalf("command = %q, want up", command)
+			}
+			// While goose runs, the advisory lock must already be held and not yet unlocked.
+			conn.mu.Lock()
+			defer conn.mu.Unlock()
+			for _, rec := range conn.execs {
+				if rec.query == advisoryUnlockSQL {
+					t.Fatal("advisory lock was released before goose finished")
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("runWithDB returned error: %v", err)
+		}
+		if !gooseCalled {
+			t.Fatal("expected goose runner to be called")
+		}
+
+		wantQueries := []string{
+			clearLockTimeoutSQL,
+			advisoryLockSQL,
+			setLockTimeoutSQL,
+			advisoryUnlockSQL,
+		}
+		if len(conn.execs) != len(wantQueries) {
+			t.Fatalf("executed %d queries (%+v), want %d", len(conn.execs), conn.execs, len(wantQueries))
+		}
+		for i, want := range wantQueries {
+			if conn.execs[i].query != want {
+				t.Fatalf("query[%d] = %q, want %q", i, conn.execs[i].query, want)
+			}
+		}
+		if conn.execs[1].connID != conn.execs[3].connID {
+			t.Fatalf("advisory lock acquired on conn %d but unlocked on conn %d", conn.execs[1].connID, conn.execs[3].connID)
+		}
+		if conn.execs[2].connID == conn.execs[1].connID {
+			t.Fatalf("setLockTimeout ran on pinned advisory lock conn %d instead of migration pool conn", conn.execs[2].connID)
+		}
+	})
+
+	t.Run("releases advisory lock when migration fails", func(t *testing.T) {
+		conn := &stubLockConnector{}
+		db := sql.OpenDB(conn)
+		defer db.Close()
+
+		boom := errors.New("ddl syntax error")
+		err := runWithDB(context.Background(), db, Options{Dir: "./migrations", Command: "up"}, func(context.Context, string, *sql.DB, string, ...string) error {
+			return boom
+		})
+		if !errors.Is(err, boom) {
+			t.Fatalf("error = %v, want %v", err, boom)
+		}
+		if len(conn.execs) == 0 || conn.execs[len(conn.execs)-1].query != advisoryUnlockSQL {
+			t.Fatalf("expected final query to release advisory lock, got %+v", conn.execs)
+		}
+	})
+
+	t.Run("aborts before goose if advisory lock acquisition fails", func(t *testing.T) {
+		lockErr := errors.New("lock failed")
+		conn := &stubLockConnector{failSQL: advisoryLockSQL, failErr: lockErr}
+		db := sql.OpenDB(conn)
+		defer db.Close()
+
+		gooseCalled := false
+		err := runWithDB(context.Background(), db, Options{Dir: "./migrations", Command: "up"}, func(context.Context, string, *sql.DB, string, ...string) error {
+			gooseCalled = true
+			return nil
+		})
+		if !errors.Is(err, lockErr) {
+			t.Fatalf("error = %v, want %v", err, lockErr)
+		}
+		if gooseCalled {
+			t.Fatal("goose runner must not execute when advisory lock fails")
+		}
+	})
 }
 
 func TestEnsureDSNParamDoesNotDuplicateExistingKey(t *testing.T) {

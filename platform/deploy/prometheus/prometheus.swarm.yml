@@ -50,11 +50,13 @@ scrape_configs:
 
   # 全部业务服务的 HTTP/runtime/DB 池指标（shared/pkg/metrics 统一中间件，
   # 端点 /metrics 只在容器网络内可达，网关不路由）。服务已全量 swarm 化
-  # （docker-stack.yml），按副本抓取：tasks.<stack>_<svc> DNS 返回全部 task IP
-  # （走 VIP 会把多副本计数器混在一个 target 里）；service 标签供看板聚合。
+  # （docker-stack.yml / docker-stack.allinone.yml），按副本抓取：tasks.<stack>_<svc>
+  # DNS 返回全部 task IP（走 VIP 会把多副本计数器混在一个 target 里）；service 标签供看板聚合。
+  # 双模部署（gak-core_allinone-core + 业务服务）与全独立部署均可直接覆盖，未部署的 DNS 自动返回 0 目标。
   - job_name: go-admin-kit-services
     metrics_path: /metrics
     dns_sd_configs:
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8080 }
       - { names: ["tasks.gak_auth-service"], type: A, port: 8082 }
       - { names: ["tasks.gak_identity-service"], type: A, port: 8083 }
       - { names: ["tasks.gak_system-service"], type: A, port: 8084 }
@@ -69,6 +71,9 @@ scrape_configs:
     relabel_configs:
       - source_labels: [__meta_dns_name]
         regex: tasks\.gak_(.+)-service
+        target_label: service
+      - source_labels: [__meta_dns_name]
+        regex: tasks\.gak-core_(.+)
         target_label: service
 
   # Optional FreeSWITCH control-api lives in a separate deployment. Add an

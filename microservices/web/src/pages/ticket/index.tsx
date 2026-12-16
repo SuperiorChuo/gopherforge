@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Button,
@@ -62,6 +62,7 @@ import TicketAnalyticsPanel from './TicketAnalyticsPanel'
 import { isTicketOverdue, notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
+import { useTableQuery } from '@/hooks/useTableQuery'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDateTime } from '@/utils/format'
@@ -106,8 +107,8 @@ export default function TicketPage() {
     [t],
   )
   const categoryOptions = useMemo(
-    () => TICKET_CATEGORIES.map((c) => ({ value: c, label: c })),
-    [],
+    () => TICKET_CATEGORIES.map((c) => ({ value: c, label: t(c) })),
+    [t],
   )
   const scopeOptions = useMemo(
     () => [
@@ -124,9 +125,6 @@ export default function TicketPage() {
     return t('{{n}} 小时', { n: h })
   }
 
-  const [list, setList] = useState<Ticket[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(false)
   const [stats, setStats] = useState<TicketStats | null>(null)
   const [sla, setSla] = useState<TicketSLAPolicy | null>(null)
   const [templates, setTemplates] = useState<TicketTemplate[]>([])
@@ -135,6 +133,67 @@ export default function TicketPage() {
   const activeView = params.view === 'kanban' ? 'kanban' : params.view === 'analytics' ? 'analytics' : 'cards'
   const detailId = params.id ? Number(params.id) : null
   const detailOpen = !!(detailId && detailId > 0)
+
+  const queryParams = useMemo(
+    () => ({
+      view: activeView,
+      page: activeView === 'kanban' ? 1 : params.page,
+      page_size: activeView === 'kanban' ? 60 : params.page_size,
+      status: activeView === 'kanban' ? undefined : params.status,
+      priority: params.priority,
+      category: params.category,
+      tag: params.tag,
+      source: params.source,
+      scope: params.scope === 'all' ? undefined : params.scope,
+      keyword: params.keyword,
+      overdue: params.overdue === '1' ? '1' : undefined,
+    }),
+    [
+      activeView,
+      params.page,
+      params.page_size,
+      params.status,
+      params.priority,
+      params.category,
+      params.tag,
+      params.source,
+      params.scope,
+      params.keyword,
+      params.overdue,
+    ],
+  )
+
+  const fetchTicketList = useCallback(async (p: typeof queryParams) => {
+    const res = await listTickets({
+      status: p.status,
+      priority: p.priority,
+      category: p.category,
+      tag: p.tag,
+      source: p.source,
+      keyword: p.keyword,
+      overdue: p.overdue,
+      scope: p.scope,
+      page: p.page,
+      page_size: p.page_size,
+    })
+    return { list: res.list ?? [], total: res.total ?? 0 }
+  }, [])
+
+  const onListError = useCallback(() => {
+    message.error(t('获取工单失败'))
+  }, [t])
+
+  const {
+    list,
+    total,
+    loading,
+    reload: reloadList,
+  } = useTableQuery({
+    params: queryParams,
+    fetcher: fetchTicketList,
+    onError: onListError,
+    enabled: activeView !== 'analytics',
+  })
 
   const [createOpen, setCreateOpen] = useState(false)
   const [governanceOpen, setGovernanceOpen] = useState(false)
@@ -181,7 +240,7 @@ export default function TicketPage() {
       message.success(successText(res.updated))
       setSelectedIds([])
       notifyTicketStatsRefresh()
-      void fetchList(params)
+      void reloadList()
       void fetchStats()
     } catch (e: unknown) {
       message.error(e instanceof Error ? e.message : t('批量操作失败'))
@@ -245,75 +304,42 @@ export default function TicketPage() {
     }
   }
 
-  const fetchList = async (p: SearchParams) => {
-    setLoading(true)
-    try {
-      const effectiveSize = p.view === 'kanban' ? 60 : p.page_size
-      const res = await listTickets({
-        status: p.view === 'kanban' ? undefined : p.status,
-        priority: p.priority,
-        category: p.category,
-        tag: p.tag,
-        source: p.source,
-        keyword: p.keyword,
-        overdue: p.overdue === '1' ? '1' : undefined,
-        scope: p.scope === 'all' ? undefined : p.scope,
-        page: p.view === 'kanban' ? 1 : p.page,
-        page_size: effectiveSize,
-      })
-      setList(res.list ?? [])
-      setTotal(res.total ?? 0)
-    } catch {
-      message.error(t('获取工单失败'))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
       setStats(await getTicketStats())
       notifyTicketStatsRefresh()
     } catch {
       /* ignore */
     }
-  }
+  }, [])
 
-  const fetchTemplates = async () => {
+  const fetchTemplates = useCallback(async () => {
     try {
       const res = await listTicketTemplates(true)
       setTemplates(res.list ?? [])
     } catch {
       /* ignore */
     }
-  }
+  }, [])
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (activeView !== 'analytics') {
-      void fetchList(params)
+    let cancelled = false
+    void Promise.resolve().then(() => {
+      if (cancelled) return
+      void fetchStats()
+      void fetchTemplates()
+      getTicketSLAPolicy()
+        .then((policy) => {
+          if (!cancelled) setSla(policy)
+        })
+        .catch(() => {})
+    })
+    return () => {
+      cancelled = true
     }
-  }, [
-    params.view,
-    params.page,
-    params.page_size,
-    params.status,
-    params.priority,
-    params.category,
-    params.tag,
-    params.source,
-    params.scope,
-    params.keyword,
-    params.overdue,
-  ])
+  }, [fetchStats, fetchTemplates])
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    void fetchStats()
-    void fetchTemplates()
-    getTicketSLAPolicy()
-      .then(setSla)
-      .catch(() => {})
     searchForm.setFieldsValue({
       status: params.status,
       priority: params.priority,
@@ -324,7 +350,17 @@ export default function TicketPage() {
       keyword: params.keyword,
       overdue: params.overdue === '1' ? '1' : undefined,
     })
-  }, [])
+  }, [
+    searchForm,
+    params.status,
+    params.priority,
+    params.category,
+    params.tag,
+    params.source,
+    params.scope,
+    params.keyword,
+    params.overdue,
+  ])
 
   function openDetail(row: Ticket) {
     setParams({ ...params, id: String(row.id) })
@@ -402,7 +438,7 @@ export default function TicketPage() {
       setCreateOpen(false)
       setTriageHint('')
       createForm.resetFields()
-      void fetchList(params)
+      void reloadList()
       void fetchStats()
       openDetail(tk)
     } catch (e: unknown) {
@@ -430,7 +466,7 @@ export default function TicketPage() {
     try {
       await changeTicketStatus(ticketId, toStatus, t('看板拖拽推进'))
       message.success(t('状态已更新'))
-      void fetchList(params)
+      void reloadList()
       void fetchStats()
     } catch (e: unknown) {
       message.error(e instanceof Error ? e.message : t('状态流转失败'))
@@ -556,7 +592,7 @@ export default function TicketPage() {
                 <Button
                   icon={<ReloadOutlined />}
                   onClick={() => {
-                    void fetchList(params)
+                    void reloadList()
                     void fetchStats()
                   }}
                 >
@@ -931,7 +967,7 @@ export default function TicketPage() {
         onClose={closeDetail}
         onOpenTicket={(id) => setParams({ ...params, id: String(id) })}
         onChanged={() => {
-          void fetchList(params)
+          void reloadList()
           void fetchStats()
         }}
       />

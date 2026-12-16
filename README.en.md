@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.2.0" /></a>
+  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/release-v2.3.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.3.0" /></a>
   <img src="https://img.shields.io/badge/Go-1.27.5-087F98?style=flat&amp;labelColor=474E58" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/React-19-1878B5?style=flat&amp;labelColor=474E58" alt="React 19" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228053?style=flat&amp;labelColor=474E58" alt="MIT License" /></a>
@@ -35,7 +35,7 @@
 Use an isolated Linux test environment with Git, Make, Docker Engine 24+ and Docker Compose v2. Start with a fresh data volume. Compose sets up PostgreSQL and runs migrations on first launch.
 
 ```bash
-git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 # Check ports and secrets in microservices/.env before starting.
@@ -105,13 +105,13 @@ docker compose --profile compose-fallback up -d --build
 <details>
 <summary>Pull prebuilt images from GHCR</summary>
 
-The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.2.0) for image and platform availability.
+The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0) for image and platform availability.
 
 ```bash
 make -C microservices compose-infra
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.2.0
+export IMAGE_TAG=v2.3.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -126,7 +126,7 @@ This command deploys just two replicas of `allinone-core`. Set up Swarm, the sha
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.2.0
+export IMAGE_TAG=v2.3.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core
@@ -172,12 +172,13 @@ GopherForge (formerly `go-admin-kit`) combines independent Go services with a sh
 
 | Design | What you can use |
 | --- | --- |
-| Deployment | Run 12 API services separately or use two replicas of `allinone-core` to combine six services. Traefik supports active health checks and Swarm supports `start-first` updates. |
-| User interface | React 19, TypeScript, Vite 8 and Ant Design 6 with light and dark themes, Chinese and English translations, precompressed assets and a PWA / Capacitor mobile shell. |
-| Access and operations | A 16-shard local authorization cache with Redis Pub/Sub invalidation, DNS-based gRPC discovery, RBAC, tenant packages, OAuth2/OIDC, gateway policies, alert replay, ACME certificates and a visual code generator. |
+| Deployment | Run 12 API services separately or use two replicas of `allinone-core` to combine six services. The Swarm stack uses `start-first` updates, a five-second drain period and one-second Traefik health checks. |
+| User interface | React 19, TypeScript, Vite 8 and Ant Design 6 with the Dinggao Liquid Glass design, light and dark themes, Chinese and English translations, level-9 gzip precompression and a PWA / Capacitor mobile shell. |
+| Authentication | **Auth v2** supports multi-tenant enterprise SSO, passwordless email and SMS OTP, Passkey/WebAuthn, Step-Up verification, OAuth2/OIDC device flow and RP-initiated logout. |
+| Access and operations | A 16-shard L1 authorization cache uses Redis Pub/Sub to invalidate entries across replicas. Services use DNS-based gRPC discovery, RBAC data scopes and tenant packages. Operations teams can configure Traefik policies, silence and replay alerts, verify the audit hash chain, restore configuration snapshots, manage ACME certificates and generate code visually. |
 | Extensions | Use approvals, tickets, messaging, telephony and AI separately. See the [comparison](docs/comparison.md). |
 
----
+The [deployment guide](website/en/reference/deployment.md) reports a drop from 10 to 2 core containers (80% fewer) and about 65% lower memory use for the core services. The [changelog](CHANGELOG.md) reports over 99% fewer Redis commands for frequently repeated authentication checks. Measure your own workload before sizing a deployment.
 
 ## Architecture
 
@@ -224,7 +225,7 @@ flowchart LR
 
 - **Dual-mode gateway identity**: In the default 12-service mode, Traefik verifies JWT/sessions centrally via `ForwardAuth` and injects trusted `X-Auth-*` headers. In optional high-density `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache (eliminating the `ForwardAuth` hop) while continuing to serve `:8082/internal/verify` for the remaining 6 external services (`notify`, `ai`, `bpm`, `cc`, `im`, `ticket`).
 - **Consul-free native DNS gRPC**: Internal gRPC discovery (`:9081` monitor, `:9082` audit, `:9083` identity) defaults to native `dns:///` resolution (`CONSUL_ADDR=disabled`), removing the runtime Consul dependency.
-- **Database migrations** run through `migrator`. The [SQL directory](microservices/services/monitor/migrations) contains the four v2.0.0 baseline files (`000001`–`000004`) and forward migrations through `000018` in v2.2.0.
+- **Database migrations** run through `migrator`. The [SQL directory](microservices/services/monitor/migrations) contains the four v2.0.0 baseline files (`000001`–`000004`, nine schemas including `public` and 73 tables). Forward-only migrations `000005`–`000018` cover personal access tokens, AI Wave 2 and Agent Studio, the HR org chart, **Auth v2 SSO/OTP/OIDC/Passkey/Step-Up**, and v2.2.0 updates across the 12 modules; `000093`–`000097` add atomic call-center settlement, audit event receipts, AI schedule deduplication, runtime schema convergence, and legacy schema parity.
 - **Decoupled media plane**: `freeswitch-cc/` runs FreeSWITCH + Go `control-api` in its own Compose stack, controlled over HTTP with HMAC CDR webhooks.
 
 ---
@@ -233,23 +234,23 @@ flowchart LR
 
 ### Core Platform (7 Microservices + Migrator)
 
-- **Auth & OAuth2/OIDC (`auth`)**: invite-only registration, JWT rotation/revocation, captcha, TOTP 2FA, IP/account brute-force protection, personal access tokens (`gf_pat_*`), full OAuth2 (PKCE / `client_credentials`) + OIDC (`RS256` `id_token`, JWKS).
+- **Auth v2 & OAuth2/OIDC (`auth`)**: invite-only registration, multi-key JWT rotation & refresh-token family revocation, Argon2id upgrades, CAPTCHA, account and IP login limits, TOTP 2FA with replay protection, **multi-tenant enterprise SSO (OIDC/OAuth2 + 8 presets)**, **email/SMS OTP passwordless login**, **Passkey / WebAuthn passwordless & hardware 2FA**, **platform-wide Step-Up verification**, personal access tokens (`gf_pat_*`), full OAuth2/OIDC (PKCE, `client_credentials`, RS256 `id_token`, RFC 8628 device flow, `end_session`, zero-downtime multi-`kid` JWKS rotation).
 - **RBAC, HR Org Chart & Multi-tenancy (`identity`)**: users, roles, visual permission trace graph, departments with **HR hybrid org-chart (dotted-line reporting & hiring headcounts)**, posts, menu sitemap graph, data scopes, shared-schema `tenant_id` isolation, tenant packages and per-tenant hot settings.
-- **System, Edge TLS & Codegen (`system`)**: dictionaries, notices, DB hot config, SMS providers/templates, ACME HTTP-01 edge TLS lifecycle with Traefik hot reload, and visual CRUD/relation code generator.
-- **Audit & Event Bus (`audit`)**: NATS JetStream batch ingestion, concurrent transactional Outbox, outbound signed webhooks, operation/login/business audit logs and retention policies.
-- **File Storage & Excel I/O (`file`)**: MinIO S3 / S3-compatible cloud / local storage abstraction, HMAC signed short URLs, and Excel import/export.
-- **Gateway Governance & Observability (`monitor`)**: per-route IP allow/deny lists, rate limits, maintenance mode, alert replay and rollback; built-in alert engine, distributed job heartbeats, Prometheus / Grafana / Alertmanager / Loki / OTel integration.
-- **Notification Center (`notify`)**: in-console inbox, email/SMS/voice template engine, 8×16 concurrent Outbox delivery and alert routing.
+- **System, Edge TLS & Codegen (`system`)**: dictionaries, notices, DB hot config with **versioned config snapshots & rollback**, SMS providers/templates, Webhook HMAC debugger & redelivery, ACME HTTP-01 edge TLS lifecycle with Traefik hot reload, and **Ant Design v6 + i18n + Playwright E2E visual code generator for CRUD and related tables**.
+- **Audit & Event Bus (`audit`)**: NATS JetStream batch ingestion, concurrent transactional Outbox, outbound signed webhooks, **tamper-evident SHA-256 hash chain & compliance exports**, field-level before/after diff, operation/login/business audit logs and retention policies.
+- **File Storage & Excel I/O (`file`)**: MinIO S3 / S3-compatible cloud / local storage abstraction, **5MB resumable chunked uploads (WebCrypto SHA-256 instant upload) & orphan cleanup**, HMAC signed short URLs, safe inline preview, and Excel import/export.
+- **Gateway Governance & Observability (`monitor`)**: per-route IP allow/deny lists, rate limits, maintenance mode, alert replay and rollback; built-in alert engine (**on-call ack, one-click silence, scheduled maintenance silence windows**), distributed job heartbeats, Prometheus / Grafana / Alertmanager / Loki / OTel integration.
+- **Notification Center (`notify`)**: in-console inbox, email/SMS/voice/bot template engine, **per-user preferences & overnight DND quiet hours**, delivery analytics, 8×16 concurrent Outbox delivery and alert routing.
 
 ### Horizontal Infrastructure Engines (5 Microservices)
 
 | Engine | Scope |
 |---|---|
-| **AI Agent Infra (`ai`)** | AES-GCM encrypted multi-model routing & circuit breaker, **OpenAI-compatible `/v1/chat/completions` gateway (`sk-gf-*` keys)**, Hybrid RAG (collections, document upload/chunking, RRF + citations), **MCP (Streamable HTTP/SSE) & custom HTTP tools**, Agent Kernel (multi-turn sessions, streaming, HITL approvals) & quotas |
-| **Workflow & Form Engine (`bpm`)** | Visual approval designer (**Parallel Fork/Join**, **SSRF-safe Webhook & AI pre-review nodes**, conditional routing), dynamic forms (subtables, `visibleWhen` rules, 3-state field permissions), in-approval form editing, arbitrary historical return, rate-limited remind & suspended recovery |
-| **FreeSWITCH Call Center (`cc` + `freeswitch-cc`)** | **Persistent cross-page WebPhone (one-click online + global call bar)**, IVR flow graph, queues/ring groups, HTTP `Range/206` audio seeking, multi-tenant isolation, **speaker diarization & LLM semantic QC/re-evaluation**, voice notifications & outbound risk controls |
-| **IM Real-Time Messaging (`im`)** | **Customizable theme/position/pre-chat visitor widget**, live agent desk (`/` quick-reply search, **AI reply suggestions**, linked ticket drawer), WebSocket + NATS multi-replica hub, skill-group queueing, vector RAG pre-answers & MinIO attachments |
-| **Ticket & SLA Engine (`ticket`)** | State machine, **multi-tenant business-hours SLA (FRT + resolution + overdue escalation)**, auto-routing rules, internal team notes, multi-file attachments, one-click escalation from IM — also serves as a clean reference microservice template |
+| **AI Agent Infra (`ai`)** | AES-GCM encrypted multi-model routing, upstream discovery & circuit breaker, **OpenAI-compatible `/v1/chat/completions` gateway (`sk-gf-*` keys)**, Hybrid RAG (collections, document chunking, files + web URL sync, 3-way recall debug drawer, RRF + citations), multimodal image generation & sandboxed preview workbench, **MCP (Streamable HTTP/SSE) & custom HTTP tools**, Agent Kernel (multi-turn sessions and streaming), **Agent Studio (Run Trace waterfall, triggers, automated evals, HITL approvals)** & quotas |
+| **Workflow & Form Engine (`bpm`)** | Visual approval designer (**Parallel Fork/Join**, **SSRF-safe Webhook & AI pre-review nodes**, conditional routing), dynamic forms (subtables, `visibleWhen` rules, 3-state field permissions), **time-window delegation rules, timeout escalation, batch approvals, A4 print archive & bottleneck analytics**, in-approval editing, return to previous steps, rate-limited reminders, suspend and resume |
+| **FreeSWITCH Call Center (`cc` + `freeswitch-cc`)** | **Persistent cross-page WebPhone (one-click online + global call bar)**, IVR flow graph, queues/ring groups, HTTP `Range/206` audio seeking, multi-tenant isolation, **call wrap-up, outbound lead campaigns (`SKIP LOCKED`), speaker diarization & 4D human/LLM QC review + appeals**, agent status telemetry, voice notifications & risk controls |
+| **IM Real-Time Messaging (`im`)** | **Customizable theme/position/pre-chat visitor widget**, live agent desk (`/` quick replies, **AI reply suggestions**, **Customer 360, whisper notes, rich cards, live translation**, linked tickets), **AI auto-QC scorecards, supervisor live board & KB-miss AI draft-to-KB**, WebSocket + NATS multi-replica hub, skill-group queueing, vector RAG pre-answers and MinIO attachments |
+| **Ticket & SLA Engine (`ticket`)** | State machine, **drag-and-drop Kanban, templates, quick macros & bulk actions**, **AI copilot triage/summary, CSAT ratings & analytics**, **multi-tenant business-hours SLA (FRT + resolution + overdue escalation)**, auto-routing rules, internal notes, multi-file attachments, one-click escalation from IM — also serves as a clean reference microservice template |
 
 > **v2.0.0 major-version scope**: `v2.0.0` refocuses GopherForge into a clean **12-microservice platform & horizontal engines scaffold**, removing the 4 vertical business domains (`crm`, `mp`, `pay`, `visibility`) and decommissioned legacy Hermes, and resetting SQL migrations to a clean 4-file `v2.0.0` baseline for fresh deployments. For the historical full-business snapshot, check out tag [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0). See [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html).
 

@@ -2,8 +2,10 @@ package observability
 
 import (
 	"context"
+	"math"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,25 +18,53 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
-const defaultOTLPEndpoint = "localhost:4317"
+const (
+	defaultOTLPEndpoint    = "localhost:4317"
+	defaultEnvOTLPEndpoint = "otel-collector:4317"
+)
 
-// Config 描述基础设施服务启动时的 tracing 装配。
+// Config describes process-level OpenTelemetry tracer provider setup.
 type Config struct {
-	Enabled      bool
-	ServiceName  string
-	Environment  string
-	OTLPEndpoint string
-	SampleRatio  float64
+	Enabled        bool
+	ServiceName    string
+	ServiceVersion string
+	Environment    string
+	OTLPEndpoint   string
+	Insecure       *bool
+	SampleRatio    float64
 }
 
-// InitTracer 按配置装配进程级 OpenTelemetry tracer provider。
-// Enabled=false 时返回空关闭函数，不安装 provider。
+// ConfigFromEnv builds a Config from environment variables for services that
+// configure tracing through env vars rather than structured config files.
+func ConfigFromEnv(serviceName string) Config {
+	return Config{
+		Enabled: strings.EqualFold(strings.TrimSpace(os.Getenv("TRACING_ENABLED")), "true"),
+		ServiceName: fallbackString(
+			os.Getenv("OTEL_SERVICE_NAME"),
+			fallbackString(os.Getenv("TRACING_SERVICE_NAME"), fallbackString(serviceName, "go-admin-kit")),
+		),
+		ServiceVersion: resolveServiceVersion(""),
+		Environment: fallbackString(
+			os.Getenv("TRACING_ENVIRONMENT"),
+			fallbackString(os.Getenv("APP_ENV"), "development"),
+		),
+		OTLPEndpoint: fallbackString(
+			os.Getenv("TRACING_OTLP_ENDPOINT"),
+			fallbackString(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), defaultEnvOTLPEndpoint),
+		),
+		Insecure:    parseOptionalBool(os.Getenv("TRACING_INSECURE")),
+		SampleRatio: parseSampleRatio(os.Getenv("TRACING_SAMPLE_RATIO"), 1.0),
+	}
+}
+
+// InitTracer installs the process-level OpenTelemetry tracer provider and W3C propagators.
+// When Enabled is false, it returns a no-op shutdown function without installing a provider.
 func InitTracer(ctx context.Context, cfg Config) (func(context.Context) error, error) {
 	if !cfg.Enabled {
 		return func(context.Context) error { return nil }, nil
 	}
 
-	endpoint, insecure := normalizeOTLPEndpoint(cfg.OTLPEndpoint)
+	endpoint, insecure := resolveOTLPEndpoint(cfg)
 	exporterOpts := []otlptracegrpc.Option{
 		otlptracegrpc.WithEndpoint(endpoint),
 	}
@@ -47,13 +77,7 @@ func InitTracer(ctx context.Context, cfg Config) (func(context.Context) error, e
 		return nil, err
 	}
 
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			attribute.String("service.name", fallbackString(cfg.ServiceName, "go-admin-kit")),
-			attribute.String("deployment.environment", fallbackString(cfg.Environment, "development")),
-			attribute.String("deployment.environment.name", fallbackString(cfg.Environment, "development")),
-		),
-	)
+	res, err := buildResource(ctx, cfg)
 	if err != nil {
 		_ = exporter.Shutdown(ctx)
 		return nil, err
@@ -75,56 +99,94 @@ func InitTracer(ctx context.Context, cfg Config) (func(context.Context) error, e
 	return provider.Shutdown, nil
 }
 
-// InitTracerFromEnv 按环境变量初始化 tracing，供尚未迁到结构化配置的业务服务使用。
-// TRACING_ENABLED 不是 "true" 时安装空实现；默认导出到 otel-collector:4317。
+// InitTracerFromEnv initializes tracing from environment variables by delegating to InitTracer.
+// When TRACING_ENABLED is not "true", it returns a no-op shutdown function.
 func InitTracerFromEnv(ctx context.Context, serviceName string) (shutdown func(context.Context) error, err error) {
-	if strings.ToLower(os.Getenv("TRACING_ENABLED")) != "true" {
-		return func(_ context.Context) error { return nil }, nil
+	cfg := ConfigFromEnv(serviceName)
+	baseShutdown, err := InitTracer(ctx, cfg)
+	if err != nil {
+		return nil, err
 	}
+	if !cfg.Enabled {
+		return baseShutdown, nil
+	}
+	return func(shutdownCtx context.Context) error {
+		if _, hasDeadline := shutdownCtx.Deadline(); !hasDeadline {
+			var cancel context.CancelFunc
+			shutdownCtx, cancel = context.WithTimeout(shutdownCtx, 5*time.Second)
+			defer cancel()
+		}
+		return baseShutdown(shutdownCtx)
+	}, nil
+}
 
-	endpoint := os.Getenv("TRACING_OTLP_ENDPOINT")
-	if endpoint == "" {
-		endpoint = "otel-collector:4317"
+func buildResource(ctx context.Context, cfg Config) (*resource.Resource, error) {
+	env := fallbackString(cfg.Environment, "development")
+	attrs := []attribute.KeyValue{
+		semconv.ServiceName(fallbackString(cfg.ServiceName, "go-admin-kit")),
+		attribute.String("deployment.environment", env),
+		attribute.String("deployment.environment.name", env),
 	}
-	resolvedName := fallbackString(os.Getenv("OTEL_SERVICE_NAME"), fallbackString(os.Getenv("TRACING_SERVICE_NAME"), serviceName))
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceName(resolvedName),
-			semconv.ServiceVersion("1.0.0"),
+	if version := resolveServiceVersion(cfg.ServiceVersion); version != "" {
+		attrs = append(attrs, semconv.ServiceVersion(version))
+	}
+	return resource.New(ctx, resource.WithAttributes(attrs...))
+}
+
+func resolveServiceVersion(explicit string) string {
+	return fallbackString(
+		explicit,
+		fallbackString(
+			os.Getenv("SERVICE_VERSION"),
+			fallbackString(os.Getenv("APP_VERSION"), os.Getenv("OTEL_SERVICE_VERSION")),
 		),
 	)
-	if err != nil {
-		return nil, err
+}
+
+func resolveOTLPEndpoint(cfg Config) (string, bool) {
+	endpoint, insecure := normalizeOTLPEndpoint(cfg.OTLPEndpoint)
+	if cfg.Insecure != nil {
+		return endpoint, *cfg.Insecure
 	}
-	exp, err := otlptracegrpc.New(ctx,
-		otlptracegrpc.WithEndpoint(endpoint),
-		otlptracegrpc.WithInsecure(),
-	)
-	if err != nil {
-		return nil, err
+	if envInsecure := parseOptionalBool(os.Getenv("TRACING_INSECURE")); envInsecure != nil {
+		return endpoint, *envInsecure
 	}
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exp),
-		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-	)
-	otel.SetTracerProvider(tp)
-	otel.SetTextMapPropagator(propagation.TraceContext{})
-	return func(ctx context.Context) error {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		return tp.Shutdown(ctx)
-	}, nil
+	return endpoint, insecure
 }
 
 func normalizeSampleRatio(ratio float64) float64 {
 	switch {
-	case ratio < 0:
+	case math.IsNaN(ratio) || ratio < 0:
 		return 0
-	case ratio > 1:
+	case math.IsInf(ratio, 1) || ratio > 1:
 		return 1
 	default:
 		return ratio
+	}
+}
+
+func parseSampleRatio(raw string, fallback float64) float64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return normalizeSampleRatio(fallback)
+	}
+	parsed, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return normalizeSampleRatio(fallback)
+	}
+	return normalizeSampleRatio(parsed)
+}
+
+func parseOptionalBool(raw string) *bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "1", "yes":
+		v := true
+		return &v
+	case "false", "0", "no":
+		v := false
+		return &v
+	default:
+		return nil
 	}
 }
 

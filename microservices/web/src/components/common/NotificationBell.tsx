@@ -28,18 +28,34 @@ interface NotificationItem {
 
 const MAX_ITEMS = 20
 const MAX_RETRIES = 5
+const MAX_SEEN_IDS = 500
 // WS 建连成功后站内信/工单/审批全部由服务端实时推送，降频至 5 分钟兜底同步；断线时回退 45s 轮询。
 const POLL_DISCONNECTED_MS = 45_000
 const POLL_CONNECTED_MS = 300_000
 // 重连退避：5s / 10s / 20s / 40s / 60s
 const backoff = (attempt: number) => Math.min(5000 * 2 ** attempt, 60000)
 
+const NOTIFY_INBOX_CHANGED_EVENT = 'notify-inbox-changed'
+
 const typeLabels: Record<string, { text: string; color: string }> = {
   announcement: { text: '公告', color: 'orange' },
   notice: { text: '通知', color: 'blue' },
   ticket: { text: '工单', color: 'red' },
   im: { text: 'IM', color: 'green' },
+  bpm: { text: '审批', color: 'purple' },
+  ops_alert: { text: '告警', color: 'volcano' },
+  cc: { text: '呼叫', color: 'cyan' },
   system: { text: '系统', color: 'default' },
+}
+
+function rememberSeen(seen: Set<string>, id: string) {
+  if (seen.has(id)) return
+  seen.add(id)
+  while (seen.size > MAX_SEEN_IDS) {
+    const oldest = seen.values().next().value
+    if (oldest === undefined) break
+    seen.delete(oldest)
+  }
 }
 
 function fromInbox(m: NotifyMessage): NotificationItem {
@@ -86,11 +102,8 @@ function NotificationBell() {
   const inboxItemsRef = useRef<NotificationItem[]>([])
   const wsRef = useRef<WebSocket | null>(null)
   const wsConnectedRef = useRef(false)
-  const retriesRef = useRef(0)
   const replayUntilRef = useRef(0)
   const unmountedRef = useRef(false)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const prevInboxUnread = useRef(0)
   const openRef = useRef(false)
   useEffect(() => {
@@ -127,7 +140,7 @@ function NotificationBell() {
       if (unmountedRef.current) return
       const inbox = (listRes?.list ?? []).map(fromInbox)
       inboxItemsRef.current = inbox
-      for (const n of inbox) seenRef.current.add(n.id)
+      for (const n of inbox) rememberSeen(seenRef.current, n.id)
       applyMerge()
       const count = Number(countRes?.count ?? 0)
       setInboxUnread((prev) => (prev === count ? prev : count))
@@ -140,12 +153,82 @@ function NotificationBell() {
     }
   }, [applyMerge])
 
-  const connect = useCallback(async () => {
-    // The static Demo has no WebSocket backend; its inbox uses the mock adapter.
-    if (import.meta.env.VITE_DEMO === '1' || unmountedRef.current) return
-    try {
-      const { ticket } = await createNotificationTicket()
-      if (unmountedRef.current) return
+  useEffect(() => {
+    unmountedRef.current = false
+    let cancelled = false
+    let connecting = false
+    let retries = 0
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let pollTimer: ReturnType<typeof setInterval> | null = null
+    let lastFallbackAt = Date.now()
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+    }
+
+    const stopPoll = () => {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer)
+        pollTimer = null
+      }
+    }
+
+    const pollOnce = (ring: boolean) => {
+      lastFallbackAt = Date.now()
+      if (openRef.current) void loadInbox({ ring })
+      else void refreshUnreadCount({ ring })
+    }
+
+    const startPoll = () => {
+      stopPoll()
+      pollTimer = setInterval(() => {
+        const minGap = wsConnectedRef.current ? POLL_CONNECTED_MS : POLL_DISCONNECTED_MS
+        if (Date.now() - lastFallbackAt >= minGap) {
+          pollOnce(true)
+        }
+      }, POLL_DISCONNECTED_MS)
+    }
+
+    function scheduleReconnect() {
+      clearReconnectTimer()
+      if (cancelled || retries >= MAX_RETRIES) return
+      const delay = backoff(retries)
+      retries += 1
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null
+        void connect()
+      }, delay)
+    }
+
+    async function connect() {
+      // The static Demo has no WebSocket backend; its inbox uses the mock adapter.
+      if (import.meta.env.VITE_DEMO === '1' || cancelled || connecting) return
+      const existing = wsRef.current
+      if (
+        existing &&
+        (existing.readyState === WebSocket.OPEN || existing.readyState === WebSocket.CONNECTING)
+      ) {
+        return
+      }
+      connecting = true
+      let ticket = ''
+      try {
+        const res = await createNotificationTicket()
+        ticket = res?.ticket || ''
+      } catch {
+        connecting = false
+        if (!cancelled) scheduleReconnect()
+        return
+      }
+      connecting = false
+      if (cancelled || !ticket) return
+      const active = wsRef.current
+      if (active && (active.readyState === WebSocket.OPEN || active.readyState === WebSocket.CONNECTING)) {
+        return
+      }
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
       const ws = new WebSocket(
         `${proto}://${window.location.host}/api/v1/ws/notifications?ticket=${encodeURIComponent(ticket)}`,
@@ -153,21 +236,42 @@ function NotificationBell() {
       wsRef.current = ws
 
       ws.onopen = () => {
+        if (cancelled || wsRef.current !== ws) {
+          try {
+            ws.close()
+          } catch {
+            /* ignore */
+          }
+          return
+        }
         wsConnectedRef.current = true
-        retriesRef.current = 0
+        retries = 0
         // 建连后服务端会回放当前生效的公告，这段时间的消息不计未读
         replayUntilRef.current = Date.now() + 1500
       }
 
       ws.onmessage = (event) => {
+        if (cancelled || wsRef.current !== ws) return
         let msg: NotificationItem | null = null
         try {
           msg = JSON.parse(event.data)
         } catch {
           return
         }
-        if (!msg?.id || seenRef.current.has(msg.id)) return
-        seenRef.current.add(msg.id)
+        if (!msg) return
+        // 多标签页/多端站内信已读同步事件：仅刷新未读数/列表，不进公告列表也不响铃
+        if (msg.type === 'inbox_sync') {
+          if (openRef.current) void loadInbox()
+          else void refreshUnreadCount()
+          window.dispatchEvent(
+            new CustomEvent(NOTIFY_INBOX_CHANGED_EVENT, {
+              detail: { source: 'ws', action: msg.content || 'sync' },
+            }),
+          )
+          return
+        }
+        if (!msg.id || seenRef.current.has(msg.id)) return
+        rememberSeen(seenRef.current, msg.id)
         const isInboxPush = String(msg.id).startsWith('inbox-')
         if (isInboxPush) {
           const next = { ...msg, inbox: true, read: false }
@@ -179,8 +283,17 @@ function NotificationBell() {
             return updated
           })
           setRinging(true)
+          window.dispatchEvent(
+            new CustomEvent(NOTIFY_INBOX_CHANGED_EVENT, {
+              detail: { source: 'bell', action: 'push', type: msg.type },
+            }),
+          )
           if (msg.type === 'ticket') {
             window.dispatchEvent(new Event('ticket-stats-refresh'))
+          } else if (msg.type === 'bpm') {
+            window.dispatchEvent(new Event('bpm-tasks-refresh'))
+          } else if (msg.type === 'ops_alert') {
+            window.dispatchEvent(new Event('monitor-alerts-refresh'))
           }
           return
         }
@@ -195,52 +308,41 @@ function NotificationBell() {
       }
 
       ws.onclose = () => {
+        if (wsRef.current !== ws) return
         wsConnectedRef.current = false
         wsRef.current = null
         scheduleReconnect()
       }
-    } catch {
-      scheduleReconnect()
+
+      ws.onerror = () => {
+        if (wsRef.current !== ws) return
+        try {
+          ws.close()
+        } catch {
+          /* ignore */
+        }
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applyMerge])
 
-  const scheduleReconnect = useCallback(() => {
-    if (unmountedRef.current || retriesRef.current >= MAX_RETRIES) return
-    const delay = backoff(retriesRef.current)
-    retriesRef.current += 1
-    timerRef.current = setTimeout(connect, delay)
-  }, [connect])
+    const ensureConnected = () => {
+      const ws = wsRef.current
+      if (!connecting && (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING)) {
+        retries = 0
+        clearReconnectTimer()
+        void connect()
+      }
+    }
 
-  useEffect(() => {
-    unmountedRef.current = false
-    connect()
-    void refreshUnreadCount()
+    void connect()
+    void Promise.resolve().then(() => {
+      if (!cancelled) void refreshUnreadCount()
+    })
 
     // 铃铛挂在 MainLayout 上、全站常驻：WS 在线时站内信实时推送，仅保留低频兜底同步；
     // 后台标签页直接停表，回前台补拉一次再续。
-    let lastFallbackAt = Date.now()
-    const pollOnce = (ring: boolean) => {
-      lastFallbackAt = Date.now()
-      if (openRef.current) void loadInbox({ ring })
-      else void refreshUnreadCount({ ring })
-    }
-    const startPoll = () => {
-      if (pollRef.current) clearInterval(pollRef.current)
-      pollRef.current = setInterval(() => {
-        const minGap = wsConnectedRef.current ? POLL_CONNECTED_MS : POLL_DISCONNECTED_MS
-        if (Date.now() - lastFallbackAt >= minGap) {
-          pollOnce(true)
-        }
-      }, POLL_DISCONNECTED_MS)
-    }
-    const stopPoll = () => {
-      if (pollRef.current) clearInterval(pollRef.current)
-      pollRef.current = null
-    }
     if (document.visibilityState === 'visible') startPoll()
 
-    // 长时间休眠/切后台后重试次数可能耗尽，页面回到前台时若连接已死则复活
+    // 长时间休眠/切后台或断网恢复后重试次数可能耗尽，回到前台或联网时若连接已死则复活
     const onVisible = () => {
       if (document.visibilityState !== 'visible') {
         stopPoll()
@@ -248,23 +350,45 @@ function NotificationBell() {
       }
       startPoll()
       pollOnce(true)
-      const ws = wsRef.current
-      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
-        retriesRef.current = 0
-        if (timerRef.current) clearTimeout(timerRef.current)
-        connect()
-      }
+      ensureConnected()
     }
+    const onOnline = () => {
+      if (document.visibilityState === 'visible') {
+        pollOnce(true)
+      }
+      ensureConnected()
+    }
+    const onInboxChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ source?: string }>).detail
+      if (detail?.source === 'bell' || detail?.source === 'ws') return
+      if (openRef.current) void loadInbox()
+      else void refreshUnreadCount()
+    }
+
     document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    window.addEventListener(NOTIFY_INBOX_CHANGED_EVENT, onInboxChanged)
 
     return () => {
+      cancelled = true
       unmountedRef.current = true
       document.removeEventListener('visibilitychange', onVisible)
-      if (timerRef.current) clearTimeout(timerRef.current)
-      if (pollRef.current) clearInterval(pollRef.current)
-      wsRef.current?.close()
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener(NOTIFY_INBOX_CHANGED_EVENT, onInboxChanged)
+      clearReconnectTimer()
+      stopPoll()
+      const activeWs = wsRef.current
+      wsRef.current = null
+      wsConnectedRef.current = false
+      if (activeWs) {
+        try {
+          activeWs.close()
+        } catch {
+          /* ignore */
+        }
+      }
     }
-  }, [connect, loadInbox, refreshUnreadCount])
+  }, [applyMerge, loadInbox, refreshUnreadCount])
 
   const handleOpenChange = (visible: boolean) => {
     setOpen(visible)
@@ -279,6 +403,11 @@ function NotificationBell() {
     try {
       await markAllNotifyRead()
       await loadInbox()
+      window.dispatchEvent(
+        new CustomEvent(NOTIFY_INBOX_CHANGED_EVENT, {
+          detail: { source: 'bell', action: 'read_all' },
+        }),
+      )
     } catch {
       /* silent */
     }
@@ -291,6 +420,11 @@ function NotificationBell() {
         try {
           await markNotifyRead(rawId)
           await loadInbox()
+          window.dispatchEvent(
+            new CustomEvent(NOTIFY_INBOX_CHANGED_EVENT, {
+              detail: { source: 'bell', action: 'read', id: rawId },
+            }),
+          )
         } catch {
           /* silent */
         }
@@ -333,16 +467,25 @@ function NotificationBell() {
       ) : (
         items.map((n) => {
           const meta = typeLabels[n.type] ?? typeLabels.notice
+          const actionable = Boolean(n.link || (n.inbox && !n.read))
           return (
             <div
               className="notice-bell-item"
               key={n.id}
-              role={n.link ? 'button' : undefined}
+              role={actionable ? 'button' : undefined}
+              tabIndex={actionable ? 0 : undefined}
               style={{
-                cursor: n.link ? 'pointer' : undefined,
+                cursor: actionable ? 'pointer' : undefined,
                 opacity: n.read ? 0.72 : 1,
               }}
               onClick={() => void handleClickItem(n)}
+              onKeyDown={(e) => {
+                if (!actionable) return
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  void handleClickItem(n)
+                }
+              }}
             >
               <div className="notice-bell-item-head">
                 <Tag color={meta.color} variant="filled" style={{ marginInlineEnd: 0 }}>

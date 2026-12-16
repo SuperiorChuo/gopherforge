@@ -1,0 +1,80 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Opt-in: gak-core_allinone-core + gak business services + fscc-control-api.
+# 告警闭环：规则 → Alertmanager → notify webhook 站内信（rules/alerts.yml）
+rule_files:
+  - /etc/prometheus/rules/*.yml
+  - /etc/prometheus/rules/profiles/allinone-fscc.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["go-admin-kit-alertmanager:9093"]
+
+scrape_configs:
+  # PostgreSQL 指标（连接数/慢查询/缓存命中率/死锁等，postgres_exporter 采集）。
+  # 目录查询采用 60s 周期以限制数据库开销；按部署的告警时效要求调整。
+  - job_name: postgres
+    scrape_interval: 60s
+    static_configs:
+      - targets:
+          - go-admin-kit-postgres-exporter:9187
+
+  # Redis 指标（内存/命中率/连接数/慢查询等，redis_exporter 采集）
+  - job_name: redis
+    scrape_interval: 60s
+    static_configs:
+      - targets:
+          - go-admin-kit-redis-exporter:9121
+
+  # 主机指标（磁盘/内存/CPU，node_exporter 挂 / 只读；磁盘满是最现实的风险）
+  - job_name: node
+    static_configs:
+      - targets:
+          - go-admin-kit-node-exporter:9100
+
+  # Traefik 网关指标（entrypoint/router/service 级请求量与延迟直方图）。
+  # /metrics 随 api.insecure 暴露在 :8080——宿主只绑 127.0.0.1:8090，
+  # 此处走容器网络内抓取，不经网关路由。
+  - job_name: traefik
+    static_configs:
+      - targets:
+          - go-admin-kit-gateway:8080
+
+  - job_name: fscc-control-api
+    dns_sd_configs:
+      - { names: ["fscc-control-api"], type: A, port: 8090, refresh_interval: 30s }
+
+  - job_name: go-admin-kit-backend
+    metrics_path: /api/v1/metrics
+    dns_sd_configs:
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8081, refresh_interval: 30s }
+    relabel_configs:
+      - { target_label: service, replacement: monitor }
+
+  # One target for each port on each task. Preserve logical service labels for dashboards.
+  - job_name: go-admin-kit-services
+    metrics_path: /metrics
+    dns_sd_configs:
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8082, refresh_interval: 30s }
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8083, refresh_interval: 30s }
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8084, refresh_interval: 30s }
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8085, refresh_interval: 30s }
+      - { names: ["tasks.gak-core_allinone-core"], type: A, port: 8086, refresh_interval: 30s }
+      - { names: ["tasks.gak_ai-service"], type: A, port: 8087, refresh_interval: 30s }
+      - { names: ["tasks.gak_im-service"], type: A, port: 8088, refresh_interval: 30s }
+      - { names: ["tasks.gak_cc-service"], type: A, port: 8089, refresh_interval: 30s }
+      - { names: ["tasks.gak_ticket-service"], type: A, port: 8094, refresh_interval: 30s }
+      - { names: ["tasks.gak_notify-service"], type: A, port: 8095, refresh_interval: 30s }
+      - { names: ["tasks.gak_bpm-service"], type: A, port: 8096, refresh_interval: 30s }
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        regex: tasks\.gak_(.+)-service
+        target_label: service
+      - { source_labels: [__address__], regex: ".+:8082", target_label: service, replacement: auth }
+      - { source_labels: [__address__], regex: ".+:8083", target_label: service, replacement: identity }
+      - { source_labels: [__address__], regex: ".+:8084", target_label: service, replacement: system }
+      - { source_labels: [__address__], regex: ".+:8085", target_label: service, replacement: audit }
+      - { source_labels: [__address__], regex: ".+:8086", target_label: service, replacement: file }

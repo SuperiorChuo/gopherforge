@@ -15,7 +15,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 const SignatureVersion = "v1"
@@ -124,20 +127,27 @@ func Verify(secret []byte, timestamp int64, body []byte, signature string) bool 
 	return hmac.Equal([]byte(Signature(secret, timestamp, body)), []byte(signature))
 }
 
-// NewClient builds a no-proxy client whose dialer validates the actual resolved
-// address. Redirects are rejected to keep signatures and destination binding exact.
-func NewClient(policy Policy, timeout time.Duration) *http.Client {
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
-	transport := &http.Transport{
+type transportPolicyKey struct {
+	allowHTTP    bool
+	allowPrivate bool
+}
+
+var (
+	sharedTransportsMu sync.RWMutex
+	sharedTransports   = make(map[transportPolicyKey]http.RoundTripper)
+)
+
+func buildTransport(policy Policy, dialTimeout, tlsTimeout, respHeaderTimeout time.Duration) *http.Transport {
+	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
+	return &http.Transport{
 		Proxy:                 nil,
 		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          32,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       60 * time.Second,
-		TLSHandshakeTimeout:   timeout,
-		ResponseHeaderTimeout: timeout,
+		TLSHandshakeTimeout:   tlsTimeout,
+		ResponseHeaderTimeout: respHeaderTimeout,
+		ExpectContinueTimeout: time.Second,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {
@@ -157,6 +167,50 @@ func NewClient(policy Policy, timeout time.Duration) *http.Client {
 			}
 			return nil, lastErr
 		},
+	}
+}
+
+func cachedTransportForPolicy(policy Policy) http.RoundTripper {
+	key := transportPolicyKey{
+		allowHTTP:    policy.AllowHTTP,
+		allowPrivate: policy.AllowPrivate,
+	}
+	sharedTransportsMu.RLock()
+	tr, ok := sharedTransports[key]
+	sharedTransportsMu.RUnlock()
+	if ok {
+		return tr
+	}
+
+	sharedTransportsMu.Lock()
+	defer sharedTransportsMu.Unlock()
+	if tr, ok = sharedTransports[key]; ok {
+		return tr
+	}
+	// Shared transport leaves ResponseHeaderTimeout unset so per-client Timeout /
+	// request context controls the exact request deadline while keep-alive pools stay warm.
+	basePolicy := Policy{
+		AllowHTTP:    policy.AllowHTTP,
+		AllowPrivate: policy.AllowPrivate,
+	}
+	tr = observability.WrapHTTPTransport(buildTransport(basePolicy, 30*time.Second, 10*time.Second, 0))
+	sharedTransports[key] = tr
+	return tr
+}
+
+// NewClient builds a no-proxy client whose dialer validates the actual resolved
+// address. Redirects are rejected to keep signatures and destination binding exact.
+// When policy.Resolver is nil, the underlying traced transport is reused from a
+// policy-keyed cache so repeated calls share TCP/TLS keep-alive pools cleanly.
+func NewClient(policy Policy, timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	var transport http.RoundTripper
+	if policy.Resolver == nil {
+		transport = cachedTransportForPolicy(policy)
+	} else {
+		transport = observability.WrapHTTPTransport(buildTransport(policy, timeout, timeout, timeout))
 	}
 	return &http.Client{
 		Timeout:   timeout,

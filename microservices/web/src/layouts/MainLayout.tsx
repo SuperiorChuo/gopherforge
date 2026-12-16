@@ -34,11 +34,12 @@ import {
   DownOutlined,
 } from '@ant-design/icons'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
-import { fetchCurrentUser, logout } from '@/store/slices/authSlice'
+import AccountBootstrap from '@/components/auth/AccountBootstrap'
+import { logout } from '@/store/slices/authSlice'
 import { getToken } from '@/utils/request'
 import { usePermission } from '@/hooks/usePermission'
 import { ROUTE_PERMISSIONS } from '@/router/route-permissions'
-import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
+const RequiredPasswordChange = lazy(() => import('@/components/auth/RequiredPasswordChange'))
 import NotificationBell from '@/components/common/NotificationBell'
 import { ActingTenantBanner, TenantSwitcher } from '@/components/common/TenantSwitcher'
 import TicketMineBadge from '@/components/ticket/TicketMineBadge'
@@ -46,7 +47,8 @@ import { subscribeTicketMineCounts, type TicketMineCounts } from '@/components/t
 const CcCallNotifier = lazy(() => import('@/components/cc/CcCallNotifier'))
 const GlobalWebPhoneBar = lazy(() => import('@/components/cc/GlobalWebPhoneBar'))
 import ErrorBoundary from '@/components/common/ErrorBoundary'
-import CommandPalette, { type PaletteAction } from '@/components/common/CommandPalette'
+const CommandPalette = lazy(() => import('@/components/common/CommandPalette'))
+import type { PaletteAction } from '@/components/common/CommandPalette'
 import RouteTabsBar from '@/components/common/RouteTabsBar'
 import { useThemeMode } from '@/theme/ThemeContext'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -59,6 +61,9 @@ const { Header, Sider, Content } = Layout
 
 // 提升到模块级避免每次 MainLayout 重渲染产生新元素引用触发 GlassSwap sameLook 失配闪白
 const USER_AVATAR_ICON = <UserOutlined />
+
+// 模块级路由标题解析，避免每次 MainLayout 渲染向 RouteTabsBar 传入新函数引用
+const resolveRouteTitle = (p: string) => pathBreadcrumbMap[p] || p
 
 // 全高工作区路由：占满顶栏以下视口高度，避免外层窗口与内部面板出现双滚动条
 const WORKSPACE_PATHS = new Set([
@@ -235,13 +240,16 @@ const AppSider = memo(function AppSider({
     [menuDefs, openKeys, rootSubmenuKeys],
   )
 
-  // 直达子路由（面包屑/外部跳转）或菜单树就绪时展开当前所属分组链；若已展开同一分组则跳过 setState
-  useEffect(() => {
-    const keys = trailOf(currentPath).map((d) => d.key)
-    if (keys.length) {
-      setOpenKeys((prev) => (sameStringArray(prev, keys) ? prev : keys))
+  // 直达子路由（面包屑/外部跳转）或菜单树就绪时展开当前所属分组链；渲染期对齐避免 effect 级联重绘
+  const trailKeys = useMemo(() => trailOf(currentPath).map((d) => d.key), [currentPath, trailOf])
+  const trailSig = trailKeys.join('\0')
+  const [prevTrailSig, setPrevTrailSig] = useState(trailSig)
+  if (trailSig !== prevTrailSig) {
+    setPrevTrailSig(trailSig)
+    if (trailKeys.length) {
+      setOpenKeys((prev) => (sameStringArray(prev, trailKeys) ? prev : trailKeys))
     }
-  }, [currentPath, trailOf])
+  }
 
   return (
     <Sider
@@ -310,15 +318,13 @@ export default function MainLayout() {
   // 命令面板（都依赖 hasPerm/menus）无谓全量重建
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const loading = useAppSelector((s) => s.auth.loading)
-  const permissions = useAppSelector((s) => s.auth.permissions)
   const menus = useAppSelector((s) => s.auth.menus)
   const { hasPerm, isSuperAdmin } = usePermission()
   const { mode, toggle: toggleTheme } = useThemeMode()
   const { locale, setLocale } = useLocale()
   const { t } = useTranslation()
   const token = getToken()
-  // super_admin 可不依赖 permissions 列表；普通用户需要 permissions 才渲染侧栏
-  const authReady = !!userInfo && (isSuperAdmin || permissions.length > 0 || !Object.keys(ROUTE_PERMISSIONS).length)
+  const authReady = !!userInfo
 
   // 侧栏以后端 /user/menus 为准（菜单管理页的增删改即时生效）；为空时回落到静态定义
   const menuDefs = useMemo(() => {
@@ -353,12 +359,28 @@ export default function MainLayout() {
       }),
     [],
   )
+  const [cmdkOpen, setCmdkOpen] = useState(false)
+  const [cmdkLoaded, setCmdkLoaded] = useState(false)
+
+  // 仅在首次按 ⌘K / Ctrl+K 或点击搜索触发器时按需加载 CommandPalette 分包
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdkLoaded(true)
+        setCmdkOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const paletteItems = useMemo(
-    () => buildPaletteItems(menuDefs, hasPerm),
+    () => (cmdkLoaded ? buildPaletteItems(menuDefs, hasPerm) : []),
     // buildPaletteItems 内部读全局 i18n.t（lint 静态看不到引用）；依赖 t 是刻意的：
     // 语言切换后命令面板标签需要重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [menuDefs, hasPerm, t],
+    [cmdkLoaded, menuDefs, hasPerm, t],
   )
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform)
 
@@ -482,30 +504,23 @@ export default function MainLayout() {
       navigate(target, { replace: true })
       return
     }
-    // 有 token 但用户/权限未就绪时拉取；避免 login 只写了 userInfo、permissions 仍为空
-    if (!authReady) {
-      dispatch(fetchCurrentUser())
-    }
-  }, [token, authReady, dispatch, navigate])
+  }, [token, navigate])
 
   const handleLogout = useCallback(async () => {
     await dispatch(logout())
     navigate('/login', { replace: true })
   }, [dispatch, navigate])
 
+  const userRoles = userInfo?.roles
   const roleText = useMemo(
-    () =>
-      userInfo?.roles && userInfo.roles.length > 0
-        ? userInfo.roles.map((r) => r.name).join(' · ')
-        : '',
-    [userInfo?.roles],
+    () => (userRoles && userRoles.length > 0 ? userRoles.map((r) => r.name).join(' · ') : ''),
+    [userRoles],
   )
 
   const openCommandPalette = useCallback(() => {
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: isMac, ctrlKey: !isMac }),
-    )
-  }, [isMac])
+    setCmdkLoaded(true)
+    setCmdkOpen(true)
+  }, [])
 
   // 窄屏收起的显示项：密度 / 语言 / 全屏 / 命令面板（桌面仍用独立触发器）
   const displayMenuItems = useMemo<MenuProps['items']>(
@@ -706,13 +721,7 @@ export default function MainLayout() {
 
   if (!token) return null
 
-  if (!userInfo) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-        <Spin size="large" />
-      </div>
-    )
-  }
+  if (!userInfo) return <AccountBootstrap key={token} />
 
   // 路由级守卫：无权限直接进 403（userInfo 已就绪，permissions 一定已加载）
   const requiredPerm = ROUTE_PERMISSIONS[currentPath]
@@ -857,7 +866,7 @@ export default function MainLayout() {
         <ActingTenantBanner />
         <Suspense fallback={null}><CcCallNotifier /></Suspense>
         <Suspense fallback={null}><GlobalWebPhoneBar /></Suspense>
-        {showTabs && !isMobile && <RouteTabsBar titleOf={(p) => pathBreadcrumbMap[p] || p} />}
+        {showTabs && !isMobile && <RouteTabsBar titleOf={resolveRouteTitle} />}
         <Content
           className={isWorkspace ? 'app-content app-content--workspace' : 'app-content'}
           style={{ position: 'relative', zIndex: 1 }}
@@ -876,9 +885,22 @@ export default function MainLayout() {
         </Content>
       </Layout>
 
-      {userInfo.must_change_password && <RequiredPasswordChange />}
+      {userInfo.must_change_password && (
+        <Suspense fallback={null}>
+          <RequiredPasswordChange />
+        </Suspense>
+      )}
 
-      <CommandPalette items={paletteItems} actions={paletteActions} />
+      {cmdkLoaded && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={cmdkOpen}
+            onOpenChange={setCmdkOpen}
+            items={paletteItems}
+            actions={paletteActions}
+          />
+        </Suspense>
+      )}
 
       {/* 全局快捷键指南弹窗 */}
       <Modal

@@ -7,6 +7,10 @@ on:
       - main
       - master
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 # Go 版本只在这里维护一处（原先 19 个 job 各自内联，升版本要改 19 行）。
 # 实际编译用的工具链由各模块 go.mod 的 toolchain 指令决定（GOTOOLCHAIN=auto
 # 会自升），这里对齐同一版本只是为了省掉每个 job 一次工具链下载。
@@ -160,6 +164,7 @@ jobs:
 
   object-storage-integration:
     name: Object Storage (${{ matrix.provider }})
+    needs: go-mod-cache
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -222,6 +227,7 @@ jobs:
 
   go-integration:
     name: Go PostgreSQL and JetStream Integration
+    needs: go-mod-cache
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -646,8 +652,13 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('microservices/web/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - run: npm run test:components
+      - run: npm run test:account
       - run: npm run test:demo
       - run: node --test ../tests/monitoring-config.test.mjs
       - name: Preserve frontend failure diagnostics
@@ -715,7 +726,7 @@ jobs:
         working-directory: microservices/services/migrator
         run: |
           source "$RUNNER_TEMP/ci-swarm/client.env"
-          go run ./cmd/migration-rehearsal -config ./configs/config.example.yaml -dir ../monitor/migrations -database ci_migration_rehearsal -forward-only
+          go run ./cmd/migration-rehearsal -config ./configs/config.example.yaml -dir ../monitor/migrations -database ci_migration_rehearsal
 
       - name: Run API smoke through the gateway
         working-directory: microservices

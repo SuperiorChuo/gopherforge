@@ -2,7 +2,7 @@
  * 可复用工单详情抽屉（工单中心 / IM 客户 360 共用）。
  * 二期升级：AI 副驾驶（总结/知识库起草）、一键快捷宏、分类与标签、父子/合并工单、CSAT 满意度评价。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 import {
@@ -39,6 +39,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
+import { withBaseUrl } from '@/utils/baseUrl'
 import request from '@/utils/request'
 import {
   addTicketComment,
@@ -125,8 +126,8 @@ export default function TicketDetailDrawer({
     [t, userMap],
   )
   const categoryOptions = useMemo(
-    () => TICKET_CATEGORIES.map((c) => ({ value: c, label: c })),
-    [],
+    () => TICKET_CATEGORIES.map((c) => ({ value: c, label: t(c) })),
+    [t],
   )
 
   const [detail, setDetail] = useState<Ticket | null>(null)
@@ -136,7 +137,9 @@ export default function TicketDetailDrawer({
   const [mergedIntoTk, setMergedIntoTk] = useState<Ticket | null>(null)
   const [macros, setMacros] = useState<TicketMacro[]>([])
 
-  const [loading, setLoading] = useState(false)
+  const activeTicketId = open ? ticketId : null
+  const [prevActiveTicketId, setPrevActiveTicketId] = useState<number | null>(activeTicketId)
+  const [loading, setLoading] = useState(Boolean(activeTicketId))
   const [actionLoading, setActionLoading] = useState(false)
   const [comment, setComment] = useState('')
   const [isInternalNote, setIsInternalNote] = useState(false)
@@ -162,6 +165,28 @@ export default function TicketDetailDrawer({
   const [ratingScore, setRatingScore] = useState<number>(5)
   const [ratingComment, setRatingComment] = useState('')
   const [ratingSaving, setRatingSaving] = useState(false)
+
+  const onCloseRef = useRef(onClose)
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  if (activeTicketId !== prevActiveTicketId) {
+    setPrevActiveTicketId(activeTicketId)
+    setComment('')
+    setStatusNote('')
+    setKbRefs([])
+    if (activeTicketId) {
+      setLoading(true)
+    } else {
+      setLoading(false)
+      setDetail(null)
+      setEvents([])
+      setChildren([])
+      setParentTk(null)
+      setMergedIntoTk(null)
+    }
+  }
 
   function parseEventAttachments(raw?: string): TicketAttachment[] {
     if (!raw) return []
@@ -204,46 +229,36 @@ export default function TicketDetailDrawer({
     return false
   }
 
-  async function load(id: number) {
-    setLoading(true)
-    setComment('')
-    setStatusNote('')
-    setKbRefs([])
-    try {
-      const [res, mRes] = await Promise.all([
-        getTicket(id),
-        listTicketMacros().catch(() => ({ list: [] })),
-      ])
-      setDetail(res.ticket)
-      setEvents(res.events ?? [])
-      setChildren(res.children ?? [])
-      setParentTk(res.parent ?? null)
-      setMergedIntoTk(res.merged_into ?? null)
-      setMacros(mRes.list ?? [])
-      setRatingScore(res.ticket.rating_score ?? 5)
-      setRatingComment(res.ticket.rating_comment ?? '')
-    } catch {
-      message.error(t('加载工单详情失败'))
-      onClose()
-    } finally {
-      setLoading(false)
-    }
-  }
-
   useEffect(() => {
-    if (open && ticketId) {
-      void load(ticketId)
+    if (!activeTicketId) return
+    let alive = true
+    Promise.all([
+      getTicket(activeTicketId),
+      listTicketMacros().catch(() => ({ list: [] })),
+    ])
+      .then(([res, mRes]) => {
+        if (!alive) return
+        setDetail(res.ticket)
+        setEvents(res.events ?? [])
+        setChildren(res.children ?? [])
+        setParentTk(res.parent ?? null)
+        setMergedIntoTk(res.merged_into ?? null)
+        setMacros(mRes.list ?? [])
+        setRatingScore(res.ticket.rating_score ?? 5)
+        setRatingComment(res.ticket.rating_comment ?? '')
+      })
+      .catch(() => {
+        if (!alive) return
+        message.error(t('加载工单详情失败'))
+        onCloseRef.current()
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
     }
-    if (!open) {
-      setDetail(null)
-      setEvents([])
-      setChildren([])
-      setParentTk(null)
-      setMergedIntoTk(null)
-      setKbRefs([])
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ticketId])
+  }, [activeTicketId, t])
 
   async function refresh(id: number) {
     const res = await getTicket(id)
@@ -595,7 +610,11 @@ export default function TicketDetailDrawer({
               </Descriptions.Item>
               {detail.conversation_public_id ? (
                 <Descriptions.Item label={t('IM 会话')}>
-                  <a href={`/im/desk?cid=${encodeURIComponent(detail.conversation_public_id)}`} target="_blank" rel="noreferrer">
+                  <a
+                    href={withBaseUrl(`/im/desk?cid=${encodeURIComponent(detail.conversation_public_id)}`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     {detail.conversation_public_id}
                   </a>
                 </Descriptions.Item>

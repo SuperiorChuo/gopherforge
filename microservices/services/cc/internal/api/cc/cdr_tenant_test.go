@@ -12,7 +12,7 @@ import (
 // newTestServerWithBilling 在 CDR 测试服务器上补挂计费三表（租户归属计费用例）。
 func newTestServerWithBilling(t *testing.T) (*Server, *gin.Engine) {
 	srv, r := newTestServerWithCDR(t)
-	if err := srv.Store.DB().AutoMigrate(&store.CCRate{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{}, &store.CCBill{}); err != nil {
+	if err := srv.Store.DB().AutoMigrate(&store.CCRate{}, &store.CCRateVersion{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{}, &store.CCBill{}); err != nil {
 		t.Fatalf("migrate billing tables: %v", err)
 	}
 	return srv, r

@@ -183,11 +183,14 @@ func TestInternalSendVoiceOnlyAndUnavailableQueue(t *testing.T) {
 				Data struct{ Created, Rejected, Queued, Dropped int } `json:"data"`
 			}
 			wantQ, wantD := 1, 0
-			if unavailable {
-				wantQ, wantD = 0, 1
-			}
 			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Code != 200 || result.Data.Created != 1 || result.Data.Rejected != 1 || result.Data.Queued != wantQ || result.Data.Dropped != wantD {
 				t.Fatalf("voice result=%s err=%v", w.Body.String(), err)
+			}
+			if unavailable {
+				var jobs int64
+				if err := srv.Store.DB().Model(&model.OutboxJob{}).Where("ref_id = ?", "1").Count(&jobs).Error; err != nil || jobs != 1 {
+					t.Fatalf("persist without running worker: jobs=%d err=%v", jobs, err)
+				}
 			}
 			if !unavailable {
 				if err := srv.Outbox.Shutdown(context.Background()); err != nil {

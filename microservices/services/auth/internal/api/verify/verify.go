@@ -86,7 +86,7 @@ func (h *Handler) Verify(c *gin.Context) {
 		c.Header(HeaderUserID, strconv.FormatUint(uint64(patRes.UserID), 10))
 		c.Header(HeaderUsername, patRes.Username)
 		c.Header(HeaderTenantID, strconv.FormatUint(uint64(patRes.TenantID), 10))
-		if patRes.PlatformAdmin {
+		if patRes.PlatformAdmin && authsvc.HasWildcardPATScope(patRes.Scopes) {
 			c.Header(HeaderPlatformAdmin, "1")
 		} else {
 			c.Header(HeaderPlatformAdmin, "0")
@@ -217,7 +217,7 @@ func (h *Handler) InProcessAuthMiddleware() gin.HandlerFunc {
 			c.Request.Header.Set(HeaderUserID, strconv.FormatUint(uint64(patRes.UserID), 10))
 			c.Request.Header.Set(HeaderUsername, patRes.Username)
 			c.Request.Header.Set(HeaderTenantID, strconv.FormatUint(uint64(patRes.TenantID), 10))
-			if patRes.PlatformAdmin {
+			if patRes.PlatformAdmin && authsvc.HasWildcardPATScope(patRes.Scopes) {
 				c.Request.Header.Set(HeaderPlatformAdmin, "1")
 			} else {
 				c.Request.Header.Set(HeaderPlatformAdmin, "0")
@@ -443,7 +443,7 @@ func isPATRestrictedRequest(method, rawURI string) bool {
 		return true
 	case strings.HasPrefix(cleaned, "/oauth2/clients/") && strings.HasSuffix(cleaned, "/reset-secret"):
 		return true
-	case strings.HasPrefix(cleaned, "/users/") && strings.HasSuffix(cleaned, "/reset-password"):
+	case strings.HasPrefix(cleaned, "/users/") && (strings.HasSuffix(cleaned, "/password") || strings.HasSuffix(cleaned, "/reset-password")):
 		return true
 	default:
 		return false

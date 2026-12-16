@@ -9,12 +9,17 @@ import (
 
 	miniredis "github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	aihandler "github.com/go-admin-kit/services/ai/internal/api/ai"
+	"github.com/go-admin-kit/services/ai/internal/dao"
 	"github.com/go-admin-kit/services/ai/internal/middleware"
+	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 	aiservice "github.com/go-admin-kit/services/ai/internal/service/ai"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
 	goredis "github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 func TestAgentKernelRoutesAreRegistered(t *testing.T) {
@@ -138,5 +143,83 @@ func TestHermesRoutesAreDecommissioned(t *testing.T) {
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("%s %s returned %d, want 404", target.method, target.path, recorder.Code)
 		}
+	}
+}
+
+func TestAIModelManagementRoutesRequirePlatformAdmin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:ai-routes-platform-guard?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&localmodel.AIModel{}); err != nil {
+		t.Fatalf("automigrate: %v", err)
+	}
+	modelSvc := aiservice.NewAIModelService(dao.NewAIModelDAO(db), nil)
+
+	router := gin.New()
+	handler := aihandler.NewHandler(func(context.Context) aihandler.StatusInfo {
+		return aihandler.StatusInfo{}
+	}, aiservice.ChatService{}, aiservice.KnowledgeService{}, aiservice.InsightService{})
+	SetupRoutesWithDeps(
+		router,
+		sharedapi.Dependencies{},
+		handler,
+		aihandler.NewAIModelHandler(modelSvc),
+		aihandler.NewAIUsageHandler(nil),
+		aihandler.NewAIQuotaHandler(nil),
+	)
+
+	guardTargets := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/v1/ai/models/discover"},
+		{http.MethodPost, "/api/v1/ai/models/batch"},
+		{http.MethodGet, "/api/v1/ai/models"},
+		{http.MethodGet, "/api/v1/ai/models/1"},
+		{http.MethodPost, "/api/v1/ai/models/1/test"},
+		{http.MethodPost, "/api/v1/ai/models"},
+		{http.MethodPut, "/api/v1/ai/models/1"},
+		{http.MethodDelete, "/api/v1/ai/models/1"},
+	}
+	for _, tc := range guardTargets {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(gatewayauth.HeaderUserID, "21")
+		req.Header.Set(gatewayauth.HeaderUsername, "tenant-admin")
+		req.Header.Set(gatewayauth.HeaderTenantID, "2")
+		req.Header.Set(gatewayauth.HeaderPlatformAdmin, "0")
+		req.Header.Set(gatewayauth.HeaderPermissions, "*")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("non-platform %s %s = %d, want 403; body=%s", tc.method, tc.path, w.Code, w.Body.String())
+		}
+	}
+
+	// /models/enabled remains readable for authenticated tenant users.
+	enabledReq := httptest.NewRequest(http.MethodGet, "/api/v1/ai/models/enabled", nil)
+	enabledReq.Header.Set(gatewayauth.HeaderUserID, "21")
+	enabledReq.Header.Set(gatewayauth.HeaderUsername, "tenant-user")
+	enabledReq.Header.Set(gatewayauth.HeaderTenantID, "2")
+	enabledReq.Header.Set(gatewayauth.HeaderPlatformAdmin, "0")
+	enabledW := httptest.NewRecorder()
+	router.ServeHTTP(enabledW, enabledReq)
+	if enabledW.Code != http.StatusOK {
+		t.Fatalf("tenant GET /api/v1/ai/models/enabled = %d, want 200; body=%s", enabledW.Code, enabledW.Body.String())
+	}
+
+	// Platform admin with ai:model:list is allowed on GET /api/v1/ai/models.
+	platformReq := httptest.NewRequest(http.MethodGet, "/api/v1/ai/models", nil)
+	platformReq.Header.Set(gatewayauth.HeaderUserID, "1")
+	platformReq.Header.Set(gatewayauth.HeaderUsername, "platform-root")
+	platformReq.Header.Set(gatewayauth.HeaderTenantID, "1")
+	platformReq.Header.Set(gatewayauth.HeaderPlatformAdmin, "1")
+	platformReq.Header.Set(gatewayauth.HeaderPermissions, "ai:model:list")
+	platformW := httptest.NewRecorder()
+	router.ServeHTTP(platformW, platformReq)
+	if platformW.Code != http.StatusOK {
+		t.Fatalf("platform GET /api/v1/ai/models = %d, want 200; body=%s", platformW.Code, platformW.Body.String())
 	}
 }

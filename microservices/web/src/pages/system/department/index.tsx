@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Table, Button, Grid, Space, Tag, Form, Input, Select,
+  Table, Button, Grid, Space, Spin, Tag, Form, Input, Select,
   InputNumber, Row, Col, TreeSelect, Tooltip,
 } from 'antd'
 import { message } from '@/utils/feedback'
@@ -27,8 +27,8 @@ import { useTableQuery } from '@/hooks/useTableQuery'
 import { useTreeQuery } from '@/hooks/useTreeQuery'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
-import OrgChartView from './org-chart/OrgChartView'
 import { DEPT_NODE_TYPE_META } from './org-chart/orgChartMeta'
+const OrgChartView = lazy(() => import('./org-chart/OrgChartView'))
 
 type DeptViewMode = 'chart' | 'tree' | 'list'
 
@@ -386,23 +386,25 @@ export default function DepartmentPage() {
         )}
       >
         {isChart ? (
-          <OrgChartView
-            data={orgChart}
-            loading={orgLoading}
-            statusFilter={params.status}
-            onStatusFilterChange={(status) => setParams({ ...params, status })}
-            posts={posts}
-            userOptions={userOptions}
-            deptTreeOptions={toTreeSelectData(tree)}
-            canCreateDept={hasPerm('system:department:create')}
-            canUpdateDept={hasPerm('system:department:update')}
-            canDeleteDept={hasPerm('system:department:delete')}
-            canUpdateUser={hasPerm('system:user:update')}
-            onEditDept={(dept) => openEdit(dept)}
-            onAddChildDept={(dept) => openCreate(dept.id)}
-            onDeleteDept={handleDelete}
-            onRefresh={refresh}
-          />
+          <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', padding: 64 }}><Spin /></div>}>
+            <OrgChartView
+              data={orgChart}
+              loading={orgLoading}
+              statusFilter={params.status}
+              onStatusFilterChange={(status) => setParams({ ...params, status })}
+              posts={posts}
+              userOptions={userOptions}
+              deptTreeOptions={toTreeSelectData(tree)}
+              canCreateDept={hasPerm('system:department:create')}
+              canUpdateDept={hasPerm('system:department:update')}
+              canDeleteDept={hasPerm('system:department:delete')}
+              canUpdateUser={hasPerm('system:user:update')}
+              onEditDept={(dept) => openEdit(dept)}
+              onAddChildDept={(dept) => openCreate(dept.id)}
+              onDeleteDept={handleDelete}
+              onRefresh={refresh}
+            />
+          </Suspense>
         ) : (
           <Table
             rowKey="id"

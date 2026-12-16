@@ -8,7 +8,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
+
+var defaultSystemSMSClient = &http.Client{
+	Timeout:   10 * time.Second,
+	Transport: observability.WrapHTTPTransport(nil),
+}
 
 // SystemSMS delegates provider-specific delivery and audit logging to system-service.
 type SystemSMS struct {
@@ -18,6 +26,9 @@ type SystemSMS struct {
 }
 
 func NewSystemSMS(url, token string, client *http.Client) *SystemSMS {
+	if client != nil {
+		client = observability.WrapHTTPClient(client)
+	}
 	return &SystemSMS{URL: strings.TrimSpace(url), Token: strings.TrimSpace(token), Client: client}
 }
 
@@ -48,7 +59,7 @@ func (s *SystemSMS) Send(ctx context.Context, phone string, p Payload) error {
 	req.Header.Set("X-Internal-Token", s.Token)
 	client := s.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultSystemSMSClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {

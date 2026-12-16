@@ -124,7 +124,6 @@ func main() {
 		Hub:             convHub,
 		AgentHub:        agentHub,
 		Secret:          cfg.JWTSecret,
-		AgentVerifier:   authjwt.NewVerifier(cfg.AuthAPIBase),
 		Bot:             botClient,
 		BotSystemPrompt: cfg.AISystemPrompt,
 		AIEnabled:       cfg.AIEnabled,
@@ -136,6 +135,8 @@ func main() {
 		SensitiveWords:  cfg.SensitiveWords,
 		Sensitive:       sensitive.NewCache(st),
 		WSTickets:       wsticket.NewStore(),
+		AuthVerifier:    authjwt.NewVerifier(cfg.AuthAPIBase, nil),
+		ProductionMode:  cfg.ProductionMode(),
 	}
 	if len(cfg.SensitiveWords) > 0 {
 		log.Printf("im sensitive words: %d env fallback entries (console word list managed in DB)", len(cfg.SensitiveWords))

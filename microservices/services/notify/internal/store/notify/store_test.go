@@ -139,3 +139,94 @@ func TestGetUserContactTenantScoped(t *testing.T) {
 		t.Fatalf("default tenant contact = %+v", c)
 	}
 }
+
+func TestIMTransferHumanTemplateDeepLinkAndBackfill(t *testing.T) {
+	st := newTestStore(t)
+
+	res, err := st.Send(context.Background(), SendInput{
+		TenantID:     1,
+		UserID:       10,
+		TemplateCode: "im.transfer_human",
+		Vars:         map[string]string{"public_id": "conv-abc-123", "reason": "manual"},
+	})
+	if err != nil {
+		t.Fatalf("send im.transfer_human: %v", err)
+	}
+	if res.Link != "/im/desk?cid=conv-abc-123" {
+		t.Fatalf("rendered link = %q, want /im/desk?cid=conv-abc-123", res.Link)
+	}
+	if res.Type != "im" || res.Message == nil || res.Message.Link != "/im/desk?cid=conv-abc-123" {
+		t.Fatalf("unexpected message: type=%q msg=%+v", res.Type, res.Message)
+	}
+
+	// Simulate an existing DB with legacy default "/im/desk" and a tenant custom override.
+	if err := st.DB().Model(&model.Template{}).
+		Where("tenant_id = ? AND code = ?", 1, "im.transfer_human").
+		Update("link_tpl", "/im/desk").Error; err != nil {
+		t.Fatalf("downgrade link_tpl: %v", err)
+	}
+	custom := model.Template{
+		TenantID: 2, Code: "im.transfer_human", Channel: "inbox", Channels: "inbox", Enabled: true,
+		TitleTpl: "custom", BodyTpl: "custom", LinkTpl: "/custom/im/{{public_id}}",
+	}
+	if err := st.DB().Create(&custom).Error; err != nil {
+		t.Fatalf("create custom template: %v", err)
+	}
+
+	st.backfillDefaultTemplateLinks()
+
+	var t1, t2 model.Template
+	if err := st.DB().Where("tenant_id = ? AND code = ?", 1, "im.transfer_human").First(&t1).Error; err != nil {
+		t.Fatalf("load tenant 1 template: %v", err)
+	}
+	if t1.LinkTpl != "/im/desk?cid={{public_id}}" {
+		t.Fatalf("tenant 1 backfilled link_tpl = %q, want /im/desk?cid={{public_id}}", t1.LinkTpl)
+	}
+	if err := st.DB().Where("tenant_id = ? AND code = ?", 2, "im.transfer_human").First(&t2).Error; err != nil {
+		t.Fatalf("load tenant 2 template: %v", err)
+	}
+	if t2.LinkTpl != "/custom/im/{{public_id}}" {
+		t.Fatalf("custom link_tpl overwritten: got %q", t2.LinkTpl)
+	}
+}
+
+func TestTypeForTemplateCodeAndNormalizeMessageType(t *testing.T) {
+	cases := []struct {
+		rawType string
+		code    string
+		want    string
+	}{
+		{"", "bpm.task_assigned", "bpm"},
+		{"notice", "bpm.result", "bpm"},
+		{"", "ops_alert", "ops_alert"},
+		{"alert", "", "ops_alert"},
+		{"", "cc.missed_call", "cc"},
+		{"cc_billing", "", "cc"},
+		{"", "ticket.overdue", "ticket"},
+		{"", "im.transfer_human", "im"},
+		{"", "system.upgrade", "system"},
+		{"security", "login_alert", "system"},
+		{"", "security_alert", "system"},
+		{"", "custom.unknown", "notice"},
+		{"notice", "", "notice"},
+	}
+	for _, tc := range cases {
+		if got := NormalizeMessageType(tc.rawType, tc.code); got != tc.want {
+			t.Fatalf("NormalizeMessageType(%q, %q) = %q, want %q", tc.rawType, tc.code, got, tc.want)
+		}
+	}
+
+	st := newTestStore(t)
+	res, err := st.Send(context.Background(), SendInput{
+		TenantID:     1,
+		UserID:       10,
+		TemplateCode: "bpm.task_assigned",
+		Vars:         map[string]string{"instance_title": "Expense", "node_name": "Manager", "task_id": "7"},
+	})
+	if err != nil {
+		t.Fatalf("send bpm template: %v", err)
+	}
+	if res.Type != "bpm" || res.Message == nil || res.Message.Type != "bpm" {
+		t.Fatalf("bpm type = %q msg=%+v, want bpm", res.Type, res.Message)
+	}
+}

@@ -11,13 +11,27 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_PATH = "microservices/services/monitor/migrations"
-# v2.0.0 干净基线（4 份 SQL）：主版本号重置后冻结原文 SHA-256，后续 v2.x 仅允许编号 > 000004 向前追加。
-V2_BASELINE_LABEL = "v2.0.0-clean-baseline"
+# v2.0.0–v2.2.0 已发布历史迁移（000001..000018，共 18 份 SQL）：冻结原文 SHA-256，后续仅允许编号 > 000018 向前追加。
+V2_BASELINE_LABEL = "v2.2.0-frozen-baseline"
 V2_BASELINE_SHA256 = {
     "000001_init_core_schema.sql": "84514893928f3d39d5e1e735fa561f9012b7246095c6915173be046f44c625f4",
     "000002_init_audit_monitor_schema.sql": "b21d118e52a1c508153022ff4021ea381489990b671fa7c2748c3af594afea3a",
     "000003_init_ai_agent_schema.sql": "03ab7ea576ee6281aabbae277437a4037e36bea6e3b8a9fe4842ad3c43b559ba",
     "000004_init_seed_data.sql": "8d3f9486c0b018bda03383ce9d9456d4c879be34d88fb12b37ea4f97a40c34f2",
+    "000005_personal_access_tokens.sql": "62170e70b61756954bb99d1dff38a7ccd9fa3c61643b40b2342f83fd3c31532b",
+    "000006_ai_wave2_infra.sql": "d24056321a26bfa9c06a078dbd150a56f59efcc8a996250bf52b09b32f67cb2f",
+    "000007_hr_org_chart.sql": "96b8139543130940debed16796edbe03f7c7b2e24555fdc5288b32f4bd0b376d",
+    "000008_auth_sso_otp_oidc.sql": "48f7c03813fd11b115799ae744dd414210ad387773e8cabae25f4f275704a528",
+    "000009_auth_passkey_stepup.sql": "cb3b169dfce448a5663324e6a243b4464f3ed3fa508347abea9827a0f05f2960",
+    "000010_ai_generated_images.sql": "2ccdd531dfde48408371525743f8779bf9bd1caf39b95894381a769989161308",
+    "000011_im_upgrade.sql": "1381e404b420ca51ed8f02420d21393ca3342aaba3bb8adffc140405a487a6f4",
+    "000012_im_phase2.sql": "66c0b75528f17f839775deade6acbee2974492eab3ef8b0601bffb453cd0faa6",
+    "000013_ticket_upgrade.sql": "53ba9018dc79df49a40b5f7523b96b5fba8b7cea0c1da9fa66e944ed206a0ee2",
+    "000014_ai_kb_agent_studio.sql": "f37b9769838d011a7f95c02025620b52bf49bd3d99c31c5f775ad8ff02440275",
+    "000015_bpm_upgrade.sql": "57af0889cf8b61cdbf2a5809da7433426e7c23b0806a1833e777fad865d418ee",
+    "000016_cc_upgrade.sql": "5af881c264e8d0c4d10127ddad46cfb9f62d0496ad0bb5750513a21d474f3acc",
+    "000017_notify_monitor_upgrade.sql": "c73528fb388490578a863a68c657c7bfb708eb5114a6a4362673b1e20b557e67",
+    "000018_audit_system_file_upgrade.sql": "b49e592d307161417d06b04dcfdc1f081ed513a3de5648192e5018e675830c3c",
 }
 PUBLIC_BASELINE = "26118eae783e12a3d9f5f24bcae9908a5eaaedcc"
 SQL_NAME = re.compile(r"([0-9]{6})_[a-z0-9_]+\.sql\Z")

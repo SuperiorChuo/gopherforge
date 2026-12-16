@@ -39,6 +39,16 @@ def make_fixture(root: Path) -> None:
 
 
 class RepoGuardsTests(unittest.TestCase):
+    def test_runtime_uploads_is_not_a_service_but_a_new_command_still_needs_routing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            uploads = root / "microservices/services/uploads"
+            uploads.mkdir()
+            self.assertEqual(MOD.check_traefik_service_parity(root), [])
+            (uploads / "cmd").mkdir()
+            self.assertTrue(MOD.check_traefik_service_parity(root))
+
     def test_valid_fixture_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

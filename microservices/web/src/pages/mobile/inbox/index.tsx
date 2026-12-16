@@ -16,10 +16,15 @@ import { GlassButton } from '@/components/liquid-glass'
 import { MOBILE_GLASS_SECONDARY } from '../nav'
 import { resolveMobileDeepLink } from '../deeplink'
 
+const NOTIFY_INBOX_CHANGED_EVENT = 'notify-inbox-changed'
+
 const TYPE_LABEL: Record<string, string> = {
   notice: '通知',
   ticket: '工单',
   im: 'IM',
+  bpm: '审批',
+  ops_alert: '告警',
+  cc: '呼叫',
   system: '系统',
 }
 
@@ -69,6 +74,20 @@ export default function MobileInboxPage() {
     }
   }, [load])
 
+  useEffect(() => {
+    const onInboxChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ source?: string }>).detail
+      if (detail?.source === 'mobile-inbox') return
+      void load()
+    }
+    window.addEventListener(NOTIFY_INBOX_CHANGED_EVENT, onInboxChanged)
+    return () => window.removeEventListener(NOTIFY_INBOX_CHANGED_EVENT, onInboxChanged)
+  }, [load])
+
+  const emitInboxChanged = () => {
+    window.dispatchEvent(new CustomEvent(NOTIFY_INBOX_CHANGED_EVENT, { detail: { source: 'mobile-inbox' } }))
+  }
+
   const markReadLocal = (id: number) => {
     setList((prev) =>
       prev.map((row) => (row.id === id && !row.read_at ? { ...row, read_at: new Date().toISOString() } : row)),
@@ -83,6 +102,7 @@ export default function MobileInboxPage() {
     try {
       await markNotifyRead(row.id)
       markReadLocal(row.id)
+      emitInboxChanged()
     } catch {
       /* 打开仍展示正文，标已读失败不挡阅读 */
     }
@@ -93,6 +113,7 @@ export default function MobileInboxPage() {
     try {
       const res = await markAllNotifyRead()
       message.success(t('已读 {{n}} 条', { n: res?.updated ?? 0 }))
+      emitInboxChanged()
       void load()
     } catch {
       message.error(t('操作失败'))

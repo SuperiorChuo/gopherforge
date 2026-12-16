@@ -1,3 +1,5 @@
+import { withBaseUrl } from '@/utils/baseUrl'
+
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
@@ -18,7 +20,9 @@ export function isAppleMobile(): boolean {
 export function registerMobileServiceWorker() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
   if (document.documentElement.dataset.nativeApp === '1') return
-  void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)
+  const scope = withBaseUrl('/')
+  const swUrl = withBaseUrl('sw.js')
+  void navigator.serviceWorker.register(swUrl, { scope }).catch(() => undefined)
 }
 
 export function listenForInstallPrompt() {

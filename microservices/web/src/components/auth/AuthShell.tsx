@@ -13,7 +13,7 @@ import {
   GlassButtonGroupItem,
   GlassButtonGroupSeparator,
 } from '@/components/liquid-glass'
-import { SpecularBeamFrame } from '@/components/dinggao'
+import SpecularBeamFrame from '@/components/dinggao/SpecularBeamFrame'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useThemeMode } from '@/theme/ThemeContext'
 
@@ -28,6 +28,8 @@ export interface AuthShellProps {
   /** 覆盖默认 © 页脚；传 null 隐藏 */
   footer?: ReactNode | null
 }
+
+const CURRENT_YEAR = new Date().getFullYear()
 
 /**
  * 未登录认证页公共壳：极光背景 + 品牌栏 + 表单栏 + 主题/语言切换。
@@ -44,7 +46,7 @@ export default function AuthShell({
   const { t } = useTranslation()
   const { mode, toggle: toggleTheme } = useThemeMode()
   const { locale, setLocale } = useLocale()
-  const year = new Date().getFullYear()
+  const year = CURRENT_YEAR
 
   const onThemeClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.clientX || event.clientY) {

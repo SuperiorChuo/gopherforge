@@ -16,7 +16,7 @@ VITE_DEMO=1 VITE_BASE=/gopherforge/ npm run build
 
 1. `request.defaults.adapter = async (config) => ...` 接管所有请求。
 2. 内部维护 `routes: Array<[method, RegExp, handler]>`，按 `method + URL 正则` 匹配，命中就返回构造的假数据。
-3. 未覆盖的读接口（`GET`）返回**空列表** `{ list: [], total: 0 }`，写接口礼貌拒绝 `400 演示模式暂不支持该操作`——保证任何页面都不会崩，只是空。
+3. 未显式 mock 的列表类读接口（`GET`）默认兜底返回空列表 `{ list: [], total: 0 }`，写接口礼貌拒绝 `400 演示模式暂不支持该操作`；**注意**：若页面期望非列表对象或裸数组结构（如概览/统计/目录接口），必须在 `src/demo/index.ts` 注册显式 mock 并在组件侧做空值防守，避免渲染期 `TypeError`。
 
 ## 给新页面补假数据
 

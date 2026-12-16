@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -38,8 +37,7 @@ type ImageStore struct {
 // NewImageStore builds an ImageStore backed by db.
 func NewImageStore(db *gorm.DB) *ImageStore {
 	return &ImageStore{
-		db:         db,
-		httpClient: &http.Client{Timeout: imageFetchTimeout},
+		db: db,
 	}
 }
 
@@ -118,15 +116,19 @@ func (s *ImageStore) SaveFromURL(
 	if s == nil || s.db == nil {
 		return "", fmt.Errorf("image store is not configured")
 	}
-	u, err := url.Parse(strings.TrimSpace(remoteURL))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("invalid remote image url")
+	remoteURL = strings.TrimSpace(remoteURL)
+	if err := aiclient.ValidateEndpointURL(ctx, remoteURL); err != nil {
+		return "", fmt.Errorf("invalid remote image url: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remoteURL, nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := s.httpClient.Do(req)
+	client := s.httpClient
+	if client == nil {
+		client = aiclient.NewOutboundHTTPClient(imageFetchTimeout)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}

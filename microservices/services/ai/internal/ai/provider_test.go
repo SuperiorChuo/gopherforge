@@ -13,6 +13,7 @@ import (
 )
 
 func TestOpenAICompatChatParsesSSEStream(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotPath, gotAuth string
 	var gotBody openAIChatRequest
 
@@ -71,6 +72,7 @@ func TestOpenAICompatChatParsesSSEStream(t *testing.T) {
 }
 
 func TestOpenAICompatChatPropagatesAPIError(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, `{"error":{"message":"bad key"}}`)
@@ -88,6 +90,7 @@ func TestOpenAICompatChatPropagatesAPIError(t *testing.T) {
 }
 
 func TestOpenAICompatChatPropagatesOnDeltaError(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n")
@@ -106,6 +109,7 @@ func TestOpenAICompatChatPropagatesOnDeltaError(t *testing.T) {
 }
 
 func TestOpenAICompatEmbedOrdersVectorsByIndex(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotBody openAIEmbedRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/embeddings" {
@@ -137,6 +141,7 @@ func TestOpenAICompatEmbedOrdersVectorsByIndex(t *testing.T) {
 }
 
 func TestOpenAICompatEmbedPropagatesAPIError(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
@@ -150,6 +155,7 @@ func TestOpenAICompatEmbedPropagatesAPIError(t *testing.T) {
 }
 
 func TestAnthropicChatParsesSSEStream(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotPath, gotKey, gotVersion string
 	var gotBody anthropicChatRequest
 
@@ -213,6 +219,7 @@ func TestAnthropicChatParsesSSEStream(t *testing.T) {
 }
 
 func TestAnthropicChatPropagatesStreamError(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n")
@@ -245,6 +252,7 @@ func TestAnthropicGenerateImageReturnsExplicitError(t *testing.T) {
 }
 
 func TestOpenAICompatGenerateImageParsesURLsAndAppliesDefaults(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotPath, gotAuth string
 	var gotBody openAIImageRequest
 
@@ -294,6 +302,7 @@ func TestOpenAICompatGenerateImageParsesURLsAndAppliesDefaults(t *testing.T) {
 }
 
 func TestOpenAICompatGenerateImageParsesB64(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotBody openAIImageRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
@@ -328,6 +337,7 @@ func TestOpenAICompatGenerateImageParsesB64(t *testing.T) {
 }
 
 func TestOpenAICompatGenerateImagePropagatesAPIError(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, `{"error":{"message":"bad prompt"}}`)

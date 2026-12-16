@@ -65,8 +65,6 @@ type Server struct {
 	// WSTickets 签发与单次消费 /api/v1/cc/ws 握手票据（避免长期 JWT 暴露在 URL Query 中）。
 	WSTickets     *wsticket.Store
 	wsTicketsOnce sync.Once
-	prepaidState  *prepaidLedger
-	prepaidOnce   sync.Once
 }
 
 func (s *Server) wsTicketStore() *wsticket.Store {
@@ -237,8 +235,13 @@ func (s *Server) Webhook(c *gin.Context) {
 	if env.Event == "recording.ready" {
 		s.maybeEnqueueVoiceQC(c.Request.Context(), saved)
 	}
+	// Positive or absent billsec keeps the call budget until durable CDR settlement.
+	billsec, hasBillsec := env.Payload["duration_sec"].(float64)
 	if env.Event == "call.hangup" && strings.EqualFold(saved.Direction, "outbound") {
-		s.consumePrepaidReservation(store.EnsureTenant(saved.TenantID))
+		if err := s.Store.ObserveHangup(c.Request.Context(), saved.TenantID, saved.CallID, hasBillsec && billsec == 0); err != nil {
+			fail(c, http.StatusServiceUnavailable, "release call reservation failed")
+			return
+		}
 	}
 	// 入库成功后推 WS（毫秒弹屏）。仅推 ringing/answered/hangup 三类实时事件，
 	// recording.ready 等非坐席关心的不推。推送异步、失败不影响 webhook 响应。

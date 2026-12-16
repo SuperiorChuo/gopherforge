@@ -11,9 +11,9 @@ FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 ARG SERVICE
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
+ARG GOPROXY=https://proxy.golang.org,direct
+ARG GOSUMDB=sum.golang.org
 WORKDIR /app
-ENV GOPROXY=https://goproxy.cn,direct
-ENV GOSUMDB=sum.golang.google.cn
 
 # 依赖下载层只拷 go.mod/go.sum，改源码不打穿模块缓存。
 COPY go.mod go.sum ./

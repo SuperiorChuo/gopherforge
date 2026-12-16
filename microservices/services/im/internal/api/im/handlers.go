@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/im/internal/authjwt"
@@ -20,16 +21,28 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
+
+const (
+	defaultBotMaxConcurrent = 16
+	defaultQAMaxConcurrent  = 16
+	defaultNotifyConcurrent = 16
+	defaultAsyncSemWait     = 50 * time.Millisecond
+	defaultBotWorkerTimeout = 45 * time.Second
+	defaultQAWorkerTimeout  = 45 * time.Second
+)
+
+type botCancelEntry struct {
+	token  string
+	cancel context.CancelFunc
+}
 
 type Server struct {
 	Store    *store.Store
 	Hub      *hub.Hub
 	AgentHub *hub.AgentHub
 	Secret   string
-	// AgentVerifier checks tokens and IM permissions with the auth owner on
-	// mixed guest/agent endpoints, including query-token WebSockets.
-	AgentVerifier *authjwt.Verifier
 	// Bot 是可选的 AI / stub 客户端（M4）。
 	Bot             bot.Client
 	BotSystemPrompt string
@@ -54,10 +67,126 @@ type Server struct {
 	// WSTickets 签发与单次消费坐席 /im/ws 握手票据（避免长期 JWT 进入 URL/日志）。
 	WSTickets     *wsticket.Store
 	wsTicketsOnce sync.Once
+	// AuthVerifier 向 auth-service /internal/verify 核验非 ForwardAuth 路径的 JWT 吊销与 RBAC。
+	AuthVerifier *authjwt.Verifier
+	// ProductionMode 为 true 且未配置 AuthVerifier 时，拒绝回退至仅验签的本地 ParseAgent。
+	ProductionMode bool
 
 	// activeAgentConns 跟踪每个坐席当前活跃 WS 连接数；最后一条断开时自动置 offline。
 	agentConnMu      sync.Mutex
 	activeAgentConns map[uint64]int
+
+	// BotMaxConcurrent / QAMaxConcurrent 限制异步机器人回复与 AI 质检的最大并发 worker 数（默认 16）。
+	// AsyncSemWait 为槽位饱和时的短暂等待上限（默认 50ms，负数表示不等待直接丢弃）；
+	// BotWorkerTimeout / QAWorkerTimeout 限制后台 worker 的总上下文超时（默认 45s）。
+	BotMaxConcurrent int
+	QAMaxConcurrent  int
+	AsyncSemWait     time.Duration
+	BotWorkerTimeout time.Duration
+	QAWorkerTimeout  time.Duration
+
+	asyncOnce   sync.Once
+	botSem      chan struct{}
+	qaSem       chan struct{}
+	notifySem   chan struct{}
+	botCancelMu sync.Mutex
+	botCancels  map[uint64]botCancelEntry
+}
+
+func (s *Server) initAsyncControls() {
+	s.asyncOnce.Do(func() {
+		botCap := s.BotMaxConcurrent
+		if botCap <= 0 {
+			botCap = defaultBotMaxConcurrent
+		}
+		qaCap := s.QAMaxConcurrent
+		if qaCap <= 0 {
+			qaCap = defaultQAMaxConcurrent
+		}
+		s.botSem = make(chan struct{}, botCap)
+		s.qaSem = make(chan struct{}, qaCap)
+		s.notifySem = make(chan struct{}, defaultNotifyConcurrent)
+	})
+}
+
+func (s *Server) botSemaphore() chan struct{} {
+	s.initAsyncControls()
+	return s.botSem
+}
+
+func (s *Server) qaSemaphore() chan struct{} {
+	s.initAsyncControls()
+	return s.qaSem
+}
+
+func (s *Server) notifySemaphore() chan struct{} {
+	s.initAsyncControls()
+	return s.notifySem
+}
+
+func (s *Server) asyncSemWait() time.Duration {
+	if s.AsyncSemWait < 0 {
+		return 0
+	}
+	if s.AsyncSemWait == 0 {
+		return defaultAsyncSemWait
+	}
+	return s.AsyncSemWait
+}
+
+func (s *Server) botWorkerTimeout() time.Duration {
+	if s.BotWorkerTimeout > 0 {
+		return s.BotWorkerTimeout
+	}
+	return defaultBotWorkerTimeout
+}
+
+func (s *Server) qaWorkerTimeout() time.Duration {
+	if s.QAWorkerTimeout > 0 {
+		return s.QAWorkerTimeout
+	}
+	return defaultQAWorkerTimeout
+}
+
+func acquireSem(sem chan struct{}, wait time.Duration) bool {
+	select {
+	case sem <- struct{}{}:
+		return true
+	default:
+	}
+	if wait <= 0 {
+		return false
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case sem <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func (s *Server) registerBotWorker(convID uint64, token string, cancel context.CancelFunc) {
+	s.botCancelMu.Lock()
+	if s.botCancels == nil {
+		s.botCancels = make(map[uint64]botCancelEntry)
+	}
+	prev, exists := s.botCancels[convID]
+	s.botCancels[convID] = botCancelEntry{token: token, cancel: cancel}
+	s.botCancelMu.Unlock()
+	if exists && prev.cancel != nil {
+		prev.cancel()
+	}
+}
+
+func (s *Server) finishBotWorker(convID uint64, token string, cancel context.CancelFunc) {
+	cancel()
+	s.botCancelMu.Lock()
+	if cur, ok := s.botCancels[convID]; ok && cur.token == token {
+		delete(s.botCancels, convID)
+	}
+	s.botCancelMu.Unlock()
 }
 
 func (s *Server) trackAgentWSConnect(agentID uint64) {
@@ -143,97 +272,84 @@ func resolveAgentTenantID(c *gin.Context, jwtTenant uint64) uint64 {
 	return authjwt.NormalizeTenantID(jwtTenant)
 }
 
-// agentPermitted reports whether the trusted gateway identity carries an IM
-// agent/admin permission. These headers are only trustworthy behind the
-// gateway's auth-chain hop (auth-sanitize clears client-supplied X-Auth-*).
-func agentPermitted(c *gin.Context) bool {
-	granted := gatewayauth.ParsePermissions(c.GetHeader("X-Auth-Permissions"))
-	for _, code := range []string{"im:agent:access", "im:admin:manage", "*"} {
-		if _, ok := granted[code]; ok {
-			return true
-		}
+func hasIMAgentGatewayPermission(c *gin.Context) bool {
+	if allowed, _ := gatewayauth.HasAnyPermission(c.GetHeader(gatewayauth.HeaderPermissions), "im:agent:access", "im:admin:manage"); allowed {
+		return true
+	}
+	if id, ok := gatewayauth.IdentityFromGinContext(c); ok && id.PlatformAdmin {
+		return true
 	}
 	return false
 }
 
-// verifyAgentToken validates an access token with its owner (auth-service).
-// A locally valid signature never grants the agent role by itself: revoked or
-// rotated tokens and valid users without IM permissions must not enter agent
-// flows. Failures close with the owner's verdict (401/403) or 503.
-func (s *Server) verifyAgentToken(c *gin.Context, token string) (*authjwt.AgentClaims, bool) {
-	// Cheap local sanity check first: malformed, expired or wrong-secret tokens
-	// are rejected without a network call. A locally valid signature is not an
-	// authorization — the owner's verdict below is what grants the agent role.
-	if _, err := authjwt.ParseAgent(s.Secret, token); err != nil {
-		Fail(c, http.StatusUnauthorized, "invalid agent token")
-		return nil, false
-	}
-	if s.AgentVerifier == nil {
-		Fail(c, http.StatusServiceUnavailable, "agent verification unavailable")
-		return nil, false
-	}
-	claims, err := s.AgentVerifier.VerifyAgent(c.Request.Context(), token)
-	return s.finishAgentVerify(c, claims, err)
-}
-
-// verifyAgentCookie validates a pure-cookie console session with its owner.
-// The guest-capable im-open routes bypass ForwardAuth, so IM must not silently
-// drop these sessions (regression) nor trust them without verification.
-func (s *Server) verifyAgentCookie(c *gin.Context, session string) (*authjwt.AgentClaims, bool) {
-	if s.AgentVerifier == nil {
-		Fail(c, http.StatusServiceUnavailable, "agent verification unavailable")
-		return nil, false
-	}
-	claims, err := s.AgentVerifier.VerifyAgentCookie(c.Request.Context(), session)
-	return s.finishAgentVerify(c, claims, err)
-}
-
-func (s *Server) finishAgentVerify(c *gin.Context, claims *authjwt.AgentClaims, err error) (*authjwt.AgentClaims, bool) {
-	switch {
-	case err == nil:
+func (s *Server) verifyAgentToken(c *gin.Context, tok string, fromCookie bool, failClosedMsg string) (*authjwt.AgentClaims, bool) {
+	if s.AuthVerifier != nil {
+		var (
+			claims *authjwt.AgentClaims
+			err    error
+		)
+		if fromCookie {
+			claims, err = s.AuthVerifier.VerifyIMAgentCookie(c.Request.Context(), tok)
+		} else {
+			claims, err = s.AuthVerifier.VerifyIMAgent(c.Request.Context(), tok)
+		}
+		if err != nil {
+			switch {
+			case errors.Is(err, authjwt.ErrForbidden):
+				Fail(c, http.StatusForbidden, "insufficient permissions")
+			case errors.Is(err, authjwt.ErrVerifyUpstream):
+				Fail(c, http.StatusServiceUnavailable, "auth service unavailable")
+			default:
+				Fail(c, http.StatusUnauthorized, "invalid agent token")
+			}
+			return nil, false
+		}
+		claims.TenantID = resolveAgentTenantID(c, claims.TenantID)
 		return claims, true
-	case errors.Is(err, authjwt.ErrForbidden):
-		Fail(c, http.StatusForbidden, "insufficient permissions")
-	case errors.Is(err, authjwt.ErrUnauthorized):
-		Fail(c, http.StatusUnauthorized, "invalid agent token")
-	default:
-		Fail(c, http.StatusServiceUnavailable, "agent verification unavailable")
 	}
-	return nil, false
+	if s.ProductionMode {
+		Fail(c, http.StatusUnauthorized, failClosedMsg)
+		return nil, false
+	}
+	claims, err := authjwt.ParseAgent(s.Secret, tok)
+	if err != nil {
+		Fail(c, http.StatusUnauthorized, "invalid agent token")
+		return nil, false
+	}
+	claims.TenantID = resolveAgentTenantID(c, claims.TenantID)
+	return claims, true
 }
 
 func (s *Server) requireAgent(c *gin.Context) (*authjwt.AgentClaims, bool) {
-	// Bearer tokens are always verified with their owner, even when the
-	// gateway already filled identity headers: the shared visitor/agent
-	// endpoints are reachable outside auth-chain, where headers can be forged.
-	if tok := bearer(c); tok != "" {
-		return s.verifyAgentToken(c, tok)
-	}
-	// Pure-cookie console sessions also arrive on the guest-capable routes;
-	// verify the session with its owner instead of rejecting or trusting it.
-	if cookie, err := c.Cookie(consoleauth.SessionCookieName); err == nil {
-		if session := strings.TrimSpace(cookie); session != "" {
-			return s.verifyAgentCookie(c, session)
-		}
-	}
-	// Header-only identities can only come from the auth-chain hop
-	// (auth-sanitize cleared client copies), and they need the same IM permission.
-	if uid := c.GetHeader("X-Auth-User-ID"); uid != "" {
-		if !agentPermitted(c) {
+	// 优先使用网关 ForwardAuth 注入的身份与权限头（若存在）
+	if id, ok := gatewayauth.IdentityFromGinContext(c); ok {
+		if !hasIMAgentGatewayPermission(c) {
 			Fail(c, http.StatusForbidden, "insufficient permissions")
 			return nil, false
 		}
-		id, err := strconv.ParseUint(uid, 10, 64)
-		if err == nil && id > 0 {
-			return &authjwt.AgentClaims{
-				UserID:   id,
-				Username: c.GetHeader("X-Auth-Username"),
-				TenantID: resolveAgentTenantID(c, 0),
-			}, true
+		return &authjwt.AgentClaims{
+			UserID:        uint64(id.UserID),
+			Username:      id.Username,
+			TenantID:      authjwt.NormalizeTenantID(uint64(id.TenantID)),
+			PlatformAdmin: id.PlatformAdmin,
+			TokenType:     "access",
+		}, true
+	}
+	tok := bearer(c)
+	fromCookie := false
+	if tok == "" {
+		if cookieVal, err := c.Cookie(consoleauth.SessionCookieName); err == nil {
+			if trimmed := strings.TrimSpace(cookieVal); trimmed != "" {
+				tok = trimmed
+				fromCookie = true
+			}
 		}
 	}
-	Fail(c, http.StatusUnauthorized, "missing agent token")
-	return nil, false
+	if tok == "" {
+		Fail(c, http.StatusUnauthorized, "missing agent token")
+		return nil, false
+	}
+	return s.verifyAgentToken(c, tok, fromCookie, "auth verifier required")
 }
 
 // sameHostOrigin 报告 origin 是否指向服务本请求的主机

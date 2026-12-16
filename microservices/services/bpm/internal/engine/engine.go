@@ -13,6 +13,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/identityclient"
 	"github.com/go-admin-kit/services/shared/pkg/webhookx"
@@ -100,6 +101,8 @@ type Effects struct {
 	DelegatedTasks []model.Task
 	// DelegateResolvedTasks 委派办结回到原处理人的任务（发 bpm.task_delegate_resolved 站内信）
 	DelegateResolvedTasks []model.Task
+	// pendingAuto 事务内登记的自动化节点（webhook / ai_review），待当前事务提交释放行锁后再在事务外执行外部 I/O。
+	pendingAuto []pendingAutoWork
 }
 
 // parallelState 并行网关运行态：记录尚未汇合的分支 ID 列表。
@@ -107,10 +110,32 @@ type parallelState struct {
 	PendingBranches []string `json:"pending_branches"`
 }
 
-// instVars 实例运行期变量（发起人自选、并行网关汇合状态、自动化节点输出、催办冷却）。
+// pendingAutoNode 持久化在实例 variables 中的待执行自动化节点凭证，用于事务外执行后的幂等回写与防重入。
+type pendingAutoNode struct {
+	Token     string    `json:"token"`
+	NodeID    string    `json:"node_id"`
+	NodeType  string    `json:"node_type"`
+	ClaimedAt time.Time `json:"claimed_at"`
+}
+
+// pendingAutoWork 是事务内冻结的自动化节点执行快照，确保外部 HTTP/LLM 调用完全脱离 DB 事务与连接池。
+type pendingAutoWork struct {
+	Token         string
+	TenantID      uint64
+	InstanceID    uint64
+	DefinitionKey string
+	Title         string
+	BizType       string
+	BizID         string
+	FormSnapshot  model.JSONB
+	Node          *flow.Node
+}
+
+// instVars 实例运行期变量（发起人自选、并行网关汇合状态、自动化节点输出、待执行自动节点、催办冷却）。
 type instVars struct {
 	SelectedAssignees map[string][]uint64      `json:"selected_assignees"`
 	Parallel          map[string]parallelState `json:"parallel,omitempty"`
 	AutoOutputs       map[string]any           `json:"auto_outputs,omitempty"`
+	PendingAuto       []pendingAutoNode        `json:"pending_auto,omitempty"`
 	LastRemindedAt    *time.Time               `json:"last_reminded_at,omitempty"`
 }

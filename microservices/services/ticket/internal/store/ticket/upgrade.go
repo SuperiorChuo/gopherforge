@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 // ---------- Templates ----------
 
 func (s *Store) ListTemplates(tenantID uint64, enabledOnly bool) ([]model.TicketTemplate, error) {
-	q := tenantQ(s.db.Model(&model.TicketTemplate{}), tenantID)
+	q := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.TicketTemplate{}), tenantID)
 	if enabledOnly {
 		q = q.Where("enabled = ?", true)
 	}
@@ -71,18 +72,18 @@ func (s *Store) CreateTemplate(tenantID uint64, in TemplateInput) (*model.Ticket
 		Enabled:           enabled,
 		CreatedBy:         in.CreatedBy,
 	}
-	if err := s.db.Create(row).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Create(row).Error; err != nil {
 		return nil, err
 	}
 	if !enabled {
-		_ = s.db.Model(row).Update("enabled", false).Error
+		_ = dbscope.Tenant(s.db, tenantID).Model(row).Update("enabled", false).Error
 	}
 	return row, nil
 }
 
 func (s *Store) UpdateTemplate(tenantID, id uint64, in TemplateInput) (*model.TicketTemplate, error) {
 	var row model.TicketTemplate
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&row).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&row).Error; err != nil {
 		return nil, err
 	}
 	if name := strings.TrimSpace(in.Name); name != "" {
@@ -109,14 +110,14 @@ func (s *Store) UpdateTemplate(tenantID, id uint64, in TemplateInput) (*model.Ti
 	if in.Enabled != nil {
 		row.Enabled = *in.Enabled
 	}
-	if err := s.db.Save(&row).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Save(&row).Error; err != nil {
 		return nil, err
 	}
 	return &row, nil
 }
 
 func (s *Store) DeleteTemplate(tenantID, id uint64) error {
-	res := tenantQ(s.db, tenantID).Where("id = ?", id).Delete(&model.TicketTemplate{})
+	res := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).Delete(&model.TicketTemplate{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -130,7 +131,7 @@ func (s *Store) DeleteTemplate(tenantID, id uint64) error {
 
 func (s *Store) ListMacros(tenantID, userID uint64) ([]model.TicketMacro, error) {
 	var list []model.TicketMacro
-	err := tenantQ(s.db.Model(&model.TicketMacro{}), tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.TicketMacro{}), tenantID).
 		Where("scope = ? OR created_by = ?", "team", userID).
 		Order("sort ASC, id ASC").Limit(200).Find(&list).Error
 	return list, err
@@ -195,7 +196,7 @@ func (s *Store) CreateMacro(tenantID uint64, in MacroInput) (*model.TicketMacro,
 		Sort:         sortVal,
 		CreatedBy:    in.CreatedBy,
 	}
-	if err := s.db.Create(row).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Create(row).Error; err != nil {
 		return nil, err
 	}
 	return row, nil
@@ -203,7 +204,7 @@ func (s *Store) CreateMacro(tenantID uint64, in MacroInput) (*model.TicketMacro,
 
 func (s *Store) UpdateMacro(tenantID, id uint64, in MacroInput) (*model.TicketMacro, error) {
 	var row model.TicketMacro
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&row).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&row).Error; err != nil {
 		return nil, err
 	}
 	if name := strings.TrimSpace(in.Name); name != "" {
@@ -241,14 +242,14 @@ func (s *Store) UpdateMacro(tenantID, id uint64, in MacroInput) (*model.TicketMa
 	if in.Sort != 0 {
 		row.Sort = in.Sort
 	}
-	if err := s.db.Save(&row).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Save(&row).Error; err != nil {
 		return nil, err
 	}
 	return &row, nil
 }
 
 func (s *Store) DeleteMacro(tenantID, id uint64) error {
-	res := tenantQ(s.db, tenantID).Where("id = ?", id).Delete(&model.TicketMacro{})
+	res := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).Delete(&model.TicketMacro{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -262,7 +263,7 @@ func (s *Store) DeleteMacro(tenantID, id uint64) error {
 // and tags onto a single ticket and records a timeline audit trail.
 func (s *Store) ApplyMacro(ctx context.Context, ticketID, tenantID, byUserID, macroID uint64) (*model.Ticket, error) {
 	var macro model.TicketMacro
-	if err := tenantQ(s.db, tenantID).Where("id = ?", macroID).First(&macro).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", macroID).First(&macro).Error; err != nil {
 		return nil, err
 	}
 	if macro.Scope == "personal" && macro.CreatedBy != byUserID {
@@ -455,7 +456,7 @@ func (s *Store) BatchUpdateTickets(ctx context.Context, tenantID, byUserID uint6
 
 func (s *Store) ListChildTickets(parentID, tenantID uint64) ([]model.Ticket, error) {
 	var list []model.Ticket
-	err := tenantQ(s.db.Model(&model.Ticket{}), tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Ticket{}), tenantID).
 		Where("parent_ticket_id = ?", parentID).
 		Order("id ASC").Limit(100).Find(&list).Error
 	return list, err
@@ -468,7 +469,7 @@ func (s *Store) MergeTickets(ctx context.Context, sourceID, targetID, tenantID, 
 		return nil, nil, errors.New("源工单与目标工单不能相同")
 	}
 	var src, dst model.Ticket
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		// Lock in deterministic ID order to avoid deadlocks.
 		firstID, secondID := sourceID, targetID
 		if firstID > secondID {
@@ -588,7 +589,7 @@ func (s *Store) RateTicket(ctx context.Context, id, tenantID, byUserID uint64, s
 }
 
 func (s *Store) SaveAISummary(ctx context.Context, id, tenantID uint64, summary string) error {
-	return tenantQ(s.db.WithContext(ctx).Model(&model.Ticket{}), tenantID).
+	return tenantQ(dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&model.Ticket{}), tenantID).
 		Where("id = ?", id).
 		Update("ai_summary", strings.TrimSpace(summary)).Error
 }
@@ -598,7 +599,7 @@ func (s *Store) ExportTickets(tenantID uint64, f TicketFilter, maxRows int) ([]m
 	if maxRows <= 0 || maxRows > 2000 {
 		maxRows = 2000
 	}
-	q := s.applyTicketFilter(tenantQ(s.db.Model(&model.Ticket{}), tenantID), f)
+	q := s.applyTicketFilter(tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Ticket{}), tenantID), f)
 	var list []model.Ticket
 	err := q.Order("id DESC").Limit(maxRows).Find(&list).Error
 	return list, err

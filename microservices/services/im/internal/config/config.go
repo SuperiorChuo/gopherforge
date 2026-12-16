@@ -1,8 +1,8 @@
 package config
 
 import (
-	"fmt"
 	"github.com/go-admin-kit/services/shared/pkg/envsecret"
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -65,9 +65,8 @@ type Config struct {
 	NotifyAPIBase       string
 	NotifyInternalToken string
 
-	// AuthAPIBase 是 auth-service 内部地址。IM 用它校验坐席访问令牌的
-	// 有效性/吊销状态及当前 IM 权限（/internal/verify）；配置缺失时坐席
-	// 路径 fail closed，不影响访客链路。
+	// AuthAPIBase auth-service 内网基址（如 http://go-admin-kit-auth:8082），
+	// 供 /im/ws 与 im-open 坐席端点核验 JWT 吊销与 im:agent:access 权限。
 	AuthAPIBase string
 }
 
@@ -124,7 +123,7 @@ func build() Config {
 		NotifyAPIBase:       getenv("NOTIFY_API_BASE", "http://go-admin-kit-notify:8095"),
 		NotifyInternalToken: getSecret("NOTIFY_INTERNAL_TOKEN", ""),
 
-		AuthAPIBase: getenv("AUTH_API_BASE", "http://go-admin-kit-auth:8082"),
+		AuthAPIBase: strings.TrimRight(getenv("AUTH_API_BASE", ""), "/"),
 	}
 }
 

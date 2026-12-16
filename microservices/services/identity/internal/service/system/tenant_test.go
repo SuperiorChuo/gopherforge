@@ -38,7 +38,19 @@ func TestIsPlatformOnlyPermission(t *testing.T) {
 		"system:setting:update",
 		"system:edge-cert:create",
 		"system:codegen:write",
+		"system:gateway:list",
+		"system:monitor:server",
+		"system:monitor:mysql",
+		"system:monitor:redis",
+		"system:job:list",
+		"system:job:run",
+		"system:alert:list",
+		"system:alert:create",
 		"monitor:gateway:view",
+		"ai:model:list",
+		"ai:model:create",
+		"ai:model:update",
+		"ai:model:delete",
 	}
 	for _, code := range blocked {
 		if !isPlatformOnlyPermission(code) {

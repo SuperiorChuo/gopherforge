@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -108,17 +108,27 @@ export default function AiKnowledgePage() {
   const [viewDoc, setViewDoc] = useState<AiKbDocument | null>(null)
   const [viewChunks, setViewChunks] = useState<AiKbDocumentChunk[]>([])
 
+  const collectionsReqIdRef = useRef(0)
+
   const loadCollections = useCallback(async () => {
+    const reqId = ++collectionsReqIdRef.current
     try {
       const res = await AiAPI.getKbCollections()
-      setCollections(res.list || [])
+      if (reqId === collectionsReqIdRef.current) setCollections(res.list || [])
     } catch {
       // ignore
     }
   }, [])
 
   useEffect(() => {
-    void loadCollections()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadCollections()
+    })
+    return () => {
+      alive = false
+      collectionsReqIdRef.current += 1
+    }
   }, [loadCollections])
 
   const collectionMap = useMemo(() => {

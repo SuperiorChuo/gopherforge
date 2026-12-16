@@ -42,11 +42,22 @@ export MS
 # docker compose 会自动读取 .env 做 stack 插值，但本脚本的前置守卫运行在
 # shell 中，不能看到其中的 key id / secret 名。这里只白名单读取非敏感 selector，
 # 绝不 source 整份 .env（其中包含密码和密钥），外部显式环境变量仍优先。
-EDGE_CERT_SELECTOR_KEYS="IMAGE_PREFIX IMAGE_TAG EDGE_CERT_HOST_DIR EDGE_CERT_CURRENT_KEY_ID EDGE_CERT_ENCRYPTION_SECRET_NAME EDGE_CERT_PREVIOUS_KEY_ID EDGE_CERT_PREVIOUS_ENCRYPTION_SECRET_NAME WEBHOOK_KEY_ID WEBHOOK_ENCRYPTION_SECRET_NAME"
+EDGE_CERT_SELECTOR_KEYS="IMAGE_PREFIX IMAGE_TAG EDGE_CERT_HOST_DIR EDGE_CERT_CURRENT_KEY_ID EDGE_CERT_ENCRYPTION_SECRET_NAME EDGE_CERT_PREVIOUS_KEY_ID EDGE_CERT_PREVIOUS_ENCRYPTION_SECRET_NAME WEBHOOK_KEY_ID WEBHOOK_ENCRYPTION_SECRET_NAME GAK_DB_HOST GAK_DB_PORT REDIS_SENTINEL_ADDRS REDIS_SENTINEL_MASTER REDIS_SENTINEL_SECRET_NAME REDIS_SENTINEL_USERNAME"
 load_edge_cert_selectors() {
   [ -f .env ] || return 0
-  local key value
-  while IFS='=' read -r key value; do
+  local key value ha_keys=""
+  while IFS='=' read -r key value || [ -n "$key" ]; do
+    # Never let Compose select a remote writer while our guards see local defaults.
+    if [[ $key =~ ^[[:space:]]*(export[[:space:]]+)?(GAK_DB_HOST|GAK_DB_PORT|REDIS_SENTINEL_ADDRS|REDIS_SENTINEL_MASTER|REDIS_SENTINEL_SECRET_NAME|REDIS_SENTINEL_USERNAME)[[:space:]]*$ ]]; then
+      key=${BASH_REMATCH[2]}
+      if [[ " $ha_keys " == *" $key "* ]]; then
+        echo "[swarm] .env 中重复的目标配置 $key" >&2
+        return 1
+      fi
+      ha_keys="$ha_keys $key"
+      value="${value#"${value%%[![:space:]]*}"}"
+      value="${value%"${value##*[![:space:]]}"}"
+    fi
     case " $EDGE_CERT_SELECTOR_KEYS " in
       *" $key "*) ;;
       *) continue ;;
@@ -77,8 +88,9 @@ for arg in "$@"; do
   case "$arg" in
     --sync-all) SYNC_ALL=1 ;;
     --prebuilt) PREBUILT=1 ;;
+    --repair-gateway) GAK_GATEWAY_REPAIR=1 ;;
     -*)
-      echo "[swarm] 未知选项：$arg（仅支持 --sync-all / --prebuilt）" >&2
+      echo "[swarm] 未知选项：$arg（仅支持 --sync-all / --prebuilt / --repair-gateway）" >&2
       exit 2
       ;;
     *) ARGS+=("$arg") ;;
@@ -120,6 +132,37 @@ done
 source "$ROOT/scripts/deploy-lock.sh"
 gak_require_lock remote "$@"
 
+# A redirected writer must be used by migration AND grants. Never restart the
+# original database or direct Redis container as a side effect of a cutover.
+SENTINEL_ENABLED=0
+REMOTE_PG=0
+if [ "${GAK_DB_HOST:-go-admin-kit-postgres}" != go-admin-kit-postgres ] || [ "${GAK_DB_PORT:-5432}" != 5432 ]; then
+  port=${GAK_DB_PORT:-5432}
+  if ! [[ ${GAK_DB_HOST:-go-admin-kit-postgres} =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ && $port =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$port > 65535)); then
+    echo "[swarm] 请指定合法的 PostgreSQL 写入主机和端口" >&2
+    exit 2
+  fi
+  REMOTE_PG=1
+fi
+if [ -n "${REDIS_SENTINEL_ADDRS:-}${REDIS_SENTINEL_MASTER:-}${REDIS_SENTINEL_SECRET_NAME:-}${REDIS_SENTINEL_USERNAME:-}" ]; then
+  : "${REDIS_SENTINEL_ADDRS:?missing Redis Sentinel addresses}"
+  : "${REDIS_SENTINEL_MASTER:?missing Redis Sentinel master name}"
+  : "${REDIS_SENTINEL_SECRET_NAME:?missing Redis Sentinel secret name}"
+  if ! [[ ${REDIS_SENTINEL_USERNAME:-default} =~ ^[A-Za-z0-9_.-]+$ && $REDIS_SENTINEL_MASTER =~ ^[A-Za-z0-9_.-]{1,64}$ && $REDIS_SENTINEL_SECRET_NAME =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ && $REDIS_SENTINEL_ADDRS =~ ^[A-Za-z0-9_.:,-]+$ && $REDIS_SENTINEL_ADDRS != *, ]]; then
+    echo "[swarm] Redis Sentinel 配置无效" >&2
+    exit 2
+  fi
+  IFS=',' read -r -a seeds <<< "$REDIS_SENTINEL_ADDRS"
+  for seed in "${seeds[@]}"; do
+    if ! [[ $seed =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*:([1-9][0-9]{0,4})$ ]] || ((10#${BASH_REMATCH[1]} > 65535)); then
+      echo "[swarm] Redis Sentinel 节点必须为 host:port" >&2
+      exit 2
+    fi
+  done
+  docker secret inspect --format '{{.ID}}' "$REDIS_SENTINEL_SECRET_NAME" >/dev/null
+  SENTINEL_ENABLED=1
+fi
+
 # A successful filtered service listing can be empty on first deployment.
 # Daemon/permission/manager errors are failures, never evidence of a new stack.
 if BEFORE=$(docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format '{{.Name}}'); then
@@ -130,7 +173,16 @@ else
   exit "$query_status"
 fi
 
-BEFORE_CORE=$(docker service ls --filter "label=com.docker.stack.namespace=$CORE_STACK" --format '{{.Name}}' 2>/dev/null || true)
+BEFORE_CORE=$(docker service ls --filter "label=com.docker.stack.namespace=$CORE_STACK" --format '{{.Name}}')
+# A local :latest update would remove digest pins, shared mounts and placement.
+HA_SERVICES=$(docker service ls --filter 'label=gak.ha.release' --format '{{.Name}}')
+while IFS= read -r name; do
+  case "$name" in
+    "${STACK}_"*|"${CORE_STACK}_"*)
+      echo "[swarm] 已有多节点发布，请按 scripts/ops/ha/swarm-README.md 操作" >&2
+      exit 2 ;;
+  esac
+done <<< "$HA_SERVICES"
 ALLINONE_RUNNING=0
 if printf '%s\n' "$BEFORE_CORE" | grep -qx "${CORE_STACK}_allinone-core"; then
   ALLINONE_RUNNING=1
@@ -161,11 +213,13 @@ if [ "$ALLINONE_RUNNING" = 1 ] || [ "$WANT_ALLINONE" = 1 ]; then
 fi
 
 # 源码指纹（dev-sync 生成）：本次构建用的是哪份源码；dirty>0 = 脏树构建（先部署验证后 commit 的常规流程）
-if [ -f "$MS/../BUILD_INFO.json" ]; then
-  echo "[swarm] 源码指纹 $(cat "$MS/../BUILD_INFO.json")"
-else
-  echo "[swarm] 提示：无 BUILD_INFO.json（dev-sync 未生成指纹，部署照常）"
-fi
+python3 - "$MS/../BUILD_INFO.json" <<'PYMETA'
+import json, re, sys
+with open(sys.argv[1]) as fp:
+    if not re.fullmatch('[a-f0-9]{64}', json.load(fp).get('source_sha256', '')):
+        sys.exit('[swarm] 构建信息缺少源码摘要，请先运行 dev-sync')
+PYMETA
+echo "[swarm] 源码指纹 $(cat "$MS/../BUILD_INFO.json")"
 
 ensure_network() {
   if ! docker network inspect "$NETWORK" >/dev/null 2>&1; then
@@ -267,6 +321,16 @@ containers_all_healthy() {
 }
 
 ensure_infra() {
+  if [ "$REMOTE_PG" = 1 ] || [ "$SENTINEL_ENABLED" = 1 ]; then
+    local deps=(go-admin-kit-nats go-admin-kit-minio)
+    [ "$REMOTE_PG" = 1 ] || deps+=(go-admin-kit-postgres)
+    [ "$SENTINEL_ENABLED" = 1 ] || deps+=(go-admin-kit-redis)
+    if ! containers_all_healthy "${deps[@]}"; then
+      echo "[swarm] HA 模式下本地依赖未就绪，已保留原数据节点的隔离状态" >&2
+      return 1
+    fi
+    return 0
+  fi
   echo "[swarm] 1/5 确保 infra 栈存在（PostgreSQL、Redis、NATS、MinIO）"
   if containers_all_healthy go-admin-kit-postgres go-admin-kit-redis go-admin-kit-nats go-admin-kit-minio; then
     return 0
@@ -286,10 +350,84 @@ ensure_gateway() {
   wait_for_container go-admin-kit-gateway
 }
 
+# Baseline checks apply only to routes already served by this installation.
+# This preserves first deploys and updates of deliberately scaled-down services.
+PROBE_ROUTES=()
+add_probe() {
+  local route="$1" existing
+  for existing in ${PROBE_ROUTES[@]+"${PROBE_ROUTES[@]}"}; do
+    [ "$existing" != "$route" ] || return 0
+  done
+  PROBE_ROUTES+=("$route")
+}
+routes_for_service() {
+  case "$1" in
+    allinone-core) add_probe ready; add_probe oauth ;;
+    monitor-service) add_probe ready ;;
+    auth-service) add_probe oauth ;;
+    ticket-service) add_probe ticket ;;
+    frontend) add_probe frontend ;;
+  esac
+}
+# A detached client may leave a pending request in Swarm. On timeout, stop
+# issuing further updates and leave the manager's actual outcome for inspection.
+rollout_timeout="${GAK_ROLLOUT_TIMEOUT:-900}"
+if ! [[ $rollout_timeout =~ ^[1-9][0-9]{0,4}$ ]]; then
+  echo '[swarm] GAK_ROLLOUT_TIMEOUT 必须为正整数秒。' >&2
+  exit 2
+fi
+bounded_rollout() {
+  python3 -c '
+import subprocess, sys
+try:
+    result = subprocess.run(sys.argv[2:], timeout=int(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+sys.exit(result.returncode if result.returncode >= 0 else 128 - result.returncode)
+' "$rollout_timeout" "$@" || {
+    local rc=$?
+    if [ "$rc" = 124 ]; then
+      echo '[swarm] 等待收敛超时，已停止后续操作。请核对 manager 上的实际服务与任务状态。' >&2
+    fi
+    return "$rc"
+  }
+}
+check_rollout_result() {
+  local name="$1" state
+  state=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$name")
+  case "$state" in
+    ''|completed) ;;
+    *) echo "[swarm] $name 更新状态为 ${state}，已停止后续滚动。" >&2; return 1 ;;
+  esac
+}
+check_gateway_routes() {
+  local phase="$1"
+  [ ${#PROBE_ROUTES[@]} -gt 0 ] || return 0
+  echo "[swarm] 经网关验证 ${phase}：${PROBE_ROUTES[*]}"
+  python3 "$ROOT/scripts/ops/ha/swarm-ha.py" probe --gateway-url "${GAK_GATEWAY_URL:-${GATEWAY_URL:-http://127.0.0.1:${GATEWAY_PORT}}}" \
+    --attempts "${GAK_GATEWAY_PROBE_ATTEMPTS:-3}" "${PROBE_ROUTES[@]}"
+}
+
 ensure_network
 ensure_edge_cert_storage
 ensure_infra
 ensure_gateway
+
+for role in allinone-core monitor-service auth-service ticket-service frontend; do
+  fq="${STACK}_${role}"; previous="$BEFORE"
+  if [ "$role" = allinone-core ]; then fq="${CORE_STACK}_${role}"; previous="$BEFORE_CORE"; fi
+  if printf '%s\n' "$previous" | grep -qx "$fq"; then
+    replicas=$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$fq")
+    [ "$replicas" = 0 ] || routes_for_service "$role"
+  fi
+done
+if ! check_gateway_routes "滚动前"; then
+  if [ "${GAK_GATEWAY_REPAIR:-0}" != 1 ]; then
+    echo '[swarm] 入口基线异常，已停止。若本次更新用于恢复入口，可显式加 --repair-gateway。' >&2
+    exit 1
+  fi
+  echo '[swarm] 正在修复入口，滚动后的入口检查仍须通过。' >&2
+fi
 
 NEED_MIGRATE=0
 for service in "${SVCS[@]}"; do
@@ -341,6 +479,15 @@ fi
 echo "[swarm] 3/5 数据库迁移（goose 幂等；仅纯前端更新时跳过）"
 if [ "$NEED_MIGRATE" = 1 ]; then
   docker compose -p "$APP_PROJECT" --profile compose-fallback run --rm --no-deps migrate
+  # Opt in once per deployment. Reconcile privileges for newly migrated tables
+  # before any of the business processes can start under a restricted login.
+  if [ -f .env ] && grep -qx 'GAK_RUNTIME_ROLES=1' .env; then
+    if [ "$REMOTE_PG" = 1 ]; then
+      python3 "$ROOT/scripts/ops/provision-db-roles.py" --env-file .env --via-compose
+    else
+      python3 "$ROOT/scripts/ops/provision-db-roles.py" --env-file .env
+    fi
+  fi
 else
   echo "  本次仅更新 frontend，跳过 migrate"
 fi
@@ -399,15 +546,24 @@ require_webhook_secret
 #   cpus: '2.0'        → cpus: "2.0"  stack deploy 要求字符串
 # 任一不还原，stack 同步都会直接报错退出
 if [ "$WANT_ALLINONE" = 1 ]; then
-  docker compose -f docker-stack.allinone.yml config \
+  CORE_CONFIG_FILES=(-f docker-stack.allinone.yml)
+  [ "$SENTINEL_ENABLED" = 0 ] || CORE_CONFIG_FILES+=(-f docker-stack.allinone.sentinel.yml)
+  docker compose "${CORE_CONFIG_FILES[@]}" config \
     | sed -e '/^name:/d' \
           -e 's/published: "\([0-9][0-9]*\)"/published: \1/' \
           -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
-    | docker stack deploy --resolve-image never --detach=true -c - "$CORE_STACK"
+    | bounded_rollout docker stack deploy --resolve-image never --detach=false -c - "$CORE_STACK"
+  if [ "$ALLINONE_RUNNING" = 1 ]; then
+    bounded_rollout docker service update --no-resolve-image --image "${IMAGE_PREFIX_EFF}-allinone:${IMAGE_TAG_EFF}" --force --detach=false "${CORE_STACK}_allinone-core"
+  fi
+  check_rollout_result "${CORE_STACK}_allinone-core"
+  routes_for_service allinone-core
+  check_gateway_routes "核心滚动后"
 fi
 
 if [ ${#DEPLOY_SVCS[@]} -gt 0 ]; then
   STACK_CONFIG_FILES=(-f docker-stack.yml)
+  [ "$SENTINEL_ENABLED" = 0 ] || STACK_CONFIG_FILES+=(-f docker-stack.sentinel.yml)
   if [ -n "${EDGE_CERT_PREVIOUS_KEY_ID:-}" ]; then
     STACK_CONFIG_FILES+=(-f docker-stack.edge-cert-rotation.yml)
   fi
@@ -415,42 +571,20 @@ if [ ${#DEPLOY_SVCS[@]} -gt 0 ]; then
     | sed -e '/^name:/d' \
           -e 's/published: "\([0-9][0-9]*\)"/published: \1/' \
           -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
-    | docker stack deploy --resolve-image never --detach=true -c - "$STACK"
+    | bounded_rollout docker stack deploy --resolve-image never --detach=false -c - "$STACK"
 fi
 
 echo "[swarm] 4/5 按 stack 声明策略更新请求服务（新建服务由 stack deploy 启动）"
-UPDATE_TARGETS=()
-UPDATE_IMAGES=()
-if [ "$WANT_ALLINONE" = 1 ]; then
-  if printf '%s\n' "$BEFORE_CORE" | grep -qx "${CORE_STACK}_allinone-core"; then
-    UPDATE_TARGETS+=("${CORE_STACK}_allinone-core")
-    UPDATE_IMAGES+=("${IMAGE_PREFIX_EFF}-allinone:${IMAGE_TAG_EFF}")
-  else
-    echo "  ${CORE_STACK}_allinone-core 为新建服务，stack deploy 已启动，跳过 --force"
-  fi
-fi
 for service in ${GAK_SVCS[@]+"${GAK_SVCS[@]}"}; do
-  if echo "$BEFORE" | grep -qx "${STACK}_${service}"; then
-    UPDATE_TARGETS+=("${STACK}_${service}")
-    UPDATE_IMAGES+=("${IMAGE_PREFIX_EFF}-${service}:${IMAGE_TAG_EFF}")
+  if printf '%s\n' "$BEFORE" | grep -qx "${STACK}_${service}"; then
+    bounded_rollout docker service update --no-resolve-image --image "${IMAGE_PREFIX_EFF}-${service}:${IMAGE_TAG_EFF}" --force --detach=false "${STACK}_${service}"
   else
-    echo "  ${STACK}_${service} 为新建服务，stack deploy 已启动，跳过 --force"
+    echo "  ${STACK}_${service} 为新建服务，由 stack deploy 启动"
   fi
+  check_rollout_result "${STACK}_${service}"
+  routes_for_service "$service"
+  check_gateway_routes "$service 滚动后"
 done
-if [ ${#UPDATE_TARGETS[@]} -eq 1 ]; then
-  docker service update --no-resolve-image --image "${UPDATE_IMAGES[0]}" --force --detach=false "${UPDATE_TARGETS[0]}"
-elif [ ${#UPDATE_TARGETS[@]} -gt 1 ]; then
-  update_pids=()
-  for idx in "${!UPDATE_TARGETS[@]}"; do
-    docker service update --no-resolve-image --image "${UPDATE_IMAGES[$idx]}" --force --detach=false "${UPDATE_TARGETS[$idx]}" &
-    update_pids+=($!)
-  done
-  update_status=0
-  for pid in "${update_pids[@]}"; do
-    wait "$pid" || { [ "$update_status" -eq 0 ] && update_status=$?; }
-  done
-  [ "$update_status" -eq 0 ] || exit "$update_status"
-fi
 
 wait_for_service() {
   local service="$1"
@@ -495,32 +629,17 @@ else
 fi
 
 docker stack services "$STACK"
+for service in ${DEPLOY_SVCS[@]+"${DEPLOY_SVCS[@]}"}; do
+  check_rollout_result "${STACK}_${service}"
+  routes_for_service "$service"
+done
+check_gateway_routes "发布完成"
 curl -fsS --max-time 8 "http://127.0.0.1:${GATEWAY_PORT}/api/v1/health/ready" >/dev/null
 curl -fsS --max-time 8 "http://127.0.0.1:${FRONTEND_PORT}/" >/dev/null
 
-# 前端上线指纹：与上方源码指纹比对 sha/generated_at 即知新构建是否真上线（替代 assets 哈希考古）
-for service in "${SVCS[@]}"; do
-  if [ "$service" = frontend ]; then
-    live_fp="$(curl -fsS --max-time 5 "http://127.0.0.1:${FRONTEND_PORT}/version.json" 2>/dev/null || true)"
-    echo "[swarm] 前端上线指纹 ${live_fp:-（无 version.json：旧镜像或未经 dev-sync 生成指纹）}"
-    if [ -f "$MS/../BUILD_INFO.json" ]; then
-      expected_fp="$(cat "$MS/../BUILD_INFO.json")"
-      if [ "$live_fp" != "$expected_fp" ]; then
-        echo "[swarm] 错误：前端上线指纹与源码指纹不一致！" >&2
-        echo "[swarm]   期望：$expected_fp" >&2
-        echo "[swarm]   实际：${live_fp:-<empty>}" >&2
-        exit 1
-      fi
-    fi
-  fi
-done
-
-# 部署留痕：每服务一行 JSONL（后端没有 /version.json，这里是"某服务上次从哪个 SHA 部署"的唯一记录）
-# 查询：grep '"<服务名>"' /opt/go-admin-kit/deploy-log.jsonl | tail -1
+# 单机 Swarm 使用本地构建的镜像。核对所有副本、网关和静态入口后再留痕。
 DEPLOY_LOG="${DEPLOY_LOG:-/opt/go-admin-kit/deploy-log.jsonl}"
-BI="$(cat "$MS/../BUILD_INFO.json" 2>/dev/null || echo '{}')"
-for service in "${SVCS[@]}"; do
-  printf '{"ts":"%s","service":"%s","build":%s}\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$service" "$BI" >> "$DEPLOY_LOG" || true
-done
+python3 "$ROOT/scripts/verify-deployment.py" "$MS/../BUILD_INFO.json" "$DEPLOY_LOG" \
+  "$STACK" "$CORE_STACK" "$IMAGE_PREFIX_EFF" "$IMAGE_TAG_EFF" "$GATEWAY_PORT" "$FRONTEND_PORT" "${SVCS[@]}"
 echo "[swarm] 部署已留痕 → ${DEPLOY_LOG}"
 echo "[swarm] gateway=${GATEWAY_PORT} frontend=${FRONTEND_PORT} ready"

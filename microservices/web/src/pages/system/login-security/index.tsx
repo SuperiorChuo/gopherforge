@@ -141,7 +141,7 @@ export default function LoginSecurityPage() {
       title: t('剩余屏蔽时间'),
       dataIndex: 'ttl_seconds',
       width: 160,
-      render: (v: number) => (v > 0 ? `${Math.ceil(v / 60)} 分钟` : t('已到期')),
+      render: (v: number) => (v > 0 ? t('{{n}} 分钟', { n: Math.ceil(v / 60) }) : t('已到期')),
     },
     {
       title: t('操作'),
@@ -173,7 +173,7 @@ export default function LoginSecurityPage() {
       title: t('类型'),
       dataIndex: 'reason',
       width: 90,
-      render: (v: string) => REASON_LABELS[v] ?? v,
+      render: (v: string) => (REASON_LABELS[v] ? t(REASON_LABELS[v]) : v),
     },
     {
       title: t('IP / 设备'),

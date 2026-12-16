@@ -35,9 +35,9 @@ func TestInsertAndProcessSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	var published atomic.Int32
-	pub := PublisherFunc(func(ctx context.Context, subject string, payload []byte) error {
-		if subject != "audit.log.create" {
-			t.Errorf("subject=%s", subject)
+	pub := PublisherFunc(func(ctx context.Context, event Event) error {
+		if event.Subject != "audit.log.create" {
+			t.Errorf("subject=%s", event.Subject)
 		}
 		published.Add(1)
 		return nil
@@ -59,7 +59,7 @@ func TestProcessRetryThenFail(t *testing.T) {
 	_ = db.Transaction(func(tx *gorm.DB) error {
 		return Insert(tx, 1, "audit.log.x", []byte(`x`))
 	})
-	pub := PublisherFunc(func(ctx context.Context, subject string, payload []byte) error {
+	pub := PublisherFunc(func(ctx context.Context, event Event) error {
 		return errors.New("nats down")
 	})
 	// MaxAttempts=2：第一次 claim attempts=1 → pending；第二次 attempts=2 → failed
@@ -106,7 +106,7 @@ func TestWorkerStop(t *testing.T) {
 		return Insert(tx, 1, "s", []byte("p"))
 	})
 	var n atomic.Int32
-	stop := StartWorker(context.Background(), db, PublisherFunc(func(ctx context.Context, subject string, payload []byte) error {
+	stop := StartWorker(context.Background(), db, PublisherFunc(func(ctx context.Context, event Event) error {
 		n.Add(1)
 		return nil
 	}), Options{PollInterval: 50 * time.Millisecond, BatchSize: 5, Logger: func(string, ...any) {}})
@@ -114,5 +114,38 @@ func TestWorkerStop(t *testing.T) {
 	stop()
 	if n.Load() < 1 {
 		t.Fatalf("worker published %d, want >=1", n.Load())
+	}
+}
+
+func TestOutboxRepublicationKeepsOriginalIdentity(t *testing.T) {
+	db := openDB(t)
+	if err := Insert(db, 1, "audit.log.create", []byte(`{"tenant_id":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	pub := PublisherFunc(func(ctx context.Context, event Event) error { ids = append(ids, event.MessageID()); return nil })
+	if err := db.Callback().Update().Before("gorm:update").Register("test:drop_mark_sent", func(tx *gorm.DB) {
+		if tx.Statement.Table == TableName {
+			if update, ok := tx.Statement.Dest.(map[string]any); ok && update["status"] == StatusSent {
+				tx.AddError(errors.New("crash after puback"))
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ProcessOnce(context.Background(), db, pub, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Update().Remove("test:drop_mark_sent"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&Event{}).Where("status = ?", StatusSending).UpdateColumn("updated_at", time.Now().Add(-2*DefaultClaimLease)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := ProcessOnce(context.Background(), db, pub, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || ids[0] != ids[1] {
+		t.Fatalf("republished IDs %v", ids)
 	}
 }

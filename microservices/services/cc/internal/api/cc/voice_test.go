@@ -23,7 +23,7 @@ func newVoiceRouter(t *testing.T) (*gin.Engine, *Server) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	if err := db.AutoMigrate(
-		&store.CCRate{}, &store.CCBillingAccount{}, &store.CCAccountTxn{},
+		&store.CCRate{}, &store.CCRateVersion{}, &store.CCPrepaidHold{}, &store.CCBillingAccount{}, &store.CCAccountTxn{},
 		&store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{},
 		&store.CCVoiceNotify{},
 	); err != nil {
@@ -43,7 +43,7 @@ func TestInternalRiskCheckAllowAndDeny(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&store.CCRate{}, &store.CCBillingAccount{}, &store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{}, &store.Agent{}); err != nil {
+	if err := db.AutoMigrate(&store.CCRate{}, &store.CCRateVersion{}, &store.CCPrepaidHold{}, &store.CCBillingAccount{}, &store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{}, &store.Agent{}); err != nil {
 		t.Fatal(err)
 	}
 	srv := &Server{Store: store.NewWithDB(db), WebhookSecret: "s3cret"}

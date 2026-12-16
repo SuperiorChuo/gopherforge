@@ -1,8 +1,13 @@
 package openapi
 
+import "sync"
+
 type routeContract struct {
 	RequestSchema       string
 	ResponseSchema      string
+	RequestContentType  string
+	ResponseContentType string
+	ResponseDescription string
 	QueryParams         []Parameter
 	NoRequestBody       bool
 	OptionalRequestBody bool
@@ -396,17 +401,88 @@ func coreSchemas() map[string]Schema {
 		schemas[envelopeName] = envelopeFor(refSchema(schemaName))
 	}
 
-	for name, schema := range gatewaySchemas() {
-		schemas[name] = schema
+	for _, set := range domainSchemaSets() {
+		for name, schema := range set {
+			schemas[name] = schema
+		}
 	}
 	return schemas
 }
 
-func contractFor(method, path string) (routeContract, bool) {
-	if contract, ok := gatewayContract(method, path); ok {
-		return contract, true
+func sharedCommonSchemas() map[string]Schema {
+	schemas := map[string]Schema{
+		"BinaryFilePayload":     {Type: "string", Format: "binary", Description: "Binary file payload"},
+		"PlainTextPayload":      {Type: "string", Description: "Plain text response body"},
+		"CsvExportPayload":      {Type: "string", Description: "UTF-8 CSV export document"},
+		"SSEEventStreamPayload": {Type: "string", Description: "Server-Sent Events text stream"},
+		"WebSocketUpgradeResponse": objectSchema(map[string]Schema{
+			"protocol": stringSchema(),
+		}, nil),
+		"DeletedResult": objectSchema(map[string]Schema{
+			"deleted": booleanSchema(),
+		}, []string{"deleted"}),
+		"DeletedCountResult": objectSchema(map[string]Schema{
+			"deleted": integerSchema(),
+		}, []string{"deleted"}),
+		"OkResult": objectSchema(map[string]Schema{
+			"ok": booleanSchema(),
+		}, []string{"ok"}),
+		"IdResult": objectSchema(map[string]Schema{
+			"id": integerSchema(),
+		}, []string{"id"}),
+		"MessageResult": objectSchema(map[string]Schema{
+			"message": stringSchema(),
+		}, []string{"message"}),
+		"StatusUpdateRequest": objectSchema(map[string]Schema{
+			"status": integerSchema(),
+		}, []string{"status"}),
+		"BatchIdsRequest": objectSchema(map[string]Schema{
+			"ids": arraySchema(integerSchema()),
+		}, []string{"ids"}),
+		"FileUploadMultipartRequest": objectSchema(map[string]Schema{
+			"file": {Type: "string", Format: "binary"},
+		}, []string{"file"}),
+		"MultiFileUploadMultipartRequest": objectSchema(map[string]Schema{
+			"files": arraySchema(Schema{Type: "string", Format: "binary"}),
+		}, []string{"files"}),
+		"ChunkUploadMultipartRequest": objectSchema(map[string]Schema{
+			"chunk": {Type: "string", Format: "binary"},
+		}, []string{"chunk"}),
 	}
-	contracts := map[string]routeContract{
+	registerEnvelopes(schemas,
+		"DeletedResult",
+		"DeletedCountResult",
+		"OkResult",
+		"IdResult",
+		"MessageResult",
+	)
+	return schemas
+}
+
+func domainSchemaSets() []map[string]Schema {
+	return []map[string]Schema{
+		gatewaySchemas(),
+		sharedCommonSchemas(),
+		commonAndMonitorExtraSchemas(),
+		authSchemas(),
+		identitySchemas(),
+		systemSchemas(),
+		auditAndFileSchemas(),
+		bpmAndTicketSchemas(),
+		aiSchemas(),
+		imSchemas(),
+		ccSchemas(),
+		notifySchemas(),
+	}
+}
+
+var (
+	allContractsOnce sync.Once
+	allContractsMap  map[string]routeContract
+)
+
+func monitorAndWebhookContracts() map[string]routeContract {
+	return map[string]routeContract{
 		"GET /api/v1/monitor/server":                     {ResponseSchema: "ServerInfoEnvelope"},
 		"GET /api/v1/monitor/mysql":                      {ResponseSchema: "MySQLInfoEnvelope", UnavailableResponse: true},
 		"GET /api/v1/monitor/redis":                      {ResponseSchema: "RedisInfoEnvelope"},
@@ -439,7 +515,38 @@ func contractFor(method, path string) (routeContract, bool) {
 		"POST /api/v1/webhooks/{id}/reset-secret":        {ResponseSchema: "WebhookSecretEnvelope", NoRequestBody: true},
 		"GET /api/v1/webhook-deliveries":                 {ResponseSchema: "WebhookDeliveryListEnvelope", QueryParams: pagingQueryParams("subscription_id")},
 	}
-	contract, ok := contracts[method+" "+path]
+}
+
+func domainContractSets() []map[string]routeContract {
+	return []map[string]routeContract{
+		monitorAndWebhookContracts(),
+		commonAndMonitorExtraContracts(),
+		authContracts(),
+		identityContracts(),
+		systemContracts(),
+		auditAndFileContracts(),
+		bpmAndTicketContracts(),
+		aiContracts(),
+		imContracts(),
+		ccContracts(),
+		notifyContracts(),
+	}
+}
+
+func contractFor(method, path string) (routeContract, bool) {
+	if contract, ok := gatewayContract(method, path); ok {
+		return contract, true
+	}
+	allContractsOnce.Do(func() {
+		merged := make(map[string]routeContract, 800)
+		for _, set := range domainContractSets() {
+			for k, v := range set {
+				merged[k] = v
+			}
+		}
+		allContractsMap = merged
+	})
+	contract, ok := allContractsMap[method+" "+path]
 	return contract, ok
 }
 
@@ -451,12 +558,53 @@ func envelopeFor(data Schema) Schema {
 	}, []string{"code", "message", "data"})
 }
 
+func registerEnvelopes(schemas map[string]Schema, names ...string) {
+	for _, name := range names {
+		schemas[name+"Envelope"] = envelopeFor(refSchema(name))
+	}
+}
+
 func objectSchema(properties map[string]Schema, required []string) Schema {
 	return Schema{Type: "object", Properties: properties, Required: required}
 }
 
+func anySchema() Schema {
+	return Schema{Description: "Arbitrary JSON value"}
+}
+
+func anyObjectSchema() Schema {
+	return Schema{Type: "object", AdditionalProperties: true}
+}
+
+func nullableSchema(inner Schema) Schema {
+	return Schema{AnyOf: []Schema{inner, {Type: "null"}}}
+}
+
 func mapOfSchema(value Schema) Schema {
 	return Schema{Type: "object", AdditionalProperties: value}
+}
+
+func listSchema(item Schema) Schema {
+	return objectSchema(map[string]Schema{
+		"list": arraySchema(item),
+	}, []string{"list"})
+}
+
+func listTotalSchema(item Schema) Schema {
+	return objectSchema(map[string]Schema{
+		"list":  arraySchema(item),
+		"total": integerSchema(),
+	}, []string{"list", "total"})
+}
+
+func itemsSchema(item Schema) Schema {
+	return objectSchema(map[string]Schema{
+		"items": arraySchema(item),
+	}, []string{"items"})
+}
+
+func stringEnumSchema(values ...string) Schema {
+	return Schema{Type: "string", Enum: values}
 }
 
 func pageSchema(item Schema) Schema {

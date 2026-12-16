@@ -11,6 +11,7 @@ import (
 )
 
 func TestDiscoverModelsOpenAIAndCapabilityInference(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotAuth, gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
@@ -65,6 +66,7 @@ func TestDiscoverModelsOpenAIAndCapabilityInference(t *testing.T) {
 }
 
 func TestDiscoverModelsAnthropicAndOllamaFallback(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotKey, gotVer string
 	anthropicSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotKey = r.Header.Get("x-api-key")
@@ -107,6 +109,7 @@ func TestDiscoverModelsAnthropicAndOllamaFallback(t *testing.T) {
 }
 
 func TestOpenAICompatGenerateImageGPTImageAndResponseFormatRetry(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

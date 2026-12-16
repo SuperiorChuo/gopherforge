@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs, { type Dayjs } from 'dayjs'
 import {
@@ -62,19 +62,30 @@ export default function SilencesTab() {
     comment?: string
   }>()
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
-      setList(await listAlertSilences())
+      const res = await listAlertSilences()
+      if (reqId === reqIdRef.current) setList(res)
     } catch {
-      message.error(t('加载静默窗口失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载静默窗口失败'))
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [t])
 
   useEffect(() => {
-    void load()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [load])
 
   const handleCreate = async () => {

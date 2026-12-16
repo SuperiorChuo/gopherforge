@@ -36,6 +36,7 @@ type SensitiveWordFilter struct {
 }
 
 func (s *Store) ListSensitiveWords(tenantID uint64, f SensitiveWordFilter) ([]model.SensitiveWord, int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	q := s.db.Model(&model.SensitiveWord{}).Where("tenant_id = ?", tenantID)
 	if f.Keyword != "" {
 		q = q.Where("word LIKE ?", "%"+f.Keyword+"%")
@@ -64,6 +65,7 @@ func (s *Store) ListSensitiveWords(tenantID uint64, f SensitiveWordFilter) ([]mo
 
 // CreateSensitiveWords 批量插入敏感词（去重去空）；已存在的词跳过。
 func (s *Store) CreateSensitiveWords(ctx context.Context, tenantID, createdBy uint64, words []string, action, tag string) (created int, skipped int, err error) {
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
 	if action != "block" {
 		action = "mask"
 	}
@@ -90,7 +92,7 @@ func (s *Store) CreateSensitiveWords(ctx context.Context, tenantID, createdBy ui
 	// 唯一约束 (tenant_id, word) 冲突即视为跳过，语义与批量 DoNothing 一致。
 	createdN := 0
 	for i := range rows {
-		if err := s.db.WithContext(ctx).Create(&rows[i]).Error; err != nil {
+		if err := s.db.Create(&rows[i]).Error; err != nil {
 			if !isUniqueViolation(err) {
 				return createdN, len(rows) - createdN, err
 			}
@@ -109,8 +111,9 @@ type SensitiveWordUpdate struct {
 }
 
 func (s *Store) UpdateSensitiveWord(ctx context.Context, tenantID, id uint64, u SensitiveWordUpdate) (*model.SensitiveWord, error) {
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
 	var row model.SensitiveWord
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&row).Error; err != nil {
+	if err := s.db.Where("tenant_id = ? AND id = ?", tenantID, id).First(&row).Error; err != nil {
 		return nil, err
 	}
 	updates := map[string]any{}
@@ -139,19 +142,20 @@ func (s *Store) UpdateSensitiveWord(ctx context.Context, tenantID, id uint64, u 
 	if len(updates) == 0 {
 		return &row, nil
 	}
-	if err := s.db.WithContext(ctx).Model(&row).Updates(updates).Error; err != nil {
+	if err := s.db.Model(&row).Updates(updates).Error; err != nil {
 		return nil, err
 	}
 	// 重查拿更新后的 updated_at（gorm Updates 不回写时间戳到模型）。
 	var updated model.SensitiveWord
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&updated).Error; err != nil {
+	if err := s.db.Where("tenant_id = ? AND id = ?", tenantID, id).First(&updated).Error; err != nil {
 		return nil, err
 	}
 	return &updated, nil
 }
 
 func (s *Store) DeleteSensitiveWord(ctx context.Context, tenantID, id uint64) error {
-	res := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&model.SensitiveWord{})
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	res := s.db.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&model.SensitiveWord{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -163,7 +167,7 @@ func (s *Store) DeleteSensitiveWord(ctx context.Context, tenantID, id uint64) er
 
 // ListEnabledSensitiveWords 为匹配器缓存（sensitive.WordSource）提供数据。
 func (s *Store) ListEnabledSensitiveWords(tenantID uint64) ([]model.SensitiveWord, error) {
-	// Never truncate the matcher dictionary or turn a large valid dictionary into an error.
+	s = s.withTenant(s.db, tenantID)
 	return fullread.All[model.SensitiveWord](s.db.Where("tenant_id = ? AND status = 1", tenantID))
 }
 

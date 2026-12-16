@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Form, Input, InputNumber, Modal } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { publishGateway, type GatewayOverview, type GatewayPolicy, type GatewayRoute } from '@/api/monitor/gateway'
-import { FluidToggle } from '@/components/dinggao'
+import FluidToggle from '@/components/dinggao/FluidToggle'
 import { message } from '@/utils/feedback'
 
 interface Values { enabled: boolean; requests_per_second: number; burst: number; allow: string; deny: string; maintenance: boolean; reason: string }

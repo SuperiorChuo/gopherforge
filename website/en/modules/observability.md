@@ -2,6 +2,8 @@
 
 The **monitor service** and `platform/deploy` configs provide a full observability stack — from health checks and distributed job heartbeats to alerting loops, Traefik gateway governance, and optional tracing.
 
+For a combined-core Swarm with FreeSWITCH control-api, select `prometheus.allinone-fscc.yml`. It scrapes individual tasks and alerts on replica shortages lasting three minutes or sustained loss of the ESL metric.
+
 ## Console Monitoring Pages
 
 - **Server monitoring**: real-time CPU/memory/disk/load charts + **service-health overview** card (concurrent `/ready` probes across all services, unhealthy first, 10 s auto-refresh).

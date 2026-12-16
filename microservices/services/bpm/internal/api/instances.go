@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"net/http"
 	"strconv"
 	"strings"
@@ -404,7 +405,7 @@ func (s *Server) GetInstance(c *gin.Context) {
 	// 附冻结版本的 form_schema（流程表单模式的详情展示 / 重提动态渲染）
 	var formSchema json.RawMessage
 	var def model.ProcessDefinition
-	if err := s.Store.DB().Where("id = ?", inst.DefinitionID).First(&def).Error; err == nil {
+	if err := dbscope.Tenant(s.Store.DB(), inst.TenantID).Where("id = ?", inst.DefinitionID).First(&def).Error; err == nil {
 		if fs, err := form.Parse(def.FormSchema); err == nil && fs != nil {
 			formSchema = json.RawMessage(def.FormSchema)
 		}
@@ -468,7 +469,7 @@ func (s *Server) InstanceDiagram(c *gin.Context) {
 		return
 	}
 	var def model.ProcessDefinition
-	if err := s.Store.DB().Where("id = ?", inst.DefinitionID).First(&def).Error; err != nil {
+	if err := dbscope.Tenant(s.Store.DB(), inst.TenantID).Where("id = ?", inst.DefinitionID).First(&def).Error; err != nil {
 		fail(c, http.StatusInternalServerError, "加载流程定义失败")
 		return
 	}

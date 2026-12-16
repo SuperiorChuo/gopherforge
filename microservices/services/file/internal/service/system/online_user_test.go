@@ -100,13 +100,14 @@ func TestForceLogoutUsesUserIndexWithoutWalkingMainIndex(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	if err := redisstore.Client.ZRem(ctx, onlineUserIndexKey, sameUserTokenID).Err(); err != nil {
-		t.Fatalf("remove same-user token from main index: %v", err)
+	tenantIndexKey := testOnlineUserTenantIndexKey(1)
+	if err := redisstore.Client.ZRem(ctx, tenantIndexKey, sameUserTokenID).Err(); err != nil {
+		t.Fatalf("remove same-user token from tenant index: %v", err)
 	}
 	if err := redisstore.Client.Set(ctx, onlineUserKey("corrupt-other-user-token"), "{not-json", time.Hour).Err(); err != nil {
 		t.Fatalf("set unrelated corrupt payload: %v", err)
 	}
-	if err := redisstore.Client.ZAdd(ctx, onlineUserIndexKey, goredis.Z{
+	if err := redisstore.Client.ZAdd(ctx, tenantIndexKey, goredis.Z{
 		Score:  float64(time.Now().Add(time.Hour).Unix()),
 		Member: "corrupt-other-user-token",
 	}).Err(); err != nil {
@@ -126,8 +127,8 @@ func TestForceLogoutUsesUserIndexWithoutWalkingMainIndex(t *testing.T) {
 	if !jwtpkg.IsTokenBlacklistedContext(context.Background(), sameUserAccessToken) {
 		t.Fatal("same user's access token should be blacklisted")
 	}
-	if _, err := redisstore.Client.ZScore(ctx, onlineUserIndexKey, "corrupt-other-user-token").Result(); err != nil {
-		t.Fatalf("unrelated corrupt main-index entry should not be traversed or pruned by force logout: %v", err)
+	if _, err := redisstore.Client.ZScore(ctx, tenantIndexKey, "corrupt-other-user-token").Result(); err != nil {
+		t.Fatalf("unrelated corrupt tenant-index entry should not be traversed or pruned by force logout: %v", err)
 	}
 }
 
@@ -211,7 +212,7 @@ func TestOnlineUserServiceWithClientUsesInjectedClient(t *testing.T) {
 }
 
 func TestOnlineUsersAreIndexedForListAndCount(t *testing.T) {
-	setupOnlineUserTestRedis(t)
+	store := setupOnlineUserTestRedis(t)
 
 	service := &OnlineUserService{}
 	users := []OnlineUser{
@@ -225,8 +226,11 @@ func TestOnlineUsersAreIndexedForListAndCount(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	if _, err := redisstore.Client.ZScore(ctx, onlineUserIndexKey, "token-a").Result(); err != nil {
-		t.Fatalf("online user index missing token-a: %v", err)
+	if store.Exists(onlineUserIndexKey) {
+		t.Fatalf("legacy global index %q should not be populated on write", onlineUserIndexKey)
+	}
+	if _, err := redisstore.Client.ZScore(ctx, testOnlineUserTenantIndexKey(1), "token-a").Result(); err != nil {
+		t.Fatalf("tenant online user index missing token-a: %v", err)
 	}
 
 	list, err := service.GetOnlineUsersContext(context.Background())
@@ -281,7 +285,7 @@ func TestOnlineUserCountUsesIndexCardinalityWithoutPayloadChecks(t *testing.T) {
 			Member: "indexed-token-" + strconv.Itoa(i),
 		})
 	}
-	if err := redisstore.Client.ZAdd(ctx, onlineUserIndexKey, indexedTokens...).Err(); err != nil {
+	if err := redisstore.Client.ZAdd(ctx, testOnlineUserTenantIndexKey(1), indexedTokens...).Err(); err != nil {
 		t.Fatalf("index online users: %v", err)
 	}
 
@@ -319,12 +323,12 @@ func TestOnlineUserIndexPrunesExpiredSessions(t *testing.T) {
 		t.Fatalf("online user count = %d, want 0 after expiration", count)
 	}
 
-	zcard, err := redisstore.Client.ZCard(context.Background(), onlineUserIndexKey).Result()
+	zcard, err := redisstore.Client.ZCard(context.Background(), testOnlineUserTenantIndexKey(1)).Result()
 	if err != nil {
-		t.Fatalf("zcard online user index: %v", err)
+		t.Fatalf("zcard tenant online user index: %v", err)
 	}
 	if zcard != 0 {
-		t.Fatalf("online user index size = %d, want 0 after pruning", zcard)
+		t.Fatalf("tenant online user index size = %d, want 0 after pruning", zcard)
 	}
 }
 
@@ -469,4 +473,53 @@ func setOnlineUserJWTTestConfig(t *testing.T) {
 
 func testOnlineUserUserIndexKey(userID uint) string {
 	return "online_users:user:" + strconv.FormatUint(uint64(userID), 10)
+}
+
+func testOnlineUserTenantIndexKey(tenantID uint) string {
+	return "online_users:tenant:" + strconv.FormatUint(uint64(tenantID), 10)
+}
+
+func TestSetOnlineUserPrunesExpiredMembersAndAvoidsGlobalLeak(t *testing.T) {
+	store := setupOnlineUserTestRedis(t)
+
+	service := &OnlineUserService{}
+	ctx := context.Background()
+	expiredScore := float64(time.Now().Add(-time.Minute).Unix())
+	for _, key := range []string{testOnlineUserUserIndexKey(7), testOnlineUserTenantIndexKey(2)} {
+		if err := redisstore.Client.ZAdd(ctx, key, goredis.Z{
+			Score:  expiredScore,
+			Member: "expired-token",
+		}).Err(); err != nil {
+			t.Fatalf("seed expired member in %s: %v", key, err)
+		}
+	}
+
+	if err := service.SetOnlineUserContext(ctx, OnlineUser{
+		TenantID:             2,
+		UserID:               7,
+		Username:             "alice",
+		TokenID:              "live-token",
+		AccessTokenExpiresAt: time.Now().Add(time.Hour),
+	}, time.Hour); err != nil {
+		t.Fatalf("set online user: %v", err)
+	}
+
+	if store.Exists(onlineUserIndexKey) {
+		t.Fatalf("legacy global index %q must not be populated", onlineUserIndexKey)
+	}
+	for _, key := range []string{testOnlineUserUserIndexKey(7), testOnlineUserTenantIndexKey(2)} {
+		if _, err := redisstore.Client.ZScore(ctx, key, "expired-token").Result(); !errors.Is(err, goredis.Nil) {
+			t.Fatalf("%s retained expired member after write (err=%v)", key, err)
+		}
+		if ttl := store.TTL(key); ttl <= 0 {
+			t.Fatalf("%s missing sliding TTL after write (ttl=%v)", key, ttl)
+		}
+	}
+
+	store.FastForward(time.Hour + time.Second)
+	for _, key := range []string{testOnlineUserUserIndexKey(7), testOnlineUserTenantIndexKey(2)} {
+		if store.Exists(key) {
+			t.Fatalf("%s still exists after TTL elapsed", key)
+		}
+	}
 }

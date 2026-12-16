@@ -16,6 +16,7 @@ func adminHdr(id string) map[string]string {
 		"X-Auth-User-ID":        id,
 		"X-Auth-Tenant-ID":      "1",
 		"X-Auth-Platform-Admin": "1",
+		"X-Auth-Permissions":    "*",
 	}
 }
 

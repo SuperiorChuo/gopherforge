@@ -16,10 +16,10 @@ description: 用 Docker Compose 拉起 GopherForge 网关、12 个 API 服务、
 
 ## 启动服务 {#一键启动}
 
-以下以 `v2.2.0` 为例。复制配置模板后，检查 `microservices/.env` 中的端口和密钥，再执行最后一行。
+以下以 `v2.3.0` 为例。复制配置模板后，检查 `microservices/.env` 中的端口和密钥，再执行最后一行。
 
 ```bash
-git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 make compose-up

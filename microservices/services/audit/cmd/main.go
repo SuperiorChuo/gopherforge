@@ -22,9 +22,9 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/bootstrap"
 	"github.com/go-admin-kit/services/shared/pkg/database"
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
-	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -368,8 +368,8 @@ func startOutboxWorker(ctx context.Context, natsURL string, db *gorm.DB) (func()
 			return nil, fmt.Errorf("ensure stream: %w", err)
 		}
 	}
-	pub := outbox.PublisherFunc(func(ctx context.Context, subject string, payload []byte) error {
-		_, err := js.Publish(subject, payload, nats.Context(ctx))
+	pub := outbox.PublisherFunc(func(ctx context.Context, event outbox.Event) error {
+		_, err := js.Publish(event.Subject, event.Payload, nats.MsgId(event.MessageID()), nats.Context(ctx))
 		return err
 	})
 	stop := outbox.StartWorker(ctx, db, pub, outbox.Options{

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Typography,
@@ -31,20 +31,30 @@ const AIGatewayKeysPanel: React.FC<Props> = ({ models }) => {
   const [createdSecret, setCreatedSecret] = useState<string | null>(null)
   const [form] = Form.useForm()
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const res = await listAIGatewayKeys()
-      setKeys(res.list || [])
+      if (reqId === reqIdRef.current) setKeys(res.list || [])
     } catch {
-      message.error(t('加载 Gateway 密钥失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载 Gateway 密钥失败'))
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [t])
 
   useEffect(() => {
-    void load()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [load])
 
   const handleCreate = async () => {

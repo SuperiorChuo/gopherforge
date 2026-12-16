@@ -16,7 +16,7 @@ VITE_DEMO=1 VITE_BASE=/gopherforge/ npm run build
 
 1. `request.defaults.adapter = async (config) => ...` takes over every request.
 2. It keeps `routes: Array<[method, RegExp, handler]>` and matches on `method + URL regex`; a hit returns constructed fake data.
-3. Uncovered `GET` endpoints return an **empty list** `{ list: [], total: 0 }`; write endpoints politely reject with `400` — so no page crashes, it's just empty.
+3. Uncovered list-shaped `GET` endpoints fall back to an **empty list** `{ list: [], total: 0 }`, and write endpoints politely reject with `400`; **note**: pages expecting non-list objects or bare arrays (such as overview, analytics, or catalog endpoints) must register an explicit mock handler in `src/demo/index.ts` and guard missing fields defensively.
 
 ## Adding Fake Data for a New Page
 

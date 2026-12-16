@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/notify/internal/channel"
-	"github.com/go-admin-kit/services/notify/internal/model"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
 	"gorm.io/gorm"
 )
@@ -64,6 +63,7 @@ func (s *Server) MarkRead(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.publishInboxSync(c.Request.Context(), u.UserID, "read")
 	ok(c, gin.H{"ok": true})
 }
 
@@ -76,6 +76,9 @@ func (s *Server) MarkAllRead(c *gin.Context) {
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if n > 0 {
+		s.publishInboxSync(c.Request.Context(), u.UserID, "read_all")
 	}
 	ok(c, gin.H{"updated": n})
 }
@@ -100,6 +103,9 @@ func (s *Server) BatchMarkRead(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if n > 0 {
+		s.publishInboxSync(c.Request.Context(), u.UserID, "batch_read")
+	}
 	ok(c, gin.H{"updated": n})
 }
 
@@ -118,6 +124,9 @@ func (s *Server) BatchDeleteMessages(c *gin.Context) {
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if n > 0 {
+		s.publishInboxSync(c.Request.Context(), u.UserID, "batch_delete")
 	}
 	ok(c, gin.H{"deleted": n})
 }
@@ -555,14 +564,7 @@ func (s *Server) TestSendTemplate(c *gin.Context) {
 }
 
 func typeForCode(code string) string {
-	switch {
-	case strings.HasPrefix(code, "ticket."):
-		return "ticket"
-	case strings.HasPrefix(code, "im."):
-		return "im"
-	default:
-		return "notice"
-	}
+	return store.TypeForTemplateCode(code)
 }
 
 func defaultSampleVars(code string) map[string]string {
@@ -582,6 +584,10 @@ func defaultSampleVars(code string) map[string]string {
 		"task_id":        "1",
 		"hours":          "24",
 		"result_text":    "已通过",
+		"alertname":      "HighCPU",
+		"severity":       "warning",
+		"status":         "firing",
+		"summary":        "CPU usage above threshold",
 		"link":           "/ticket",
 	}
 	_ = code
@@ -664,10 +670,8 @@ func (s *Server) InternalSend(c *gin.Context) {
 		req.TenantID = 1
 	}
 
-	// 批量路径：模板解析 1 次 + 租户校验 1 条 + 去重 1 条 + 站内信 1 条批量
-	// INSERT，替代原来 per-user 的 5 条查询。跨租户收件人仍被拒且不落库
-	// （rejected 计数），24h 内重复仍被抑制（skipped 计数）。
-	res, err := s.Store.SendBatch(c.Request.Context(), store.BatchSendInput{
+	// 同一批收件人共用模板渲染和租户校验，站内信及外发任务一起提交。
+	res, err := s.acceptBatch(c.Request.Context(), store.BatchSendInput{
 		TenantID:     req.TenantID,
 		UserIDs:      users,
 		TemplateCode: req.TemplateCode,
@@ -693,10 +697,6 @@ func (s *Server) InternalSend(c *gin.Context) {
 			uid, req.TenantID, req.RefType, req.RefID)
 	}
 
-	// 站内信实时推 WebSocket，外部渠道经持久化 Outbox 异步投递。
-	s.publishRealtimeBatch(c.Request.Context(), res)
-	queued, dropped := s.enqueueExternalDeliveries(req.TenantID, req.RefType, req.RefID, req.Vars, res)
-
 	// 返回体向后兼容：created / skipped / rejected 语义不变；delivered 在
 	// 异步化后不再于返回时可知，保留为空数组（调用方只读计数，见各服务
 	// notifyclient.SendResult），新增 queued / dropped 表达异步投递状态。
@@ -705,106 +705,25 @@ func (s *Server) InternalSend(c *gin.Context) {
 		"skipped":   res.Skipped,
 		"rejected":  res.Rejected,
 		"delivered": []channel.Result{},
-		"queued":    queued,
-		"dropped":   dropped,
+		"queued":    res.Queued,
+		"dropped":   0,
 	})
 }
 
-func (s *Server) enqueueExternalDeliveries(tenantID uint64, refType, refID string, vars map[string]string, res *store.BatchSendResult) (queued int, dropped int) {
-	if res == nil || len(res.Recipients) == 0 {
-		return 0, 0
+// acceptBatch publishes and wakes workers only after inbox messages and channel jobs commit.
+func (s *Server) acceptBatch(ctx context.Context, in store.BatchSendInput) (*store.BatchSendResult, error) {
+	in.ExternalAttempts = defaultOutboxMaxAttempts
+	if s.Outbox != nil && s.Outbox.maxAttempts > 0 {
+		in.ExternalAttempts = s.Outbox.maxAttempts
 	}
-	extChannels := filterExternalChannels(res.Rendered.Channels)
-	if len(extChannels) == 0 {
-		return 0, 0
+	res, err := s.Store.SendBatch(ctx, in)
+	if err != nil {
+		return nil, err
 	}
-	payload := channel.Payload{
-		TenantID:     tenantID,
-		TemplateCode: res.Rendered.Code,
-		Params:       vars,
-		Title:        res.Rendered.Title,
-		Content:      res.Rendered.Content,
-		Link:         res.Rendered.Link,
+	if res.Queued > 0 && s.Outbox != nil {
+		s.Outbox.enqueued.Add(uint64(res.Queued))
+		s.Outbox.Wake()
 	}
-	uids := make([]uint64, 0, len(res.Recipients))
-	for _, rec := range res.Recipients {
-		uids = append(uids, rec.UserID)
-	}
-	var prefs map[uint64]store.UserPreferenceDTO
-	if s.Store != nil {
-		prefs = s.Store.GetUserPreferencesMap(tenantID, uids)
-	}
-	now := time.Now()
-	isUrgentAlert := strings.EqualFold(res.Rendered.Code, "ops_alert")
-	msgType := strings.ToLower(strings.TrimSpace(res.Rendered.Type))
-
-	var skippedLogs []model.DeliveryLog
-	jobs := make([]outboxJob, 0, len(res.Recipients))
-	for _, rec := range res.Recipients {
-		pref, hasPref := prefs[rec.UserID]
-		allowed := extChannels
-		if hasPref && !isUrgentAlert {
-			inDnd := store.IsInQuietHours(pref, now)
-			typeMuted := false
-			for _, mt := range pref.MutedTypes {
-				if mt == msgType {
-					typeMuted = true
-					break
-				}
-			}
-			disabledSet := make(map[string]bool, len(pref.DisabledChannels))
-			for _, dc := range pref.DisabledChannels {
-				disabledSet[dc] = true
-			}
-			filtered := make([]string, 0, len(extChannels))
-			for _, ch := range extChannels {
-				var skipReason string
-				switch {
-				case disabledSet[ch]:
-					skipReason = "user_channel_muted"
-				case typeMuted:
-					skipReason = "user_type_muted"
-				case inDnd:
-					skipReason = "user_dnd_quiet_hours"
-				}
-				if skipReason != "" {
-					skippedLogs = append(skippedLogs, model.DeliveryLog{
-						TenantID:     tenantID,
-						UserID:       rec.UserID,
-						MessageID:    rec.MessageID,
-						TemplateCode: res.Rendered.Code,
-						Channel:      ch,
-						Status:       "skipped",
-						Detail:       skipReason,
-						RefType:      refType,
-						RefID:        refID,
-					})
-					continue
-				}
-				filtered = append(filtered, ch)
-			}
-			allowed = filtered
-		}
-		if len(allowed) == 0 {
-			continue
-		}
-		jobs = append(jobs, outboxJob{
-			tenantID:  tenantID,
-			userID:    rec.UserID,
-			messageID: rec.MessageID,
-			code:      res.Rendered.Code,
-			refType:   refType,
-			refID:     refID,
-			channels:  allowed,
-			contact:   rec.Contact,
-			payload:   payload,
-		})
-	}
-	if len(skippedLogs) > 0 && s.Store != nil {
-		s.Store.SaveDeliveryLogsBatch(skippedLogs)
-	}
-	if len(jobs) == 0 {
-		return 0, 0
-	}
-	return s.Outbox.EnqueueBatch(jobs)
+	s.publishRealtimeBatch(ctx, res)
+	return res, nil
 }

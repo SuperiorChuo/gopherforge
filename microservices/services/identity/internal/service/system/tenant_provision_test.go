@@ -152,3 +152,58 @@ func TestTenantDeleteCascadesAccountData(t *testing.T) {
 		t.Fatalf("role rows left: %d", n)
 	}
 }
+
+func TestTenantProvisionFiltersAIModelAndMonitorPermissions(t *testing.T) {
+	db := openProvisionDB(t)
+	_ = tenant.Register(db)
+
+	platformCodes := []string{
+		"ai:model:list",
+		"ai:model:create",
+		"ai:model:update",
+		"ai:model:delete",
+		"system:monitor:server",
+		"system:monitor:mysql",
+		"system:monitor:redis",
+		"system:job:list",
+		"system:job:run",
+		"system:alert:list",
+		"system:alert:create",
+		"system:gateway:list",
+	}
+	for _, code := range platformCodes {
+		if err := db.Create(&model.Permission{Name: code, Code: code, Type: 1}).Error; err != nil {
+			t.Fatalf("seed perm %s: %v", code, err)
+		}
+	}
+
+	svc := NewTenantServiceWithDB(db)
+	tt, _, err := svc.Create(context.Background(), CreateTenantRequest{
+		Code: "tenant-iso",
+		Name: "Tenant Isolation",
+		Plan: "pro",
+	})
+	if err != nil {
+		t.Fatalf("Create tenant: %v", err)
+	}
+
+	var role model.Role
+	if err := db.Where("tenant_id = ? AND code = ?", tt.ID, "admin").First(&role).Error; err != nil {
+		t.Fatalf("load provisioned admin role: %v", err)
+	}
+	var granted []string
+	if err := db.Table("permissions").
+		Joins("JOIN role_permissions ON role_permissions.permission_id = permissions.id").
+		Where("role_permissions.role_id = ?", role.ID).
+		Pluck("permissions.code", &granted).Error; err != nil {
+		t.Fatalf("load granted permissions: %v", err)
+	}
+	for _, code := range granted {
+		if isPlatformOnlyPermission(code) {
+			t.Fatalf("provisioned tenant admin unexpectedly inherited platform permission %q", code)
+		}
+	}
+	if len(granted) != 2 {
+		t.Fatalf("expected only 2 tenant-scoped permissions (system:user:list, system:role:list), got %v", granted)
+	}
+}

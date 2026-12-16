@@ -3,13 +3,41 @@ package middleware
 import (
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	localmodel "github.com/go-admin-kit/services/system/internal/model"
 )
+
+func TestOperationLoggerKeepsTenantThroughQueue(t *testing.T) {
+	router := gin.New()
+	router.Use(OperationLogger())
+	router.POST("/gin", func(c *gin.Context) { c.Set("tenant_id", uint(41)) })
+	router.POST("/request", func(c *gin.Context) {})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	recorder := &operationLogRecorderSpy{}
+	done := StartOperationLogProcessor(ctx, recorder)
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/gin", nil))
+	req := httptest.NewRequest(http.MethodPost, "/request", nil)
+	req = req.WithContext(tenant.WithContext(req.Context(), 42))
+	router.ServeHTTP(httptest.NewRecorder(), req)
+	cancel()
+	<-done
+
+	if len(recorder.logs) != 2 {
+		t.Fatalf("recorded %d requests, want 2", len(recorder.logs))
+	}
+	if first, second := recorder.logs[0].TenantID, recorder.logs[1].TenantID; first != 41 || second != 42 {
+		t.Fatalf("recorded tenant IDs %d, %d, want 41, 42", first, second)
+	}
+}
 
 func TestReadRequestBodyForLogLimitsPreviewAndRestoresFullBody(t *testing.T) {
 	body := strings.Repeat("a", 16)

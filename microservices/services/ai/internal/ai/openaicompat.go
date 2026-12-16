@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 )
 
 const defaultOpenAIBaseURL = "https://api.openai.com"
@@ -31,8 +33,9 @@ type OpenAICompatProvider struct {
 	azureMode    bool
 	apiVersion   string
 	deployment   string
-	defaultOpts  ChatOptions
-	httpClient   *http.Client
+	defaultOpts ChatOptions
+	policy      webhookx.Policy
+	httpClient  *http.Client
 }
 
 // NewOpenAICompatProvider builds an OpenAI-compatible provider. An empty
@@ -49,13 +52,15 @@ func NewOpenAICompatProvider(baseURL, apiKey, chatModel, embedModel, imageModel 
 	if imageModel == "" {
 		imageModel = defaultOpenAIImageModel
 	}
+	policy := OutboundPolicy()
 	return &OpenAICompatProvider{
 		baseURL:    baseURL,
 		apiKey:     apiKey,
 		chatModel:  chatModel,
 		embedModel: embedModel,
 		imageModel: imageModel,
-		httpClient: &http.Client{Timeout: 5 * time.Minute},
+		policy:     policy,
+		httpClient: newOutboundHTTPClientWithPolicy(policy, 5*time.Minute),
 	}
 }
 
@@ -74,6 +79,7 @@ func NewAzureOpenAIProvider(baseURL, apiKey, chatModel, embedModel, imageModel s
 	if strings.TrimSpace(imageModel) == "" {
 		imageModel = defaultOpenAIImageModel
 	}
+	policy := OutboundPolicy()
 	return &OpenAICompatProvider{
 		baseURL:     baseURL,
 		apiKey:      apiKey,
@@ -84,7 +90,8 @@ func NewAzureOpenAIProvider(baseURL, apiKey, chatModel, embedModel, imageModel s
 		apiVersion:  apiVersion,
 		deployment:  deployment,
 		defaultOpts: opts,
-		httpClient:  &http.Client{Timeout: 5 * time.Minute},
+		policy:      policy,
+		httpClient:  newOutboundHTTPClientWithPolicy(policy, 5*time.Minute),
 	}
 }
 
@@ -104,6 +111,17 @@ func (p *OpenAICompatProvider) Name() string {
 		return "azure"
 	}
 	return "openai"
+}
+
+func (p *OpenAICompatProvider) doRequest(req *http.Request) (*http.Response, error) {
+	if _, err := webhookx.ValidateEndpoint(req.Context(), req.URL.String(), p.policy); err != nil {
+		return nil, err
+	}
+	client := p.httpClient
+	if client == nil {
+		client = newOutboundHTTPClientWithPolicy(p.policy, 5*time.Minute)
+	}
+	return client.Do(req)
 }
 
 func (p *OpenAICompatProvider) setAuthHeaders(req *http.Request) {
@@ -259,7 +277,7 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 	req.Header.Set("Accept", "text/event-stream")
 	p.setAuthHeaders(req)
 
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return fmt.Errorf("%s chat request: %w", p.Name(), err)
 	}
@@ -369,7 +387,7 @@ func (p *OpenAICompatProvider) Embed(ctx context.Context, texts []string) ([][]f
 	req.Header.Set("Content-Type", "application/json")
 	p.setAuthHeaders(req)
 
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s embed request: %w", p.Name(), err)
 	}
@@ -476,7 +494,7 @@ func (p *OpenAICompatProvider) doGenerateImage(ctx context.Context, prompt strin
 	req.Header.Set("Content-Type", "application/json")
 	p.setAuthHeaders(req)
 
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return ImageResult{}, fmt.Errorf("%s image request: %w", p.Name(), err)
 	}

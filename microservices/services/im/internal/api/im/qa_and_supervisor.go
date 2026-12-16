@@ -45,8 +45,15 @@ func (s *Server) maybeRunAutoQA(conv *model.Conversation) {
 		return
 	}
 	publicID := conv.PublicID.String()
+	sem := s.qaSemaphore()
+	if !acquireSem(sem, s.asyncSemWait()) {
+		log.Printf("im qa worker saturated (cap=%d), skipping auto-QA for conv=%s", cap(sem), publicID)
+		return
+	}
+	timeout := s.qaWorkerTimeout()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer func() { <-sem }()
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		c, err := s.Store.GetConversationByPublicID(publicID)
 		if err != nil {
@@ -244,7 +251,13 @@ func (s *Server) pushHighRiskQANotify(conv *model.Conversation, card *QAScorecar
 		return
 	}
 	pid := conv.PublicID.String()
+	sem := s.notifySemaphore()
+	if !acquireSem(sem, 0) {
+		log.Printf("im qa high-risk notify saturated (cap=%d), dropping notification for conv=%s", cap(sem), pid)
+		return
+	}
 	go func() {
+		defer func() { <-sem }()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		_, err := s.Notify.Send(ctx, notifyclient.SendInput{

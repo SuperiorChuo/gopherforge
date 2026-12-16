@@ -195,8 +195,11 @@ export interface PageResult<T> {
   total: number
 }
 
-export const listAgentDefinitions = (params: { page: number; page_size: number }) =>
-  request.get<unknown, PageResult<AgentDefinition>>('/api/v1/ai/agent-kernel/agents', { params })
+export const listAgentDefinitions = (
+  params: { page: number; page_size: number },
+  config?: { silent?: boolean; signal?: AbortSignal },
+) =>
+  request.get<unknown, PageResult<AgentDefinition>>('/api/v1/ai/agent-kernel/agents', { params, ...config })
 
 export const createAgentDefinition = (data: { agent_key: string; name: string; description?: string }) =>
   request.post<unknown, AgentDefinition>('/api/v1/ai/agent-kernel/agents', data)

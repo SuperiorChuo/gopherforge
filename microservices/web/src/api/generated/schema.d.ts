@@ -1190,6 +1190,9 @@ export interface paths {
   "/api/v1/im/widget/config": {
     get: operations["getApiV1ImWidgetConfig"];
   };
+  "/api/v1/im/ws/ticket": {
+    post: operations["postApiV1ImWsTicket"];
+  };
   "/api/v1/internal/departments/info": {
     get: operations["getApiV1InternalDepartmentsInfo"];
   };
@@ -2008,7 +2011,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/plain": components["schemas"]["PlainTextPayload"];
         };
       };
       "400": {
@@ -2021,6 +2024,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -2029,11 +2037,17 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelAgents": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentDefinitionListEnvelope"];
         };
       };
       "400": {
@@ -2056,14 +2070,14 @@ export interface operations {
   "postApiV1AiAgentKernelAgents": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentDefinitionCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentDefinitionEnvelope"];
         };
       };
       "400": {
@@ -2093,7 +2107,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentDefinitionDetailEnvelope"];
         };
       };
       "400": {
@@ -2102,6 +2116,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2121,14 +2140,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentDefinitionUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentDefinitionEnvelope"];
         };
       };
       "400": {
@@ -2137,6 +2156,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2156,14 +2180,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentRunCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentRunCreateResultEnvelope"];
         };
       };
       "400": {
@@ -2193,7 +2217,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentVersionListEnvelope"];
         };
       };
       "400": {
@@ -2202,6 +2226,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2221,14 +2250,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PublishAgentVersionRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentVersionEnvelope"];
         };
       };
       "400": {
@@ -2249,11 +2278,18 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelApprovals": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        status?: "pending" | "approved" | "rejected" | "cancelled";
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentApprovalListEnvelope"];
         };
       };
       "400": {
@@ -2274,11 +2310,17 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelEvalRuns": {
+    parameters: {
+      query: {
+        suite_id?: number;
+        agent_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentEvalRunListEnvelope"];
         };
       };
       "400": {
@@ -2308,7 +2350,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentEvalRunEnvelope"];
         };
       };
       "400": {
@@ -2321,6 +2363,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -2329,11 +2376,16 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelEvalSuites": {
+    parameters: {
+      query: {
+        agent_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentEvalSuiteListEnvelope"];
         };
       };
       "400": {
@@ -2356,14 +2408,14 @@ export interface operations {
   "postApiV1AiAgentKernelEvalSuites": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentEvalSuiteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentEvalSuiteEnvelope"];
         };
       };
       "400": {
@@ -2393,7 +2445,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -2402,6 +2454,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2421,14 +2478,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentEvalSuiteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentEvalSuiteEnvelope"];
         };
       };
       "400": {
@@ -2437,6 +2494,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2454,16 +2516,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentEvalRunEnvelope"];
         };
       };
       "400": {
@@ -2476,6 +2533,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -2484,11 +2546,20 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelRuns": {
+    parameters: {
+      query: {
+        agent_id?: number;
+        session_id?: number;
+        status?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentRunListEnvelope"];
         };
       };
       "400": {
@@ -2513,12 +2584,15 @@ export interface operations {
       path: {
         id: number;
       };
+      query: {
+        after_id?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentRunDetailsEnvelope"];
         };
       };
       "400": {
@@ -2527,6 +2601,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2546,14 +2625,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentApprovalDecisionRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentApprovalDecisionResultEnvelope"];
         };
       };
       "400": {
@@ -2579,16 +2658,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentRunEnvelope"];
         };
       };
       "400": {
@@ -2597,6 +2671,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2618,7 +2697,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/event-stream": components["schemas"]["SSEEventStreamPayload"];
         };
       };
       "400": {
@@ -2646,14 +2725,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentApprovalDecisionRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentApprovalDecisionResultEnvelope"];
         };
       };
       "400": {
@@ -2674,11 +2753,18 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelSessions": {
+    parameters: {
+      query: {
+        agent_id?: number;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentSessionListEnvelope"];
         };
       };
       "400": {
@@ -2708,7 +2794,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentSessionDetailsEnvelope"];
         };
       };
       "400": {
@@ -2717,6 +2803,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2733,7 +2824,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentToolDefinitionListEnvelope"];
         };
       };
       "400": {
@@ -2754,11 +2845,16 @@ export interface operations {
     };
   };
   "getApiV1AiAgentKernelTriggers": {
+    parameters: {
+      query: {
+        agent_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentTriggerListEnvelope"];
         };
       };
       "400": {
@@ -2781,14 +2877,14 @@ export interface operations {
   "postApiV1AiAgentKernelTriggers": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentTriggerSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentTriggerEnvelope"];
         };
       };
       "400": {
@@ -2818,7 +2914,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -2827,6 +2923,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2846,14 +2947,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentTriggerSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentTriggerEnvelope"];
         };
       };
       "400": {
@@ -2862,6 +2963,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2881,14 +2987,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentTriggerFireRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentTriggerFireResultEnvelope"];
         };
       };
       "400": {
@@ -2913,7 +3019,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIGatewayKeyListEnvelope"];
         };
       };
       "400": {
@@ -2936,14 +3042,14 @@ export interface operations {
   "postApiV1AiApiKeys": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CreateAIGatewayKeyRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CreateAIGatewayKeyResultEnvelope"];
         };
       };
       "400": {
@@ -2973,7 +3079,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -2982,6 +3088,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2999,16 +3110,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -3017,6 +3123,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3031,14 +3142,14 @@ export interface operations {
   "postApiV1AiChat": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiChatRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/event-stream": components["schemas"]["SSEEventStreamPayload"];
         };
       };
       "400": {
@@ -3063,7 +3174,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiChatToolListEnvelope"];
         };
       };
       "400": {
@@ -3086,14 +3197,14 @@ export interface operations {
   "postApiV1AiCompose": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiComposeRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiComposeResultEnvelope"];
         };
       };
       "400": {
@@ -3114,11 +3225,17 @@ export interface operations {
     };
   };
   "getApiV1AiConversations": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiConversationPageEnvelope"];
         };
       };
       "400": {
@@ -3148,7 +3265,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -3157,6 +3274,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3173,12 +3295,16 @@ export interface operations {
       path: {
         id: number;
       };
+      query: {
+        limit?: number;
+        before_id?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiConversationMessagesResultEnvelope"];
         };
       };
       "400": {
@@ -3187,6 +3313,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3203,7 +3334,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AICustomToolListEnvelope"];
         };
       };
       "400": {
@@ -3226,14 +3357,14 @@ export interface operations {
   "postApiV1AiCustomTools": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AICustomToolSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AICustomToolEnvelope"];
         };
       };
       "400": {
@@ -3263,7 +3394,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -3272,6 +3403,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3291,14 +3427,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AICustomToolSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AICustomToolEnvelope"];
         };
       };
       "400": {
@@ -3307,6 +3443,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3328,7 +3469,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentRunDetails"];
         };
       };
       "400": {
@@ -3337,6 +3478,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3356,14 +3502,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["GatewayAgentRunCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["GatewayAgentRunCreateResponse"];
         };
       };
       "400": {
@@ -3386,14 +3532,14 @@ export interface operations {
   "postApiV1AiGatewayV1ChatCompletions": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OpenAIChatCompletionsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OpenAIChatCompletionsResponse"];
         };
       };
       "400": {
@@ -3416,14 +3562,14 @@ export interface operations {
   "postApiV1AiGatewayV1Embeddings": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OpenAIEmbeddingsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OpenAIEmbeddingsResponse"];
         };
       };
       "400": {
@@ -3448,7 +3594,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OpenAIModelListResponse"];
         };
       };
       "400": {
@@ -3476,14 +3622,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AgentTriggerFireRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AgentTriggerFireResultEnvelope"];
         };
       };
       "400": {
@@ -3506,14 +3652,14 @@ export interface operations {
   "postApiV1AiImage": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiImageGenerateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiImageGenerateResultEnvelope"];
         };
       };
       "400": {
@@ -3543,7 +3689,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "image/png": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -3552,6 +3698,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3566,14 +3717,14 @@ export interface operations {
   "postApiV1AiInternalBotComplete": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["InternalBotCompleteRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalBotCompleteResultEnvelope"];
         };
       };
       "400": {
@@ -3596,14 +3747,14 @@ export interface operations {
   "postApiV1AiInternalKbSearch": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbSearchRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbSearchResponseEnvelope"];
         };
       };
       "400": {
@@ -3628,7 +3779,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbCollectionListEnvelope"];
         };
       };
       "400": {
@@ -3651,14 +3802,14 @@ export interface operations {
   "postApiV1AiKbCollections": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbCollectionSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbCollectionEnvelope"];
         };
       };
       "400": {
@@ -3688,7 +3839,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -3697,6 +3848,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3716,14 +3872,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbCollectionSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbCollectionEnvelope"];
         };
       };
       "400": {
@@ -3732,6 +3888,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3746,14 +3907,14 @@ export interface operations {
   "postApiV1AiKbDebugRetrieval": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbDebugRetrievalRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDebugRetrievalResponseEnvelope"];
         };
       };
       "400": {
@@ -3774,11 +3935,21 @@ export interface operations {
     };
   };
   "getApiV1AiKbDocuments": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        collection_id?: string;
+        status?: string;
+        source_type?: string;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentPageEnvelope"];
         };
       };
       "400": {
@@ -3801,14 +3972,14 @@ export interface operations {
   "postApiV1AiKbDocuments": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbDocumentSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentWriteResultEnvelope"];
         };
       };
       "400": {
@@ -3831,14 +4002,14 @@ export interface operations {
   "postApiV1AiKbDocumentsImportUrl": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbImportUrlRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentWriteResultEnvelope"];
         };
       };
       "400": {
@@ -3861,14 +4032,14 @@ export interface operations {
   "postApiV1AiKbDocumentsUpload": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentWriteResultEnvelope"];
         };
       };
       "400": {
@@ -3898,7 +4069,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -3907,6 +4078,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3928,7 +4104,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentEnvelope"];
         };
       };
       "400": {
@@ -3937,6 +4113,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3956,14 +4137,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbDocumentSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentWriteResultEnvelope"];
         };
       };
       "400": {
@@ -3972,6 +4153,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -3993,7 +4179,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentChunkListEnvelope"];
         };
       };
       "400": {
@@ -4002,6 +4188,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4021,14 +4212,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbReindexRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbDocumentWriteResultEnvelope"];
         };
       };
       "400": {
@@ -4037,6 +4228,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4056,14 +4252,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbSyncRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbSyncResultEnvelope"];
         };
       };
       "400": {
@@ -4072,6 +4268,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4086,14 +4287,14 @@ export interface operations {
   "postApiV1AiKbSearch": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiKbSearchRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiKbSearchResponseEnvelope"];
         };
       };
       "400": {
@@ -4116,14 +4317,14 @@ export interface operations {
   "postApiV1AiLogsInsight": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AiLogsInsightRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiLogsInsightResultEnvelope"];
         };
       };
       "400": {
@@ -4148,7 +4349,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIMCPServerListEnvelope"];
         };
       };
       "400": {
@@ -4171,14 +4372,14 @@ export interface operations {
   "postApiV1AiMcpServers": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AIMCPServerSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIMCPServerEnvelope"];
         };
       };
       "400": {
@@ -4208,7 +4409,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -4217,6 +4418,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4236,14 +4442,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AIMCPServerSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIMCPServerEnvelope"];
         };
       };
       "400": {
@@ -4252,6 +4458,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4269,16 +4480,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIMCPServerEnvelope"];
         };
       };
       "400": {
@@ -4291,6 +4497,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -4299,11 +4510,19 @@ export interface operations {
     };
   };
   "getApiV1AiModels": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        provider?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIModelListEnvelope"];
         };
       };
       "400": {
@@ -4326,14 +4545,14 @@ export interface operations {
   "postApiV1AiModels": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AIModelSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIModelEnvelope"];
         };
       };
       "400": {
@@ -4356,14 +4575,14 @@ export interface operations {
   "postApiV1AiModelsBatch": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BatchImportAIModelsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BatchImportAIModelsResultEnvelope"];
         };
       };
       "400": {
@@ -4386,14 +4605,14 @@ export interface operations {
   "postApiV1AiModelsDiscover": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DiscoverAIModelsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DiscoverAIModelsResponseEnvelope"];
         };
       };
       "400": {
@@ -4418,7 +4637,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIModelArrayEnvelope"];
         };
       };
       "400": {
@@ -4448,7 +4667,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -4457,6 +4676,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4478,7 +4702,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIModelEnvelope"];
         };
       };
       "400": {
@@ -4487,6 +4711,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4506,14 +4735,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AIModelSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIModelEnvelope"];
         };
       };
       "400": {
@@ -4522,6 +4751,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4541,14 +4775,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AIModelTestRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIModelTestResultEnvelope"];
         };
       };
       "400": {
@@ -4561,6 +4795,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -4569,11 +4808,16 @@ export interface operations {
     };
   };
   "getApiV1AiQuotas": {
+    parameters: {
+      query: {
+        scope?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIQuotaListEnvelope"];
         };
       };
       "400": {
@@ -4596,14 +4840,14 @@ export interface operations {
   "postApiV1AiQuotas": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AIQuotaUpsertRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIQuotaEnvelope"];
         };
       };
       "400": {
@@ -4633,7 +4877,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -4642,6 +4886,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4658,7 +4907,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AiStatusEnvelope"];
         };
       };
       "400": {
@@ -4679,11 +4928,22 @@ export interface operations {
     };
   };
   "getApiV1AiUsageLogs": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        model_id?: number;
+        user_id?: number;
+        status?: string;
+        start_time?: string;
+        end_time?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIUsageLogListEnvelope"];
         };
       };
       "400": {
@@ -4704,11 +4964,18 @@ export interface operations {
     };
   };
   "getApiV1AiUsageStatsDaily": {
+    parameters: {
+      query: {
+        days?: number;
+        user_id?: number;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIUsageDailyStatListEnvelope"];
         };
       };
       "400": {
@@ -4729,11 +4996,19 @@ export interface operations {
     };
   };
   "getApiV1AiUsageStatsSummary": {
+    parameters: {
+      query: {
+        start_time?: string;
+        end_time?: string;
+        user_id?: number;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIUsageSummaryEnvelope"];
         };
       };
       "400": {
@@ -4754,11 +5029,17 @@ export interface operations {
     };
   };
   "getApiV1AiUsageStatsTopUsers": {
+    parameters: {
+      query: {
+        days?: number;
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AIUsageTopUserListEnvelope"];
         };
       };
       "400": {
@@ -4781,13 +5062,13 @@ export interface operations {
   "postApiV1AuthLogin": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ConsoleLoginRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleSessionEnvelope"];
         };
       };
       "400": {
@@ -4810,13 +5091,13 @@ export interface operations {
   "postApiV1AuthLogin2faVerify": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["VerifyTOTPLoginRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleSessionEnvelope"];
         };
       };
       "400": {
@@ -4837,16 +5118,11 @@ export interface operations {
     };
   };
   "postApiV1AuthLogout": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleLogoutResultEnvelope"];
         };
       };
       "400": {
@@ -4871,7 +5147,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleSessionEnvelope"];
         };
       };
       "400": {
@@ -4896,7 +5172,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2UserConsentListEnvelope"];
         };
       };
       "400": {
@@ -4926,7 +5202,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -4935,6 +5211,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -4949,14 +5230,13 @@ export interface operations {
   "postApiV1AuthOtpLogin": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OTPLoginRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -4979,14 +5259,13 @@ export interface operations {
   "postApiV1AuthOtpResetPassword": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OTPResetPasswordRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -5009,14 +5288,13 @@ export interface operations {
   "postApiV1AuthOtpSend": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OTPSendRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OTPSendResultEnvelope"];
         };
       };
       "400": {
@@ -5041,7 +5319,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyListEnvelope"];
         };
       };
       "400": {
@@ -5064,14 +5342,13 @@ export interface operations {
   "postApiV1AuthPasskeys2faBegin": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["Passkey2FABeginRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyCeremonyResultEnvelope"];
         };
       };
       "400": {
@@ -5094,14 +5371,13 @@ export interface operations {
   "postApiV1AuthPasskeys2faFinish": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["Passkey2FAFinishRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -5124,14 +5400,13 @@ export interface operations {
   "postApiV1AuthPasskeysLoginBegin": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PasskeyLoginBeginRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyChallengeResultEnvelope"];
         };
       };
       "400": {
@@ -5154,14 +5429,13 @@ export interface operations {
   "postApiV1AuthPasskeysLoginFinish": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PasskeyLoginFinishRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -5182,16 +5456,11 @@ export interface operations {
     };
   };
   "postApiV1AuthPasskeysRegisterBegin": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyChallengeResultEnvelope"];
         };
       };
       "400": {
@@ -5214,14 +5483,14 @@ export interface operations {
   "postApiV1AuthPasskeysRegisterFinish": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PasskeyRegisterFinishRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyItemEnvelope"];
         };
       };
       "400": {
@@ -5242,11 +5511,10 @@ export interface operations {
     };
   };
   "getApiV1AuthPasskeysStatus": {
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyStatusEnvelope"];
         };
       };
       "400": {
@@ -5276,7 +5544,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -5285,6 +5553,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -5304,14 +5577,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PasskeyRenameRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyRenameResultEnvelope"];
         };
       };
       "400": {
@@ -5320,6 +5593,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -5336,7 +5614,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleRouteItemsEnvelope"];
         };
       };
       "400": {
@@ -5361,7 +5639,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SSOProviderPresetListEnvelope"];
         };
       };
       "400": {
@@ -5382,11 +5660,18 @@ export interface operations {
     };
   };
   "getApiV1AuthSsoAdminProviders": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SSOProviderPageEnvelope"];
         };
       };
       "400": {
@@ -5409,14 +5694,14 @@ export interface operations {
   "postApiV1AuthSsoAdminProviders": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SSOProviderMutationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SSOProviderItemEnvelope"];
         };
       };
       "400": {
@@ -5439,14 +5724,14 @@ export interface operations {
   "postApiV1AuthSsoAdminProvidersDiscover": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OIDCDiscoverRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OIDCDiscoveryResultEnvelope"];
         };
       };
       "400": {
@@ -5476,7 +5761,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -5485,6 +5770,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -5506,7 +5796,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SSOProviderItemEnvelope"];
         };
       };
       "400": {
@@ -5515,6 +5805,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -5534,14 +5829,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SSOProviderMutationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SSOProviderItemEnvelope"];
         };
       };
       "400": {
@@ -5554,6 +5849,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -5562,11 +5862,16 @@ export interface operations {
     };
   };
   "getApiV1AuthSsoProviders": {
-    security: [{"BearerAuth":[]}];
+    parameters: {
+      query: {
+        tenant_id?: number;
+        tenant_code?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PublicSSOProviderListEnvelope"];
         };
       };
       "400": {
@@ -5591,12 +5896,17 @@ export interface operations {
       path: {
         slug: string;
       };
+      query: {
+        tenant_id?: number;
+        tenant_code?: string;
+        redirect_uri?: string;
+        mode?: string;
+      };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SSOAuthorizeResultEnvelope"];
         };
       };
       "400": {
@@ -5621,12 +5931,15 @@ export interface operations {
       path: {
         slug: string;
       };
+      query: {
+        code?: string;
+        state?: string;
+      };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -5649,14 +5962,14 @@ export interface operations {
   "postApiV1AuthStepUpEdgeCertExport": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["EdgeCertExportStepUpRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertExportStepUpResultEnvelope"];
         };
       };
       "400": {
@@ -5681,7 +5994,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["StepUpMethodsResultEnvelope"];
         };
       };
       "400": {
@@ -5704,14 +6017,14 @@ export interface operations {
   "postApiV1AuthStepUpPasskeyBegin": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StepUpPasskeyBeginRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PasskeyCeremonyResultEnvelope"];
         };
       };
       "400": {
@@ -5734,14 +6047,14 @@ export interface operations {
   "postApiV1AuthStepUpPasskeyFinish": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StepUpPasskeyFinishRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["StepUpTokenResultEnvelope"];
         };
       };
       "400": {
@@ -5764,14 +6077,14 @@ export interface operations {
   "postApiV1AuthStepUpVerify": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StepUpVerifyRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["StepUpTokenResultEnvelope"];
         };
       };
       "400": {
@@ -5792,11 +6105,18 @@ export interface operations {
     };
   };
   "getApiV1BpmCcMy": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        unread_only?: boolean;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmCcPageEnvelope"];
         };
       };
       "400": {
@@ -5822,16 +6142,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -5844,6 +6159,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -5852,11 +6172,19 @@ export interface operations {
     };
   };
   "getApiV1BpmDefinitions": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        biz_type?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionPageEnvelope"];
         };
       };
       "400": {
@@ -5879,14 +6207,14 @@ export interface operations {
   "postApiV1BpmDefinitions": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmDefinitionCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -5916,7 +6244,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -5925,6 +6253,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -5946,7 +6279,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionDeleteResultEnvelope"];
         };
       };
       "400": {
@@ -5955,6 +6288,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -5976,7 +6314,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -5985,6 +6323,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6004,14 +6347,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmDefinitionUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -6020,6 +6363,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6037,16 +6385,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -6055,6 +6398,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6072,16 +6420,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -6090,6 +6433,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6107,16 +6455,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionEnvelope"];
         };
       };
       "400": {
@@ -6129,6 +6472,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -6137,11 +6485,16 @@ export interface operations {
     };
   };
   "getApiV1BpmDelegations": {
+    parameters: {
+      query: {
+        scope?: "my" | "all";
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDelegationListEnvelope"];
         };
       };
       "400": {
@@ -6164,14 +6517,14 @@ export interface operations {
   "postApiV1BpmDelegations": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmDelegationSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDelegationRuleEnvelope"];
         };
       };
       "400": {
@@ -6201,7 +6554,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedCountResultEnvelope"];
         };
       };
       "400": {
@@ -6210,6 +6563,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6229,14 +6587,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmDelegationSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDelegationRuleEnvelope"];
         };
       };
       "400": {
@@ -6245,6 +6603,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6260,7 +6623,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -6284,7 +6647,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -6302,14 +6665,27 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
     };
   };
   "getApiV1BpmInstances": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        status?: string;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmInstancePageEnvelope"];
         };
       };
       "400": {
@@ -6332,14 +6708,14 @@ export interface operations {
   "postApiV1BpmInstances": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmStartInstanceRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmStartInstanceResultEnvelope"];
         };
       };
       "400": {
@@ -6360,11 +6736,18 @@ export interface operations {
     };
   };
   "getApiV1BpmInstancesMy": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        status?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmInstancePageEnvelope"];
         };
       };
       "400": {
@@ -6394,7 +6777,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmInstanceEnvelope"];
         };
       };
       "400": {
@@ -6403,6 +6786,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6420,16 +6808,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -6438,6 +6821,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6459,7 +6847,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDiagramEnvelope"];
         };
       };
       "400": {
@@ -6468,6 +6856,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6487,14 +6880,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmCommentRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmRemindResultEnvelope"];
         };
       };
       "400": {
@@ -6503,6 +6896,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6522,14 +6920,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmResubmitRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmInstanceEnvelope"];
         };
       };
       "400": {
@@ -6538,6 +6936,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6557,14 +6960,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmResumeRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmResumeResultEnvelope"];
         };
       };
       "400": {
@@ -6573,6 +6976,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6592,14 +7000,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmTerminateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -6608,6 +7016,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6629,7 +7042,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTimelineListEnvelope"];
         };
       };
       "400": {
@@ -6638,6 +7051,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6652,14 +7070,14 @@ export interface operations {
   "postApiV1BpmInternalInstances": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmInternalStartInstanceRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmStartInstanceResultEnvelope"];
         };
       };
       "400": {
@@ -6680,11 +7098,18 @@ export interface operations {
     };
   };
   "getApiV1BpmInternalInstancesByBiz": {
+    parameters: {
+      query: {
+        biz_type?: string;
+        biz_id?: string;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmInstanceListEnvelope"];
         };
       };
       "400": {
@@ -6709,7 +7134,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmDefinitionListEnvelope"];
         };
       };
       "400": {
@@ -6730,11 +7155,16 @@ export interface operations {
     };
   };
   "getApiV1BpmStats": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmStatsEnvelope"];
         };
       };
       "400": {
@@ -6757,14 +7187,14 @@ export interface operations {
   "postApiV1BpmTasksBatch": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmBatchTaskRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmBatchTaskResultEnvelope"];
         };
       };
       "400": {
@@ -6785,11 +7215,18 @@ export interface operations {
     };
   };
   "getApiV1BpmTasksDone": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskPageEnvelope"];
         };
       };
       "400": {
@@ -6810,11 +7247,18 @@ export interface operations {
     };
   };
   "getApiV1BpmTasksTodo": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskPageEnvelope"];
         };
       };
       "400": {
@@ -6844,7 +7288,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskDetailEnvelope"];
         };
       };
       "400": {
@@ -6853,6 +7297,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6872,14 +7321,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmAddSignTaskRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -6888,6 +7337,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6907,14 +7361,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmApproveTaskRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -6923,6 +7377,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6942,14 +7401,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmTransferTaskRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -6958,6 +7417,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -6977,14 +7441,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmTerminateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -6993,6 +7457,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7012,14 +7481,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmTerminateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -7028,6 +7497,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7047,14 +7521,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmReturnTaskRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -7063,6 +7537,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7082,14 +7561,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BpmTransferTaskRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BpmTaskActionResultEnvelope"];
         };
       };
       "400": {
@@ -7098,6 +7577,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7113,7 +7597,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CaptchaDataEnvelope"];
         };
       };
       "400": {
@@ -7136,13 +7620,13 @@ export interface operations {
   "postApiV1CaptchaVerify": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CaptchaVerifyRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -7167,7 +7651,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAgentListEnvelope"];
         };
       };
       "400": {
@@ -7190,14 +7674,14 @@ export interface operations {
   "postApiV1CcAgentsStatusLog": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcAgentStatusRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -7227,7 +7711,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAgentUnbindResultEnvelope"];
         };
       };
       "400": {
@@ -7255,14 +7739,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcAgentBindRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAgentEnvelope"];
         };
       };
       "400": {
@@ -7287,7 +7771,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAccountResultEnvelope"];
         };
       };
       "400": {
@@ -7310,14 +7794,14 @@ export interface operations {
   "postApiV1CcBillingAdminBillsGenerate": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcGenerateBillsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcGenerateBillsResultEnvelope"];
         };
       };
       "400": {
@@ -7342,7 +7826,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAccountOverviewListEnvelope"];
         };
       };
       "400": {
@@ -7365,14 +7849,14 @@ export interface operations {
   "postApiV1CcBillingAdminRecharge": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcAdminRechargeRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcBillingAccountEnvelope"];
         };
       };
       "400": {
@@ -7395,14 +7879,14 @@ export interface operations {
   "postApiV1CcBillingAdminStatus": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcAdminAccountStatusRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcBillingAccountEnvelope"];
         };
       };
       "400": {
@@ -7423,11 +7907,18 @@ export interface operations {
     };
   };
   "getApiV1CcBillingAdminTxns": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        tenant_id?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAccountTxnListEnvelope"];
         };
       };
       "400": {
@@ -7448,11 +7939,16 @@ export interface operations {
     };
   };
   "getApiV1CcBillingBills": {
+    parameters: {
+      query: {
+        period?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcBillListEnvelope"];
         };
       };
       "400": {
@@ -7482,7 +7978,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/csv": components["schemas"]["CsvExportPayload"];
         };
       };
       "400": {
@@ -7495,6 +7991,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -7503,11 +8004,19 @@ export interface operations {
     };
   };
   "getApiV1CcBillingCharges": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        from?: string;
+        to?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCallChargePageEnvelope"];
         };
       };
       "400": {
@@ -7532,7 +8041,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRateListEnvelope"];
         };
       };
       "400": {
@@ -7555,14 +8064,14 @@ export interface operations {
   "postApiV1CcBillingRates": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcRateSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRateEnvelope"];
         };
       };
       "400": {
@@ -7592,7 +8101,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -7601,6 +8110,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7615,14 +8129,14 @@ export interface operations {
   "postApiV1CcBillingRecharge": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcRechargeRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcBillingAccountEnvelope"];
         };
       };
       "400": {
@@ -7643,11 +8157,17 @@ export interface operations {
     };
   };
   "getApiV1CcBillingTxns": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAccountTxnListEnvelope"];
         };
       };
       "400": {
@@ -7668,11 +8188,22 @@ export interface operations {
     };
   };
   "getApiV1CcCalls": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        status?: string;
+        caller?: string;
+        agent_ext?: string;
+        disposition?: string;
+        number?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCallPageEnvelope"];
         };
       };
       "400": {
@@ -7700,14 +8231,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcCallWrapUpRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCallEnvelope"];
         };
       };
       "400": {
@@ -7720,6 +8251,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -7728,11 +8264,18 @@ export interface operations {
     };
   };
   "getApiV1CcCampaigns": {
+    parameters: {
+      query: {
+        status?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCampaignPageEnvelope"];
         };
       };
       "400": {
@@ -7755,14 +8298,14 @@ export interface operations {
   "postApiV1CcCampaigns": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcCampaignSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCampaignEnvelope"];
         };
       };
       "400": {
@@ -7792,7 +8335,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedCountResultEnvelope"];
         };
       };
       "400": {
@@ -7801,6 +8344,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7820,14 +8368,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcCampaignSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCampaignEnvelope"];
         };
       };
       "400": {
@@ -7836,6 +8384,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7852,12 +8405,17 @@ export interface operations {
       path: {
         id: number;
       };
+      query: {
+        status?: string;
+        page?: number;
+        page_size?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCampaignLeadPageEnvelope"];
         };
       };
       "400": {
@@ -7885,14 +8443,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcCampaignLeadImportRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCampaignLeadImportResultEnvelope"];
         };
       };
       "400": {
@@ -7921,14 +8479,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcLeadOutcomeRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcLeadOutcomeResultEnvelope"];
         };
       };
       "400": {
@@ -7956,14 +8514,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcNextLeadRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcNextLeadResultEnvelope"];
         };
       };
       "400": {
@@ -7986,13 +8544,13 @@ export interface operations {
   "postApiV1CcCdr": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcCDRRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcCDRAcceptedResultEnvelope"];
         };
       };
       "400": {
@@ -8013,10 +8571,15 @@ export interface operations {
     };
   };
   "getApiV1CcCid": {
+    parameters: {
+      query: {
+        number?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/plain": components["schemas"]["PlainTextPayload"];
         };
       };
       "400": {
@@ -8037,11 +8600,18 @@ export interface operations {
     };
   };
   "getApiV1CcContacts": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        q?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcContactListEnvelope"];
         };
       };
       "400": {
@@ -8064,14 +8634,14 @@ export interface operations {
   "postApiV1CcContacts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcContactSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcContactEnvelope"];
         };
       };
       "400": {
@@ -8101,7 +8671,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -8110,6 +8680,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -8124,14 +8699,14 @@ export interface operations {
   "postApiV1CcFsAgentStatus": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcAgentStatusRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAgentStatusResultEnvelope"];
         };
       };
       "400": {
@@ -8156,7 +8731,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcBlacklistListEnvelope"];
         };
       };
       "400": {
@@ -8179,14 +8754,14 @@ export interface operations {
   "postApiV1CcFsBlacklist": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcBlacklistCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -8216,7 +8791,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -8241,7 +8816,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsChannelListEnvelope"];
         };
       };
       "400": {
@@ -8266,7 +8841,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcConferenceListEnvelope"];
         };
       };
       "400": {
@@ -8289,14 +8864,14 @@ export interface operations {
   "postApiV1CcFsConferences": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcConferenceSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -8326,7 +8901,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -8354,14 +8929,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcConferenceSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -8389,14 +8964,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcConferenceActionRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -8419,14 +8994,14 @@ export interface operations {
   "postApiV1CcFsDtmf": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsDtmfRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -8451,7 +9026,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsExtensionListEnvelope"];
         };
       };
       "400": {
@@ -8474,14 +9049,14 @@ export interface operations {
   "postApiV1CcFsExtensions": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsExtensionSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8511,7 +9086,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8539,14 +9114,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsExtensionSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8571,7 +9146,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsGatewayListEnvelope"];
         };
       };
       "400": {
@@ -8594,14 +9169,14 @@ export interface operations {
   "postApiV1CcFsGateways": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsGatewaySaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8631,7 +9206,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8659,14 +9234,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsGatewaySaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8689,14 +9264,14 @@ export interface operations {
   "postApiV1CcFsHangup": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsCallIDRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -8719,14 +9294,14 @@ export interface operations {
   "postApiV1CcFsHold": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsHoldRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -8751,7 +9326,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsIVRListEnvelope"];
         };
       };
       "400": {
@@ -8774,14 +9349,14 @@ export interface operations {
   "postApiV1CcFsIvrs": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsIVRSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8811,7 +9386,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8839,14 +9414,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsIVRSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReloadResultEnvelope"];
         };
       };
       "400": {
@@ -8867,11 +9442,16 @@ export interface operations {
     };
   };
   "getApiV1CcFsLcrPreview": {
+    parameters: {
+      query: {
+        number?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcLcrPreviewResultEnvelope"];
         };
       };
       "400": {
@@ -8896,7 +9476,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAudioFileListEnvelope"];
         };
       };
       "400": {
@@ -8919,14 +9499,14 @@ export interface operations {
   "postApiV1CcFsMoh": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAudioUploadResultEnvelope"];
         };
       };
       "400": {
@@ -8956,7 +9536,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -8986,7 +9566,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "audio/wav": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -8995,6 +9575,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -9011,7 +9596,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcMonitorEnvelope"];
         };
       };
       "400": {
@@ -9034,14 +9619,14 @@ export interface operations {
   "postApiV1CcFsOriginate": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsOriginateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsQueuedResultEnvelope"];
         };
       };
       "400": {
@@ -9064,14 +9649,14 @@ export interface operations {
   "postApiV1CcFsPark": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsParkRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -9096,7 +9681,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsParkedListEnvelope"];
         };
       };
       "400": {
@@ -9121,7 +9706,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAudioFileListEnvelope"];
         };
       };
       "400": {
@@ -9144,14 +9729,14 @@ export interface operations {
   "postApiV1CcFsPrompts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAudioUploadResultEnvelope"];
         };
       };
       "400": {
@@ -9174,14 +9759,14 @@ export interface operations {
   "postApiV1CcFsPromptsTts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcPromptTTSRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAudioUploadResultEnvelope"];
         };
       };
       "400": {
@@ -9211,7 +9796,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9241,7 +9826,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "audio/wav": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -9250,6 +9835,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -9266,7 +9856,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQueueListEnvelope"];
         };
       };
       "400": {
@@ -9289,14 +9879,14 @@ export interface operations {
   "postApiV1CcFsQueues": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcQueueSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9326,7 +9916,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9354,14 +9944,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcQueueSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9389,14 +9979,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcQueueAgentUpsertRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9427,7 +10017,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9452,7 +10042,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcAudioFileListEnvelope"];
         };
       };
       "400": {
@@ -9482,7 +10072,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "audio/wav": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -9491,6 +10081,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -9507,7 +10102,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsRegistrationListEnvelope"];
         };
       };
       "400": {
@@ -9532,7 +10127,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRingGroupListEnvelope"];
         };
       };
       "400": {
@@ -9555,14 +10150,14 @@ export interface operations {
   "postApiV1CcFsRingGroups": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcRingGroupSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9592,7 +10187,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9620,14 +10215,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcRingGroupSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9652,7 +10247,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsStatusEnvelope"];
         };
       };
       "400": {
@@ -9675,14 +10270,14 @@ export interface operations {
   "postApiV1CcFsSupervise": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsSuperviseRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsQueuedResultEnvelope"];
         };
       };
       "400": {
@@ -9707,7 +10302,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcTimeRouteListEnvelope"];
         };
       };
       "400": {
@@ -9730,14 +10325,14 @@ export interface operations {
   "postApiV1CcFsTimeRoutes": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcTimeRouteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9767,7 +10362,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9795,14 +10390,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcTimeRouteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9825,14 +10420,14 @@ export interface operations {
   "postApiV1CcFsTransfer": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsTransferRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -9855,14 +10450,14 @@ export interface operations {
   "postApiV1CcFsUuidRecord": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsUuidRecordRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcFsReplyResultEnvelope"];
         };
       };
       "400": {
@@ -9883,11 +10478,16 @@ export interface operations {
     };
   };
   "getApiV1CcFsVoicemails": {
+    parameters: {
+      query: {
+        ext?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcVoicemailListEnvelope"];
         };
       };
       "400": {
@@ -9918,7 +10518,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -9949,7 +10549,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "audio/wav": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -9962,6 +10562,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -9970,16 +10575,11 @@ export interface operations {
     };
   };
   "postApiV1CcFsWebhookTest": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcWebhookTestResultEnvelope"];
         };
       };
       "400": {
@@ -10003,7 +10603,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -10027,7 +10627,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -10045,19 +10645,24 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
     };
   };
   "postApiV1CcInternalEarlyMediaClassify": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "audio/wav": components["schemas"]["BinaryFilePayload"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcEarlyMediaClassifyResultEnvelope"];
         };
       };
       "400": {
@@ -10080,14 +10685,14 @@ export interface operations {
   "postApiV1CcInternalRiskCheck": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcInternalRiskCheckRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcInternalRiskCheckResultEnvelope"];
         };
       };
       "400": {
@@ -10110,14 +10715,14 @@ export interface operations {
   "postApiV1CcInternalVoiceNotify": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcVoiceNotifyCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcVoiceNotifyEnvelope"];
         };
       };
       "400": {
@@ -10138,11 +10743,16 @@ export interface operations {
     };
   };
   "getApiV1CcLookup": {
+    parameters: {
+      query: {
+        number?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcLookupEnvelope"];
         };
       };
       "400": {
@@ -10167,7 +10777,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcKeywordListEnvelope"];
         };
       };
       "400": {
@@ -10190,14 +10800,14 @@ export interface operations {
   "postApiV1CcQcKeywords": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcQcKeywordCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcKeywordEnvelope"];
         };
       };
       "400": {
@@ -10227,7 +10837,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -10240,6 +10850,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -10248,11 +10863,22 @@ export interface operations {
     };
   };
   "getApiV1CcQcResults": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        min_score?: number;
+        max_score?: number;
+        qc_mode?: string;
+        review_status?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcResultPageEnvelope"];
         };
       };
       "400": {
@@ -10280,14 +10906,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcQcAppealRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcResultEnvelope"];
         };
       };
       "400": {
@@ -10296,6 +10922,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -10313,16 +10944,11 @@ export interface operations {
         call_id: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcReEvaluateResultEnvelope"];
         };
       };
       "400": {
@@ -10331,6 +10957,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -10350,14 +10981,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcQcReviewRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcResultEnvelope"];
         };
       };
       "400": {
@@ -10366,6 +10997,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -10380,14 +11016,14 @@ export interface operations {
   "postApiV1CcQcTranscribe": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcFsCallIDRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcTranscribeAcceptedEnvelope"];
         };
       };
       "400": {
@@ -10408,11 +11044,16 @@ export interface operations {
     };
   };
   "getApiV1CcQcTranscribeJobs": {
+    parameters: {
+      query: {
+        call_id?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcTranscribeResultEnvelope"];
         };
       };
       "400": {
@@ -10442,7 +11083,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcTranscribeResultEnvelope"];
         };
       };
       "400": {
@@ -10455,6 +11096,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -10463,11 +11109,16 @@ export interface operations {
     };
   };
   "getApiV1CcQcTranscripts": {
+    parameters: {
+      query: {
+        call_id?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcQcTranscriptEnvelope"];
         };
       };
       "400": {
@@ -10488,11 +11139,17 @@ export interface operations {
     };
   };
   "getApiV1CcReportsOverview": {
+    parameters: {
+      query: {
+        from?: string;
+        to?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcReportOverviewEnvelope"];
         };
       };
       "400": {
@@ -10517,7 +11174,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRiskListEnvelope"];
         };
       };
       "400": {
@@ -10540,14 +11197,14 @@ export interface operations {
   "postApiV1CcRiskLists": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcRiskListCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRiskListEntryEnvelope"];
         };
       };
       "400": {
@@ -10577,7 +11234,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -10586,6 +11243,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -10602,7 +11264,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRiskPolicyEnvelope"];
         };
       };
       "400": {
@@ -10625,14 +11287,14 @@ export interface operations {
   "putApiV1CcRiskPolicy": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcRiskPolicySaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcRiskPolicyEnvelope"];
         };
       };
       "400": {
@@ -10653,11 +11315,17 @@ export interface operations {
     };
   };
   "getApiV1CcVoice": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcVoiceNotifyListEnvelope"];
         };
       };
       "400": {
@@ -10680,14 +11348,14 @@ export interface operations {
   "postApiV1CcVoice": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcVoiceNotifyCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcVoiceNotifyEnvelope"];
         };
       };
       "400": {
@@ -10710,13 +11378,13 @@ export interface operations {
   "postApiV1CcWebhook": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CcWebhookEventRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -10741,7 +11409,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CcWebPhoneConfigEnvelope"];
         };
       };
       "400": {
@@ -10762,11 +11430,16 @@ export interface operations {
     };
   };
   "getApiV1CcWs": {
+    parameters: {
+      query: {
+        ticket?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WebSocketUpgradeResponse"];
         };
       };
       "400": {
@@ -10787,16 +11460,11 @@ export interface operations {
     };
   };
   "postApiV1CcWsTicket": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WsTicketResultEnvelope"];
         };
       };
       "400": {
@@ -10821,7 +11489,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CodegenCapabilitiesEnvelope"];
         };
       };
       "400": {
@@ -10844,14 +11512,14 @@ export interface operations {
   "postApiV1CodegenDownload": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CodegenDownloadRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/zip": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -10874,14 +11542,14 @@ export interface operations {
   "postApiV1CodegenPreview": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CodegenRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CodegenPlanEnvelope"];
         };
       };
       "400": {
@@ -10906,7 +11574,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CodegenTableListEnvelope"];
         };
       };
       "400": {
@@ -10936,7 +11604,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CodegenColumnListEnvelope"];
         };
       };
       "400": {
@@ -10945,6 +11613,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -10966,7 +11639,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CodegenSchemaEnvelope"];
         };
       };
       "400": {
@@ -10975,6 +11648,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -10989,14 +11667,14 @@ export interface operations {
   "postApiV1CodegenWrite": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CodegenWriteRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CodegenWriteResultEnvelope"];
         };
       };
       "400": {
@@ -11021,7 +11699,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleRouteItemsEnvelope"];
         };
       };
       "400": {
@@ -11044,14 +11722,14 @@ export interface operations {
   "postApiV1ConsoleRoutes": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ConsoleRouteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleRouteEnvelope"];
         };
       };
       "400": {
@@ -11081,7 +11759,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11090,6 +11768,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11111,7 +11794,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleRouteEnvelope"];
         };
       };
       "400": {
@@ -11120,6 +11803,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11139,14 +11827,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ConsoleRouteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ConsoleRouteEnvelope"];
         };
       };
       "400": {
@@ -11159,6 +11847,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -11167,11 +11860,19 @@ export interface operations {
     };
   };
   "getApiV1Departments": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DepartmentPageEnvelope"];
         };
       };
       "400": {
@@ -11194,14 +11895,14 @@ export interface operations {
   "postApiV1Departments": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DepartmentSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DepartmentEnvelope"];
         };
       };
       "400": {
@@ -11226,7 +11927,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DepartmentListEnvelope"];
         };
       };
       "400": {
@@ -11247,11 +11948,17 @@ export interface operations {
     };
   };
   "getApiV1DepartmentsOrgChart": {
+    parameters: {
+      query: {
+        status?: number;
+        include_disabled?: boolean;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OrgChartResponseEnvelope"];
         };
       };
       "400": {
@@ -11276,7 +11983,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DepartmentListEnvelope"];
         };
       };
       "400": {
@@ -11306,7 +12013,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11315,6 +12022,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11336,7 +12048,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DepartmentEnvelope"];
         };
       };
       "400": {
@@ -11345,6 +12057,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11364,14 +12081,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DepartmentSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DepartmentEnvelope"];
         };
       };
       "400": {
@@ -11380,6 +12097,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11401,7 +12123,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OrgChartHeadcountListEnvelope"];
         };
       };
       "400": {
@@ -11429,14 +12151,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["HeadcountSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OrgChartHeadcountEnvelope"];
         };
       };
       "400": {
@@ -11467,7 +12189,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11476,6 +12198,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11496,14 +12223,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["HeadcountSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OrgChartHeadcountEnvelope"];
         };
       };
       "400": {
@@ -11512,6 +12239,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11531,14 +12263,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DottedMemberRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11569,7 +12301,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11582,6 +12314,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -11590,11 +12327,20 @@ export interface operations {
     };
   };
   "getApiV1DictItems": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        type_id?: string;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictItemPageEnvelope"];
         };
       };
       "400": {
@@ -11617,14 +12363,14 @@ export interface operations {
   "postApiV1DictItems": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DictItemSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictItemEnvelope"];
         };
       };
       "400": {
@@ -11654,7 +12400,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11663,6 +12409,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11684,7 +12435,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictItemEnvelope"];
         };
       };
       "400": {
@@ -11693,6 +12444,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11712,14 +12468,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DictItemSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictItemEnvelope"];
         };
       };
       "400": {
@@ -11732,6 +12488,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -11740,11 +12501,19 @@ export interface operations {
     };
   };
   "getApiV1DictTypes": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictTypePageEnvelope"];
         };
       };
       "400": {
@@ -11767,14 +12536,14 @@ export interface operations {
   "postApiV1DictTypes": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DictTypeSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictTypeEnvelope"];
         };
       };
       "400": {
@@ -11799,7 +12568,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictTypeListEnvelope"];
         };
       };
       "400": {
@@ -11829,7 +12598,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -11838,6 +12607,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11859,7 +12633,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictTypeEnvelope"];
         };
       };
       "400": {
@@ -11868,6 +12642,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11887,14 +12666,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["DictTypeSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictTypeEnvelope"];
         };
       };
       "400": {
@@ -11903,6 +12682,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -11924,7 +12708,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictItemListEnvelope"];
         };
       };
       "400": {
@@ -11937,6 +12721,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -11945,11 +12734,16 @@ export interface operations {
     };
   };
   "getApiV1Dicts": {
+    parameters: {
+      query: {
+        codes?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictMapResponseEnvelope"];
         };
       };
       "400": {
@@ -11974,7 +12768,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictMapResponseEnvelope"];
         };
       };
       "400": {
@@ -12004,7 +12798,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DictItemListEnvelope"];
         };
       };
       "400": {
@@ -12013,6 +12807,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12053,7 +12852,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertListEnvelope"];
         };
       };
       "400": {
@@ -12076,14 +12875,14 @@ export interface operations {
   "postApiV1EdgeCerts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["EdgeCertCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertEnvelope"];
         };
       };
       "400": {
@@ -12108,7 +12907,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertCapabilitiesEnvelope"];
         };
       };
       "400": {
@@ -12138,7 +12937,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -12147,6 +12946,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12168,7 +12972,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/x-pem-file": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -12177,6 +12981,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12194,16 +13003,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertTaskAcceptedEnvelope"];
         };
       };
       "400": {
@@ -12212,6 +13016,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12233,7 +13042,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/zip": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -12242,6 +13051,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12261,14 +13075,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["EdgeCertExportRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/zip": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -12277,6 +13091,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12294,16 +13113,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertTaskAcceptedEnvelope"];
         };
       };
       "400": {
@@ -12312,6 +13126,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12329,16 +13148,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertTaskAcceptedEnvelope"];
         };
       };
       "400": {
@@ -12347,6 +13161,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12364,16 +13183,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertTaskAcceptedEnvelope"];
         };
       };
       "400": {
@@ -12382,6 +13196,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12403,7 +13222,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertTaskListEnvelope"];
         };
       };
       "400": {
@@ -12412,6 +13231,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12434,7 +13258,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EdgeCertTaskEnvelope"];
         };
       };
       "400": {
@@ -12447,6 +13271,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -12455,11 +13284,20 @@ export interface operations {
     };
   };
   "getApiV1ErrorCodes": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        scope?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ErrorCodePageEnvelope"];
         };
       };
       "400": {
@@ -12482,14 +13320,14 @@ export interface operations {
   "postApiV1ErrorCodes": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ErrorCodeSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ErrorCodeItemEnvelope"];
         };
       };
       "400": {
@@ -12514,7 +13352,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ErrorCodeListEnvelope"];
         };
       };
       "400": {
@@ -12544,7 +13382,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -12553,6 +13391,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12574,7 +13417,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ErrorCodeItemEnvelope"];
         };
       };
       "400": {
@@ -12583,6 +13426,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -12602,14 +13450,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ErrorCodeSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ErrorCodeItemEnvelope"];
         };
       };
       "400": {
@@ -12622,6 +13470,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -12630,11 +13483,19 @@ export interface operations {
     };
   };
   "getApiV1Files": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        file_type?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordPageEnvelope"];
         };
       };
       "400": {
@@ -12657,14 +13518,14 @@ export interface operations {
   "postApiV1FilesAvatar": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AvatarUploadResultEnvelope"];
         };
       };
       "400": {
@@ -12687,14 +13548,14 @@ export interface operations {
   "postApiV1FilesAvatarCleanup": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AvatarCleanupRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AvatarCleanupResultEnvelope"];
         };
       };
       "400": {
@@ -12724,7 +13585,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/octet-stream": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -12737,6 +13598,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -12745,11 +13611,16 @@ export interface operations {
     };
   };
   "deleteApiV1FilesBatch": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BatchIdsRequest"];
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -12772,14 +13643,14 @@ export interface operations {
   "postApiV1FilesCleanupOrphans": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OrphanCleanupRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OrphanCleanupResultEnvelope"];
         };
       };
       "400": {
@@ -12800,11 +13671,16 @@ export interface operations {
     };
   };
   "getApiV1FilesHashCheck": {
+    parameters: {
+      query: {
+        hash?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileHashCheckResultEnvelope"];
         };
       };
       "400": {
@@ -12825,11 +13701,19 @@ export interface operations {
     };
   };
   "getApiV1FilesMy": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        file_type?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordPageEnvelope"];
         };
       };
       "400": {
@@ -12852,14 +13736,14 @@ export interface operations {
   "postApiV1FilesPresignConfirm": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PresignConfirmRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordEnvelope"];
         };
       };
       "400": {
@@ -12882,14 +13766,14 @@ export interface operations {
   "postApiV1FilesPresignUpload": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PresignUploadRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PresignUploadResponseEnvelope"];
         };
       };
       "400": {
@@ -12914,7 +13798,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileStatsEnvelope"];
         };
       };
       "400": {
@@ -12937,14 +13821,14 @@ export interface operations {
   "postApiV1FilesUpload": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordEnvelope"];
         };
       };
       "400": {
@@ -12965,11 +13849,16 @@ export interface operations {
     };
   };
   "getApiV1FilesUploadSessions": {
+    parameters: {
+      query: {
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ChunkUploadSessionListEnvelope"];
         };
       };
       "400": {
@@ -12992,14 +13881,14 @@ export interface operations {
   "postApiV1FilesUploadInit": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["InitChunkedUploadRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InitChunkedUploadResultEnvelope"];
         };
       };
       "400": {
@@ -13022,14 +13911,14 @@ export interface operations {
   "postApiV1FilesUploadMultiple": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["MultiFileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordListEnvelope"];
         };
       };
       "400": {
@@ -13059,7 +13948,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -13068,6 +13957,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13085,16 +13979,11 @@ export interface operations {
         session_id: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordEnvelope"];
         };
       };
       "400": {
@@ -13103,6 +13992,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13123,14 +14017,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["ChunkUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ChunkPartUploadResultEnvelope"];
         };
       };
       "400": {
@@ -13139,6 +14033,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13160,7 +14059,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -13169,6 +14068,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13190,7 +14094,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["FileRecordEnvelope"];
         };
       };
       "400": {
@@ -13199,6 +14103,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13220,7 +14129,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/octet-stream": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -13229,6 +14138,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13245,12 +14159,15 @@ export interface operations {
       path: {
         id: number;
       };
+      query: {
+        expires_seconds?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PresignDownloadResponseEnvelope"];
         };
       };
       "400": {
@@ -13259,6 +14176,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13280,7 +14202,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/octet-stream": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -13289,6 +14211,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13305,7 +14232,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["GRPCMonitorSummaryResponse"];
         };
       };
       "400": {
@@ -13329,7 +14256,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -13353,7 +14280,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -13377,7 +14304,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -13401,7 +14328,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -13419,19 +14346,24 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
     };
   };
   "postApiV1ImAdminAgentSkills": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImAgentSkillSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAgentSkillEnvelope"];
         };
       };
       "400": {
@@ -13461,7 +14393,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedCountResultEnvelope"];
         };
       };
       "400": {
@@ -13474,6 +14406,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -13482,11 +14419,21 @@ export interface operations {
     };
   };
   "getApiV1ImAdminSensitiveWords": {
+    parameters: {
+      query: {
+        keyword?: string;
+        action?: "mask" | "block";
+        status?: number;
+        tag?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSensitiveWordPageEnvelope"];
         };
       };
       "400": {
@@ -13509,14 +14456,14 @@ export interface operations {
   "postApiV1ImAdminSensitiveWords": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSensitiveWordBatchRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSensitiveWordBatchResultEnvelope"];
         };
       };
       "400": {
@@ -13539,14 +14486,14 @@ export interface operations {
   "postApiV1ImAdminSensitiveWordsTest": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSensitiveTestRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSensitiveTestResultEnvelope"];
         };
       };
       "400": {
@@ -13576,7 +14523,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -13585,6 +14532,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13604,14 +14556,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSensitiveWordUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSensitiveWordEnvelope"];
         };
       };
       "400": {
@@ -13620,6 +14572,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13636,7 +14593,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSiteListEnvelope"];
         };
       };
       "400": {
@@ -13659,14 +14616,14 @@ export interface operations {
   "postApiV1ImAdminSites": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSiteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSiteMutationResultEnvelope"];
         };
       };
       "400": {
@@ -13694,14 +14651,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSiteSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSiteMutationResultEnvelope"];
         };
       };
       "400": {
@@ -13710,6 +14667,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13731,7 +14693,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSiteSecretResultEnvelope"];
         };
       };
       "400": {
@@ -13740,6 +14702,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13756,7 +14723,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSkillGroupListEnvelope"];
         };
       };
       "400": {
@@ -13779,14 +14746,14 @@ export interface operations {
   "postApiV1ImAdminSkillGroups": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSkillGroupSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSkillGroupEnvelope"];
         };
       };
       "400": {
@@ -13814,14 +14781,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSkillGroupSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSkillGroupEnvelope"];
         };
       };
       "400": {
@@ -13830,6 +14797,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13851,7 +14823,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAgentSkillListEnvelope"];
         };
       };
       "400": {
@@ -13860,6 +14832,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13879,14 +14856,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImAgentSkillSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAgentSkillEnvelope"];
         };
       };
       "400": {
@@ -13899,6 +14876,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -13907,11 +14889,17 @@ export interface operations {
     };
   };
   "getApiV1ImAgentConversations": {
+    parameters: {
+      query: {
+        scope?: "all" | "mine" | "queue" | "bot" | "offline" | "closed";
+        skill_group_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAgentConversationListEnvelope"];
         };
       };
       "400": {
@@ -13937,16 +14925,11 @@ export interface operations {
         public_id: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImConversationEnvelope"];
         };
       };
       "400": {
@@ -13955,6 +14938,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -13974,14 +14962,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImCloseConversationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImConversationEnvelope"];
         };
       };
       "400": {
@@ -13990,6 +14978,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14007,16 +15000,11 @@ export interface operations {
         public_id: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImQARunResultEnvelope"];
         };
       };
       "400": {
@@ -14025,6 +15013,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14044,14 +15037,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImReadRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImReadResultEnvelope"];
         };
       };
       "400": {
@@ -14060,6 +15053,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14077,16 +15075,11 @@ export interface operations {
         public_id: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSuggestReplyResultEnvelope"];
         };
       };
       "400": {
@@ -14095,6 +15088,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14112,16 +15110,11 @@ export interface operations {
         public_id: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSummaryResultEnvelope"];
         };
       };
       "400": {
@@ -14130,6 +15123,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14149,14 +15147,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImTakeoverRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImConversationEnvelope"];
         };
       };
       "400": {
@@ -14165,6 +15163,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14184,14 +15187,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImTransferConversationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImConversationEnvelope"];
         };
       };
       "400": {
@@ -14200,6 +15203,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14221,7 +15229,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorCardEnvelope"];
         };
       };
       "400": {
@@ -14230,6 +15238,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14249,14 +15262,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImVisitorBanPayload"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorBanPayloadEnvelope"];
         };
       };
       "400": {
@@ -14265,6 +15278,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14284,14 +15302,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImVisitorContactRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorContactResultEnvelope"];
         };
       };
       "400": {
@@ -14300,6 +15318,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14316,12 +15339,15 @@ export interface operations {
       path: {
         public_id: string;
       };
+      query: {
+        limit?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorHistoryResultEnvelope"];
         };
       };
       "400": {
@@ -14330,6 +15356,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14349,14 +15380,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImVisitorNoteRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSavedResultEnvelope"];
         };
       };
       "400": {
@@ -14365,6 +15396,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14384,14 +15420,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImVisitorTagsPayload"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorTagsPayloadEnvelope"];
         };
       };
       "400": {
@@ -14404,6 +15440,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -14412,11 +15453,19 @@ export interface operations {
     };
   };
   "getApiV1ImAgentKbMisses": {
+    parameters: {
+      query: {
+        status?: string;
+        keyword?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImKBMissListEnvelope"];
         };
       };
       "400": {
@@ -14444,14 +15493,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImKBMissUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImKBMissEnvelope"];
         };
       };
       "400": {
@@ -14464,6 +15513,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -14472,11 +15526,16 @@ export interface operations {
     };
   };
   "getApiV1ImAgentKbStats": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImKBStatsResultEnvelope"];
         };
       };
       "400": {
@@ -14497,11 +15556,20 @@ export interface operations {
     };
   };
   "getApiV1ImAgentLowRatings": {
+    parameters: {
+      query: {
+        max_score?: number;
+        days?: number;
+        agent_user_id?: number;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImLowRatingListEnvelope"];
         };
       };
       "400": {
@@ -14526,7 +15594,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAgentMeEnvelope"];
         };
       };
       "400": {
@@ -14547,11 +15615,17 @@ export interface operations {
     };
   };
   "getApiV1ImAgentMessagesSearch": {
+    parameters: {
+      query: {
+        keyword?: string;
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImMessageSearchResultEnvelope"];
         };
       };
       "400": {
@@ -14576,7 +15650,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImPresenceListEnvelope"];
         };
       };
       "400": {
@@ -14599,14 +15673,14 @@ export interface operations {
   "putApiV1ImAgentPresence": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImPresenceUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImPresenceEnvelope"];
         };
       };
       "400": {
@@ -14627,11 +15701,20 @@ export interface operations {
     };
   };
   "getApiV1ImAgentQaReports": {
+    parameters: {
+      query: {
+        risk_level?: string;
+        max_score?: number;
+        days?: number;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImQAReportListEnvelope"];
         };
       };
       "400": {
@@ -14652,11 +15735,16 @@ export interface operations {
     };
   };
   "getApiV1ImAgentQueue": {
+    parameters: {
+      query: {
+        skill_group_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAgentQueueEnvelope"];
         };
       };
       "400": {
@@ -14681,7 +15769,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImQuickReplyListEnvelope"];
         };
       };
       "400": {
@@ -14704,14 +15792,14 @@ export interface operations {
   "postApiV1ImAgentQuickReplies": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImQuickReplySaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImQuickReplyEnvelope"];
         };
       };
       "400": {
@@ -14741,7 +15829,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -14750,6 +15838,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -14769,14 +15862,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImQuickReplySaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImQuickReplyEnvelope"];
         };
       };
       "400": {
@@ -14789,6 +15882,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -14797,11 +15895,16 @@ export interface operations {
     };
   };
   "getApiV1ImAgentStats": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImStatsResultEnvelope"];
         };
       };
       "400": {
@@ -14822,11 +15925,16 @@ export interface operations {
     };
   };
   "getApiV1ImAgentStatsExport": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/csv": components["schemas"]["CsvExportPayload"];
         };
       };
       "400": {
@@ -14851,7 +15959,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImSupervisorOverviewEnvelope"];
         };
       };
       "400": {
@@ -14874,14 +15982,14 @@ export interface operations {
   "postApiV1ImAgentTranslate": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImTranslateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImTranslateResultEnvelope"];
         };
       };
       "400": {
@@ -14906,12 +16014,15 @@ export interface operations {
       path: {
         id: number;
       };
+      query: {
+        limit?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorConversationsResultEnvelope"];
         };
       };
       "400": {
@@ -14924,6 +16035,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -14932,16 +16048,11 @@ export interface operations {
     };
   };
   "postApiV1ImAgentWsTicket": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WsTicketResultEnvelope"];
         };
       };
       "400": {
@@ -14964,14 +16075,14 @@ export interface operations {
   "postApiV1ImAttachments": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImAttachmentEnvelope"];
         };
       };
       "400": {
@@ -14994,14 +16105,14 @@ export interface operations {
   "postApiV1ImConversations": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImCreateConversationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImConversationEnvelope"];
         };
       };
       "400": {
@@ -15026,12 +16137,17 @@ export interface operations {
       path: {
         public_id: string;
       };
+      query: {
+        after_seq?: number;
+        before_seq?: number;
+        limit?: number;
+      };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImMessagesResultEnvelope"];
         };
       };
       "400": {
@@ -15040,6 +16156,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15059,14 +16180,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImSendMessageRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImMessageEnvelope"];
         };
       };
       "400": {
@@ -15075,6 +16196,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15095,14 +16221,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImMessageFeedbackRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImMessageEnvelope"];
         };
       };
       "400": {
@@ -15111,6 +16237,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15129,16 +16260,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImMessageEnvelope"];
         };
       };
       "400": {
@@ -15147,6 +16273,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15166,14 +16297,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImRatingRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImRatingResultEnvelope"];
         };
       };
       "400": {
@@ -15182,6 +16313,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15201,14 +16337,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImReadRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImReadResultEnvelope"];
         };
       };
       "400": {
@@ -15217,6 +16353,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15236,14 +16377,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImCloseConversationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImConversationEnvelope"];
         };
       };
       "400": {
@@ -15252,6 +16393,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -15267,7 +16413,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -15291,7 +16437,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -15309,19 +16455,24 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
     };
   };
   "postApiV1ImOfflineMessage": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImOfflineMessageRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImOfflineMessageResultEnvelope"];
         };
       };
       "400": {
@@ -15344,13 +16495,13 @@ export interface operations {
   "putApiV1ImVisitorProfile": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImVisitorProfileUpdateRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorContactResultEnvelope"];
         };
       };
       "400": {
@@ -15373,13 +16524,13 @@ export interface operations {
   "postApiV1ImVisitorSession": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ImVisitorSessionRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ImVisitorSessionResultEnvelope"];
         };
       };
       "400": {
@@ -15400,10 +16551,40 @@ export interface operations {
     };
   };
   "getApiV1ImWidgetConfig": {
+    parameters: {
+      query: {
+        app_key?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
+          "application/json": components["schemas"]["ImWidgetConfigEnvelope"];
+        };
+      };
+      "400": {
+        content: {
           "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImWsTicket": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["WsTicketResultEnvelope"];
         };
       };
       "400": {
@@ -15424,11 +16605,17 @@ export interface operations {
     };
   };
   "getApiV1InternalDepartmentsInfo": {
+    parameters: {
+      query: {
+        id?: number;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalDepartmentInfoResponse"];
         };
       };
       "400": {
@@ -15441,6 +16628,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -15449,11 +16641,17 @@ export interface operations {
     };
   };
   "getApiV1InternalDepartmentsMembers": {
+    parameters: {
+      query: {
+        department_id?: number;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalIDsResponse"];
         };
       };
       "400": {
@@ -15474,11 +16672,16 @@ export interface operations {
     };
   };
   "getApiV1InternalOrg": {
+    parameters: {
+      query: {
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalOrgResponse"];
         };
       };
       "400": {
@@ -15499,11 +16702,16 @@ export interface operations {
     };
   };
   "getApiV1InternalUsersAdminIds": {
+    parameters: {
+      query: {
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalIDsResponse"];
         };
       };
       "400": {
@@ -15526,14 +16734,14 @@ export interface operations {
   "postApiV1InternalUsersByRoles": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["InternalUsersByRolesRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalIDsResponse"];
         };
       };
       "400": {
@@ -15556,14 +16764,14 @@ export interface operations {
   "postApiV1InternalUsersContacts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["InternalUserContactsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalUserContactsResponse"];
         };
       };
       "400": {
@@ -15584,11 +16792,17 @@ export interface operations {
     };
   };
   "getApiV1InternalUsersDataScope": {
+    parameters: {
+      query: {
+        id?: number;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalUserDataScopeResponse"];
         };
       };
       "400": {
@@ -15609,11 +16823,17 @@ export interface operations {
     };
   };
   "getApiV1InternalUsersDepartment": {
+    parameters: {
+      query: {
+        id?: number;
+        tenant_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalUserDepartmentResponse"];
         };
       };
       "400": {
@@ -15636,14 +16856,14 @@ export interface operations {
   "postApiV1InternalUsersDisplayNames": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["InternalUserDisplayNamesRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InternalUserDisplayNamesResponse"];
         };
       };
       "400": {
@@ -15668,7 +16888,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InviteListEnvelope"];
         };
       };
       "400": {
@@ -15691,14 +16911,14 @@ export interface operations {
   "postApiV1Invites": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["InviteCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["InviteCreateResultEnvelope"];
         };
       };
       "400": {
@@ -15728,7 +16948,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -15741,6 +16961,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -15749,10 +16974,15 @@ export interface operations {
     };
   };
   "getApiV1IpInfo": {
+    parameters: {
+      query: {
+        ip?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["IPInfoEnvelope"];
         };
       };
       "400": {
@@ -15773,10 +17003,15 @@ export interface operations {
     };
   };
   "getApiV1IpLocation": {
+    parameters: {
+      query: {
+        ip?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["IPLocationEnvelope"];
         };
       };
       "400": {
@@ -15800,7 +17035,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MyIPInfoEnvelope"];
         };
       };
       "400": {
@@ -15823,13 +17058,13 @@ export interface operations {
   "postApiV1Login": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["LoginRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -15850,10 +17085,22 @@ export interface operations {
     };
   };
   "getApiV1LoginLogs": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        username?: string;
+        ip?: string;
+        status?: number;
+        start_time?: string;
+        end_time?: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginLogPageEnvelope"];
         };
       };
       "400": {
@@ -15874,10 +17121,16 @@ export interface operations {
     };
   };
   "deleteApiV1LoginLogsClear": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClearLogsRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ClearLogsResultEnvelope"];
         };
       };
       "400": {
@@ -15898,10 +17151,20 @@ export interface operations {
     };
   };
   "getApiV1LoginLogsExport": {
+    parameters: {
+      query: {
+        username?: string;
+        ip?: string;
+        status?: number;
+        start_time?: string;
+        end_time?: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/csv": components["schemas"]["CsvExportPayload"];
         };
       };
       "400": {
@@ -15922,10 +17185,16 @@ export interface operations {
     };
   };
   "getApiV1LoginLogsGeo": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginGeoListEnvelope"];
         };
       };
       "400": {
@@ -15946,10 +17215,11 @@ export interface operations {
     };
   };
   "getApiV1LoginLogsLast": {
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NullableLoginLogEnvelope"];
         };
       };
       "400": {
@@ -15970,10 +17240,17 @@ export interface operations {
     };
   };
   "getApiV1LoginLogsMy": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginLogPageEnvelope"];
         };
       };
       "400": {
@@ -15994,10 +17271,11 @@ export interface operations {
     };
   };
   "getApiV1LoginLogsStats": {
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginLogStatsEnvelope"];
         };
       };
       "400": {
@@ -16018,10 +17296,16 @@ export interface operations {
     };
   };
   "getApiV1LoginLogsTrend": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginTrendListEnvelope"];
         };
       };
       "400": {
@@ -16046,11 +17330,16 @@ export interface operations {
       path: {
         user_id: number;
       };
+      query: {
+        page?: number;
+        page_size?: number;
+      };
     };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginLogPageEnvelope"];
         };
       };
       "400": {
@@ -16071,10 +17360,21 @@ export interface operations {
     };
   };
   "getApiV1LoginRiskEvents": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        username?: string;
+        ip?: string;
+        reason?: string;
+        processed?: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginRiskEventListEnvelope"];
         };
       };
       "400": {
@@ -16100,15 +17400,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["IdResultEnvelope"];
         };
       };
       "400": {
@@ -16121,6 +17417,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -16129,10 +17430,11 @@ export interface operations {
     };
   };
   "getApiV1LoginSecurityBlockedIps": {
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["BlockedIPItemsEnvelope"];
         };
       };
       "400": {
@@ -16158,10 +17460,11 @@ export interface operations {
         ip: string;
       };
     };
+    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["UnblockIPResultEnvelope"];
         };
       };
       "400": {
@@ -16184,13 +17487,13 @@ export interface operations {
   "postApiV1Login2faVerify": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["VerifyTOTPLoginRequest"];
       };
     };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -16213,14 +17516,14 @@ export interface operations {
   "postApiV1Logout": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["LogoutRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -16241,11 +17544,24 @@ export interface operations {
     };
   };
   "getApiV1LogsAudit": {
+    parameters: {
+      query: {
+        metadata?: "all" | "facets" | "none";
+        page?: number;
+        page_size?: number;
+        action?: string;
+        target_type?: string;
+        target_id?: string;
+        keyword?: string;
+        sort_by?: string;
+        sort_order?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AuditLogListResultEnvelope"];
         };
       };
       "400": {
@@ -16266,11 +17582,19 @@ export interface operations {
     };
   };
   "getApiV1LogsAuditExport": {
+    parameters: {
+      query: {
+        format?: "csv" | "json";
+        action?: string;
+        target_type?: string;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/csv": components["schemas"]["CsvExportPayload"];
         };
       };
       "400": {
@@ -16291,16 +17615,16 @@ export interface operations {
     };
   };
   "postApiV1LogsAuditSealChain": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
+    parameters: {
+      query: {
+        limit?: number;
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AuditChainSealResultEnvelope"];
         };
       };
       "400": {
@@ -16321,11 +17645,16 @@ export interface operations {
     };
   };
   "getApiV1LogsAuditVerifyChain": {
+    parameters: {
+      query: {
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AuditChainVerifyResultEnvelope"];
         };
       };
       "400": {
@@ -16346,11 +17675,19 @@ export interface operations {
     };
   };
   "getApiV1Menus": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuPageEnvelope"];
         };
       };
       "400": {
@@ -16373,14 +17710,14 @@ export interface operations {
   "postApiV1Menus": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["MenuSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuItemEnvelope"];
         };
       };
       "400": {
@@ -16401,11 +17738,16 @@ export interface operations {
     };
   };
   "getApiV1MenusPermissionDiagnostics": {
+    parameters: {
+      query: {
+        permission?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuPermissionDiagnosticsEnvelope"];
         };
       };
       "400": {
@@ -16430,7 +17772,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuListEnvelope"];
         };
       };
       "400": {
@@ -16460,7 +17802,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -16469,6 +17811,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16490,7 +17837,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuItemEnvelope"];
         };
       };
       "400": {
@@ -16499,6 +17846,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16518,14 +17870,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["MenuSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuItemEnvelope"];
         };
       };
       "400": {
@@ -16534,6 +17886,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16573,7 +17930,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MetricsSnapshotEnvelope"];
         };
       };
       "400": {
@@ -16642,14 +17999,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AlertEventAckRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MonitorAlertEventEnvelope"];
         };
       };
       "400": {
@@ -16663,6 +18020,11 @@ export interface operations {
         };
       };
       "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16680,16 +18042,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MonitorAlertEventEnvelope"];
         };
       };
       "400": {
@@ -16703,6 +18060,11 @@ export interface operations {
         };
       };
       "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16957,14 +18319,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AlertRuleSilenceRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AlertRuleEnvelope"];
         };
       };
       "400": {
@@ -16982,6 +18344,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -16994,7 +18361,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AlertSilenceListEnvelope"];
         };
       };
       "400": {
@@ -17022,14 +18389,14 @@ export interface operations {
   "postApiV1MonitorAlertSilences": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SaveAlertSilenceRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MonitorAlertSilenceEnvelope"];
         };
       };
       "400": {
@@ -17064,7 +18431,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedCountResultEnvelope"];
         };
       };
       "400": {
@@ -17078,6 +18445,11 @@ export interface operations {
         };
       };
       "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -17097,14 +18469,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SaveAlertSilenceRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MonitorAlertSilenceEnvelope"];
         };
       };
       "400": {
@@ -17118,6 +18490,11 @@ export interface operations {
         };
       };
       "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -17238,14 +18615,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AlertEventAckRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MonitorAlertEventEnvelope"];
         };
       };
       "400": {
@@ -17259,6 +18636,11 @@ export interface operations {
         };
       };
       "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -17563,14 +18945,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AlertRuleSilenceRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["AlertRuleEnvelope"];
         };
       };
       "400": {
@@ -17584,6 +18966,11 @@ export interface operations {
         };
       };
       "403": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -17797,11 +19184,19 @@ export interface operations {
     };
   };
   "getApiV1MonitorJobLogs": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        job_id?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["JobLogListEnvelope"];
         };
       };
       "400": {
@@ -17820,6 +19215,11 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "503": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -18034,7 +19434,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["JobTargetListEnvelope"];
         };
       };
       "400": {
@@ -18290,11 +19690,17 @@ export interface operations {
     };
   };
   "getApiV1MonitorMetricsTrends": {
+    parameters: {
+      query: {
+        metric?: string;
+        range?: "1h" | "24h" | "7d";
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MetricTrendEnvelope"];
         };
       };
       "400": {
@@ -18577,11 +19983,20 @@ export interface operations {
     };
   };
   "getApiV1Notices": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        type?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NoticePageEnvelope"];
         };
       };
       "400": {
@@ -18604,14 +20019,14 @@ export interface operations {
   "postApiV1Notices": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NoticeSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NoticeEnvelope"];
         };
       };
       "400": {
@@ -18632,11 +20047,16 @@ export interface operations {
     };
   };
   "getApiV1NoticesActive": {
+    parameters: {
+      query: {
+        type?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NoticeListEnvelope"];
         };
       };
       "400": {
@@ -18661,7 +20081,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemDashboardSummaryEnvelope"];
         };
       };
       "400": {
@@ -18691,7 +20111,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -18700,6 +20120,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -18721,7 +20146,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NoticeEnvelope"];
         };
       };
       "400": {
@@ -18730,6 +20155,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -18749,14 +20179,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NoticeSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NoticeEnvelope"];
         };
       };
       "400": {
@@ -18765,6 +20195,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -18784,14 +20219,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StatusUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -18804,6 +20239,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -18812,11 +20252,16 @@ export interface operations {
     };
   };
   "getApiV1NotifyAnalytics": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyDeliveryAnalyticsEnvelope"];
         };
       };
       "400": {
@@ -18841,7 +20286,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyChannelStatusEnvelope"];
         };
       };
       "400": {
@@ -18862,11 +20307,16 @@ export interface operations {
     };
   };
   "getApiV1NotifyDeliveries": {
+    parameters: {
+      query: {
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyDeliveryListEnvelope"];
         };
       };
       "400": {
@@ -18887,11 +20337,20 @@ export interface operations {
     };
   };
   "getApiV1NotifyDeliveriesAll": {
+    parameters: {
+      query: {
+        channel?: string;
+        status?: string;
+        keyword?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyDeliveryAdminListEnvelope"];
         };
       };
       "400": {
@@ -18915,7 +20374,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -18939,7 +20398,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -18957,19 +20416,24 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
     };
   };
   "postApiV1NotifyInternalAlerts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyInternalAlertRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyInternalAlertResultEnvelope"];
         };
       };
       "400": {
@@ -18992,14 +20456,14 @@ export interface operations {
   "postApiV1NotifyInternalSend": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyInternalSendRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyInternalSendResultEnvelope"];
         };
       };
       "400": {
@@ -19020,11 +20484,19 @@ export interface operations {
     };
   };
   "getApiV1NotifyMessages": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        unread?: string;
+        type?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyMessageListEnvelope"];
         };
       };
       "400": {
@@ -19047,14 +20519,14 @@ export interface operations {
   "postApiV1NotifyMessagesBatchDelete": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BatchIdsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedCountResultEnvelope"];
         };
       };
       "400": {
@@ -19077,14 +20549,14 @@ export interface operations {
   "postApiV1NotifyMessagesBatchRead": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["BatchIdsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyUpdatedCountResultEnvelope"];
         };
       };
       "400": {
@@ -19105,16 +20577,11 @@ export interface operations {
     };
   };
   "postApiV1NotifyMessagesReadAll": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyUpdatedCountResultEnvelope"];
         };
       };
       "400": {
@@ -19139,7 +20606,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CountResultEnvelope"];
         };
       };
       "400": {
@@ -19165,16 +20632,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OkResultEnvelope"];
         };
       };
       "400": {
@@ -19187,6 +20649,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -19195,11 +20662,18 @@ export interface operations {
     };
   };
   "getApiV1NotifyOutbox": {
+    parameters: {
+      query: {
+        status?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyOutboxListEnvelope"];
         };
       };
       "400": {
@@ -19220,16 +20694,11 @@ export interface operations {
     };
   };
   "postApiV1NotifyOutboxReplayDead": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyOutboxReplayDeadResultEnvelope"];
         };
       };
       "400": {
@@ -19259,7 +20728,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -19268,6 +20737,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19285,16 +20759,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyOutboxReplayResultEnvelope"];
         };
       };
       "400": {
@@ -19303,6 +20772,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19319,7 +20793,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyUserPreferenceEnvelope"];
         };
       };
       "400": {
@@ -19342,14 +20816,14 @@ export interface operations {
   "putApiV1NotifyPreferences": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyUserPreference"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyUserPreferenceEnvelope"];
         };
       };
       "400": {
@@ -19374,7 +20848,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyTemplateListEnvelope"];
         };
       };
       "400": {
@@ -19397,14 +20871,14 @@ export interface operations {
   "postApiV1NotifyTemplates": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyTemplateCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyTemplateEnvelope"];
         };
       };
       "400": {
@@ -19434,7 +20908,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -19443,6 +20917,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19464,7 +20943,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyTemplateEnvelope"];
         };
       };
       "400": {
@@ -19473,6 +20952,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19492,14 +20976,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyTemplateUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyTemplateEnvelope"];
         };
       };
       "400": {
@@ -19508,6 +20992,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19527,14 +21016,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyTemplateVarsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyTemplatePreviewResultEnvelope"];
         };
       };
       "400": {
@@ -19543,6 +21032,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19562,14 +21056,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyTemplateVarsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyTemplateTestSendResultEnvelope"];
         };
       };
       "400": {
@@ -19578,6 +21072,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -19594,7 +21093,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyWebhookChannelsEnvelope"];
         };
       };
       "400": {
@@ -19617,14 +21116,14 @@ export interface operations {
   "putApiV1NotifyWebhookChannels": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["NotifyWebhookChannels"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyWebhookChannelsSaveResultEnvelope"];
         };
       };
       "400": {
@@ -19650,16 +21149,11 @@ export interface operations {
         channel: string;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["NotifyWebhookTestResultEnvelope"];
         };
       };
       "400": {
@@ -19682,14 +21176,14 @@ export interface operations {
   "postApiV1OauthBind": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OAuthBindRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -19714,7 +21208,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuthBindingListEnvelope"];
         };
       };
       "400": {
@@ -19735,10 +21229,16 @@ export interface operations {
     };
   };
   "getApiV1OauthGithubCallback": {
+    parameters: {
+      query: {
+        code?: string;
+        state?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -19762,7 +21262,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuthRedirectResultEnvelope"];
         };
       };
       "400": {
@@ -19783,11 +21283,10 @@ export interface operations {
     };
   };
   "getApiV1OauthProviders": {
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuthProvidersResultEnvelope"];
         };
       };
       "400": {
@@ -19810,14 +21309,14 @@ export interface operations {
   "postApiV1OauthUnbind": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OAuthUnbindRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -19838,10 +21337,16 @@ export interface operations {
     };
   };
   "getApiV1OauthWechatCallback": {
+    parameters: {
+      query: {
+        code?: string;
+        state?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -19865,7 +21370,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuthRedirectResultEnvelope"];
         };
       };
       "400": {
@@ -19886,11 +21391,10 @@ export interface operations {
     };
   };
   "getApiV1Oauth2WellKnownOpenidConfiguration": {
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OIDCDiscoveryDocument"];
         };
       };
       "400": {
@@ -19911,11 +21415,23 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Authorize": {
+    parameters: {
+      query: {
+        client_id?: string;
+        redirect_uri?: string;
+        response_type?: string;
+        scope?: string;
+        state?: string;
+        code_challenge?: string;
+        code_challenge_method?: string;
+        nonce?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2AuthorizeViewEnvelope"];
         };
       };
       "400": {
@@ -19938,14 +21454,14 @@ export interface operations {
   "postApiV1Oauth2Authorize": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OAuth2AuthorizeDecisionRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuthRedirectResultEnvelope"];
         };
       };
       "400": {
@@ -19970,7 +21486,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2CatalogEnvelope"];
         };
       };
       "400": {
@@ -19991,11 +21507,18 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Clients": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2ClientPageEnvelope"];
         };
       };
       "400": {
@@ -20018,14 +21541,14 @@ export interface operations {
   "postApiV1Oauth2Clients": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OAuth2ClientSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2ClientCreateResultEnvelope"];
         };
       };
       "400": {
@@ -20055,7 +21578,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -20064,6 +21587,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -20085,7 +21613,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2ClientEnvelope"];
         };
       };
       "400": {
@@ -20094,6 +21622,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -20113,14 +21646,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OAuth2ClientSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2ClientEnvelope"];
         };
       };
       "400": {
@@ -20129,6 +21662,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -20146,16 +21684,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2ClientSecretResultEnvelope"];
         };
       };
       "400": {
@@ -20168,6 +21701,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -20176,11 +21714,16 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Device": {
+    parameters: {
+      query: {
+        user_code?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2DeviceViewEnvelope"];
         };
       };
       "400": {
@@ -20203,14 +21746,14 @@ export interface operations {
   "postApiV1Oauth2DeviceDecision": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["OAuth2DeviceDecisionRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2DeviceDecisionResultEnvelope"];
         };
       };
       "400": {
@@ -20233,14 +21776,13 @@ export interface operations {
   "postApiV1Oauth2DeviceAuthorization": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/x-www-form-urlencoded": components["schemas"]["OAuth2DeviceAuthFormRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2DeviceAuthResponse"];
         };
       };
       "400": {
@@ -20263,14 +21805,13 @@ export interface operations {
   "postApiV1Oauth2Introspect": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/x-www-form-urlencoded": components["schemas"]["OAuth2IntrospectFormRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2IntrospectResponse"];
         };
       };
       "400": {
@@ -20291,11 +21832,10 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Jwks": {
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["JWKSResponse"];
         };
       };
       "400": {
@@ -20316,16 +21856,11 @@ export interface operations {
     };
   };
   "postApiV1Oauth2JwksRotate": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OIDCKeyRotationResultEnvelope"];
         };
       };
       "400": {
@@ -20346,11 +21881,18 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Logout": {
-    security: [{"BearerAuth":[]}];
+    parameters: {
+      query: {
+        id_token_hint?: string;
+        post_logout_redirect_uri?: string;
+        state?: string;
+        client_id?: string;
+      };
+    };
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2EndSessionResponse"];
         };
       };
       "400": {
@@ -20373,14 +21915,13 @@ export interface operations {
   "postApiV1Oauth2Logout": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/x-www-form-urlencoded": components["schemas"]["OAuth2EndSessionFormRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2EndSessionResponse"];
         };
       };
       "400": {
@@ -20403,14 +21944,13 @@ export interface operations {
   "postApiV1Oauth2Revoke": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/x-www-form-urlencoded": components["schemas"]["OAuth2RevokeFormRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyResponse"];
         };
       };
       "400": {
@@ -20433,14 +21973,13 @@ export interface operations {
   "postApiV1Oauth2Token": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/x-www-form-urlencoded": components["schemas"]["OAuth2TokenFormRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2TokenResponse"];
         };
       };
       "400": {
@@ -20461,11 +22000,18 @@ export interface operations {
     };
   };
   "getApiV1Oauth2Tokens": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        client_id?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2AccessTokenPageEnvelope"];
         };
       };
       "400": {
@@ -20495,7 +22041,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -20504,6 +22050,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -20520,7 +22071,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OAuth2UserInfoResponse"];
         };
       };
       "400": {
@@ -20545,7 +22096,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OnlineUserListEnvelope"];
         };
       };
       "400": {
@@ -20570,7 +22121,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CountResultEnvelope"];
         };
       };
       "400": {
@@ -20600,7 +22151,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -20624,7 +22175,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OpenAPIDocumentResponse"];
         };
       };
       "400": {
@@ -20645,11 +22196,24 @@ export interface operations {
     };
   };
   "getApiV1OperationLogs": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        username?: string;
+        method?: string;
+        path?: string;
+        module?: string;
+        status?: number;
+        start_time?: string;
+        end_time?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OperationLogPageEnvelope"];
         };
       };
       "400": {
@@ -20670,11 +22234,16 @@ export interface operations {
     };
   };
   "deleteApiV1OperationLogsClear": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClearLogsRequest"];
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ClearLogsResultEnvelope"];
         };
       };
       "400": {
@@ -20695,11 +22264,22 @@ export interface operations {
     };
   };
   "getApiV1OperationLogsExport": {
+    parameters: {
+      query: {
+        username?: string;
+        method?: string;
+        path?: string;
+        module?: string;
+        status?: number;
+        start_time?: string;
+        end_time?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/csv": components["schemas"]["CsvExportPayload"];
         };
       };
       "400": {
@@ -20724,7 +22304,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OperationLogStatsEnvelope"];
         };
       };
       "400": {
@@ -20754,7 +22334,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["OperationLogEnvelope"];
         };
       };
       "400": {
@@ -20763,6 +22343,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -20777,14 +22362,13 @@ export interface operations {
   "postApiV1PasswordForgot": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ForgotPasswordRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MessageResultEnvelope"];
         };
       };
       "400": {
@@ -20807,14 +22391,13 @@ export interface operations {
   "postApiV1PasswordReset": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ResetPasswordRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MessageResultEnvelope"];
         };
       };
       "400": {
@@ -20835,11 +22418,18 @@ export interface operations {
     };
   };
   "getApiV1Permissions": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionPageEnvelope"];
         };
       };
       "400": {
@@ -20862,14 +22452,14 @@ export interface operations {
   "postApiV1Permissions": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PermissionSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionItemEnvelope"];
         };
       };
       "400": {
@@ -20892,14 +22482,14 @@ export interface operations {
   "postApiV1PermissionsDiagnose": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PermissionDiagnoseRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionDiagnosticResultEnvelope"];
         };
       };
       "400": {
@@ -20920,11 +22510,17 @@ export interface operations {
     };
   };
   "getApiV1PermissionsDiagnoseOptions": {
+    parameters: {
+      query: {
+        keyword?: string;
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionDiagnosticOptionListEnvelope"];
         };
       };
       "400": {
@@ -20949,7 +22545,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionListEnvelope"];
         };
       };
       "400": {
@@ -20979,7 +22575,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -20988,6 +22584,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21009,7 +22610,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionItemEnvelope"];
         };
       };
       "400": {
@@ -21018,6 +22619,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21037,14 +22643,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["PermissionSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PermissionItemEnvelope"];
         };
       };
       "400": {
@@ -21057,6 +22663,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -21065,11 +22676,19 @@ export interface operations {
     };
   };
   "getApiV1Posts": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemPostPageEnvelope"];
         };
       };
       "400": {
@@ -21092,14 +22711,14 @@ export interface operations {
   "postApiV1Posts": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemPostSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemPostEnvelope"];
         };
       };
       "400": {
@@ -21120,11 +22739,16 @@ export interface operations {
     };
   };
   "getApiV1PostsAll": {
+    parameters: {
+      query: {
+        status?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemPostListEnvelope"];
         };
       };
       "400": {
@@ -21154,7 +22778,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21163,6 +22787,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21184,7 +22813,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemPostEnvelope"];
         };
       };
       "400": {
@@ -21193,6 +22822,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21212,14 +22846,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemPostSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemPostEnvelope"];
         };
       };
       "400": {
@@ -21228,6 +22862,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21242,14 +22881,13 @@ export interface operations {
   "postApiV1Refresh": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["RefreshTokenRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LoginResponseEnvelope"];
         };
       };
       "400": {
@@ -21272,14 +22910,13 @@ export interface operations {
   "postApiV1Register": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["RegisterRequest"];
       };
     };
-    security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["RegisterResultEnvelope"];
         };
       };
       "400": {
@@ -21300,11 +22937,18 @@ export interface operations {
     };
   };
   "getApiV1Roles": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemRolePageEnvelope"];
         };
       };
       "400": {
@@ -21327,14 +22971,14 @@ export interface operations {
   "postApiV1Roles": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemRoleSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemRoleEnvelope"];
         };
       };
       "400": {
@@ -21359,7 +23003,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemRoleListEnvelope"];
         };
       };
       "400": {
@@ -21389,7 +23033,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21398,6 +23042,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21419,7 +23068,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemRoleEnvelope"];
         };
       };
       "400": {
@@ -21428,6 +23077,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21447,14 +23101,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemRoleSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemRoleEnvelope"];
         };
       };
       "400": {
@@ -21463,6 +23117,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21482,14 +23141,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AssignRolePermissionsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21502,6 +23161,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -21510,11 +23174,19 @@ export interface operations {
     };
   };
   "getApiV1SecurityEvents": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        rule?: string;
+        severity?: "info" | "warning" | "critical";
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SecurityEventListEnvelope"];
         };
       };
       "400": {
@@ -21535,11 +23207,20 @@ export interface operations {
     };
   };
   "getApiV1SmsChannels": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        provider?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsChannelPageEnvelope"];
         };
       };
       "400": {
@@ -21562,14 +23243,14 @@ export interface operations {
   "postApiV1SmsChannels": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SmsChannelSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsChannelEnvelope"];
         };
       };
       "400": {
@@ -21594,7 +23275,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsChannelListEnvelope"];
         };
       };
       "400": {
@@ -21624,7 +23305,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21633,6 +23314,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21654,7 +23340,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsChannelEnvelope"];
         };
       };
       "400": {
@@ -21663,6 +23349,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21682,14 +23373,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SmsChannelSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsChannelEnvelope"];
         };
       };
       "400": {
@@ -21698,6 +23389,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21717,14 +23413,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StatusUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21737,6 +23433,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -21745,11 +23446,20 @@ export interface operations {
     };
   };
   "getApiV1SmsLogs": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        mobile?: string;
+        template_code?: string;
+        status?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsLogPageEnvelope"];
         };
       };
       "400": {
@@ -21772,14 +23482,14 @@ export interface operations {
   "postApiV1SmsSend": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SendSmsRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SendSmsResultEnvelope"];
         };
       };
       "400": {
@@ -21800,11 +23510,21 @@ export interface operations {
     };
   };
   "getApiV1SmsTemplates": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        channel_id?: string;
+        type?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsTemplatePageEnvelope"];
         };
       };
       "400": {
@@ -21827,14 +23547,14 @@ export interface operations {
   "postApiV1SmsTemplates": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SmsTemplateSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsTemplateEnvelope"];
         };
       };
       "400": {
@@ -21864,7 +23584,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21873,6 +23593,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21894,7 +23619,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsTemplateEnvelope"];
         };
       };
       "400": {
@@ -21903,6 +23628,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21922,14 +23652,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SmsTemplateSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SmsTemplateEnvelope"];
         };
       };
       "400": {
@@ -21938,6 +23668,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -21957,14 +23692,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StatusUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -21977,6 +23712,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -21985,11 +23725,16 @@ export interface operations {
     };
   };
   "getApiV1SystemSettings": {
+    parameters: {
+      query: {
+        group?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingListEnvelope"];
         };
       };
       "400": {
@@ -22012,14 +23757,14 @@ export interface operations {
   "postApiV1SystemSettingsBatch": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemSettingBatchRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingListEnvelope"];
         };
       };
       "400": {
@@ -22040,11 +23785,16 @@ export interface operations {
     };
   };
   "getApiV1SystemSettingsSnapshots": {
+    parameters: {
+      query: {
+        limit?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingSnapshotListEnvelope"];
         };
       };
       "400": {
@@ -22067,14 +23817,14 @@ export interface operations {
   "postApiV1SystemSettingsSnapshots": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CreateSettingSnapshotRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingSnapshotEnvelope"];
         };
       };
       "400": {
@@ -22104,7 +23854,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -22113,6 +23863,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22130,16 +23885,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SettingSnapshotRollbackResultEnvelope"];
         };
       };
       "400": {
@@ -22148,6 +23898,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22169,7 +23924,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -22178,6 +23933,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22199,7 +23959,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingEnvelope"];
         };
       };
       "400": {
@@ -22208,6 +23968,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22227,14 +23992,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemSettingUpsertRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingEnvelope"];
         };
       };
       "400": {
@@ -22259,7 +24024,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["LiveWeatherEnvelope"];
         };
       };
       "400": {
@@ -22280,11 +24045,19 @@ export interface operations {
     };
   };
   "getApiV1TenantPackages": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantPackagePageEnvelope"];
         };
       };
       "400": {
@@ -22307,14 +24080,14 @@ export interface operations {
   "postApiV1TenantPackages": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TenantPackageSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantPackageInfoEnvelope"];
         };
       };
       "400": {
@@ -22339,7 +24112,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantPackageListEnvelope"];
         };
       };
       "400": {
@@ -22369,7 +24142,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -22378,6 +24151,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22399,7 +24177,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantPackageInfoEnvelope"];
         };
       };
       "400": {
@@ -22408,6 +24186,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22427,14 +24210,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TenantPackageSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantPackageInfoEnvelope"];
         };
       };
       "400": {
@@ -22443,6 +24226,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22459,7 +24247,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingListEnvelope"];
         };
       };
       "400": {
@@ -22489,7 +24277,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -22498,6 +24286,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22517,14 +24310,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemSettingUpsertRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemSettingEnvelope"];
         };
       };
       "400": {
@@ -22545,11 +24338,19 @@ export interface operations {
     };
   };
   "getApiV1Tenants": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantPageEnvelope"];
         };
       };
       "400": {
@@ -22572,14 +24373,14 @@ export interface operations {
   "postApiV1Tenants": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TenantCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantCreateResultEnvelope"];
         };
       };
       "400": {
@@ -22609,7 +24410,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -22618,6 +24419,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22639,7 +24445,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantDetailEnvelope"];
         };
       };
       "400": {
@@ -22648,6 +24454,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22667,14 +24478,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TenantUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TenantInfoEnvelope"];
         };
       };
       "400": {
@@ -22683,6 +24494,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22697,14 +24513,14 @@ export interface operations {
   "postApiV1TicketAiTriage": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketAITriageRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketAITriageResultEnvelope"];
         };
       };
       "400": {
@@ -22725,11 +24541,16 @@ export interface operations {
     };
   };
   "getApiV1TicketAnalytics": {
+    parameters: {
+      query: {
+        days?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketAnalyticsEnvelope"];
         };
       };
       "400": {
@@ -22750,11 +24571,19 @@ export interface operations {
     };
   };
   "getApiV1TicketExport": {
+    parameters: {
+      query: {
+        status?: string;
+        priority?: string;
+        category?: string;
+        keyword?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "text/csv": components["schemas"]["CsvExportPayload"];
         };
       };
       "400": {
@@ -22778,7 +24607,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthBasicEnvelope"];
         };
       };
       "400": {
@@ -22802,7 +24631,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["HealthReadyEnvelope"];
         };
       };
       "400": {
@@ -22820,6 +24649,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
     };
   };
   "getApiV1TicketMacros": {
@@ -22827,7 +24661,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketMacroListEnvelope"];
         };
       };
       "400": {
@@ -22850,14 +24684,14 @@ export interface operations {
   "postApiV1TicketMacros": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketMacroSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketMacroEnvelope"];
         };
       };
       "400": {
@@ -22887,7 +24721,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -22896,6 +24730,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22915,14 +24754,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketMacroSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketMacroEnvelope"];
         };
       };
       "400": {
@@ -22931,6 +24770,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -22947,7 +24791,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketRoutingRuleListEnvelope"];
         };
       };
       "400": {
@@ -22970,14 +24814,14 @@ export interface operations {
   "postApiV1TicketRoutingRules": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketRoutingRuleSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketRoutingRuleEnvelope"];
         };
       };
       "400": {
@@ -23007,7 +24851,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -23016,6 +24860,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23035,14 +24884,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketRoutingRuleSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketRoutingRuleEnvelope"];
         };
       };
       "400": {
@@ -23051,6 +24900,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23067,7 +24921,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketSLAPolicyEnvelope"];
         };
       };
       "400": {
@@ -23092,7 +24946,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketSLAPolicyListEnvelope"];
         };
       };
       "400": {
@@ -23120,14 +24974,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketSLAPolicyUpsertRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketSLAPolicyItemEnvelope"];
         };
       };
       "400": {
@@ -23152,7 +25006,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketStatsEnvelope"];
         };
       };
       "400": {
@@ -23173,11 +25027,16 @@ export interface operations {
     };
   };
   "getApiV1TicketTemplates": {
+    parameters: {
+      query: {
+        enabled?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketTemplateListEnvelope"];
         };
       };
       "400": {
@@ -23200,14 +25059,14 @@ export interface operations {
   "postApiV1TicketTemplates": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketTemplateSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketTemplateEnvelope"];
         };
       };
       "400": {
@@ -23237,7 +25096,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
         };
       };
       "400": {
@@ -23246,6 +25105,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23265,14 +25129,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketTemplateSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketTemplateEnvelope"];
         };
       };
       "400": {
@@ -23285,6 +25149,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -23293,11 +25162,23 @@ export interface operations {
     };
   };
   "getApiV1TicketTickets": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        status?: string;
+        priority?: string;
+        category?: string;
+        source?: string;
+        keyword?: string;
+        assignee_user_id?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketListEnvelope"];
         };
       };
       "400": {
@@ -23320,14 +25201,14 @@ export interface operations {
   "postApiV1TicketTickets": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketCreateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEnvelope"];
         };
       };
       "400": {
@@ -23350,14 +25231,14 @@ export interface operations {
   "postApiV1TicketTicketsBatch": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketBatchRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketBatchResultEnvelope"];
         };
       };
       "400": {
@@ -23387,7 +25268,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketDetailPayloadEnvelope"];
         };
       };
       "400": {
@@ -23396,6 +25277,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23415,14 +25301,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEnvelope"];
         };
       };
       "400": {
@@ -23431,6 +25317,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23450,14 +25341,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketAIDraftRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketAIDraftResultEnvelope"];
         };
       };
       "400": {
@@ -23466,6 +25357,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23483,16 +25379,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketAISummaryResultEnvelope"];
         };
       };
       "400": {
@@ -23501,6 +25392,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23520,14 +25416,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketApplyMacroRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEnvelope"];
         };
       };
       "400": {
@@ -23536,6 +25432,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23555,14 +25456,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketAssignRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEnvelope"];
         };
       };
       "400": {
@@ -23571,6 +25472,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23590,14 +25496,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketCommentRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEventEnvelope"];
         };
       };
       "400": {
@@ -23606,6 +25512,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23627,7 +25538,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEventListEnvelope"];
         };
       };
       "400": {
@@ -23636,6 +25547,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23655,14 +25571,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketMergeRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketMergeResultEnvelope"];
         };
       };
       "400": {
@@ -23671,6 +25587,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23690,14 +25611,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketRateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEnvelope"];
         };
       };
       "400": {
@@ -23706,6 +25627,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23725,14 +25651,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TicketStatusRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TicketEnvelope"];
         };
       };
       "400": {
@@ -23741,6 +25667,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -23755,14 +25686,14 @@ export interface operations {
   "postApiV1User2faDisable": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TOTPVerificationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -23785,14 +25716,14 @@ export interface operations {
   "postApiV1User2faEnable": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TOTPVerificationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TOTPRecoveryCodesResultEnvelope"];
         };
       };
       "400": {
@@ -23815,14 +25746,14 @@ export interface operations {
   "postApiV1User2faRecoveryCodes": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TOTPVerificationRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TOTPRecoveryCodesResultEnvelope"];
         };
       };
       "400": {
@@ -23845,14 +25776,14 @@ export interface operations {
   "postApiV1User2faSetup": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["TOTPSetupRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["TOTPSetupResultEnvelope"];
         };
       };
       "400": {
@@ -23877,7 +25808,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["UserInfoEnvelope"];
         };
       };
       "400": {
@@ -23902,7 +25833,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["MenuListEnvelope"];
         };
       };
       "400": {
@@ -23925,14 +25856,14 @@ export interface operations {
   "putApiV1UserPassword": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ChangePasswordRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -23955,14 +25886,14 @@ export interface operations {
   "putApiV1UserProfile": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["UpdateProfileRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["UserInfoEnvelope"];
         };
       };
       "400": {
@@ -23987,7 +25918,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["ActiveSessionListEnvelope"];
         };
       };
       "400": {
@@ -24008,16 +25939,11 @@ export interface operations {
     };
   };
   "postApiV1UserSessionsRevokeOthers": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["RevokeOtherSessionsResultEnvelope"];
         };
       };
       "400": {
@@ -24047,7 +25973,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["RevokedResultEnvelope"];
         };
       };
       "400": {
@@ -24056,6 +25982,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24072,7 +26003,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["PersonalAccessTokenListEnvelope"];
         };
       };
       "400": {
@@ -24095,14 +26026,14 @@ export interface operations {
   "postApiV1UserTokens": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["CreatePersonalAccessTokenRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["CreatePersonalAccessTokenResultEnvelope"];
         };
       };
       "400": {
@@ -24132,7 +26063,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["RevokedResultEnvelope"];
         };
       };
       "400": {
@@ -24145,6 +26076,11 @@ export interface operations {
           "application/json": components["schemas"]["ApiResponse"];
         };
       };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
       "500": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
@@ -24153,11 +26089,19 @@ export interface operations {
     };
   };
   "getApiV1Users": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: 0 | 1;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemUserPageEnvelope"];
         };
       };
       "400": {
@@ -24180,14 +26124,14 @@ export interface operations {
   "postApiV1Users": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemUserSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemUserEnvelope"];
         };
       };
       "400": {
@@ -24208,11 +26152,17 @@ export interface operations {
     };
   };
   "getApiV1UsersExport": {
+    parameters: {
+      query: {
+        keyword?: string;
+        status?: number;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -24235,14 +26185,14 @@ export interface operations {
   "postApiV1UsersImport": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "multipart/form-data": components["schemas"]["FileUploadMultipartRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["UserImportResultEnvelope"];
         };
       };
       "400": {
@@ -24267,7 +26217,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["BinaryFilePayload"];
         };
       };
       "400": {
@@ -24292,7 +26242,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["IdentitySummaryEnvelope"];
         };
       };
       "400": {
@@ -24322,7 +26272,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -24331,6 +26281,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24352,7 +26307,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemUserEnvelope"];
         };
       };
       "400": {
@@ -24361,6 +26316,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24380,14 +26340,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["SystemUserSaveRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["SystemUserEnvelope"];
         };
       };
       "400": {
@@ -24396,6 +26356,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24415,14 +26380,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["ResetUserPasswordRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -24431,6 +26396,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24450,14 +26420,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["AssignUserRolesRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -24466,6 +26436,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24485,14 +26460,14 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["StatusUpdateRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["EmptyEnvelope"];
         };
       };
       "400": {
@@ -24501,6 +26476,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24550,16 +26530,11 @@ export interface operations {
         id: number;
       };
     };
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WebhookDeliveryEnvelope"];
         };
       };
       "400": {
@@ -24568,6 +26543,11 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -24643,14 +26623,14 @@ export interface operations {
   "postApiV1WebhooksVerifySignature": {
     requestBody: {
       content: {
-        "application/json": Record<string, unknown>;
+        "application/json": components["schemas"]["WebhookSignatureCheckRequest"];
       };
     };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WebhookSignatureCheckResultEnvelope"];
         };
       };
       "400": {
@@ -24766,11 +26746,16 @@ export interface operations {
     };
   };
   "getApiV1WsNotifications": {
+    parameters: {
+      query: {
+        ticket?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WebSocketUpgradeResponse"];
         };
       };
       "400": {
@@ -24791,16 +26776,11 @@ export interface operations {
     };
   };
   "postApiV1WsNotificationsTicket": {
-    requestBody: {
-      content: {
-        "application/json": Record<string, unknown>;
-      };
-    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WsTicketResultEnvelope"];
         };
       };
       "400": {
@@ -24821,11 +26801,16 @@ export interface operations {
     };
   };
   "getImWs": {
+    parameters: {
+      query: {
+        ticket?: string;
+      };
+    };
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["ApiResponse"];
+          "application/json": components["schemas"]["WebSocketUpgradeResponse"];
         };
       };
       "400": {
@@ -24849,6 +26834,1082 @@ export interface operations {
 
 export interface components {
   schemas: {
+    AICustomTool: {
+      created_at: string;
+      description: string;
+      enabled: boolean;
+      endpoint: string;
+      headers_json: string;
+      id: number;
+      input_schema: Record<string, unknown>;
+      method: string;
+      name: string;
+      requires_approval: boolean;
+      tenant_id: number;
+      timeout_sec: number;
+      updated_at: string;
+    };
+    AICustomToolEnvelope: {
+      code: number;
+      data: components["schemas"]["AICustomTool"];
+      message: string;
+    };
+    AICustomToolList: {
+      list: components["schemas"]["AICustomTool"][];
+    };
+    AICustomToolListEnvelope: {
+      code: number;
+      data: components["schemas"]["AICustomToolList"];
+      message: string;
+    };
+    AICustomToolSaveRequest: {
+      description: string;
+      enabled?: boolean;
+      endpoint: string;
+      headers_json?: string;
+      input_schema?: Record<string, unknown>;
+      method?: string;
+      name: string;
+      requires_approval?: boolean;
+      timeout_sec?: number;
+    };
+    AIGatewayKey: {
+      allowed_agents: number[];
+      allowed_models: string[];
+      created_at: string;
+      expires_at?: string | null;
+      id: number;
+      key_prefix: string;
+      last_used_at?: string | null;
+      monthly_budget: number;
+      name: string;
+      revoked_at?: string | null;
+      rpm_limit: number;
+      scopes: string;
+      spent_month: string;
+      spent_this_month: number;
+      tenant_id: number;
+      tpm_limit: number;
+      user_id: number;
+      webhook_url?: string;
+    };
+    AIGatewayKeyList: {
+      list: components["schemas"]["AIGatewayKey"][];
+    };
+    AIGatewayKeyListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIGatewayKeyList"];
+      message: string;
+    };
+    AIMCPServer: {
+      auth_token?: string;
+      cached_tools: components["schemas"]["MCPToolCacheItem"][];
+      created_at: string;
+      enabled: boolean;
+      endpoint: string;
+      headers_json: string;
+      id: number;
+      last_error?: string;
+      last_synced_at?: string;
+      name: string;
+      tenant_id: number;
+      transport: string;
+      updated_at: string;
+    };
+    AIMCPServerEnvelope: {
+      code: number;
+      data: components["schemas"]["AIMCPServer"];
+      message: string;
+    };
+    AIMCPServerList: {
+      list: components["schemas"]["AIMCPServer"][];
+    };
+    AIMCPServerListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIMCPServerList"];
+      message: string;
+    };
+    AIMCPServerSaveRequest: {
+      auth_token?: string;
+      enabled?: boolean;
+      endpoint: string;
+      headers_json?: string;
+      name: string;
+      transport?: string;
+    };
+    AIModel: {
+      api_key?: string;
+      base_url?: string;
+      capabilities: string[];
+      cost_per_1k_input: number;
+      cost_per_1k_output: number;
+      cost_per_image?: number;
+      created_at: string;
+      daily_limit?: number;
+      description?: string;
+      display_name: string;
+      id: number;
+      model_config?: Record<string, unknown>;
+      name: string;
+      provider: string;
+      sort: number;
+      status: number;
+      updated_at: string;
+    };
+    AIModelArray: components["schemas"]["AIModel"][];
+    AIModelArrayEnvelope: {
+      code: number;
+      data: components["schemas"]["AIModelArray"];
+      message: string;
+    };
+    AIModelEnvelope: {
+      code: number;
+      data: components["schemas"]["AIModel"];
+      message: string;
+    };
+    AIModelList: {
+      list: components["schemas"]["AIModel"][];
+      total: number;
+    };
+    AIModelListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIModelList"];
+      message: string;
+    };
+    AIModelSaveRequest: {
+      api_key?: string;
+      base_url?: string;
+      capabilities?: string[];
+      cost_per_1k_input?: number;
+      cost_per_1k_output?: number;
+      cost_per_image?: number;
+      daily_limit?: number;
+      description?: string;
+      display_name?: string;
+      model_config?: Record<string, unknown>;
+      name?: string;
+      provider?: string;
+      sort?: number;
+      status?: number;
+    };
+    AIModelTestRequest: {
+      prompt?: string;
+    };
+    AIModelTestResult: {
+      capability: string;
+      error?: string;
+      latency_ms: number;
+      model: string;
+      model_id: number;
+      ok: boolean;
+      provider: string;
+      reply_preview?: string;
+      vector_dim?: number;
+    };
+    AIModelTestResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AIModelTestResult"];
+      message: string;
+    };
+    AIQuota: {
+      created_at: string;
+      daily_cost_limit?: number;
+      daily_request_limit?: number;
+      daily_token_limit?: number;
+      enabled: number;
+      id: number;
+      monthly_cost_limit?: number;
+      monthly_request_limit?: number;
+      monthly_token_limit?: number;
+      reset_day_of_month: number;
+      scope: string;
+      scope_id?: number;
+      updated_at: string;
+    };
+    AIQuotaEnvelope: {
+      code: number;
+      data: components["schemas"]["AIQuota"];
+      message: string;
+    };
+    AIQuotaList: components["schemas"]["AIQuota"][];
+    AIQuotaListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIQuotaList"];
+      message: string;
+    };
+    AIQuotaUpsertRequest: {
+      daily_cost_limit?: number;
+      daily_request_limit?: number;
+      daily_token_limit?: number;
+      enabled?: number;
+      monthly_cost_limit?: number;
+      monthly_request_limit?: number;
+      monthly_token_limit?: number;
+      reset_day_of_month?: number;
+      scope: string;
+      scope_id?: number;
+    };
+    AIUsageDailyStat: {
+      avg_latency_ms: number;
+      date: string;
+      success_requests: number;
+      total_cost: number;
+      total_requests: number;
+      total_tokens: number;
+    };
+    AIUsageDailyStatList: components["schemas"]["AIUsageDailyStat"][];
+    AIUsageDailyStatListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIUsageDailyStatList"];
+      message: string;
+    };
+    AIUsageLog: {
+      completion_tokens?: number;
+      cost: number;
+      created_at: string;
+      error_msg?: string;
+      id: number;
+      image_count: number;
+      ip?: string;
+      latency_ms?: number;
+      model_id: number;
+      model_name: string;
+      operation: string;
+      prompt_tokens?: number;
+      request_id?: string;
+      status: string;
+      tenant_id?: number;
+      total_tokens?: number;
+      user_agent?: string;
+      user_id?: number;
+      username?: string;
+    };
+    AIUsageLogList: {
+      list: components["schemas"]["AIUsageLog"][];
+      total: number;
+    };
+    AIUsageLogListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIUsageLogList"];
+      message: string;
+    };
+    AIUsageSummary: {
+      success_requests: number;
+      total_cost: number;
+      total_requests: number;
+      total_tokens: number;
+    };
+    AIUsageSummaryEnvelope: {
+      code: number;
+      data: components["schemas"]["AIUsageSummary"];
+      message: string;
+    };
+    AIUsageTopUserList: components["schemas"]["AIUsageTopUserStat"][];
+    AIUsageTopUserListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIUsageTopUserList"];
+      message: string;
+    };
+    AIUsageTopUserStat: {
+      total_cost: number;
+      total_requests: number;
+      total_tokens: number;
+      user_id: number;
+      username: string;
+    };
+    ActiveSessionItem: {
+      browser?: string;
+      ip: string;
+      is_current: boolean;
+      location?: string;
+      login_time: string;
+      os?: string;
+      token_id: string;
+    };
+    ActiveSessionList: {
+      list: components["schemas"]["ActiveSessionItem"][];
+      total: number;
+    };
+    ActiveSessionListEnvelope: {
+      code: number;
+      data: components["schemas"]["ActiveSessionList"];
+      message: string;
+    };
+    AgentApprovalDecisionRequest: {
+      approval_id?: number;
+      reason?: string;
+    };
+    AgentApprovalDecisionResult: {
+      approval: components["schemas"]["AgentToolApproval"];
+      run: components["schemas"]["AgentRun"];
+    };
+    AgentApprovalDecisionResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentApprovalDecisionResult"];
+      message: string;
+    };
+    AgentApprovalList: {
+      list: components["schemas"]["AgentToolApproval"][];
+      total: number;
+    };
+    AgentApprovalListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentApprovalList"];
+      message: string;
+    };
+    AgentDefinition: {
+      agent_key: string;
+      created_at: string;
+      created_by: number;
+      description: string;
+      id: number;
+      latest_version_id?: number;
+      name: string;
+      status: "active" | "disabled";
+      tenant_id: number;
+      updated_at: string;
+    };
+    AgentDefinitionCreateRequest: {
+      agent_key: string;
+      description?: string;
+      name: string;
+    };
+    AgentDefinitionDetail: {
+      definition: components["schemas"]["AgentDefinition"];
+      versions: components["schemas"]["AgentVersion"][];
+    };
+    AgentDefinitionDetailEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentDefinitionDetail"];
+      message: string;
+    };
+    AgentDefinitionEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentDefinition"];
+      message: string;
+    };
+    AgentDefinitionList: {
+      list: components["schemas"]["AgentDefinition"][];
+      total: number;
+    };
+    AgentDefinitionListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentDefinitionList"];
+      message: string;
+    };
+    AgentDefinitionUpdateRequest: {
+      description: string;
+      name: string;
+      status: "active" | "disabled";
+    };
+    AgentEvalCase: {
+      expected_keywords?: string[];
+      expected_tools?: string[];
+      forbidden_keywords?: string[];
+      id: string;
+      input: string;
+      name?: string;
+      reference_answer?: string;
+    };
+    AgentEvalCaseResult: {
+      case_id: string;
+      case_name?: string;
+      error?: string;
+      hit_forbidden?: string[];
+      input: string;
+      latency_ms: number;
+      matched_keywords?: string[];
+      missing_keywords?: string[];
+      missing_tools?: string[];
+      output: string;
+      passed: boolean;
+      run_id?: number;
+      score: number;
+      total_tokens: number;
+      used_tools?: string[];
+    };
+    AgentEvalRun: {
+      agent_id: number;
+      avg_latency_ms: number;
+      created_at: string;
+      created_by: number;
+      error_msg?: string;
+      finished_at?: string;
+      id: number;
+      pass_rate: number;
+      passed_cases: number;
+      results: components["schemas"]["AgentEvalCaseResult"][];
+      started_at: string;
+      status: string;
+      suite_id: number;
+      tenant_id: number;
+      total_cases: number;
+      total_tokens: number;
+      version_id: number;
+    };
+    AgentEvalRunEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentEvalRun"];
+      message: string;
+    };
+    AgentEvalRunList: {
+      list: components["schemas"]["AgentEvalRun"][];
+    };
+    AgentEvalRunListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentEvalRunList"];
+      message: string;
+    };
+    AgentEvalSuite: {
+      agent_id: number;
+      cases: components["schemas"]["AgentEvalCase"][];
+      created_at: string;
+      created_by: number;
+      description: string;
+      id: number;
+      name: string;
+      tenant_id: number;
+      updated_at: string;
+    };
+    AgentEvalSuiteEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentEvalSuite"];
+      message: string;
+    };
+    AgentEvalSuiteList: {
+      list: components["schemas"]["AgentEvalSuite"][];
+    };
+    AgentEvalSuiteListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentEvalSuiteList"];
+      message: string;
+    };
+    AgentEvalSuiteSaveRequest: {
+      agent_id?: number;
+      cases?: components["schemas"]["AgentEvalCase"][];
+      description?: string;
+      name?: string;
+    };
+    AgentRun: {
+      agent_definition_id: number;
+      agent_version_id: number;
+      attempt: number;
+      cancel_requested_at?: string;
+      created_at: string;
+      error_code: string;
+      error_message: string;
+      finished_at?: string;
+      heartbeat_at?: string;
+      id: number;
+      idempotency_key: string;
+      input: string;
+      lease_expires_at?: string;
+      max_steps: number;
+      output: string;
+      parent_run_id?: number;
+      paused_ms?: number;
+      requested_by: number;
+      session_id?: number;
+      started_at?: string;
+      status: string;
+      tenant_id: number;
+      timeout_seconds: number;
+      updated_at: string;
+    };
+    AgentRunCreateRequest: {
+      create_session?: boolean;
+      input: string;
+      parent_run_id?: number;
+      session_id?: number;
+    };
+    AgentRunCreateResult: {
+      reused: boolean;
+      run: components["schemas"]["AgentRun"];
+    };
+    AgentRunCreateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentRunCreateResult"];
+      message: string;
+    };
+    AgentRunDetails: {
+      approvals?: components["schemas"]["AgentToolApproval"][];
+      definition: components["schemas"]["AgentDefinition"];
+      events: components["schemas"]["AgentRunEvent"][];
+      events_has_more: boolean;
+      events_next_cursor: number;
+      run: components["schemas"]["AgentRun"];
+      session?: components["schemas"]["AgentSession"];
+      session_runs?: components["schemas"]["AgentSessionRunItem"][];
+      steps: components["schemas"]["AgentStep"][];
+      tool_calls: components["schemas"]["AgentToolCall"][];
+      version: components["schemas"]["AgentVersion"];
+    };
+    AgentRunDetailsEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentRunDetails"];
+      message: string;
+    };
+    AgentRunEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentRun"];
+      message: string;
+    };
+    AgentRunEvent: {
+      data: Record<string, unknown>;
+      id: number;
+      occurred_at: string;
+      run_id: number;
+      schema: string;
+      step_id?: number;
+      tenant_id: number;
+      type: string;
+    };
+    AgentRunList: {
+      list: components["schemas"]["AgentRun"][];
+      total: number;
+    };
+    AgentRunListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentRunList"];
+      message: string;
+    };
+    AgentSession: {
+      agent_definition_id: number;
+      created_at: string;
+      created_by: number;
+      id: number;
+      last_run_id?: number;
+      status: "active" | "archived";
+      tenant_id: number;
+      title: string;
+      turn_count: number;
+      updated_at: string;
+    };
+    AgentSessionDetails: {
+      runs: components["schemas"]["AgentSessionRunItem"][];
+      session: components["schemas"]["AgentSession"];
+    };
+    AgentSessionDetailsEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentSessionDetails"];
+      message: string;
+    };
+    AgentSessionList: {
+      list: components["schemas"]["AgentSession"][];
+      total: number;
+    };
+    AgentSessionListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentSessionList"];
+      message: string;
+    };
+    AgentSessionRunItem: {
+      created_at: string;
+      error_message?: string;
+      finished_at?: string;
+      id: number;
+      input: string;
+      output: string;
+      status: string;
+    };
+    AgentStep: {
+      error_code?: string;
+      error_message?: string;
+      finished_at?: string;
+      id: number;
+      input_tokens: number;
+      kind: "model" | "tool";
+      name: string;
+      ordinal: number;
+      output_tokens: number;
+      request?: unknown;
+      response?: unknown;
+      run_id: number;
+      started_at: string;
+      status: string;
+      stop_reason?: string;
+      tenant_id: number;
+    };
+    AgentToolApproval: {
+      agent_definition_id?: number;
+      agent_name?: string;
+      arguments?: unknown;
+      created_at: string;
+      decided_at?: string;
+      decided_by?: number;
+      decision_reason: string;
+      id: number;
+      requested_by: number;
+      run_id: number;
+      run_input?: string;
+      run_status?: string;
+      status: "pending" | "approved" | "rejected" | "cancelled";
+      step_id: number;
+      tenant_id: number;
+      tool_call_id: number;
+      tool_name: string;
+      updated_at: string;
+    };
+    AgentToolCall: {
+      arguments?: unknown;
+      attempt: number;
+      error_code?: string;
+      error_message?: string;
+      finished_at?: string;
+      id: number;
+      provider_call_id: string;
+      result?: unknown;
+      run_id: number;
+      started_at: string;
+      status: string;
+      step_id: number;
+      tool_name: string;
+    };
+    AgentToolDefinition: {
+      description: string;
+      input_schema: Record<string, unknown>;
+      name: string;
+      read_only: boolean;
+      requires_approval?: boolean;
+      schema: string;
+      timeout_ms: number;
+    };
+    AgentToolDefinitionList: components["schemas"]["AgentToolDefinition"][];
+    AgentToolDefinitionListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentToolDefinitionList"];
+      message: string;
+    };
+    AgentTrigger: {
+      agent_id: number;
+      created_at: string;
+      created_by: number;
+      description: string;
+      enabled: boolean;
+      id: number;
+      input_template: string;
+      interval_minutes: number;
+      last_run_id?: number;
+      last_triggered_at?: string;
+      name: string;
+      next_run_at?: string;
+      tenant_id: number;
+      trigger_count: number;
+      trigger_type: "schedule" | "webhook";
+      updated_at: string;
+      webhook_token?: string;
+    };
+    AgentTriggerEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentTrigger"];
+      message: string;
+    };
+    AgentTriggerFireRequest: {
+      payload?: string;
+    };
+    AgentTriggerFireResult: {
+      run: components["schemas"]["AgentRun"];
+    };
+    AgentTriggerFireResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentTriggerFireResult"];
+      message: string;
+    };
+    AgentTriggerList: {
+      list: components["schemas"]["AgentTrigger"][];
+    };
+    AgentTriggerListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentTriggerList"];
+      message: string;
+    };
+    AgentTriggerSaveRequest: {
+      agent_id?: number;
+      description?: string;
+      enabled?: boolean;
+      input_template?: string;
+      interval_minutes?: number;
+      name: string;
+      trigger_type?: "schedule" | "webhook";
+    };
+    AgentVersion: {
+      agent_definition_id: number;
+      created_at: string;
+      created_by: number;
+      id: number;
+      instructions: string;
+      max_steps: number;
+      model_id: number;
+      schema_version: string;
+      spec_sha256: string;
+      tenant_id: number;
+      timeout_seconds: number;
+      tools: string[];
+      version: number;
+    };
+    AgentVersionEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentVersion"];
+      message: string;
+    };
+    AgentVersionList: components["schemas"]["AgentVersion"][];
+    AgentVersionListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentVersionList"];
+      message: string;
+    };
+    AiActiveModelsSummary: {
+      chat_model?: string;
+      embed_model?: string;
+      enabled_count?: number;
+      hybrid_mode?: boolean;
+      hybrid_model_count?: number;
+      image_model?: string;
+      provider?: string;
+      rerank_model?: string;
+      tools_model?: string;
+    };
+    AiChatMessage: {
+      content: string;
+      created_at?: string;
+      id: number;
+      role: "user" | "assistant";
+    };
+    AiChatRequest: {
+      collection_id?: number;
+      conversation_id?: number;
+      enable_tools?: boolean;
+      image_model_id?: number;
+      image_size?: string;
+      message: string;
+      mode?: "hybrid" | "chat" | "image" | "code";
+      model?: string;
+      model_id?: number;
+      tools?: string[];
+      use_knowledge_base?: boolean;
+    };
+    AiChatToolInfo: {
+      category: string;
+      default_enabled: boolean;
+      description: string;
+      name: string;
+      read_only: boolean;
+      source: string;
+    };
+    AiChatToolList: {
+      list: components["schemas"]["AiChatToolInfo"][];
+    };
+    AiChatToolListEnvelope: {
+      code: number;
+      data: components["schemas"]["AiChatToolList"];
+      message: string;
+    };
+    AiComposeRequest: {
+      draft?: string;
+      kind: string;
+      model_id?: number;
+      prompt: string;
+    };
+    AiComposeResult: {
+      content: string;
+      model?: string;
+    };
+    AiComposeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiComposeResult"];
+      message: string;
+    };
+    AiConversation: {
+      created_at?: string;
+      id: number;
+      title: string;
+      updated_at?: string;
+    };
+    AiConversationMessagesResult: {
+      has_more: boolean;
+      list: components["schemas"]["AiChatMessage"][];
+      next_before_id: number;
+    };
+    AiConversationMessagesResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiConversationMessagesResult"];
+      message: string;
+    };
+    AiConversationPage: {
+      list: components["schemas"]["AiConversation"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    AiConversationPageEnvelope: {
+      code: number;
+      data: components["schemas"]["AiConversationPage"];
+      message: string;
+    };
+    AiImageGenerateRequest: {
+      model?: string;
+      model_id?: number;
+      prompt: string;
+      size?: string;
+    };
+    AiImageGenerateResult: {
+      b64?: string[];
+      model?: string;
+      urls: string[];
+    };
+    AiImageGenerateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiImageGenerateResult"];
+      message: string;
+    };
+    AiKbCitation: {
+      chunk_index: number;
+      citation: string;
+      document_id: number;
+      match_type: string;
+      matched_terms?: string[];
+      score: number;
+      snippet: string;
+      title: string;
+    };
+    AiKbCollection: {
+      chunk_overlap: number;
+      chunk_size: number;
+      created_at?: string;
+      description?: string;
+      document_count?: number;
+      id: number;
+      name: string;
+      rerank_enabled: boolean;
+      updated_at?: string;
+    };
+    AiKbCollectionEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbCollection"];
+      message: string;
+    };
+    AiKbCollectionList: {
+      list: components["schemas"]["AiKbCollection"][];
+    };
+    AiKbCollectionListEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbCollectionList"];
+      message: string;
+    };
+    AiKbCollectionSaveRequest: {
+      chunk_overlap?: number;
+      chunk_size?: number;
+      description?: string;
+      name: string;
+      rerank_enabled?: boolean;
+    };
+    AiKbDebugRetrievalItem: {
+      chunk_index: number;
+      citation: string;
+      content: string;
+      document_id: number;
+      final_rank: number;
+      final_score: number;
+      keyword_rank?: number;
+      keyword_score?: number;
+      match_type: string;
+      matched_terms?: string[];
+      rerank_rank?: number;
+      rerank_score?: number;
+      rrf_rank?: number;
+      rrf_score?: number;
+      snippet: string;
+      title: string;
+      vector_rank?: number;
+      vector_score?: number;
+    };
+    AiKbDebugRetrievalRequest: {
+      collection_id?: number;
+      query: string;
+      top_k?: number;
+      use_reranker?: boolean;
+    };
+    AiKbDebugRetrievalResponse: {
+      degraded: boolean;
+      degraded_reason?: string;
+      items: components["schemas"]["AiKbDebugRetrievalItem"][];
+      keyword_count: number;
+      query: string;
+      rerank_model?: string;
+      reranked: boolean;
+      terms: string[];
+      timings: { embed_ms: number; keyword_ms: number; rerank_ms: number; total_ms: number; vector_ms: number; };
+      top_k: number;
+      vector_count: number;
+    };
+    AiKbDebugRetrievalResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbDebugRetrievalResponse"];
+      message: string;
+    };
+    AiKbDocument: {
+      chunk_count: number;
+      chunk_overlap?: number;
+      chunk_size?: number;
+      collection_id?: number | null;
+      content?: string;
+      content_hash?: string;
+      created_at?: string;
+      error_msg?: string;
+      id: number;
+      last_synced_at?: string;
+      source_type?: string;
+      source_uri?: string;
+      status?: string;
+      sync_interval_minutes?: number;
+      sync_status?: string;
+      tags?: string[];
+      title: string;
+      updated_at?: string;
+    };
+    AiKbDocumentChunk: {
+      chunk_index: number;
+      content: string;
+      document_id: number;
+      id: number;
+    };
+    AiKbDocumentChunkList: components["schemas"]["AiKbDocumentChunk"][];
+    AiKbDocumentChunkListEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbDocumentChunkList"];
+      message: string;
+    };
+    AiKbDocumentEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbDocument"];
+      message: string;
+    };
+    AiKbDocumentPage: {
+      list: components["schemas"]["AiKbDocument"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    AiKbDocumentPageEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbDocumentPage"];
+      message: string;
+    };
+    AiKbDocumentSaveRequest: {
+      chunk_overlap?: number;
+      chunk_size?: number;
+      collection_id?: number;
+      content: string;
+      tags?: string[];
+      title: string;
+    };
+    AiKbDocumentWriteResult: {
+      chunk_count: number;
+      id: number;
+      title?: string;
+    };
+    AiKbDocumentWriteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbDocumentWriteResult"];
+      message: string;
+    };
+    AiKbImportUrlRequest: {
+      chunk_overlap?: number;
+      chunk_size?: number;
+      collection_id?: number;
+      sync_interval_minutes?: number;
+      tags?: string[];
+      title?: string;
+      url: string;
+    };
+    AiKbReindexRequest: {
+      chunk_overlap?: number;
+      chunk_size?: number;
+      collection_id?: number;
+    };
+    AiKbSearchRequest: {
+      collection_id?: number;
+      mode?: "hybrid" | "vector" | "keyword";
+      query: string;
+      tenant_id?: number;
+      top_k?: number;
+      use_reranker?: boolean;
+    };
+    AiKbSearchResponse: {
+      citations?: components["schemas"]["AiKbCitation"][];
+      degraded?: boolean;
+      degraded_reason?: string;
+      effective_mode?: string;
+      list: components["schemas"]["AiKbSearchResultItem"][];
+      mode?: string;
+      rerank_model?: string;
+      reranked?: boolean;
+      terms?: string[];
+    };
+    AiKbSearchResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbSearchResponse"];
+      message: string;
+    };
+    AiKbSearchResultItem: {
+      chunk_id?: number;
+      chunk_index: number;
+      citation?: string;
+      content: string;
+      document_id: number;
+      keyword_score?: number;
+      match_type?: string;
+      matched_terms?: string[];
+      score: number;
+      snippet?: string;
+      title: string;
+      vector_score?: number;
+    };
+    AiKbSyncRequest: {
+      force?: boolean;
+      sync_interval_minutes?: number;
+    };
+    AiKbSyncResult: {
+      changed: boolean;
+      chunk_count: number;
+      content_hash: string;
+      id: number;
+      sync_status: string;
+      synced_at: string;
+      title: string;
+    };
+    AiKbSyncResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbSyncResult"];
+      message: string;
+    };
+    AiLogsInsightRequest: {
+      days?: number;
+    };
+    AiLogsInsightResult: {
+      report: string;
+    };
+    AiLogsInsightResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiLogsInsightResult"];
+      message: string;
+    };
+    AiStatus: {
+      active_models?: components["schemas"]["AiActiveModelsSummary"];
+      chat_model: string;
+      configured: boolean;
+      embed_model: string;
+      has_image_model?: boolean;
+      hybrid_mode?: boolean;
+      image_model?: string;
+      kb_documents: number;
+      provider: string;
+    };
+    AiStatusEnvelope: {
+      code: number;
+      data: components["schemas"]["AiStatus"];
+      message: string;
+    };
     AlertEvaluationEnvelope: {
       code: number;
       data: components["schemas"]["AlertEvaluationResult"];
@@ -24857,6 +27918,10 @@ export interface components {
     AlertEvaluationResult: {
       event?: components["schemas"]["MonitorAlertEvent"];
       rule: components["schemas"]["MonitorAlertRule"];
+    };
+    AlertEventAckRequest: {
+      ack_note?: string;
+      ack_status: "unacked" | "acked" | "resolved";
     };
     AlertEventListEnvelope: {
       code: number;
@@ -24902,6 +27967,18 @@ export interface components {
       page_size: number;
       total: number;
     };
+    AlertRuleSilenceRequest: {
+      duration_minutes: number;
+    };
+    AlertSilenceList: {
+      list: components["schemas"]["MonitorAlertSilence"][];
+      total: number;
+    };
+    AlertSilenceListEnvelope: {
+      code: number;
+      data: components["schemas"]["AlertSilenceList"];
+      message: string;
+    };
     AlertSummaryEnvelope: {
       code: number;
       data: components["schemas"]["MonitorAlertSummary"];
@@ -24913,12 +27990,2592 @@ export interface components {
       error_code?: string;
       message: string;
     };
+    AssignRolePermissionsRequest: {
+      permission_ids: number[];
+    };
+    AssignUserRolesRequest: {
+      role_ids: number[];
+    };
+    AuditChainSealResult: {
+      head_hash: string;
+      sealed_at: string;
+      sealed_count: number;
+    };
+    AuditChainSealResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AuditChainSealResult"];
+      message: string;
+    };
+    AuditChainVerifyResult: {
+      broken_ids: number[];
+      checked: number;
+      head_hash: string;
+      legacy_unhashed: number;
+      sealed_count: number;
+      valid: boolean;
+      verified_at: string;
+    };
+    AuditChainVerifyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AuditChainVerifyResult"];
+      message: string;
+    };
+    AuditLog: {
+      action: string;
+      actor_id: string;
+      actor_type: string;
+      after?: Record<string, unknown>;
+      before?: Record<string, unknown>;
+      created_at: string;
+      entry_hash?: string;
+      id: number;
+      prev_hash?: string;
+      summary?: string;
+      target_id: string;
+      target_type: string;
+    };
+    AuditLogListResult: {
+      facets?: { actions: string[]; actor_types: string[]; target_types: string[]; };
+      items: components["schemas"]["AuditLog"][];
+      pagination: { page: number; page_size: number; total: number; };
+    };
+    AuditLogListResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AuditLogListResult"];
+      message: string;
+    };
+    AvatarCleanupRequest: {
+      keep_tokens: string[];
+    };
+    AvatarCleanupResult: {
+      deleted: number;
+    };
+    AvatarCleanupResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AvatarCleanupResult"];
+      message: string;
+    };
+    AvatarUploadResult: {
+      url: string;
+    };
+    AvatarUploadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AvatarUploadResult"];
+      message: string;
+    };
+    BatchIdsRequest: {
+      ids: number[];
+    };
+    BatchImportAIModelItem: {
+      capabilities?: string[];
+      cost_per_1k_input?: number;
+      cost_per_1k_output?: number;
+      cost_per_image?: number;
+      description?: string;
+      display_name?: string;
+      model_config?: Record<string, unknown>;
+      name: string;
+      sort?: number;
+      status?: number;
+    };
+    BatchImportAIModelsRequest: {
+      api_key?: string;
+      base_url?: string;
+      models: components["schemas"]["BatchImportAIModelItem"][];
+      provider?: string;
+      source_model_id?: number;
+      update_existing?: boolean;
+    };
+    BatchImportAIModelsResult: {
+      created: number;
+      errors?: string[];
+      skipped: number;
+      updated: number;
+    };
+    BatchImportAIModelsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BatchImportAIModelsResult"];
+      message: string;
+    };
+    BinaryFilePayload: string;
+    BlockedIPEntry: {
+      ip: string;
+      ttl_seconds: number;
+    };
+    BlockedIPItems: {
+      items: components["schemas"]["BlockedIPEntry"][];
+    };
+    BlockedIPItemsEnvelope: {
+      code: number;
+      data: components["schemas"]["BlockedIPItems"];
+      message: string;
+    };
+    BpmAddSignTaskRequest: {
+      comment?: string;
+      user_ids: number[];
+    };
+    BpmApproveTaskRequest: {
+      comment?: string;
+      form_updates?: Record<string, unknown>;
+    };
+    BpmAssigneeRule: {
+      deptFormField?: string;
+      deptLeaderBase?: "initiator" | "form_field";
+      emptyFallback?: "auto_pass" | "to_users" | "suspend";
+      fallbackUserIds?: number[];
+      roleIds?: number[];
+      type: "users" | "roles" | "dept_leader" | "self_select";
+      userIds?: number[];
+    };
+    BpmBatchTaskFailure: {
+      reason: string;
+      task_id: number;
+    };
+    BpmBatchTaskRequest: {
+      action: "approve" | "reject";
+      comment?: string;
+      task_ids: number[];
+    };
+    BpmBatchTaskResult: {
+      failed: components["schemas"]["BpmBatchTaskFailure"][];
+      succeeded: number;
+      succeeded_ids: number[];
+      total: number;
+    };
+    BpmBatchTaskResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmBatchTaskResult"];
+      message: string;
+    };
+    BpmCcPage: {
+      list: components["schemas"]["BpmCcRecord"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    BpmCcPageEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmCcPage"];
+      message: string;
+    };
+    BpmCcRecord: {
+      created_at: string;
+      id: number;
+      initiator_id: number;
+      instance_id: number;
+      instance_title: string;
+      node_name: string;
+      read_at?: string;
+    };
+    BpmCommentRequest: {
+      comment?: string;
+    };
+    BpmDefinition: {
+      active_id?: number;
+      active_version?: number;
+      biz_type?: string;
+      created_at: string;
+      created_by?: number;
+      form_schema?: components["schemas"]["BpmFormSchema"] | null;
+      id: number;
+      key: string;
+      name: string;
+      node_tree?: components["schemas"]["BpmFlowSchema"];
+      remark?: string;
+      status: string;
+      tenant_id?: number;
+      updated_at?: string;
+      version: number;
+    };
+    BpmDefinitionCreateRequest: {
+      biz_type?: string;
+      form_schema?: components["schemas"]["BpmFormSchema"] | null;
+      key: string;
+      name: string;
+      node_tree: components["schemas"]["BpmFlowSchema"];
+      remark?: string;
+    };
+    BpmDefinitionDeleteResult: {
+      deleted: boolean;
+      id: number;
+    };
+    BpmDefinitionDeleteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDefinitionDeleteResult"];
+      message: string;
+    };
+    BpmDefinitionEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDefinition"];
+      message: string;
+    };
+    BpmDefinitionList: {
+      list: components["schemas"]["BpmDefinition"][];
+    };
+    BpmDefinitionListEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDefinitionList"];
+      message: string;
+    };
+    BpmDefinitionPage: {
+      list: components["schemas"]["BpmDefinition"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    BpmDefinitionPageEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDefinitionPage"];
+      message: string;
+    };
+    BpmDefinitionUpdateRequest: {
+      biz_type?: string;
+      form_schema?: components["schemas"]["BpmFormSchema"] | null;
+      name?: string;
+      node_tree?: components["schemas"]["BpmFlowSchema"];
+      remark?: string;
+    };
+    BpmDelegationList: {
+      list: components["schemas"]["BpmDelegationRule"][];
+      total: number;
+    };
+    BpmDelegationListEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDelegationList"];
+      message: string;
+    };
+    BpmDelegationRule: {
+      created_at: string;
+      created_by?: number;
+      definition_key: string;
+      enabled: boolean;
+      end_at: string;
+      id: number;
+      principal_user_id: number;
+      proxy_user_id: number;
+      reason?: string;
+      start_at: string;
+      tenant_id?: number;
+      updated_at?: string;
+    };
+    BpmDelegationRuleEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDelegationRule"];
+      message: string;
+    };
+    BpmDelegationSaveRequest: {
+      definition_key?: string;
+      enabled?: boolean;
+      end_at?: string;
+      principal_user_id?: number;
+      proxy_user_id?: number;
+      reason?: string;
+      start_at?: string;
+    };
+    BpmDiagram: {
+      node_tree: components["schemas"]["BpmFlowSchema"];
+      nodes: Record<string, components["schemas"]["BpmNodeRuntime"]>;
+    };
+    BpmDiagramEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmDiagram"];
+      message: string;
+    };
+    BpmFlowNode: {
+      aiReview?: Record<string, unknown>;
+      allowBackPrev?: boolean;
+      assignee?: components["schemas"]["BpmAssigneeRule"];
+      branches?: Record<string, unknown>[];
+      fieldPerms?: Record<string, "hidden" | "readonly" | "editable">;
+      formFields?: string[];
+      id: string;
+      multiMode?: "AND" | "OR" | "SEQ";
+      name: string;
+      next?: components["schemas"]["BpmFlowNode"] | null;
+      onReject?: "reject" | "back_to_start";
+      targets?: components["schemas"]["BpmAssigneeRule"];
+      timeoutAction?: "remind" | "auto_pass" | "auto_reject" | "escalate";
+      timeoutEscalateUserId?: number;
+      timeoutHours?: number;
+      type: "start" | "approval" | "cc" | "condition" | "parallel" | "webhook" | "ai_review";
+      webhook?: Record<string, unknown>;
+    };
+    BpmFlowSchema: {
+      start: components["schemas"]["BpmFlowNode"];
+      version: number;
+    };
+    BpmFormField: {
+      columns?: components["schemas"]["BpmFormField"][];
+      key: string;
+      label: string;
+      max?: number;
+      min?: number;
+      options?: string[];
+      placeholder?: string;
+      required?: boolean;
+      rows?: number;
+      type: string;
+      visibleWhen?: components["schemas"]["BpmVisibleRule"];
+    };
+    BpmFormSchema: {
+      fields: components["schemas"]["BpmFormField"][];
+      version: number;
+    };
+    BpmInstance: {
+      biz_id: string;
+      biz_type: string;
+      created_at: string;
+      current_node_id?: string;
+      current_node_name?: string;
+      definition_id: number;
+      definition_key: string;
+      finished_at?: string;
+      form_schema?: components["schemas"]["BpmFormSchema"] | null;
+      form_snapshot?: Record<string, unknown>;
+      id: number;
+      initiator_dept?: number;
+      initiator_id: number;
+      initiator_name?: string;
+      status: string;
+      tenant_id?: number;
+      title: string;
+      updated_at?: string;
+      variables?: Record<string, unknown>;
+    };
+    BpmInstanceEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmInstance"];
+      message: string;
+    };
+    BpmInstanceList: {
+      list: components["schemas"]["BpmInstance"][];
+    };
+    BpmInstanceListEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmInstanceList"];
+      message: string;
+    };
+    BpmInstancePage: {
+      list: components["schemas"]["BpmInstance"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    BpmInstancePageEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmInstancePage"];
+      message: string;
+    };
+    BpmInternalStartInstanceRequest: {
+      biz_id: string;
+      biz_type: string;
+      definition_key: string;
+      form_snapshot?: Record<string, unknown>;
+      idempotency_key?: string;
+      initiator_dept?: number;
+      initiator_id: number;
+      tenant_id?: number;
+      title?: string;
+      variables?: Record<string, unknown>;
+    };
+    BpmNodeRuntime: {
+      state: "done" | "doing" | "todo" | "skipped";
+      tasks?: components["schemas"]["BpmTask"][];
+    };
+    BpmRemindResult: {
+      instance_id: number;
+      notified: number;
+      pending_tasks: number;
+    };
+    BpmRemindResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmRemindResult"];
+      message: string;
+    };
+    BpmResubmitRequest: {
+      form_snapshot?: Record<string, unknown>;
+    };
+    BpmResumeRequest: {
+      comment?: string;
+      form_patch?: Record<string, unknown>;
+      override_assignees?: Record<string, number[]>;
+    };
+    BpmResumeResult: {
+      instance_id: number;
+      new_tasks: number;
+      status: string;
+    };
+    BpmResumeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmResumeResult"];
+      message: string;
+    };
+    BpmReturnTaskRequest: {
+      comment: string;
+      target_node_id?: string;
+      to: "start" | "prev" | "node";
+    };
+    BpmReturnableNode: {
+      node_id: string;
+      node_name: string;
+    };
+    BpmStartInstanceRequest: {
+      definition_key: string;
+      form_snapshot?: Record<string, unknown>;
+      title?: string;
+      variables?: Record<string, unknown>;
+    };
+    BpmStartInstanceResult: {
+      instance_id: number;
+      status: string;
+    };
+    BpmStartInstanceResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmStartInstanceResult"];
+      message: string;
+    };
+    BpmStats: {
+      approvers?: { approved: number; avg_hours: number; handled: number; rejected: number; timeout_count: number; user_id: number; }[];
+      days?: number;
+      definitions: { approved: number; avg_hours: number; definition_key: string; name?: string; rejected: number; running: number; total: number; }[];
+      node_bottlenecks: { acted: number; avg_hours: number; max_hours?: number; node_name: string; pending_count?: number; timeout_count?: number; }[];
+      status_counts: Record<string, number>;
+      summary?: { active_delegation_count: number; approved: number; avg_completion_hours: number; overdue_pending_count: number; pass_rate: number; rejected: number; total: number; };
+      trend: { count: number; date: string; }[];
+    };
+    BpmStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmStats"];
+      message: string;
+    };
+    BpmTask: {
+      acted_at?: string;
+      add_sign_by?: number;
+      assignee_id: number;
+      assignee_name?: string;
+      biz_id?: string;
+      biz_type?: string;
+      comment?: string;
+      created_at: string;
+      delegate_resolved_by?: number;
+      delegated_by?: number;
+      id: number;
+      initiator_id?: number;
+      initiator_name?: string;
+      instance_id: number;
+      instance_status?: string;
+      instance_title?: string;
+      multi_mode?: "AND" | "OR" | "SEQ";
+      node_id: string;
+      node_name: string;
+      origin_assignee?: number;
+      reminded_at?: string;
+      round?: number;
+      seq_order?: number;
+      status: string;
+      tenant_id?: number;
+      timeout_at?: string;
+      updated_at?: string;
+    };
+    BpmTaskActionResult: {
+      instance_id: number;
+      instance_status: string;
+      task_id: number;
+    };
+    BpmTaskActionResultEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmTaskActionResult"];
+      message: string;
+    };
+    BpmTaskDetail: {
+      actions?: string[];
+      field_perms?: Record<string, "hidden" | "readonly" | "editable">;
+      form_schema?: components["schemas"]["BpmFormSchema"] | null;
+      instance: components["schemas"]["BpmInstance"];
+      returnable_nodes?: components["schemas"]["BpmReturnableNode"][];
+      task: components["schemas"]["BpmTask"];
+    };
+    BpmTaskDetailEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmTaskDetail"];
+      message: string;
+    };
+    BpmTaskPage: {
+      list: components["schemas"]["BpmTask"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    BpmTaskPageEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmTaskPage"];
+      message: string;
+    };
+    BpmTerminateRequest: {
+      comment: string;
+    };
+    BpmTimelineItem: {
+      action: string;
+      created_at: string;
+      detail?: Record<string, unknown>;
+      id: number;
+      instance_id: number;
+      node_id?: string;
+      node_name?: string;
+      operator_id: number;
+      operator_name?: string;
+      task_id?: number;
+    };
+    BpmTimelineList: {
+      list: components["schemas"]["BpmTimelineItem"][];
+    };
+    BpmTimelineListEnvelope: {
+      code: number;
+      data: components["schemas"]["BpmTimelineList"];
+      message: string;
+    };
+    BpmTransferTaskRequest: {
+      comment?: string;
+      target_user_id: number;
+    };
+    BpmVisibleRule: {
+      field: string;
+      op: "eq" | "ne" | "in" | "gt" | "lt" | "empty" | "not_empty";
+      value?: unknown;
+    };
+    CaptchaData: {
+      height: number;
+      image: string;
+      key: string;
+      type: string;
+      width: number;
+    };
+    CaptchaDataEnvelope: {
+      code: number;
+      data: components["schemas"]["CaptchaData"];
+      message: string;
+    };
+    CaptchaVerifyRequest: {
+      code: string;
+      key: string;
+    };
+    CcAccountOverviewList: {
+      list: components["schemas"]["CcBillingAccount"][];
+      total: number;
+    };
+    CcAccountOverviewListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAccountOverviewList"];
+      message: string;
+    };
+    CcAccountResult: {
+      account: components["schemas"]["CcBillingAccount"];
+      month_spent: number;
+      today_spent: number;
+    };
+    CcAccountResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAccountResult"];
+      message: string;
+    };
+    CcAccountTxn: {
+      amount: number;
+      balance_after: number;
+      created_at: string;
+      id: number;
+      kind: "recharge" | "adjust";
+      operator_id: number;
+      remark?: string;
+      tenant_id: number;
+    };
+    CcAccountTxnList: {
+      list: components["schemas"]["CcAccountTxn"][];
+      total: number;
+    };
+    CcAccountTxnListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAccountTxnList"];
+      message: string;
+    };
+    CcAdminAccountStatusRequest: {
+      status: "normal" | "frozen";
+      tenant_id: number;
+    };
+    CcAdminRechargeRequest: {
+      amount_fen: number;
+      remark?: string;
+      tenant_id: number;
+    };
+    CcAgent: {
+      created_at: string;
+      display_name: string;
+      extension: string;
+      id: number;
+      tenant_id: number;
+      updated_at: string;
+      user_id: number;
+    };
+    CcAgentBindRequest: {
+      display_name?: string;
+      extension: string;
+    };
+    CcAgentEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAgent"];
+      message: string;
+    };
+    CcAgentList: {
+      list: components["schemas"]["CcAgent"][];
+      total: number;
+    };
+    CcAgentListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAgentList"];
+      message: string;
+    };
+    CcAgentStatusRequest: {
+      ext: string;
+      status: "available" | "on-break" | "logged-out";
+    };
+    CcAgentStatusResult: {
+      ok: boolean;
+      status: string;
+    };
+    CcAgentStatusResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAgentStatusResult"];
+      message: string;
+    };
+    CcAgentUnbindResult: {
+      removed: boolean;
+      user_id: number;
+    };
+    CcAgentUnbindResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAgentUnbindResult"];
+      message: string;
+    };
+    CcAudioFile: {
+      modified_at: string;
+      name: string;
+      path?: string;
+      size: number;
+    };
+    CcAudioFileList: {
+      list: components["schemas"]["CcAudioFile"][];
+      total: number;
+    };
+    CcAudioFileListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAudioFileList"];
+      message: string;
+    };
+    CcAudioUploadResult: {
+      name: string;
+      ok: boolean;
+      path: string;
+    };
+    CcAudioUploadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcAudioUploadResult"];
+      message: string;
+    };
+    CcBill: {
+      call_count: number;
+      generated_at: string;
+      id: number;
+      period: string;
+      tenant_id: number;
+      total_amount: number;
+      total_bill_sec: number;
+    };
+    CcBillList: {
+      list: components["schemas"]["CcBill"][];
+      total: number;
+    };
+    CcBillListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcBillList"];
+      message: string;
+    };
+    CcBillingAccount: {
+      balance: number;
+      created_at: string;
+      credit_limit: number;
+      id: number;
+      month_spent?: number;
+      status: "normal" | "frozen";
+      tenant_id: number;
+      today_spent?: number;
+      updated_at: string;
+    };
+    CcBillingAccountEnvelope: {
+      code: number;
+      data: components["schemas"]["CcBillingAccount"];
+      message: string;
+    };
+    CcBlacklistCreateRequest: {
+      number: string;
+      remark?: string;
+    };
+    CcBlacklistEntry: {
+      created_at: string;
+      id: number;
+      number: string;
+      remark?: string;
+    };
+    CcBlacklistList: {
+      list: components["schemas"]["CcBlacklistEntry"][];
+      total: number;
+    };
+    CcBlacklistListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcBlacklistList"];
+      message: string;
+    };
+    CcCDRAcceptedResult: {
+      accepted: boolean;
+      call_id?: string;
+      stored: boolean;
+    };
+    CcCDRAcceptedResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCDRAcceptedResult"];
+      message: string;
+    };
+    CcCDRRequest: {
+      callflow?: Record<string, unknown>[];
+      variables: Record<string, string>;
+    };
+    CcCall: {
+      agent_ext?: string;
+      answered_at?: string;
+      call_id: string;
+      callback_at?: string;
+      callee: string;
+      caller: string;
+      collected_digits?: string;
+      created_at: string;
+      direction: string;
+      disposition?: string;
+      duration_sec: number;
+      ended_at?: string;
+      hangup_cause?: string;
+      hangup_class?: string;
+      id: number;
+      queue?: string;
+      recording?: string;
+      started_at?: string;
+      status: string;
+      tags_json?: string;
+      tenant_id: number;
+      updated_at: string;
+      wrap_up_at?: string;
+      wrap_up_by?: number;
+      wrap_up_note?: string;
+    };
+    CcCallCharge: {
+      amount: number;
+      balance_after: number;
+      bill_sec: number;
+      call_id: string;
+      callee: string;
+      caller: string;
+      created_at: string;
+      id: number;
+      rate_id: number;
+      tenant_id: number;
+    };
+    CcCallChargePage: {
+      list: components["schemas"]["CcCallCharge"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcCallChargePageEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCallChargePage"];
+      message: string;
+    };
+    CcCallEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCall"];
+      message: string;
+    };
+    CcCallPage: {
+      list: components["schemas"]["CcCall"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcCallPageEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCallPage"];
+      message: string;
+    };
+    CcCallWrapUpRequest: {
+      callback_at?: string;
+      disposition: string;
+      tags?: string[];
+      wrap_up_note?: string;
+    };
+    CcCampaign: {
+      caller_ext?: string;
+      connected_count: number;
+      created_at: string;
+      created_by: number;
+      description?: string;
+      dialed_count: number;
+      id: number;
+      name: string;
+      script?: string;
+      status: string;
+      tenant_id: number;
+      total_leads: number;
+      updated_at: string;
+    };
+    CcCampaignEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCampaign"];
+      message: string;
+    };
+    CcCampaignLead: {
+      assigned_ext?: string;
+      assigned_user_id?: number;
+      attempts: number;
+      campaign_id: number;
+      created_at: string;
+      customer_name?: string;
+      disposition?: string;
+      extra_note?: string;
+      id: number;
+      last_call_id?: string;
+      last_dialed_at?: string;
+      phone: string;
+      remark?: string;
+      status: string;
+      tenant_id: number;
+      updated_at: string;
+    };
+    CcCampaignLeadImportRequest: {
+      leads: { customer_name?: string; extra_note?: string; phone: string; }[];
+    };
+    CcCampaignLeadImportResult: {
+      inserted: number;
+      skipped: number;
+    };
+    CcCampaignLeadImportResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCampaignLeadImportResult"];
+      message: string;
+    };
+    CcCampaignLeadPage: {
+      list: components["schemas"]["CcCampaignLead"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcCampaignLeadPageEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCampaignLeadPage"];
+      message: string;
+    };
+    CcCampaignPage: {
+      list: components["schemas"]["CcCampaign"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcCampaignPageEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCampaignPage"];
+      message: string;
+    };
+    CcCampaignSaveRequest: {
+      caller_ext?: string;
+      description?: string;
+      name?: string;
+      script?: string;
+      status?: "draft" | "running" | "paused" | "completed";
+    };
+    CcConference: {
+      active: boolean;
+      auto_record?: boolean;
+      description?: string;
+      dynamic: boolean;
+      id: number;
+      locked: boolean;
+      max_members?: number;
+      member_count: number;
+      members: { caller_id_name: string; caller_id_number: string; member_id: string; muted: boolean; }[];
+      name: string;
+      number: string;
+      pin?: string;
+      recording: boolean;
+    };
+    CcConferenceActionRequest: {
+      action: "mute" | "unmute" | "deaf" | "undeaf" | "kick" | "lock" | "unlock" | "record_start" | "record_stop";
+      member_id?: string;
+    };
+    CcConferenceList: {
+      list: components["schemas"]["CcConference"][];
+      total: number;
+    };
+    CcConferenceListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcConferenceList"];
+      message: string;
+    };
+    CcConferenceSaveRequest: {
+      auto_record?: boolean;
+      description?: string;
+      max_members?: number;
+      name: string;
+      number: string;
+      pin?: string;
+    };
+    CcContact: {
+      created_at: string;
+      id: number;
+      name: string;
+      number: string;
+      remark?: string;
+      tenant_id: number;
+    };
+    CcContactEnvelope: {
+      code: number;
+      data: components["schemas"]["CcContact"];
+      message: string;
+    };
+    CcContactList: {
+      list: components["schemas"]["CcContact"][];
+      total: number;
+    };
+    CcContactListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcContactList"];
+      message: string;
+    };
+    CcContactSaveRequest: {
+      name: string;
+      number: string;
+      remark?: string;
+    };
+    CcEarlyMediaClassifyResult: {
+      blocked: boolean;
+      class: string;
+    };
+    CcEarlyMediaClassifyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcEarlyMediaClassifyResult"];
+      message: string;
+    };
+    CcFsCallIDRequest: {
+      call_id: string;
+    };
+    CcFsChannel: {
+      application?: string;
+      callstate: string;
+      cid_name?: string;
+      cid_num: string;
+      created?: string;
+      dest: string;
+      direction: string;
+      name?: string;
+      state: string;
+      uuid: string;
+    };
+    CcFsChannelList: {
+      list: components["schemas"]["CcFsChannel"][];
+      total: number;
+    };
+    CcFsChannelListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsChannelList"];
+      message: string;
+    };
+    CcFsDtmfRequest: {
+      call_id: string;
+      digits: string;
+    };
+    CcFsExtension: {
+      dir_first_name?: string;
+      dir_last_name?: string;
+      ext: string;
+      label: string;
+      password?: string;
+      source: "static" | "dynamic";
+      vm_enabled?: boolean;
+      vm_password?: string;
+    };
+    CcFsExtensionList: {
+      list: components["schemas"]["CcFsExtension"][];
+      total: number;
+    };
+    CcFsExtensionListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsExtensionList"];
+      message: string;
+    };
+    CcFsExtensionSaveRequest: {
+      dir_first_name?: string;
+      dir_last_name?: string;
+      ext: string;
+      label?: string;
+      password: string;
+      vm_enabled?: boolean;
+      vm_password?: string;
+    };
+    CcFsGateway: {
+      caller_id_in_from?: boolean;
+      caller_number?: string;
+      created_at?: string;
+      dial_prefix?: string;
+      disabled?: boolean;
+      expire_seconds?: number;
+      extension?: string;
+      from_domain?: string;
+      from_user?: string;
+      id: number;
+      max_concurrent?: number;
+      name: string;
+      password?: string;
+      ping_seconds?: number;
+      prepend?: string;
+      proxy?: string;
+      rate_per_min?: number;
+      realm: string;
+      register: boolean;
+      register_transport?: string;
+      retry_seconds?: number;
+      sort_weight?: number;
+      state: string;
+      tenant_id?: number;
+      username?: string;
+    };
+    CcFsGatewayList: {
+      list: components["schemas"]["CcFsGateway"][];
+      total: number;
+    };
+    CcFsGatewayListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsGatewayList"];
+      message: string;
+    };
+    CcFsGatewaySaveRequest: {
+      caller_id_in_from?: boolean;
+      caller_number?: string;
+      dial_prefix?: string;
+      expire_seconds?: number;
+      extension?: string;
+      from_domain?: string;
+      from_user?: string;
+      max_concurrent?: number;
+      name: string;
+      password?: string;
+      ping_seconds?: number;
+      prepend?: string;
+      proxy?: string;
+      rate_per_min?: number;
+      realm: string;
+      register: boolean;
+      register_transport?: string;
+      retry_seconds?: number;
+      sort_weight?: number;
+      tenant_id?: number;
+      username?: string;
+    };
+    CcFsHoldRequest: {
+      action: "on" | "off" | "toggle";
+      call_id: string;
+    };
+    CcFsIVR: {
+      access_number: string;
+      created_at: string;
+      entry_list: components["schemas"]["CcFsIVREntry"][];
+      greeting: string;
+      id: number;
+      name: string;
+      timeout_ms: number;
+    };
+    CcFsIVREntry: {
+      action: "transfer" | "submenu" | "replay" | "back" | "hangup" | "collect";
+      digits: string;
+      target?: string;
+    };
+    CcFsIVRList: {
+      list: components["schemas"]["CcFsIVR"][];
+      total: number;
+    };
+    CcFsIVRListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsIVRList"];
+      message: string;
+    };
+    CcFsIVRSaveRequest: {
+      access_number: string;
+      entries: components["schemas"]["CcFsIVREntry"][];
+      greeting?: string;
+      name: string;
+      timeout_ms?: number;
+    };
+    CcFsOriginateRequest: {
+      from_ext: string;
+      gateway?: string;
+      to: string;
+    };
+    CcFsParkRequest: {
+      call_id: string;
+      slot: string;
+    };
+    CcFsParkedList: {
+      list: components["schemas"]["CcFsParkedSlot"][];
+      total: number;
+    };
+    CcFsParkedListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsParkedList"];
+      message: string;
+    };
+    CcFsParkedSlot: {
+      caller: string;
+      slot: string;
+    };
+    CcFsQueuedResult: {
+      queued: boolean;
+      reply?: string;
+    };
+    CcFsQueuedResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsQueuedResult"];
+      message: string;
+    };
+    CcFsRegistration: {
+      expires?: string;
+      hostname?: string;
+      network_ip: string;
+      network_port?: string;
+      network_proto?: string;
+      realm: string;
+      reg_user: string;
+      url: string;
+    };
+    CcFsRegistrationList: {
+      list: components["schemas"]["CcFsRegistration"][];
+      total: number;
+    };
+    CcFsRegistrationListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsRegistrationList"];
+      message: string;
+    };
+    CcFsReloadResult: {
+      applied?: boolean;
+      ok: boolean;
+      reloaded?: boolean;
+    };
+    CcFsReloadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsReloadResult"];
+      message: string;
+    };
+    CcFsReplyResult: {
+      file?: string;
+      ok: boolean;
+      output?: string;
+      reply?: string;
+      slot?: string;
+    };
+    CcFsReplyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsReplyResult"];
+      message: string;
+    };
+    CcFsStatus: {
+      configured: boolean;
+      error?: string;
+      reachable?: boolean;
+      status?: Record<string, unknown>;
+    };
+    CcFsStatusEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsStatus"];
+      message: string;
+    };
+    CcFsSuperviseRequest: {
+      call_id: string;
+      mode: "listen" | "whisper" | "barge";
+      supervisor_ext: string;
+    };
+    CcFsTransferRequest: {
+      both?: boolean;
+      call_id: string;
+      to: string;
+    };
+    CcFsUuidRecordRequest: {
+      action: "start" | "stop";
+      call_id: string;
+    };
+    CcGenerateBillsRequest: {
+      period: string;
+    };
+    CcGenerateBillsResult: {
+      generated: number;
+      period: string;
+    };
+    CcGenerateBillsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcGenerateBillsResult"];
+      message: string;
+    };
+    CcInternalRiskCheckRequest: {
+      call_id?: string;
+      from_ext?: string;
+      to: string;
+    };
+    CcInternalRiskCheckResult: {
+      allow: boolean;
+      execute_on_answer?: string;
+      max_duration: number;
+      tenant_id: number;
+    };
+    CcInternalRiskCheckResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcInternalRiskCheckResult"];
+      message: string;
+    };
+    CcLcrPreviewResult: {
+      list: { gateway: string; order: number; prepend: string; rate_per_min: number; }[];
+      matched: boolean;
+      number: string;
+      total: number;
+    };
+    CcLcrPreviewResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcLcrPreviewResult"];
+      message: string;
+    };
+    CcLeadOutcomeRequest: {
+      call_id?: string;
+      disposition?: string;
+      remark?: string;
+      status: "connected" | "no_answer" | "busy" | "failed" | "skipped" | "pending";
+    };
+    CcLeadOutcomeResult: {
+      campaign: components["schemas"]["CcCampaign"];
+      lead: components["schemas"]["CcCampaignLead"];
+    };
+    CcLeadOutcomeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcLeadOutcomeResult"];
+      message: string;
+    };
+    CcLookup: {
+      contact: { name: string; remark: string; } | null;
+      number: string;
+      recent_calls: { agent_ext: string; call_id: string; direction: string; duration_sec: number; started_at?: string; status: string; }[];
+    };
+    CcLookupEnvelope: {
+      code: number;
+      data: components["schemas"]["CcLookup"];
+      message: string;
+    };
+    CcMonitor: {
+      agents: { ext: string; state: string; status: string; }[];
+      channels: components["schemas"]["CcFsChannel"][];
+      queues: { calls_abandoned: number; calls_answered: number; longest_wait_sec: number; members: components["schemas"]["CcQueueMember"][]; name: string; strategy: string; }[];
+      ts: number;
+    };
+    CcMonitorEnvelope: {
+      code: number;
+      data: components["schemas"]["CcMonitor"];
+      message: string;
+    };
+    CcNextLeadRequest: {
+      agent_ext?: string;
+    };
+    CcNextLeadResult: {
+      campaign: { caller_ext: string; id: number; name: string; total_leads: number; };
+      lead: components["schemas"]["CcCampaignLead"];
+      script: string;
+    };
+    CcNextLeadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcNextLeadResult"];
+      message: string;
+    };
+    CcPromptTTSRequest: {
+      name: string;
+      text: string;
+      voice?: string;
+    };
+    CcQcAppealRequest: {
+      reason: string;
+    };
+    CcQcHit: {
+      count: number;
+      type: "forbidden" | "required";
+      word: string;
+    };
+    CcQcKeyword: {
+      created_at: string;
+      id: number;
+      remark?: string;
+      type: "forbidden" | "required";
+      word: string;
+    };
+    CcQcKeywordCreateRequest: {
+      remark?: string;
+      type: "forbidden" | "required";
+      word: string;
+    };
+    CcQcKeywordEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcKeyword"];
+      message: string;
+    };
+    CcQcKeywordList: {
+      list: components["schemas"]["CcQcKeyword"][];
+      total: number;
+    };
+    CcQcKeywordListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcKeywordList"];
+      message: string;
+    };
+    CcQcReEvaluateResult: {
+      hits: components["schemas"]["CcQcHit"][];
+      result?: components["schemas"]["CcQcResult"];
+      score: number;
+    };
+    CcQcReEvaluateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcReEvaluateResult"];
+      message: string;
+    };
+    CcQcResult: {
+      agent_ext: string;
+      appeal_reason?: string;
+      appealed_at?: string;
+      appealed_by?: number;
+      call_id: string;
+      callee: string;
+      caller: string;
+      created_at: string;
+      duration_sec?: number;
+      hits: string;
+      id: number;
+      llm_score?: number;
+      llm_summary?: string;
+      manual_score?: number;
+      qc_mode?: string;
+      recording?: string;
+      review_comment?: string;
+      review_status?: string;
+      reviewed_at?: string;
+      reviewed_by?: number;
+      score: number;
+      scorecard?: string;
+      speaker_analysis?: string;
+    };
+    CcQcResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcResult"];
+      message: string;
+    };
+    CcQcResultPage: {
+      list: components["schemas"]["CcQcResult"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcQcResultPageEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcResultPage"];
+      message: string;
+    };
+    CcQcReviewRequest: {
+      manual_score?: number;
+      review_comment?: string;
+      review_status?: "confirmed" | "adjusted";
+      scorecard?: components["schemas"]["CcQcScorecard"];
+    };
+    CcQcScorecard: {
+      compliance: number;
+      discovery: number;
+      greeting: number;
+      solution: number;
+    };
+    CcQcTranscribeAccepted: {
+      call_id: string;
+      created: boolean;
+      job_id: number;
+      status: string;
+    };
+    CcQcTranscribeAcceptedEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcTranscribeAccepted"];
+      message: string;
+    };
+    CcQcTranscribeJob: {
+      attempts: number;
+      call_id: string;
+      created_at: string;
+      error?: string;
+      finished_at?: string;
+      id: number;
+      max_attempts: number;
+      score?: number;
+      started_at?: string;
+      status: "pending" | "running" | "done" | "failed";
+    };
+    CcQcTranscribeResult: {
+      hits?: components["schemas"]["CcQcHit"][];
+      job: components["schemas"]["CcQcTranscribeJob"];
+      score?: number;
+      segments?: string;
+      text?: string;
+    };
+    CcQcTranscribeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcTranscribeResult"];
+      message: string;
+    };
+    CcQcTranscript: {
+      call_id: string;
+      created_at: string;
+      error?: string;
+      id: number;
+      segments?: string;
+      status: "pending" | "done" | "failed";
+      text: string;
+    };
+    CcQcTranscriptEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQcTranscript"];
+      message: string;
+    };
+    CcQueue: {
+      abandoned_resume_allowed?: boolean;
+      access_number: string;
+      agent_no_answer_status?: string;
+      agents: components["schemas"]["CcQueueAgent"][];
+      announce_frequency?: number;
+      announce_sound?: string;
+      id: number;
+      max_wait_time?: number;
+      members: number;
+      members_detail: components["schemas"]["CcQueueMember"][];
+      moh_sound?: string;
+      name: string;
+      record_template?: boolean;
+      ring_progressively_delay?: number;
+      skip_agents_with_external_calls?: boolean;
+      strategy: string;
+      tier_rule_wait_sec?: number;
+      tier_rules_apply?: boolean;
+      timeout_number?: string;
+    };
+    CcQueueAgent: {
+      busy_delay_time?: number;
+      ext: string;
+      level: number;
+      max_no_answer?: number;
+      no_answer_delay_time?: number;
+      position: number;
+      queue_name: string;
+      reject_delay_time?: number;
+      state: string;
+      status: string;
+      wrap_up_time?: number;
+    };
+    CcQueueAgentUpsertRequest: {
+      busy_delay_time?: number;
+      ext: string;
+      level?: number;
+      max_no_answer?: number;
+      no_answer_delay_time?: number;
+      position?: number;
+      reject_delay_time?: number;
+      wrap_up_time?: number;
+    };
+    CcQueueList: {
+      list: components["schemas"]["CcQueue"][];
+      total: number;
+    };
+    CcQueueListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcQueueList"];
+      message: string;
+    };
+    CcQueueMember: {
+      cid_number: string;
+      position: number;
+      state?: string;
+      wait_sec: number;
+    };
+    CcQueueSaveRequest: {
+      abandoned_resume_allowed?: boolean;
+      access_number: string;
+      agent_no_answer_status?: string;
+      announce_frequency?: number;
+      announce_sound?: string;
+      max_wait_time?: number;
+      moh_sound?: string;
+      name: string;
+      record_template?: boolean;
+      ring_progressively_delay?: number;
+      skip_agents_with_external_calls?: boolean;
+      strategy?: string;
+      tier_rule_wait_sec?: number;
+      tier_rules_apply?: boolean;
+      timeout_number?: string;
+    };
+    CcRate: {
+      billing_step: number;
+      connect_fee: number;
+      created_at: string;
+      id: number;
+      name: string;
+      prefix: string;
+      rate_per_min: number;
+      tenant_id: number;
+      updated_at: string;
+    };
+    CcRateEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRate"];
+      message: string;
+    };
+    CcRateList: {
+      list: components["schemas"]["CcRate"][];
+    };
+    CcRateListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRateList"];
+      message: string;
+    };
+    CcRateSaveRequest: {
+      billing_step: number;
+      connect_fee: number;
+      name?: string;
+      prefix: string;
+      rate_per_min: number;
+    };
+    CcRechargeRequest: {
+      amount_fen: number;
+      remark?: string;
+    };
+    CcReportOverview: {
+      abandoned: number;
+      agent_leaderboard: { agent_ext: string; answered: number; avg_talk_sec: number; total_talk_sec: number; }[];
+      agent_presence?: { agent_ext: string; available_sec: number; avg_qc_score: number; break_sec: number; occupancy_rate: number; qc_count: number; talk_sec: number; }[];
+      answer_rate: number;
+      answered: number;
+      avg_talk_sec: number;
+      avg_wait_sec: number;
+      disposition_breakdown?: { count: number; disposition: string; ratio: number; }[];
+      from: string;
+      hour_buckets: { answered: number; hour: number; inbound: number; }[];
+      qc_summary?: { avg_score: number; fail_count: number; pass_rate: number; pending_appeals: number; total_reviewed: number; };
+      queue_leaderboard: { abandoned: number; answered: number; entered: number; queue: string; }[];
+      to: string;
+      total: number;
+      total_inbound: number;
+      total_outbound: number;
+    };
+    CcReportOverviewEnvelope: {
+      code: number;
+      data: components["schemas"]["CcReportOverview"];
+      message: string;
+    };
+    CcRingGroup: {
+      access_number: string;
+      created_at: string;
+      exts: string;
+      failover_target?: string;
+      id: number;
+      name: string;
+      ring_timeout: number;
+      strategy: "simultaneous" | "sequential";
+    };
+    CcRingGroupList: {
+      list: components["schemas"]["CcRingGroup"][];
+      total: number;
+    };
+    CcRingGroupListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRingGroupList"];
+      message: string;
+    };
+    CcRingGroupSaveRequest: {
+      access_number: string;
+      exts: string;
+      failover_target?: string;
+      name: string;
+      ring_timeout?: number;
+      strategy: "simultaneous" | "sequential";
+    };
+    CcRiskList: {
+      list: components["schemas"]["CcRiskListEntry"][];
+      total: number;
+    };
+    CcRiskListCreateRequest: {
+      list_type: "black" | "white";
+      match: "exact" | "prefix";
+      number: string;
+      remark?: string;
+    };
+    CcRiskListEntry: {
+      created_at: string;
+      id: number;
+      list_type: "black" | "white";
+      match: "exact" | "prefix";
+      number: string;
+      remark?: string;
+      tenant_id: number;
+    };
+    CcRiskListEntryEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRiskListEntry"];
+      message: string;
+    };
+    CcRiskListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRiskList"];
+      message: string;
+    };
+    CcRiskPolicy: {
+      blocked_prefixes: string;
+      created_at?: string;
+      id: number;
+      max_calls_per_agent_per_hour: number;
+      max_calls_per_number_per_hour: number;
+      max_calls_per_tenant_per_min: number;
+      max_rate_per_min: number;
+      outbound_end: string;
+      outbound_start: string;
+      outbound_weekdays: string;
+      tenant_id: number;
+      updated_at?: string;
+    };
+    CcRiskPolicyEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRiskPolicy"];
+      message: string;
+    };
+    CcRiskPolicySaveRequest: {
+      blocked_prefixes?: string;
+      max_calls_per_agent_per_hour?: number;
+      max_calls_per_number_per_hour?: number;
+      max_calls_per_tenant_per_min?: number;
+      max_rate_per_min?: number;
+      outbound_end: string;
+      outbound_start: string;
+      outbound_weekdays: string;
+    };
+    CcTimeRoute: {
+      access_number: string;
+      closed_prompt?: string;
+      closed_target?: string;
+      created_at: string;
+      id: number;
+      name: string;
+      open_target: string;
+      time_ranges: string;
+      wdays: string;
+    };
+    CcTimeRouteList: {
+      list: components["schemas"]["CcTimeRoute"][];
+      total: number;
+    };
+    CcTimeRouteListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcTimeRouteList"];
+      message: string;
+    };
+    CcTimeRouteSaveRequest: {
+      access_number: string;
+      closed_prompt?: string;
+      closed_target?: string;
+      name: string;
+      open_target: string;
+      time_ranges: string;
+      wdays: string;
+    };
+    CcVoiceNotify: {
+      call_id?: string;
+      created_at: string;
+      error?: string;
+      finished_at?: string;
+      gateway?: string;
+      hangup_class?: string;
+      id: number;
+      prompt_file?: string;
+      reply?: string;
+      status: string;
+      tenant_id: number;
+      text: string;
+      to: string;
+      updated_at: string;
+    };
+    CcVoiceNotifyCreateRequest: {
+      gateway?: string;
+      tenant_id?: number;
+      text: string;
+      to: string;
+    };
+    CcVoiceNotifyEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoiceNotify"];
+      message: string;
+    };
+    CcVoiceNotifyList: {
+      list: components["schemas"]["CcVoiceNotify"][];
+      total: number;
+    };
+    CcVoiceNotifyListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoiceNotifyList"];
+      message: string;
+    };
+    CcVoicemail: {
+      ext: string;
+      file: string;
+      modified_at: string;
+      size: number;
+    };
+    CcVoicemailList: {
+      list: components["schemas"]["CcVoicemail"][];
+      total: number;
+    };
+    CcVoicemailListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicemailList"];
+      message: string;
+    };
+    CcWebPhoneConfig: {
+      display_name?: string;
+      extension: string;
+      fs_enabled: boolean;
+      ice_servers: Record<string, unknown>[];
+      sip_domain: string;
+      sip_password: string;
+      wss_url: string;
+    };
+    CcWebPhoneConfigEnvelope: {
+      code: number;
+      data: components["schemas"]["CcWebPhoneConfig"];
+      message: string;
+    };
+    CcWebhookEventRequest: {
+      agent_ext?: string;
+      call_id?: string;
+      callee?: string;
+      caller?: string;
+      direction?: string;
+      duration_sec?: number;
+      event: string;
+      hangup_cause?: string;
+      queue?: string;
+      recording?: string;
+      status?: string;
+    };
+    CcWebhookTestResult: {
+      event?: string;
+      ok: boolean;
+      status?: string;
+    };
+    CcWebhookTestResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcWebhookTestResult"];
+      message: string;
+    };
+    ChangePasswordRequest: {
+      new_password: string;
+      old_password: string;
+    };
+    ChunkPartUploadResult: {
+      session: components["schemas"]["ChunkUploadSession"];
+    };
+    ChunkPartUploadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ChunkPartUploadResult"];
+      message: string;
+    };
+    ChunkUploadMultipartRequest: {
+      chunk: string;
+    };
+    ChunkUploadSession: {
+      chunk_size: number;
+      created_at: string;
+      expires_at: string;
+      file_name: string;
+      file_size: number;
+      hash?: string;
+      id: number;
+      received_bitmap: string;
+      received_count: number;
+      status: string;
+      tenant_id: number;
+      total_chunks: number;
+      updated_at: string;
+      user_id: number;
+    };
+    ChunkUploadSessionList: components["schemas"]["ChunkUploadSession"][];
+    ChunkUploadSessionListEnvelope: {
+      code: number;
+      data: components["schemas"]["ChunkUploadSessionList"];
+      message: string;
+    };
+    ClearLogsRequest: {
+      days: number;
+    };
+    ClearLogsResult: {
+      deleted_count: number;
+    };
+    ClearLogsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ClearLogsResult"];
+      message: string;
+    };
+    CodegenArtifact: {
+      content?: string;
+      diff?: string;
+      expected_hash?: string;
+      operation: "create" | "patch";
+      path: string;
+      result_hash: string;
+      status: "ready" | "conflict" | "invalid";
+    };
+    CodegenCapabilities: {
+      download_enabled: boolean;
+      preview_enabled: boolean;
+      write_enabled: boolean;
+    };
+    CodegenCapabilitiesEnvelope: {
+      code: number;
+      data: components["schemas"]["CodegenCapabilities"];
+      message: string;
+    };
+    CodegenColumn: {
+      comment?: string;
+      db_type: string;
+      default_value?: string;
+      go_field: string;
+      go_type: string;
+      label: string;
+      name: string;
+      nullable: boolean;
+      primary_key: boolean;
+      ts_type: string;
+    };
+    CodegenColumnList: {
+      list: components["schemas"]["CodegenColumn"][];
+      total: number;
+    };
+    CodegenColumnListEnvelope: {
+      code: number;
+      data: components["schemas"]["CodegenColumnList"];
+      message: string;
+    };
+    CodegenDiagnostic: {
+      code: string;
+      message: string;
+      path?: string;
+      severity: "error" | "warning";
+    };
+    CodegenDownloadRequest: {
+      expected_digest: string;
+      request: components["schemas"]["CodegenRequest"];
+    };
+    CodegenFieldConfig: {
+      component?: "input" | "textarea" | "number" | "switch" | "date" | "datetime" | "select";
+      dict_type?: string;
+      in_form: boolean;
+      in_list: boolean;
+      in_search: boolean;
+      label: string;
+      name: string;
+      required: boolean;
+    };
+    CodegenForeignKey: {
+      field: string;
+      name: string;
+      target_field: string;
+      target_table: string;
+    };
+    CodegenM2MConfig: {
+      display_field: string;
+      fk_field: string;
+      join_table: string;
+      label: string;
+      name: string;
+      target_fk: string;
+      target_table: string;
+    };
+    CodegenPlan: {
+      artifacts: components["schemas"]["CodegenArtifact"][];
+      diagnostics: components["schemas"]["CodegenDiagnostic"][];
+      digest: string;
+      request: components["schemas"]["CodegenRequest"];
+      schemas: components["schemas"]["CodegenSchema"][];
+    };
+    CodegenPlanEnvelope: {
+      code: number;
+      data: components["schemas"]["CodegenPlan"];
+      message: string;
+    };
+    CodegenRelationCandidate: {
+      fk_field: string;
+      join_table?: string;
+      kind: "many_to_one" | "one_to_many" | "many_to_many";
+      source_table: string;
+      target_fk?: string;
+      target_table: string;
+    };
+    CodegenRequest: {
+      enable_data_scope?: boolean;
+      fields: components["schemas"]["CodegenFieldConfig"][];
+      m2ms?: components["schemas"]["CodegenM2MConfig"][];
+      module: string;
+      sub?: components["schemas"]["CodegenSubConfig"];
+      table: string;
+      target_service?: string;
+      title: string;
+      tpl_type: "crud" | "tree" | "sub";
+      tree?: components["schemas"]["CodegenTreeConfig"];
+    };
+    CodegenSchema: {
+      columns: components["schemas"]["CodegenColumn"][];
+      comment?: string;
+      foreign_keys: components["schemas"]["CodegenForeignKey"][];
+      name: string;
+      primary_key: string;
+      relations: components["schemas"]["CodegenRelationCandidate"][];
+    };
+    CodegenSchemaEnvelope: {
+      code: number;
+      data: components["schemas"]["CodegenSchema"];
+      message: string;
+    };
+    CodegenSubConfig: {
+      fields: components["schemas"]["CodegenFieldConfig"][];
+      fk_field: string;
+      table: string;
+    };
+    CodegenTable: {
+      column_count: number;
+      comment?: string;
+      name: string;
+      primary_key: string;
+      relation_count: number;
+    };
+    CodegenTableList: {
+      list: components["schemas"]["CodegenTable"][];
+      total: number;
+    };
+    CodegenTableListEnvelope: {
+      code: number;
+      data: components["schemas"]["CodegenTableList"];
+      message: string;
+    };
+    CodegenTreeConfig: {
+      name_field: string;
+      parent_field: string;
+      sort_field?: string;
+    };
+    CodegenWriteRequest: {
+      confirmation: string;
+      expected_digest: string;
+      request: components["schemas"]["CodegenRequest"];
+    };
+    CodegenWriteResult: {
+      created: string[];
+      digest: string;
+      patched: string[];
+    };
+    CodegenWriteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CodegenWriteResult"];
+      message: string;
+    };
+    ConsoleLoginRequest: {
+      password: string;
+      username: string;
+    };
+    ConsoleLogoutResult: {
+      authenticated: boolean;
+    };
+    ConsoleLogoutResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ConsoleLogoutResult"];
+      message: string;
+    };
+    ConsoleRoute: {
+      created_at?: string;
+      description?: string;
+      enabled?: boolean;
+      path: string;
+      permission?: string;
+      roles?: string[];
+      route_key: string;
+      sort?: number;
+      title: string;
+      updated_at?: string;
+    };
+    ConsoleRouteEnvelope: {
+      code: number;
+      data: components["schemas"]["ConsoleRoute"];
+      message: string;
+    };
+    ConsoleRouteItems: {
+      items: components["schemas"]["ConsoleRoute"][];
+    };
+    ConsoleRouteItemsEnvelope: {
+      code: number;
+      data: components["schemas"]["ConsoleRouteItems"];
+      message: string;
+    };
+    ConsoleRouteSaveRequest: {
+      description?: string;
+      enabled?: boolean;
+      path: string;
+      permission?: string;
+      roles?: string[];
+      route_key?: string;
+      sort?: number;
+      title: string;
+    };
+    ConsoleSession: {
+      access_token?: string;
+      authenticated?: boolean;
+      permissions?: string[];
+      refresh_token?: string;
+      requires_totp?: boolean;
+      roles?: string[];
+      totp_challenge_id?: string;
+      ttl_sec?: number;
+      user?: components["schemas"]["UserInfo"];
+    };
+    ConsoleSessionEnvelope: {
+      code: number;
+      data: components["schemas"]["ConsoleSession"];
+      message: string;
+    };
+    CountResult: {
+      count: number;
+    };
+    CountResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CountResult"];
+      message: string;
+    };
+    CreateAIGatewayKeyRequest: {
+      allowed_agents?: number[];
+      allowed_models?: string[];
+      expires_at?: string | null;
+      monthly_budget?: number;
+      name: string;
+      rpm_limit?: number;
+      scopes?: string;
+      tpm_limit?: number;
+      webhook_secret?: string;
+      webhook_url?: string;
+    };
+    CreateAIGatewayKeyResult: {
+      key: components["schemas"]["AIGatewayKey"];
+      plaintext_key: string;
+    };
+    CreateAIGatewayKeyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CreateAIGatewayKeyResult"];
+      message: string;
+    };
+    CreatePersonalAccessTokenRequest: {
+      expires_in_days?: number;
+      name: string;
+      scopes?: string[];
+    };
+    CreatePersonalAccessTokenResult: {
+      plain_token: string;
+      token: components["schemas"]["PersonalAccessToken"];
+    };
+    CreatePersonalAccessTokenResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CreatePersonalAccessTokenResult"];
+      message: string;
+    };
+    CreateSettingSnapshotRequest: {
+      name: string;
+      remark?: string;
+    };
+    CsvExportPayload: string;
+    DeletedCountResult: {
+      deleted: number;
+    };
+    DeletedCountResultEnvelope: {
+      code: number;
+      data: components["schemas"]["DeletedCountResult"];
+      message: string;
+    };
+    DeletedResult: {
+      deleted: boolean;
+    };
+    DeletedResultEnvelope: {
+      code: number;
+      data: components["schemas"]["DeletedResult"];
+      message: string;
+    };
+    Department: {
+      children?: components["schemas"]["Department"][];
+      code: string;
+      created_at?: string;
+      email?: string;
+      id: number;
+      leader?: string;
+      leader_user_id?: number;
+      name: string;
+      node_type?: "company" | "executive" | "dept" | "team" | "function" | "virtual_group";
+      parent_id: number;
+      phone?: string;
+      sort: number;
+      status: number;
+    };
+    DepartmentEnvelope: {
+      code: number;
+      data: components["schemas"]["Department"];
+      message: string;
+    };
+    DepartmentList: components["schemas"]["Department"][];
+    DepartmentListEnvelope: {
+      code: number;
+      data: components["schemas"]["DepartmentList"];
+      message: string;
+    };
+    DepartmentPage: {
+      list: components["schemas"]["Department"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    DepartmentPageEnvelope: {
+      code: number;
+      data: components["schemas"]["DepartmentPage"];
+      message: string;
+    };
+    DepartmentSaveRequest: {
+      code?: string;
+      email?: string;
+      leader?: string;
+      leader_user_id?: number;
+      name: string;
+      node_type?: "company" | "executive" | "dept" | "team" | "function" | "virtual_group";
+      parent_id?: number;
+      phone?: string;
+      sort?: number;
+      status?: number;
+    };
+    DictItem: {
+      created_at?: string;
+      dict_type_id: number;
+      id: number;
+      label: string;
+      remark?: string;
+      sort: number;
+      status: number;
+      updated_at?: string;
+      value: string;
+    };
+    DictItemEnvelope: {
+      code: number;
+      data: components["schemas"]["DictItem"];
+      message: string;
+    };
+    DictItemList: components["schemas"]["DictItem"][];
+    DictItemListEnvelope: {
+      code: number;
+      data: components["schemas"]["DictItemList"];
+      message: string;
+    };
+    DictItemPage: {
+      list: components["schemas"]["DictItem"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    DictItemPageEnvelope: {
+      code: number;
+      data: components["schemas"]["DictItemPage"];
+      message: string;
+    };
+    DictItemSaveRequest: {
+      dict_type_id: number;
+      label: string;
+      remark?: string;
+      sort?: number;
+      status?: number;
+      value: string;
+    };
+    DictMapResponse: Record<string, components["schemas"]["DictItem"][]>;
+    DictMapResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["DictMapResponse"];
+      message: string;
+    };
+    DictType: {
+      code: string;
+      created_at?: string;
+      id: number;
+      name: string;
+      status: number;
+      updated_at?: string;
+    };
+    DictTypeEnvelope: {
+      code: number;
+      data: components["schemas"]["DictType"];
+      message: string;
+    };
+    DictTypeList: components["schemas"]["DictType"][];
+    DictTypeListEnvelope: {
+      code: number;
+      data: components["schemas"]["DictTypeList"];
+      message: string;
+    };
+    DictTypePage: {
+      list: components["schemas"]["DictType"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    DictTypePageEnvelope: {
+      code: number;
+      data: components["schemas"]["DictTypePage"];
+      message: string;
+    };
+    DictTypeSaveRequest: {
+      code: string;
+      name: string;
+      status?: number;
+    };
+    DiscoverAIModelsRequest: {
+      api_key?: string;
+      api_version?: string;
+      base_url?: string;
+      model_id?: number;
+      provider?: string;
+    };
+    DiscoverAIModelsResponse: {
+      base_url: string;
+      models: components["schemas"]["DiscoveredAIModel"][];
+      provider: string;
+      total: number;
+    };
+    DiscoverAIModelsResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["DiscoverAIModelsResponse"];
+      message: string;
+    };
+    DiscoveredAIModel: {
+      already_configured: boolean;
+      capabilities: string[];
+      configured_capabilities?: string[];
+      configured_id?: number;
+      configured_status?: number;
+      display_name: string;
+      id: string;
+      is_hybrid: boolean;
+      owned_by?: string;
+    };
+    DottedMemberRequest: {
+      relation_type?: "dotted" | "part_time";
+      role_title?: string;
+      sort?: number;
+      user_id: number;
+    };
+    EdgeCert: {
+      active_task?: components["schemas"]["EdgeCertTask"] | null;
+      certificate: components["schemas"]["EdgeCertCertificateState"];
+      created_at: string;
+      deployment: components["schemas"]["EdgeCertDeploymentState"];
+      domain: string;
+      email: string;
+      id: number;
+      is_staging: boolean;
+      issuance: components["schemas"]["EdgeCertIssuanceState"];
+      provider: string;
+      renewal: components["schemas"]["EdgeCertRenewalState"];
+      serving: components["schemas"]["EdgeCertServingState"];
+      updated_at: string;
+    };
+    EdgeCertCapabilities: {
+      deploy: components["schemas"]["EdgeCertCapability"];
+      deployment_mode?: string;
+      deployment_provider?: string;
+      export: components["schemas"]["EdgeCertCapability"];
+      external_tls_managed?: boolean;
+      issue: components["schemas"]["EdgeCertCapability"];
+      probe: components["schemas"]["EdgeCertCapability"];
+      renew: components["schemas"]["EdgeCertCapability"];
+    };
+    EdgeCertCapabilitiesEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCertCapabilities"];
+      message: string;
+    };
+    EdgeCertCapability: {
+      enabled: boolean;
+      reason?: string;
+    };
+    EdgeCertCertificateState: {
+      fingerprint_sha256?: string;
+      has_certificate: boolean;
+      not_after?: string;
+      not_before?: string;
+      status: string;
+    };
+    EdgeCertCreateRequest: {
+      auto_renew_enabled?: boolean;
+      deployment_mode?: "external" | "traefik_file";
+      deployment_provider?: "external" | "caddy" | "cdn" | "other" | "traefik";
+      domain: string;
+      email: string;
+      is_staging?: boolean;
+    };
+    EdgeCertDeploymentState: {
+      deployed_at?: string;
+      deployed_fingerprint_sha256?: string;
+      last_error?: string;
+      mode: string;
+      provider: string;
+      status: string;
+    };
+    EdgeCertEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCert"];
+      message: string;
+    };
+    EdgeCertExportRequest: {
+      confirm_domain: string;
+      step_up_proof: string;
+    };
+    EdgeCertExportStepUpRequest: {
+      certificate_id: number;
+      current_password: string;
+      totp_code?: string;
+    };
+    EdgeCertExportStepUpResult: {
+      expires_in_seconds: number;
+      proof: string;
+    };
+    EdgeCertExportStepUpResultEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCertExportStepUpResult"];
+      message: string;
+    };
+    EdgeCertIssuanceState: {
+      last_error?: string;
+      status: string;
+    };
+    EdgeCertList: components["schemas"]["EdgeCert"][];
+    EdgeCertListEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCertList"];
+      message: string;
+    };
+    EdgeCertRenewalState: {
+      auto_enabled: boolean;
+      last_error?: string;
+      last_renewal_at?: string;
+      renew_at?: string;
+      status: string;
+    };
+    EdgeCertServingState: {
+      checked_at?: string;
+      error_code?: string;
+      error_message?: string;
+      fingerprint_sha256?: string;
+      issuer?: string;
+      managed_certificate_in_use?: boolean;
+      not_after?: string;
+      status: string;
+    };
+    EdgeCertTask: {
+      attempt_count?: number;
+      certificate_id: number;
+      created_at: string;
+      environment?: "staging" | "production";
+      error_code?: string;
+      error_hint?: string;
+      error_message?: string;
+      finished_at?: string;
+      id: number;
+      kind: "issue" | "renew" | "deploy" | "probe";
+      started_at?: string;
+      status: "queued" | "running" | "succeeded" | "failed";
+      step?: string;
+      updated_at?: string;
+    };
+    EdgeCertTaskAccepted: {
+      reused?: boolean;
+      task: components["schemas"]["EdgeCertTask"];
+    };
+    EdgeCertTaskAcceptedEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCertTaskAccepted"];
+      message: string;
+    };
+    EdgeCertTaskEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCertTask"];
+      message: string;
+    };
+    EdgeCertTaskList: {
+      list: components["schemas"]["EdgeCertTask"][];
+    };
+    EdgeCertTaskListEnvelope: {
+      code: number;
+      data: components["schemas"]["EdgeCertTaskList"];
+      message: string;
+    };
     EmptyEnvelope: {
       code: number;
       data: components["schemas"]["EmptyResponse"];
       message: string;
     };
     EmptyResponse: Record<string, never>;
+    ErrorCodeItem: {
+      code: string;
+      created_at?: string;
+      id: number;
+      memo?: string;
+      message: string;
+      scope: string;
+      status: number;
+      updated_at?: string;
+    };
+    ErrorCodeItemEnvelope: {
+      code: number;
+      data: components["schemas"]["ErrorCodeItem"];
+      message: string;
+    };
+    ErrorCodeList: components["schemas"]["ErrorCodeItem"][];
+    ErrorCodeListEnvelope: {
+      code: number;
+      data: components["schemas"]["ErrorCodeList"];
+      message: string;
+    };
+    ErrorCodePage: {
+      list: components["schemas"]["ErrorCodeItem"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    ErrorCodePageEnvelope: {
+      code: number;
+      data: components["schemas"]["ErrorCodePage"];
+      message: string;
+    };
+    ErrorCodeSaveRequest: {
+      code?: string;
+      memo?: string;
+      message: string;
+      scope?: string;
+      status?: number;
+    };
+    FileHashCheckResult: {
+      exists: boolean;
+      file?: components["schemas"]["FileRecord"] | null;
+    };
+    FileHashCheckResultEnvelope: {
+      code: number;
+      data: components["schemas"]["FileHashCheckResult"];
+      message: string;
+    };
+    FileRecord: {
+      created_at?: string;
+      file_name: string;
+      file_path: string;
+      file_size: number;
+      file_type: string;
+      id: number;
+      image_height?: number;
+      image_width?: number;
+      mime_type?: string;
+      storage_type: string;
+      thumbnail_url?: string;
+      url?: string;
+      user_id: number;
+    };
+    FileRecordEnvelope: {
+      code: number;
+      data: components["schemas"]["FileRecord"];
+      message: string;
+    };
+    FileRecordList: components["schemas"]["FileRecord"][];
+    FileRecordListEnvelope: {
+      code: number;
+      data: components["schemas"]["FileRecordList"];
+      message: string;
+    };
+    FileRecordPage: {
+      list: components["schemas"]["FileRecord"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    FileRecordPageEnvelope: {
+      code: number;
+      data: components["schemas"]["FileRecordPage"];
+      message: string;
+    };
+    FileStats: {
+      by_type?: Record<string, components["schemas"]["FileTypeStat"]>;
+      pending_upload_sessions?: number;
+      stale_chunk_bytes?: number;
+      storage_quota_mb?: number;
+      total: number;
+      total_size: number;
+      usage_percent?: number;
+    };
+    FileStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["FileStats"];
+      message: string;
+    };
+    FileTypeStat: {
+      count: number;
+      size: number;
+    };
+    FileUploadMultipartRequest: {
+      file: string;
+    };
+    ForgotPasswordRequest: {
+      email: string;
+    };
+    GRPCMonitorSummaryResponse: {
+      cpu_percent?: number;
+      go_version?: string;
+      healthy_services?: number;
+      hostname?: string;
+      memory_percent?: number;
+      num_goroutine?: number;
+      total_services?: number;
+    };
+    GatewayAgentRunCreateRequest: {
+      idempotency_key?: string;
+      input: string;
+      session_id?: number;
+      webhook_url?: string;
+    };
+    GatewayAgentRunCreateResponse: {
+      agent_id: number;
+      created_at: string;
+      id: number;
+      reused: boolean;
+      session_id?: number | null;
+      status: string;
+    };
     GatewayAlertEventEnvelope: {
       code: number;
       data: components["schemas"]["MonitorAlertEvent"];
@@ -25053,6 +30710,957 @@ export interface components {
       data: components["schemas"]["GatewayTrends"];
       message: string;
     };
+    HeadcountSaveRequest: {
+      candidate_name?: string;
+      job_level?: string;
+      post_id?: number;
+      remark?: string;
+      sort?: number;
+      status?: "open" | "offered" | "filled" | "closed";
+      title: string;
+    };
+    HealthBasic: {
+      runtime?: components["schemas"]["HealthRuntimeInfo"];
+      status: string;
+      time?: string;
+    };
+    HealthBasicEnvelope: {
+      code: number;
+      data: components["schemas"]["HealthBasic"];
+      message: string;
+    };
+    HealthDependencyStatus: {
+      error?: string;
+      ping_latency_ms?: number;
+      pool?: Record<string, unknown>;
+      status: string;
+    };
+    HealthReady: {
+      runtime?: components["schemas"]["HealthRuntimeInfo"];
+      services?: Record<string, components["schemas"]["HealthDependencyStatus"]>;
+      status: string;
+      timestamp?: string;
+    };
+    HealthReadyEnvelope: {
+      code: number;
+      data: components["schemas"]["HealthReady"];
+      message: string;
+    };
+    HealthRuntimeInfo: {
+      arch: string;
+      compiler: string;
+      go_version: string;
+      os: string;
+    };
+    IPInfo: {
+      city?: string;
+      country?: string;
+      ip: string;
+      isp?: string;
+      location?: string;
+      province?: string;
+      region?: string;
+    };
+    IPInfoEnvelope: {
+      code: number;
+      data: components["schemas"]["IPInfo"];
+      message: string;
+    };
+    IPLocation: {
+      ip: string;
+      location: string;
+    };
+    IPLocationEnvelope: {
+      code: number;
+      data: components["schemas"]["IPLocation"];
+      message: string;
+    };
+    IdResult: {
+      id: number;
+    };
+    IdResultEnvelope: {
+      code: number;
+      data: components["schemas"]["IdResult"];
+      message: string;
+    };
+    IdentitySummary: {
+      permissions: number;
+      roles: number;
+      users: number;
+    };
+    IdentitySummaryEnvelope: {
+      code: number;
+      data: components["schemas"]["IdentitySummary"];
+      message: string;
+    };
+    ImAgentConversationList: {
+      list: components["schemas"]["ImConversation"][];
+      scope: string;
+    };
+    ImAgentConversationListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImAgentConversationList"];
+      message: string;
+    };
+    ImAgentMe: {
+      assigned_count: number;
+      presence: components["schemas"]["ImPresence"];
+      skill_groups_all: components["schemas"]["ImSkillGroup"][];
+      skills: components["schemas"]["ImAgentSkill"][];
+      user_id: number;
+      username: string;
+    };
+    ImAgentMeEnvelope: {
+      code: number;
+      data: components["schemas"]["ImAgentMe"];
+      message: string;
+    };
+    ImAgentQueue: {
+      list: components["schemas"]["ImConversation"][];
+      online_agents: components["schemas"]["ImPresence"][];
+      queue_size: number;
+    };
+    ImAgentQueueEnvelope: {
+      code: number;
+      data: components["schemas"]["ImAgentQueue"];
+      message: string;
+    };
+    ImAgentSkill: {
+      agent_user_id: number;
+      assigned_count?: number;
+      id: number;
+      max_concurrent: number;
+      presence?: components["schemas"]["ImPresence"];
+      skill_group?: components["schemas"]["ImSkillGroup"];
+      skill_group_id: number;
+      status: number;
+    };
+    ImAgentSkillEnvelope: {
+      code: number;
+      data: components["schemas"]["ImAgentSkill"];
+      message: string;
+    };
+    ImAgentSkillList: {
+      list: components["schemas"]["ImAgentSkill"][];
+    };
+    ImAgentSkillListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImAgentSkillList"];
+      message: string;
+    };
+    ImAgentSkillSaveRequest: {
+      agent_user_id: number;
+      max_concurrent?: number;
+      skill_group_id?: number;
+      status?: number;
+    };
+    ImAttachment: {
+      mime: string;
+      msg_type: "image" | "file";
+      name: string;
+      size: number;
+      url: string;
+    };
+    ImAttachmentEnvelope: {
+      code: number;
+      data: components["schemas"]["ImAttachment"];
+      message: string;
+    };
+    ImCloseConversationRequest: {
+      reason?: string;
+    };
+    ImConversation: {
+      agent_display_name?: string;
+      agent_last_read_seq?: number;
+      agent_user_id?: number;
+      assigned_at?: string;
+      channel?: string;
+      close_reason?: string;
+      closed_at?: string;
+      context?: string;
+      created_at: string;
+      first_agent_reply_at?: string;
+      has_offline_message?: boolean;
+      human_transferred?: boolean;
+      id: number;
+      last_message_at?: string;
+      last_message_preview?: string;
+      last_visitor_msg_at?: string;
+      public_id: string;
+      qa_report?: string;
+      qa_risk_level?: string;
+      qa_score?: number;
+      queued_at?: string;
+      rated_at?: string;
+      rating_comment?: string;
+      rating_score?: number;
+      skill_group_id?: number;
+      sla_queue_seconds?: number;
+      sla_reply_seconds?: number;
+      status: string;
+      summary?: string;
+      unread_count?: number;
+      visitor_id: number;
+      visitor_last_read_seq?: number;
+      visitor_name?: string;
+      visitor_phone?: string;
+      visitor_tags?: string;
+    };
+    ImConversationEnvelope: {
+      code: number;
+      data: components["schemas"]["ImConversation"];
+      message: string;
+    };
+    ImCreateConversationRequest: {
+      channel?: string;
+      context?: Record<string, unknown>;
+      skill_group_code?: string;
+      skill_group_id?: number;
+    };
+    ImKBMiss: {
+      conversation_public_id?: string;
+      created_at: string;
+      id: number;
+      note?: string;
+      question: string;
+      site_id?: number;
+      status: string;
+      tenant_id: number;
+      updated_at?: string;
+      visitor_id?: number;
+    };
+    ImKBMissEnvelope: {
+      code: number;
+      data: components["schemas"]["ImKBMiss"];
+      message: string;
+    };
+    ImKBMissList: {
+      list: components["schemas"]["ImKBMiss"][];
+      open_count: number;
+      total: number;
+    };
+    ImKBMissListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImKBMissList"];
+      message: string;
+    };
+    ImKBMissUpdateRequest: {
+      note?: string;
+      status?: string;
+    };
+    ImKBStatsResult: {
+      stats: Record<string, unknown>;
+      vector_enabled: boolean;
+    };
+    ImKBStatsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImKBStatsResult"];
+      message: string;
+    };
+    ImLowRatingList: {
+      days: number;
+      list: components["schemas"]["ImConversation"][];
+      max_score: number;
+      total: number;
+    };
+    ImLowRatingListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImLowRatingList"];
+      message: string;
+    };
+    ImMessage: {
+      content: string;
+      conversation_id: number;
+      conversation_public_id?: string;
+      conversation_status?: string;
+      created_at: string;
+      feedback?: string;
+      id: number;
+      msg_type: string;
+      sender_id?: number;
+      sender_type: string;
+      seq: number;
+      visibility?: string;
+    };
+    ImMessageEnvelope: {
+      code: number;
+      data: components["schemas"]["ImMessage"];
+      message: string;
+    };
+    ImMessageFeedbackRequest: {
+      feedback: "up" | "down";
+    };
+    ImMessageSearchResult: {
+      keyword: string;
+      list: components["schemas"]["ImMessage"][];
+    };
+    ImMessageSearchResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImMessageSearchResult"];
+      message: string;
+    };
+    ImMessagesResult: {
+      conversation: components["schemas"]["ImConversation"];
+      has_more?: boolean;
+      messages: components["schemas"]["ImMessage"][];
+    };
+    ImMessagesResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImMessagesResult"];
+      message: string;
+    };
+    ImOfflineMessageRequest: {
+      contact_email?: string;
+      contact_name?: string;
+      contact_phone?: string;
+      content: string;
+      conversation_public_id?: string;
+    };
+    ImOfflineMessageResult: {
+      conversation: components["schemas"]["ImConversation"];
+      message: components["schemas"]["ImMessage"];
+      saved: boolean;
+    };
+    ImOfflineMessageResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImOfflineMessageResult"];
+      message: string;
+    };
+    ImPresence: {
+      agent_user_id: number;
+      assigned_count?: number;
+      display_name?: string;
+      last_seen_at?: string;
+      status: string;
+    };
+    ImPresenceEnvelope: {
+      code: number;
+      data: components["schemas"]["ImPresence"];
+      message: string;
+    };
+    ImPresenceList: {
+      list: components["schemas"]["ImPresence"][];
+    };
+    ImPresenceListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImPresenceList"];
+      message: string;
+    };
+    ImPresenceUpdateRequest: {
+      display_name?: string;
+      status: string;
+    };
+    ImQAReportList: {
+      days: number;
+      list: components["schemas"]["ImConversation"][];
+      total: number;
+    };
+    ImQAReportListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImQAReportList"];
+      message: string;
+    };
+    ImQARunResult: {
+      conversation: components["schemas"]["ImConversation"];
+      qa: components["schemas"]["ImQAScorecard"];
+    };
+    ImQARunResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImQARunResult"];
+      message: string;
+    };
+    ImQAScorecard: {
+      compliance: number;
+      evaluated_at?: string;
+      issues: string[];
+      politeness: number;
+      resolution: number;
+      risk_level: string;
+      score: number;
+      source?: string;
+      summary: string;
+    };
+    ImQuickReply: {
+      category?: string;
+      content: string;
+      created_by: number;
+      id: number;
+      scope?: string;
+      sort: number;
+      title: string;
+    };
+    ImQuickReplyEnvelope: {
+      code: number;
+      data: components["schemas"]["ImQuickReply"];
+      message: string;
+    };
+    ImQuickReplyList: {
+      list: components["schemas"]["ImQuickReply"][];
+    };
+    ImQuickReplyListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImQuickReplyList"];
+      message: string;
+    };
+    ImQuickReplySaveRequest: {
+      category?: string;
+      content?: string;
+      scope?: "team" | "personal";
+      sort?: number;
+      title?: string;
+    };
+    ImRatingRequest: {
+      comment?: string;
+      score: number;
+    };
+    ImRatingResult: {
+      rated: boolean;
+      score: number;
+    };
+    ImRatingResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImRatingResult"];
+      message: string;
+    };
+    ImReadRequest: {
+      seq?: number;
+    };
+    ImReadResult: {
+      reader: string;
+      seq: number;
+    };
+    ImReadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImReadResult"];
+      message: string;
+    };
+    ImSavedResult: {
+      saved: boolean;
+    };
+    ImSavedResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSavedResult"];
+      message: string;
+    };
+    ImSendMessageRequest: {
+      client_msg_id?: string;
+      content: Record<string, unknown>;
+      msg_type?: string;
+      visibility?: "public" | "internal";
+    };
+    ImSensitiveHit: {
+      action: "mask" | "block";
+      end: number;
+      start: number;
+      word: string;
+    };
+    ImSensitiveTestRequest: {
+      text: string;
+    };
+    ImSensitiveTestResult: {
+      blocked: boolean;
+      hits?: components["schemas"]["ImSensitiveHit"][] | null;
+      masked_text: string;
+    };
+    ImSensitiveTestResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSensitiveTestResult"];
+      message: string;
+    };
+    ImSensitiveWord: {
+      action: "mask" | "block";
+      created_at?: string;
+      created_by?: number;
+      id: number;
+      status: number;
+      tag?: string;
+      updated_at?: string;
+      word: string;
+    };
+    ImSensitiveWordBatchRequest: {
+      action?: "mask" | "block";
+      tag?: string;
+      words: string[];
+    };
+    ImSensitiveWordBatchResult: {
+      created: number;
+      skipped: number;
+    };
+    ImSensitiveWordBatchResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSensitiveWordBatchResult"];
+      message: string;
+    };
+    ImSensitiveWordEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSensitiveWord"];
+      message: string;
+    };
+    ImSensitiveWordPage: {
+      list: components["schemas"]["ImSensitiveWord"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    ImSensitiveWordPageEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSensitiveWordPage"];
+      message: string;
+    };
+    ImSensitiveWordUpdateRequest: {
+      action?: "mask" | "block";
+      status?: number;
+      tag?: string;
+      word?: string;
+    };
+    ImSite: {
+      allowed_origins?: string;
+      app_key: string;
+      auto_qa_enabled?: boolean;
+      auto_transfer_miss_count?: number;
+      bot_enabled?: boolean;
+      bot_kb_enabled?: boolean;
+      bot_model_id?: number | null;
+      bot_system_prompt?: string;
+      bot_tools_enabled?: boolean;
+      business_hours?: string;
+      created_at?: string;
+      default_skill_group_id?: number | null;
+      hmac_secret_enabled?: boolean;
+      id: number;
+      intent_routing_rules?: string;
+      kb_collection_id?: number | null;
+      name: string;
+      sla_queue_seconds?: number;
+      sla_reply_seconds?: number;
+      snippet?: string;
+      status?: number;
+      tenant_id: number;
+      updated_at?: string;
+      welcome_text?: string;
+      widget_config?: string;
+    };
+    ImSiteList: {
+      list: components["schemas"]["ImSite"][];
+      tenant_id?: number;
+    };
+    ImSiteListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSiteList"];
+      message: string;
+    };
+    ImSiteMutationResult: {
+      site: components["schemas"]["ImSite"];
+      snippet: string;
+    };
+    ImSiteMutationResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSiteMutationResult"];
+      message: string;
+    };
+    ImSiteSaveRequest: {
+      allowed_origins?: string[];
+      auto_qa_enabled?: boolean;
+      auto_transfer_miss_count?: number;
+      bot_enabled?: boolean;
+      bot_kb_enabled?: boolean;
+      bot_model_id?: number;
+      bot_system_prompt?: string;
+      bot_tools_enabled?: boolean;
+      business_hours?: string;
+      default_skill_group_id?: number;
+      hmac_secret_enabled?: boolean;
+      intent_routing_rules?: string;
+      kb_collection_id?: number;
+      name?: string;
+      sla_queue_seconds?: number;
+      sla_reply_seconds?: number;
+      status?: number;
+      welcome_text?: string;
+      widget_config?: string;
+    };
+    ImSiteSecretResult: {
+      app_key: string;
+      app_secret: string;
+      hmac_secret_enabled: boolean;
+      site_id: number;
+    };
+    ImSiteSecretResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSiteSecretResult"];
+      message: string;
+    };
+    ImSkillGroup: {
+      agent_count?: number;
+      code: string;
+      created_at?: string;
+      id: number;
+      name: string;
+      status: number;
+      strategy: string;
+    };
+    ImSkillGroupEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSkillGroup"];
+      message: string;
+    };
+    ImSkillGroupList: {
+      list: components["schemas"]["ImSkillGroup"][];
+      tenant_id?: number;
+    };
+    ImSkillGroupListEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSkillGroupList"];
+      message: string;
+    };
+    ImSkillGroupSaveRequest: {
+      code?: string;
+      name?: string;
+      status?: number;
+      strategy?: string;
+    };
+    ImStats: {
+      agents: { agent_user_id: number; avg_frt_seconds?: number; avg_rating?: number; closed: number; display_name: string; qa_avg_score?: number; rated: number; }[];
+      avg_aht_seconds?: number;
+      avg_frt_seconds?: number;
+      avg_queue_wait_seconds?: number;
+      avg_rating?: number;
+      bot_deflection_rate?: number;
+      bot_feedback_down?: number;
+      bot_feedback_up?: number;
+      bot_helpful_rate?: number;
+      bot_resolved?: number;
+      bot_total?: number;
+      closed_in_range: number;
+      daily_trend?: { avg_rating?: number; bot_resolved: number; closed: number; day: string; human_handled: number; total: number; }[];
+      offline_count?: number;
+      qa_avg_score?: number;
+      qa_evaluated_count?: number;
+      qa_high_risk_count?: number;
+      rated_in_range: number;
+      score_dist: Record<string, number>;
+      total_open: number;
+      total_queued: number;
+    };
+    ImStatsResult: {
+      days: number;
+      stats: components["schemas"]["ImStats"];
+    };
+    ImStatsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImStatsResult"];
+      message: string;
+    };
+    ImSuggestReplyResult: {
+      source: string;
+      suggestions: string[];
+    };
+    ImSuggestReplyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSuggestReplyResult"];
+      message: string;
+    };
+    ImSummaryResult: {
+      conversation: components["schemas"]["ImConversation"];
+      summary: string;
+    };
+    ImSummaryResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSummaryResult"];
+      message: string;
+    };
+    ImSupervisorOverview: {
+      skill_groups: { busy_agents: number; code: string; current_load: number; name: string; online_agents: number; queue_size: number; skill_group_id: number; strategy: string; total_capacity: number; }[];
+      sla_breaches: { agent_user_id?: number; breach_type: string; preview?: string; public_id: string; status: string; threshold_seconds: number; visitor_name?: string; wait_seconds: number; }[];
+      total_active: number;
+      total_busy: number;
+      total_online: number;
+      total_queued: number;
+    };
+    ImSupervisorOverviewEnvelope: {
+      code: number;
+      data: components["schemas"]["ImSupervisorOverview"];
+      message: string;
+    };
+    ImTakeoverRequest: {
+      note?: string;
+    };
+    ImTransferConversationRequest: {
+      note?: string;
+      skill_group_id?: number;
+      target_agent_user_id?: number;
+    };
+    ImTranslateRequest: {
+      target_lang?: string;
+      text: string;
+    };
+    ImTranslateResult: {
+      model?: string;
+      target_lang: string;
+      translated: string;
+    };
+    ImTranslateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImTranslateResult"];
+      message: string;
+    };
+    ImVisitorBanPayload: {
+      banned: boolean;
+    };
+    ImVisitorBanPayloadEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorBanPayload"];
+      message: string;
+    };
+    ImVisitorCard: {
+      channel?: string;
+      context?: Record<string, unknown>;
+      conversation_count: number;
+      site_name?: string;
+      visitor: components["schemas"]["ImVisitorInfo"];
+    };
+    ImVisitorCardEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorCard"];
+      message: string;
+    };
+    ImVisitorContactRequest: {
+      clear_email?: boolean;
+      clear_phone?: boolean;
+      clear_wechat?: boolean;
+      display_name?: string;
+      email?: string;
+      phone?: string;
+      wechat?: string;
+    };
+    ImVisitorContactResult: {
+      visitor: components["schemas"]["ImVisitorInfo"];
+    };
+    ImVisitorContactResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorContactResult"];
+      message: string;
+    };
+    ImVisitorConversationsResult: {
+      list: components["schemas"]["ImConversation"][];
+      visitor: { display_name: string; guest_key: string; id: number; };
+    };
+    ImVisitorConversationsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorConversationsResult"];
+      message: string;
+    };
+    ImVisitorHistoryResult: {
+      list: components["schemas"]["ImConversation"][];
+      visitor_id: number;
+    };
+    ImVisitorHistoryResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorHistoryResult"];
+      message: string;
+    };
+    ImVisitorInfo: {
+      banned?: boolean;
+      created_at: string;
+      display_name: string;
+      email?: string;
+      guest_key: string;
+      id: number;
+      last_seen_at: string;
+      meta?: string;
+      note?: string;
+      phone?: string;
+      tags?: string;
+      wechat?: string;
+    };
+    ImVisitorNoteRequest: {
+      note: string;
+    };
+    ImVisitorProfileUpdateRequest: {
+      display_name?: string;
+      email?: string;
+      phone?: string;
+      wechat?: string;
+    };
+    ImVisitorSessionRequest: {
+      app_key?: string;
+      display_name?: string;
+      email?: string;
+      external_user_id?: string;
+      guest_key?: string;
+      parent_origin?: string;
+      phone?: string;
+      user_signature?: string;
+    };
+    ImVisitorSessionResult: {
+      display_name: string;
+      email?: string;
+      guest_key: string;
+      guest_token: string;
+      phone?: string;
+      user_id?: number | null;
+      verified: boolean;
+      visitor_id: number;
+      welcome_text?: string;
+    };
+    ImVisitorSessionResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorSessionResult"];
+      message: string;
+    };
+    ImVisitorTagsPayload: {
+      tags: string[];
+    };
+    ImVisitorTagsPayloadEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorTagsPayload"];
+      message: string;
+    };
+    ImWidgetConfig: {
+      app_key: string;
+      bot_enabled: boolean;
+      in_business_hours: boolean;
+      name: string;
+      off_notice?: string;
+      snippet: string;
+      welcome_text: string;
+      widget_config?: string;
+    };
+    ImWidgetConfigEnvelope: {
+      code: number;
+      data: components["schemas"]["ImWidgetConfig"];
+      message: string;
+    };
+    InitChunkedUploadRequest: {
+      file_name: string;
+      file_size: number;
+      hash?: string;
+    };
+    InitChunkedUploadResult: {
+      already_exists: boolean;
+      file?: components["schemas"]["FileRecord"];
+      session?: components["schemas"]["ChunkUploadSession"];
+    };
+    InitChunkedUploadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["InitChunkedUploadResult"];
+      message: string;
+    };
+    InternalBotCompleteRequest: {
+      collection_id?: number;
+      enable_tools?: boolean;
+      max_tokens?: number;
+      messages: components["schemas"]["OpenAIChatMessage"][];
+      model?: string;
+      model_id?: number;
+      stream?: boolean;
+      system?: string;
+      temperature?: number;
+      tenant_id?: number;
+    };
+    InternalBotCompleteResult: {
+      content: string;
+      model: string;
+      tool_calls?: Record<string, unknown>[];
+    };
+    InternalBotCompleteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["InternalBotCompleteResult"];
+      message: string;
+    };
+    InternalDepartmentInfoResponse: {
+      id: number;
+      leader_user_id: number;
+      name: string;
+    };
+    InternalIDsResponse: {
+      ids: number[];
+    };
+    InternalOrgDept: {
+      id: number;
+      name: string;
+    };
+    InternalOrgResponse: {
+      depts: components["schemas"]["InternalOrgDept"][];
+      users: components["schemas"]["InternalOrgUser"][];
+    };
+    InternalOrgUser: {
+      department_id: number;
+      id: number;
+      name: string;
+    };
+    InternalUserContact: {
+      email: string;
+      phone: string;
+    };
+    InternalUserContactsRequest: {
+      ids: number[];
+      tenant_id: number;
+    };
+    InternalUserContactsResponse: {
+      contacts: Record<string, components["schemas"]["InternalUserContact"]>;
+    };
+    InternalUserDataScopeResponse: {
+      data_scope: string;
+      department_id: number;
+    };
+    InternalUserDepartmentResponse: {
+      department_id: number;
+    };
+    InternalUserDisplayNamesRequest: {
+      ids: number[];
+    };
+    InternalUserDisplayNamesResponse: {
+      names: Record<string, string>;
+    };
+    InternalUsersByRolesRequest: {
+      role_ids: number[];
+      tenant_id: number;
+    };
+    InviteCreateRequest: {
+      email?: string;
+      role_id?: number;
+    };
+    InviteCreateResult: {
+      email?: string;
+      expires_at: string;
+      id: number;
+      link: string;
+      role_id?: number;
+      token: string;
+    };
+    InviteCreateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["InviteCreateResult"];
+      message: string;
+    };
+    InviteInfo: {
+      created_at: string;
+      email?: string;
+      expires_at: string;
+      id: number;
+      revoked_at?: string;
+      role_id?: number;
+      tenant_id: number;
+      used_at?: string;
+    };
+    InviteList: components["schemas"]["InviteInfo"][];
+    InviteListEnvelope: {
+      code: number;
+      data: components["schemas"]["InviteList"];
+      message: string;
+    };
+    JWKItem: {
+      alg?: string;
+      e?: string;
+      kid: string;
+      kty: string;
+      n?: string;
+      use?: string;
+    };
+    JWKSResponse: {
+      keys: components["schemas"]["JWKItem"][];
+    };
     JobAbnormalStatus: {
       group_name?: string;
       id: number;
@@ -25133,6 +31741,259 @@ export interface components {
       data: components["schemas"]["JobLogCleanupResult"];
       message: string;
     };
+    JobLogList: {
+      list: components["schemas"]["ScheduledJobLog"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    JobLogListEnvelope: {
+      code: number;
+      data: components["schemas"]["JobLogList"];
+      message: string;
+    };
+    JobTarget: {
+      description: string;
+      target: string;
+      title: string;
+    };
+    JobTargetList: {
+      list: components["schemas"]["JobTarget"][];
+    };
+    JobTargetListEnvelope: {
+      code: number;
+      data: components["schemas"]["JobTargetList"];
+      message: string;
+    };
+    LiveWeather: {
+      adcode: string;
+      city: string;
+      humidity: string;
+      report_time: string;
+      temp_high?: string;
+      temp_low?: string;
+      temperature: string;
+      weather: string;
+      wind_dir: string;
+      wind_power: string;
+    };
+    LiveWeatherEnvelope: {
+      code: number;
+      data: components["schemas"]["LiveWeather"];
+      message: string;
+    };
+    LoginGeoItem: {
+      city: string;
+      failed: number;
+      location: string;
+      province: string;
+      success: number;
+      total: number;
+    };
+    LoginGeoList: components["schemas"]["LoginGeoItem"][];
+    LoginGeoListEnvelope: {
+      code: number;
+      data: components["schemas"]["LoginGeoList"];
+      message: string;
+    };
+    LoginLog: {
+      browser?: string;
+      created_at?: string;
+      device_id?: string;
+      id: number;
+      ip: string;
+      location?: string;
+      login_type: number;
+      message?: string;
+      os?: string;
+      status: number;
+      user_id: number;
+      username: string;
+    };
+    LoginLogPage: {
+      list: components["schemas"]["LoginLog"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    LoginLogPageEnvelope: {
+      code: number;
+      data: components["schemas"]["LoginLogPage"];
+      message: string;
+    };
+    LoginLogStats: {
+      by_browser?: Record<string, number>;
+      by_device?: Record<string, number>;
+      failed: number;
+      success: number;
+      today_users: number;
+      total: number;
+    };
+    LoginLogStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["LoginLogStats"];
+      message: string;
+    };
+    LoginRequest: {
+      captcha_code?: string;
+      captcha_id?: string;
+      password: string;
+      tenant_code?: string;
+      username: string;
+    };
+    LoginResponse: {
+      access_token?: string;
+      has_passkey?: boolean;
+      refresh_token?: string;
+      requires_totp: boolean;
+      totp_challenge_id?: string;
+      user?: components["schemas"]["UserInfo"];
+    };
+    LoginResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["LoginResponse"];
+      message: string;
+    };
+    LoginRiskEvent: {
+      alerted: boolean;
+      created_at: string;
+      device_id: string;
+      id: number;
+      ip: string;
+      notified_at?: string | null;
+      processed: boolean;
+      processed_at?: string | null;
+      processed_by?: number | null;
+      reason: "new_ip" | "new_device";
+      tenant_id: number;
+      user_id: number;
+      username: string;
+    };
+    LoginRiskEventList: {
+      list: components["schemas"]["LoginRiskEvent"][];
+      total: number;
+    };
+    LoginRiskEventListEnvelope: {
+      code: number;
+      data: components["schemas"]["LoginRiskEventList"];
+      message: string;
+    };
+    LoginTrendItem: {
+      count: number;
+      date: string;
+      failed: number;
+      success: number;
+    };
+    LoginTrendList: components["schemas"]["LoginTrendItem"][];
+    LoginTrendListEnvelope: {
+      code: number;
+      data: components["schemas"]["LoginTrendList"];
+      message: string;
+    };
+    LogoutRequest: {
+      refresh_token?: string;
+    };
+    MCPToolCacheItem: {
+      description: string;
+      input_schema?: Record<string, unknown>;
+      name: string;
+      tool_key: string;
+    };
+    MenuItem: {
+      children?: components["schemas"]["MenuItem"][];
+      component?: string;
+      created_at?: string;
+      hidden?: number;
+      icon?: string;
+      id: number;
+      name: string;
+      parent_id: number;
+      path: string;
+      permission?: string;
+      permissions?: components["schemas"]["PermissionItem"][];
+      sort: number;
+      status: number;
+      title: string;
+    };
+    MenuItemEnvelope: {
+      code: number;
+      data: components["schemas"]["MenuItem"];
+      message: string;
+    };
+    MenuList: components["schemas"]["MenuItem"][];
+    MenuListEnvelope: {
+      code: number;
+      data: components["schemas"]["MenuList"];
+      message: string;
+    };
+    MenuPage: {
+      list: components["schemas"]["MenuItem"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    MenuPageEnvelope: {
+      code: number;
+      data: components["schemas"]["MenuPage"];
+      message: string;
+    };
+    MenuPermissionDiagnostics: {
+      menus: components["schemas"]["PermissionMenuBinding"][];
+      permission: string;
+    };
+    MenuPermissionDiagnosticsEnvelope: {
+      code: number;
+      data: components["schemas"]["MenuPermissionDiagnostics"];
+      message: string;
+    };
+    MenuSaveRequest: {
+      component?: string;
+      hidden?: number;
+      icon?: string;
+      name: string;
+      parent_id?: number;
+      path: string;
+      permission?: string;
+      sort?: number;
+      status?: number;
+      title: string;
+    };
+    MessageResult: {
+      message: string;
+    };
+    MessageResultEnvelope: {
+      code: number;
+      data: components["schemas"]["MessageResult"];
+      message: string;
+    };
+    MetricTrend: {
+      metric: string;
+      points: components["schemas"]["MetricTrendPoint"][];
+      range: "1h" | "24h" | "7d";
+      unit: string;
+    };
+    MetricTrendEnvelope: {
+      code: number;
+      data: components["schemas"]["MetricTrend"];
+      message: string;
+    };
+    MetricTrendPoint: {
+      t: number;
+      value: number;
+    };
+    MetricsSnapshot: {
+      avg_latency_ms?: number;
+      error_requests?: number;
+      route_metrics?: Record<string, unknown>;
+      status_counts?: Record<string, number>;
+      total_requests?: number;
+      uptime_seconds?: number;
+    };
+    MetricsSnapshotEnvelope: {
+      code: number;
+      data: components["schemas"]["MetricsSnapshot"];
+      message: string;
+    };
     MonitorAlertEvent: {
       created_at: string;
       delivered_channels?: string[];
@@ -25152,6 +32013,11 @@ export interface components {
       target?: string;
       threshold: number;
       value: number;
+    };
+    MonitorAlertEventEnvelope: {
+      code: number;
+      data: components["schemas"]["MonitorAlertEvent"];
+      message: string;
     };
     MonitorAlertRule: {
       created_at: string;
@@ -25176,6 +32042,26 @@ export interface components {
       threshold: number;
       updated_at: string;
     };
+    MonitorAlertSilence: {
+      comment?: string;
+      created_at: string;
+      created_by?: number;
+      created_by_name?: string;
+      enabled: boolean;
+      ends_at: string;
+      id: number;
+      metric_pattern?: string;
+      name: string;
+      severity?: string;
+      starts_at: string;
+      target_pattern?: string;
+      updated_at?: string;
+    };
+    MonitorAlertSilenceEnvelope: {
+      code: number;
+      data: components["schemas"]["MonitorAlertSilence"];
+      message: string;
+    };
     MonitorAlertSummary: {
       checked_at: string;
       enabled: number;
@@ -25184,6 +32070,19 @@ export interface components {
       no_data?: number;
       pending: number;
       total: number;
+    };
+    MultiFileUploadMultipartRequest: {
+      files: string[];
+    };
+    MyIPInfo: {
+      detail?: components["schemas"]["IPInfo"];
+      ip: string;
+      location: string;
+    };
+    MyIPInfoEnvelope: {
+      code: number;
+      data: components["schemas"]["MyIPInfo"];
+      message: string;
     };
     MySQLConnectionInfo: {
       idle: number;
@@ -25238,6 +32137,837 @@ export interface components {
       bytes_sent: number;
       bytes_sent_human: string;
     };
+    Notice: {
+      content: string;
+      created_at?: string;
+      end_time?: string;
+      id: number;
+      start_time?: string;
+      status: number;
+      title: string;
+      type: number;
+    };
+    NoticeEnvelope: {
+      code: number;
+      data: components["schemas"]["Notice"];
+      message: string;
+    };
+    NoticeList: components["schemas"]["Notice"][];
+    NoticeListEnvelope: {
+      code: number;
+      data: components["schemas"]["NoticeList"];
+      message: string;
+    };
+    NoticePage: {
+      list: components["schemas"]["Notice"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    NoticePageEnvelope: {
+      code: number;
+      data: components["schemas"]["NoticePage"];
+      message: string;
+    };
+    NoticeSaveRequest: {
+      content: string;
+      end_time?: string;
+      start_time?: string;
+      status?: number;
+      title: string;
+      type?: number;
+    };
+    NotifyChannelStatus: {
+      dingtalk?: { enabled: boolean; provider?: string; };
+      email?: { enabled: boolean; provider?: string; };
+      feishu?: { enabled: boolean; provider?: string; };
+      inbox?: boolean;
+      slack?: { enabled: boolean; provider?: string; };
+      sms?: { enabled: boolean; provider?: string; };
+      voice?: { enabled: boolean; provider?: string; };
+      webhook?: { enabled: boolean; provider?: string; };
+      wecom?: { enabled: boolean; provider?: string; };
+    };
+    NotifyChannelStatusEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyChannelStatus"];
+      message: string;
+    };
+    NotifyDeliveredChannelResult: {
+      channel: string;
+      detail?: string;
+      status: string;
+      target?: string;
+    };
+    NotifyDelivery: {
+      channel: string;
+      created_at: string;
+      detail?: string;
+      id: number;
+      ref_id?: string;
+      ref_type?: string;
+      status: string;
+      target?: string;
+      template_code?: string;
+      user_id?: number;
+    };
+    NotifyDeliveryAdminList: {
+      list: components["schemas"]["NotifyDelivery"][];
+      total: number;
+    };
+    NotifyDeliveryAdminListEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyDeliveryAdminList"];
+      message: string;
+    };
+    NotifyDeliveryAnalytics: {
+      by_channel: { channel: string; failed: number; sent: number; skipped: number; success_rate: number; }[];
+      by_template: { failed: number; sent: number; template_code: string; total: number; }[];
+      daily_trend: { date: string; failed: number; sent: number; }[];
+      days: number;
+      dead_outbox: number;
+      pending_outbox: number;
+      success_rate: number;
+      total_failed: number;
+      total_sent: number;
+      total_skipped: number;
+    };
+    NotifyDeliveryAnalyticsEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyDeliveryAnalytics"];
+      message: string;
+    };
+    NotifyDeliveryList: {
+      list: components["schemas"]["NotifyDelivery"][];
+    };
+    NotifyDeliveryListEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyDeliveryList"];
+      message: string;
+    };
+    NotifyInternalAlertRequest: {
+      channels?: string[];
+      message: string;
+      metric?: string;
+      rule_name?: string;
+      severity?: string;
+      target?: string;
+      tenant_id?: number;
+      title: string;
+    };
+    NotifyInternalAlertResult: {
+      delivered: components["schemas"]["NotifyDeliveredChannelResult"][];
+    };
+    NotifyInternalAlertResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyInternalAlertResult"];
+      message: string;
+    };
+    NotifyInternalSendRequest: {
+      channels?: string[];
+      content?: string;
+      link?: string;
+      ref_id?: string;
+      ref_type?: string;
+      template_code?: string;
+      tenant_id?: number;
+      title?: string;
+      type?: string;
+      user_id?: number;
+      user_ids?: number[];
+      vars?: Record<string, string>;
+    };
+    NotifyInternalSendResult: {
+      created: number;
+      queued?: number;
+      rejected?: number;
+    };
+    NotifyInternalSendResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyInternalSendResult"];
+      message: string;
+    };
+    NotifyMessage: {
+      content: string;
+      created_at: string;
+      id: number;
+      link?: string;
+      read_at?: string | null;
+      ref_id?: string;
+      ref_type?: string;
+      template_code?: string;
+      tenant_id: number;
+      title: string;
+      type: string;
+      user_id: number;
+    };
+    NotifyMessageList: {
+      list: components["schemas"]["NotifyMessage"][];
+      total: number;
+    };
+    NotifyMessageListEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyMessageList"];
+      message: string;
+    };
+    NotifyOutboxJob: {
+      attempts: number;
+      channels: string;
+      contact_email?: string;
+      contact_phone?: string;
+      created_at: string;
+      id: number;
+      last_error?: string;
+      max_attempts: number;
+      next_at: string;
+      status: string;
+      template_code: string;
+      tenant_id: number;
+      user_id: number;
+    };
+    NotifyOutboxList: {
+      list: components["schemas"]["NotifyOutboxJob"][];
+      total: number;
+    };
+    NotifyOutboxListEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyOutboxList"];
+      message: string;
+    };
+    NotifyOutboxReplayDeadResult: {
+      replayed: number;
+    };
+    NotifyOutboxReplayDeadResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyOutboxReplayDeadResult"];
+      message: string;
+    };
+    NotifyOutboxReplayResult: {
+      replayed: boolean;
+    };
+    NotifyOutboxReplayResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyOutboxReplayResult"];
+      message: string;
+    };
+    NotifyTemplate: {
+      body_tpl: string;
+      channel: string;
+      channels: string;
+      code: string;
+      enabled: boolean;
+      id: number;
+      link_tpl?: string;
+      title_tpl: string;
+    };
+    NotifyTemplateCreateRequest: {
+      body_tpl: string;
+      channels: string;
+      code: string;
+      enabled?: boolean;
+      link_tpl?: string;
+      title_tpl: string;
+    };
+    NotifyTemplateEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyTemplate"];
+      message: string;
+    };
+    NotifyTemplateList: {
+      channels?: components["schemas"]["NotifyChannelStatus"];
+      list: components["schemas"]["NotifyTemplate"][];
+    };
+    NotifyTemplateListEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyTemplateList"];
+      message: string;
+    };
+    NotifyTemplatePreviewResult: {
+      channels: string[];
+      code: string;
+      content: string;
+      link: string;
+      title: string;
+    };
+    NotifyTemplatePreviewResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyTemplatePreviewResult"];
+      message: string;
+    };
+    NotifyTemplateTestSendResult: {
+      channels: string[];
+      content: string;
+      delivered?: components["schemas"]["NotifyDeliveredChannelResult"][];
+      link?: string;
+      title: string;
+    };
+    NotifyTemplateTestSendResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyTemplateTestSendResult"];
+      message: string;
+    };
+    NotifyTemplateUpdateRequest: {
+      body_tpl?: string;
+      channels?: string;
+      enabled?: boolean;
+      link_tpl?: string;
+      title_tpl?: string;
+    };
+    NotifyTemplateVarsRequest: {
+      vars?: Record<string, string>;
+    };
+    NotifyUpdatedCountResult: {
+      updated: number;
+    };
+    NotifyUpdatedCountResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyUpdatedCountResult"];
+      message: string;
+    };
+    NotifyUserPreference: {
+      disabled_channels: string[];
+      dnd_enabled: boolean;
+      dnd_end: string;
+      dnd_start: string;
+      dnd_timezone: string;
+      muted_types: string[];
+      user_id?: number;
+    };
+    NotifyUserPreferenceEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyUserPreference"];
+      message: string;
+    };
+    NotifyWebhookChannelConfig: {
+      enabled: boolean;
+      secret?: string;
+      url: string;
+    };
+    NotifyWebhookChannels: {
+      dingtalk: components["schemas"]["NotifyWebhookChannelConfig"];
+      feishu: components["schemas"]["NotifyWebhookChannelConfig"];
+      slack: components["schemas"]["NotifyWebhookChannelConfig"];
+      webhook: components["schemas"]["NotifyWebhookChannelConfig"];
+      wecom: components["schemas"]["NotifyWebhookChannelConfig"];
+    };
+    NotifyWebhookChannelsEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyWebhookChannels"];
+      message: string;
+    };
+    NotifyWebhookChannelsSaveResult: {
+      channels?: components["schemas"]["NotifyChannelStatus"];
+      saved: boolean;
+    };
+    NotifyWebhookChannelsSaveResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyWebhookChannelsSaveResult"];
+      message: string;
+    };
+    NotifyWebhookTestResult: {
+      channel: string;
+      status: string;
+      target: string;
+    };
+    NotifyWebhookTestResultEnvelope: {
+      code: number;
+      data: components["schemas"]["NotifyWebhookTestResult"];
+      message: string;
+    };
+    NullableLoginLog: components["schemas"]["LoginLog"] | null;
+    NullableLoginLogEnvelope: {
+      code: number;
+      data: components["schemas"]["NullableLoginLog"];
+      message: string;
+    };
+    OAuth2AccessToken: {
+      client_id: string;
+      created_at: string;
+      expires_at: string;
+      grant_type: string;
+      id: number;
+      revoked_at?: string | null;
+      scopes: string[];
+      tenant_id: number;
+      user_id?: number | null;
+      username: string;
+    };
+    OAuth2AccessTokenPage: {
+      list: components["schemas"]["OAuth2AccessToken"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    OAuth2AccessTokenPageEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2AccessTokenPage"];
+      message: string;
+    };
+    OAuth2AuthorizeDecisionRequest: {
+      approved: boolean;
+      client_id: string;
+      code_challenge?: string;
+      code_challenge_method?: string;
+      nonce?: string;
+      redirect_uri: string;
+      response_type: string;
+      scope?: string;
+      state?: string;
+    };
+    OAuth2AuthorizeView: {
+      already_approved: boolean;
+      auto_approve: boolean;
+      client_id: string;
+      client_name: string;
+      description?: string;
+      logo?: string;
+      redirect_uri: string;
+      scopes: string[];
+      state?: string;
+    };
+    OAuth2AuthorizeViewEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2AuthorizeView"];
+      message: string;
+    };
+    OAuth2Catalog: {
+      grant_types: string[];
+      scopes: string[];
+    };
+    OAuth2CatalogEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2Catalog"];
+      message: string;
+    };
+    OAuth2Client: {
+      access_token_format?: "opaque" | "jwt";
+      access_token_ttl?: number;
+      auto_approve?: boolean;
+      client_id: string;
+      client_type: 1 | 2;
+      created_at: string;
+      created_by?: number;
+      description?: string;
+      grant_types: string[];
+      id: number;
+      logo?: string;
+      name: string;
+      redirect_uris: string[];
+      refresh_token_ttl?: number;
+      scopes: string[];
+      status: number;
+      tenant_id: number;
+      token_rate_per_minute?: number;
+      updated_at: string;
+    };
+    OAuth2ClientCreateResult: {
+      client: components["schemas"]["OAuth2Client"];
+      client_secret: string;
+    };
+    OAuth2ClientCreateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2ClientCreateResult"];
+      message: string;
+    };
+    OAuth2ClientEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2Client"];
+      message: string;
+    };
+    OAuth2ClientPage: {
+      list: components["schemas"]["OAuth2Client"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    OAuth2ClientPageEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2ClientPage"];
+      message: string;
+    };
+    OAuth2ClientSaveRequest: {
+      access_token_format?: "opaque" | "jwt";
+      access_token_ttl?: number;
+      auto_approve?: boolean;
+      client_type: 1 | 2;
+      description?: string;
+      grant_types: string[];
+      logo?: string;
+      name: string;
+      redirect_uris: string[];
+      refresh_token_ttl?: number;
+      scopes: string[];
+      status?: number;
+      token_rate_per_minute?: number;
+    };
+    OAuth2ClientSecretResult: {
+      client_secret: string;
+    };
+    OAuth2ClientSecretResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2ClientSecretResult"];
+      message: string;
+    };
+    OAuth2DeviceAuthFormRequest: {
+      client_id?: string;
+      client_secret?: string;
+      scope?: string;
+    };
+    OAuth2DeviceAuthResponse: {
+      device_code: string;
+      expires_in: number;
+      interval: number;
+      user_code: string;
+      verification_uri: string;
+      verification_uri_complete?: string;
+    };
+    OAuth2DeviceDecisionRequest: {
+      decision: "approve" | "deny";
+      user_code: string;
+    };
+    OAuth2DeviceDecisionResult: {
+      client_id: string;
+      decision: string;
+    };
+    OAuth2DeviceDecisionResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2DeviceDecisionResult"];
+      message: string;
+    };
+    OAuth2DeviceView: {
+      client_id: string;
+      client_name: string;
+      description?: string;
+      expires_at: string;
+      logo?: string;
+      scopes: string[];
+      user_code: string;
+    };
+    OAuth2DeviceViewEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2DeviceView"];
+      message: string;
+    };
+    OAuth2EndSessionFormRequest: {
+      client_id?: string;
+      id_token_hint?: string;
+      post_logout_redirect_uri?: string;
+      state?: string;
+    };
+    OAuth2EndSessionResponse: {
+      logged_out: boolean;
+    };
+    OAuth2IntrospectFormRequest: {
+      client_id?: string;
+      client_secret?: string;
+      token: string;
+    };
+    OAuth2IntrospectResponse: {
+      active: boolean;
+      client_id?: string;
+      exp?: number;
+      iat?: number;
+      scope?: string;
+      sub?: number;
+      token_type?: string;
+      username?: string;
+    };
+    OAuth2RevokeFormRequest: {
+      client_id?: string;
+      client_secret?: string;
+      token: string;
+      token_type_hint?: string;
+    };
+    OAuth2TokenFormRequest: {
+      client_id?: string;
+      client_secret?: string;
+      code?: string;
+      code_verifier?: string;
+      device_code?: string;
+      grant_type: string;
+      redirect_uri?: string;
+      refresh_token?: string;
+      scope?: string;
+    };
+    OAuth2TokenResponse: {
+      access_token: string;
+      expires_in: number;
+      id_token?: string;
+      refresh_token?: string;
+      scope?: string;
+      token_type: string;
+    };
+    OAuth2UserConsent: {
+      client_id: string;
+      client_name: string;
+      description?: string;
+      expires_at: string;
+      granted_at: string;
+      last_used_at?: string | null;
+      logo?: string;
+      scopes: string[];
+      updated_at: string;
+    };
+    OAuth2UserConsentList: {
+      list: components["schemas"]["OAuth2UserConsent"][];
+    };
+    OAuth2UserConsentListEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuth2UserConsentList"];
+      message: string;
+    };
+    OAuth2UserInfoResponse: {
+      avatar?: string;
+      email?: string;
+      nickname?: string;
+      sub: number;
+      username?: string;
+    };
+    OAuthBindRequest: {
+      code: string;
+      provider: string;
+      state?: string;
+    };
+    OAuthBindingItem: {
+      created_at: string;
+      provider: string;
+      provider_user_id: string;
+    };
+    OAuthBindingList: {
+      list: components["schemas"]["OAuthBindingItem"][];
+    };
+    OAuthBindingListEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuthBindingList"];
+      message: string;
+    };
+    OAuthProvidersResult: {
+      providers: Record<string, boolean>;
+    };
+    OAuthProvidersResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuthProvidersResult"];
+      message: string;
+    };
+    OAuthRedirectResult: {
+      redirect_url: string;
+    };
+    OAuthRedirectResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OAuthRedirectResult"];
+      message: string;
+    };
+    OAuthUnbindRequest: {
+      provider: string;
+    };
+    OIDCDiscoverRequest: {
+      issuer_url: string;
+    };
+    OIDCDiscoveryDocument: {
+      authorization_endpoint: string;
+      claims_supported?: string[];
+      code_challenge_methods_supported?: string[];
+      device_authorization_endpoint?: string;
+      end_session_endpoint?: string;
+      grant_types_supported?: string[];
+      id_token_signing_alg_values_supported?: string[];
+      issuer: string;
+      jwks_uri: string;
+      response_types_supported?: string[];
+      scopes_supported?: string[];
+      subject_types_supported?: string[];
+      token_endpoint: string;
+      token_endpoint_auth_methods_supported?: string[];
+      userinfo_endpoint: string;
+    };
+    OIDCDiscoveryResult: {
+      auth_url: string;
+      issuer_url: string;
+      jwks_url: string;
+      scopes_supported: string[];
+      token_url: string;
+      userinfo_url: string;
+    };
+    OIDCDiscoveryResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OIDCDiscoveryResult"];
+      message: string;
+    };
+    OIDCKeyRotationResult: {
+      active_kid: string;
+      active_kids: string[];
+      rotated_at: string;
+    };
+    OIDCKeyRotationResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OIDCKeyRotationResult"];
+      message: string;
+    };
+    OTPLoginRequest: {
+      channel: "email" | "sms";
+      code: string;
+      target: string;
+      tenant_code?: string;
+      tenant_id?: number;
+    };
+    OTPResetPasswordRequest: {
+      channel: "email" | "sms";
+      code: string;
+      new_password: string;
+      target: string;
+      tenant_code?: string;
+      tenant_id?: number;
+    };
+    OTPSendRequest: {
+      captcha_code?: string;
+      captcha_id?: string;
+      channel: "email" | "sms";
+      purpose: "login" | "reset_password";
+      target: string;
+      tenant_code?: string;
+      tenant_id?: number;
+    };
+    OTPSendResult: {
+      cooldown_seconds: number;
+      expires_in: number;
+    };
+    OTPSendResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OTPSendResult"];
+      message: string;
+    };
+    OkResult: {
+      ok: boolean;
+    };
+    OkResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OkResult"];
+      message: string;
+    };
+    OnlineUser: {
+      access_token_expires_at?: string;
+      browser?: string;
+      ip?: string;
+      location?: string;
+      login_time?: string;
+      nickname?: string;
+      os?: string;
+      token_id: string;
+      user_id: number;
+      username: string;
+    };
+    OnlineUserList: {
+      list: components["schemas"]["OnlineUser"][];
+      total: number;
+    };
+    OnlineUserListEnvelope: {
+      code: number;
+      data: components["schemas"]["OnlineUserList"];
+      message: string;
+    };
+    OpenAIChatCompletionsRequest: {
+      max_tokens?: number;
+      messages: components["schemas"]["OpenAIChatMessage"][];
+      model?: string;
+      response_format?: Record<string, unknown>;
+      stream?: boolean;
+      temperature?: number;
+      tools?: Record<string, unknown>[];
+      top_p?: number;
+    };
+    OpenAIChatCompletionsResponse: {
+      choices: { finish_reason?: string | null; index: number; message: components["schemas"]["OpenAIChatMessage"]; }[];
+      created: number;
+      id: string;
+      model: string;
+      object: string;
+      usage?: components["schemas"]["OpenAIUsage"];
+    };
+    OpenAIChatMessage: {
+      content?: unknown;
+      role: string;
+      tool_call_id?: string;
+      tool_calls?: Record<string, unknown>[];
+    };
+    OpenAIEmbeddingsRequest: {
+      input: unknown;
+      model?: string;
+    };
+    OpenAIEmbeddingsResponse: {
+      data: { embedding: number[]; index: number; object: string; }[];
+      model: string;
+      object: string;
+      usage: components["schemas"]["OpenAIUsage"];
+    };
+    OpenAIModelListResponse: {
+      data: components["schemas"]["OpenAIModelObject"][];
+      object: string;
+    };
+    OpenAIModelObject: {
+      created: number;
+      id: string;
+      object: string;
+      owned_by: string;
+    };
+    OpenAIUsage: {
+      completion_tokens?: number;
+      prompt_tokens: number;
+      total_tokens: number;
+    };
+    OpenAPIDocumentResponse: {
+      components?: Record<string, unknown>;
+      info: Record<string, unknown>;
+      openapi: string;
+      paths: Record<string, unknown>;
+      servers?: Record<string, unknown>[];
+      tags?: Record<string, unknown>[];
+    };
+    OperationLog: {
+      action?: string;
+      created_at?: string;
+      error_msg?: string;
+      id: number;
+      ip?: string;
+      latency?: number;
+      method: string;
+      module?: string;
+      path: string;
+      query?: string;
+      request_body?: string;
+      request_id?: string;
+      response_body?: string;
+      status: number;
+      user_agent?: string;
+      user_id?: number;
+      username?: string;
+    };
+    OperationLogEnvelope: {
+      code: number;
+      data: components["schemas"]["OperationLog"];
+      message: string;
+    };
+    OperationLogPage: {
+      list: components["schemas"]["OperationLog"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    OperationLogPageEnvelope: {
+      code: number;
+      data: components["schemas"]["OperationLogPage"];
+      message: string;
+    };
+    OperationLogStats: {
+      by_method?: Record<string, number>;
+      by_module?: Record<string, number>;
+      error_count: number;
+      total: number;
+    };
+    OperationLogStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["OperationLogStats"];
+      message: string;
+    };
     OpsTaskRun: {
       attempt: number;
       correlation_id?: string;
@@ -25255,6 +32985,368 @@ export interface components {
       status: string;
       task_key: string;
       trigger_type: string;
+    };
+    OrgChartHeadcount: {
+      candidate_name?: string;
+      department_id: number;
+      id: number;
+      job_level?: string;
+      post_id: number;
+      post_name?: string;
+      remark?: string;
+      sort: number;
+      status: "open" | "offered" | "filled" | "closed";
+      title: string;
+    };
+    OrgChartHeadcountEnvelope: {
+      code: number;
+      data: components["schemas"]["OrgChartHeadcount"];
+      message: string;
+    };
+    OrgChartHeadcountList: components["schemas"]["OrgChartHeadcount"][];
+    OrgChartHeadcountListEnvelope: {
+      code: number;
+      data: components["schemas"]["OrgChartHeadcountList"];
+      message: string;
+    };
+    OrgChartMember: {
+      avatar?: string;
+      email?: string;
+      employment_status: string;
+      is_leader: boolean;
+      job_level?: string;
+      nickname?: string;
+      org_tags: string[];
+      phone?: string;
+      post_names?: string[];
+      primary_department_id: number;
+      primary_department_name?: string;
+      primary_post_id: number;
+      primary_post_name?: string;
+      relation_type: "primary" | "dotted" | "part_time";
+      role_title?: string;
+      sort: number;
+      status: number;
+      user_id: number;
+      username: string;
+    };
+    OrgChartNode: {
+      children: components["schemas"]["OrgChartNode"][];
+      code: string;
+      direct_count: number;
+      dotted_count: number;
+      email?: string;
+      headcounts: components["schemas"]["OrgChartHeadcount"][];
+      id: number;
+      leader?: string;
+      leader_member?: components["schemas"]["OrgChartMember"] | null;
+      leader_user_id?: number;
+      members: components["schemas"]["OrgChartMember"][];
+      name: string;
+      node_type: string;
+      offered_hc_count: number;
+      open_hc_count: number;
+      parent_id: number;
+      phone?: string;
+      sort: number;
+      status: number;
+      total_count: number;
+    };
+    OrgChartResponse: {
+      summary: components["schemas"]["OrgChartSummary"];
+      tree: components["schemas"]["OrgChartNode"][];
+      truncated: boolean;
+      unassigned_members: components["schemas"]["OrgChartMember"][];
+    };
+    OrgChartResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["OrgChartResponse"];
+      message: string;
+    };
+    OrgChartSummary: {
+      departments: number;
+      dotted_members: number;
+      offered_headcounts: number;
+      open_headcounts: number;
+      probation_members: number;
+      solid_members: number;
+    };
+    OrphanCleanupRequest: {
+      max_age_hours?: number;
+    };
+    OrphanCleanupResult: {
+      expired_sessions: number;
+      freed_bytes: number;
+      orphan_dirs: number;
+    };
+    OrphanCleanupResultEnvelope: {
+      code: number;
+      data: components["schemas"]["OrphanCleanupResult"];
+      message: string;
+    };
+    Passkey2FABeginRequest: {
+      challenge_id: string;
+    };
+    Passkey2FAFinishRequest: {
+      ceremony_id: string;
+      credential: unknown;
+    };
+    PasskeyCeremonyResult: {
+      ceremony_id: string;
+      options: Record<string, unknown>;
+    };
+    PasskeyCeremonyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["PasskeyCeremonyResult"];
+      message: string;
+    };
+    PasskeyChallengeResult: {
+      challenge_id: string;
+      options: Record<string, unknown>;
+    };
+    PasskeyChallengeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["PasskeyChallengeResult"];
+      message: string;
+    };
+    PasskeyItem: {
+      aaguid: string;
+      backup_eligible: boolean;
+      backup_state: boolean;
+      clone_warning: boolean;
+      created_at: string;
+      id: number;
+      last_used_at?: string | null;
+      name: string;
+      sign_count: number;
+      transports: string[];
+    };
+    PasskeyItemEnvelope: {
+      code: number;
+      data: components["schemas"]["PasskeyItem"];
+      message: string;
+    };
+    PasskeyList: {
+      list: components["schemas"]["PasskeyItem"][];
+    };
+    PasskeyListEnvelope: {
+      code: number;
+      data: components["schemas"]["PasskeyList"];
+      message: string;
+    };
+    PasskeyLoginBeginRequest: {
+      tenant_code?: string;
+      username?: string;
+    };
+    PasskeyLoginFinishRequest: {
+      challenge_id: string;
+      credential: unknown;
+    };
+    PasskeyRegisterFinishRequest: {
+      challenge_id: string;
+      credential: unknown;
+      name: string;
+    };
+    PasskeyRenameRequest: {
+      name: string;
+    };
+    PasskeyRenameResult: {
+      id: number;
+      name: string;
+    };
+    PasskeyRenameResultEnvelope: {
+      code: number;
+      data: components["schemas"]["PasskeyRenameResult"];
+      message: string;
+    };
+    PasskeyStatus: {
+      enabled: boolean;
+    };
+    PasskeyStatusEnvelope: {
+      code: number;
+      data: components["schemas"]["PasskeyStatus"];
+      message: string;
+    };
+    PermissionDiagnoseRequest: {
+      permission: string;
+      user_id: number;
+    };
+    PermissionDiagnosticOption: {
+      code: string;
+      id: number;
+      method?: string;
+      name: string;
+      path?: string;
+    };
+    PermissionDiagnosticOptionList: components["schemas"]["PermissionDiagnosticOption"][];
+    PermissionDiagnosticOptionListEnvelope: {
+      code: number;
+      data: components["schemas"]["PermissionDiagnosticOptionList"];
+      message: string;
+    };
+    PermissionDiagnosticResult: {
+      allowed: boolean;
+      data_scope: { department_id: number; department_ids: number[]; scope: string; };
+      effective_permissions: string[];
+      matched_by?: string;
+      package: { allows_permission: boolean; bound: boolean; has_existing_overrun: boolean; id?: number; name?: string; status?: number; };
+      reason: string;
+      requested_permission: string;
+      resource: { description?: string; id?: number; method?: string; name?: string; path?: string; registered: boolean; type?: number; };
+      roles: components["schemas"]["PermissionDiagnosticRole"][];
+      user: { department_id: number; id: number; nickname?: string; status: number; tenant_id: number; username: string; };
+    };
+    PermissionDiagnosticResultEnvelope: {
+      code: number;
+      data: components["schemas"]["PermissionDiagnosticResult"];
+      message: string;
+    };
+    PermissionDiagnosticRole: {
+      code: string;
+      data_scope: string;
+      id: number;
+      match_reason?: string;
+      matches: boolean;
+      name: string;
+      permission_ids: number[];
+      permissions: string[];
+    };
+    PermissionItem: {
+      children?: components["schemas"]["PermissionItem"][];
+      code: string;
+      created_at?: string;
+      description?: string;
+      id: number;
+      method?: string;
+      name: string;
+      parent_id?: number;
+      path?: string;
+      type: number;
+    };
+    PermissionItemEnvelope: {
+      code: number;
+      data: components["schemas"]["PermissionItem"];
+      message: string;
+    };
+    PermissionList: components["schemas"]["PermissionItem"][];
+    PermissionListEnvelope: {
+      code: number;
+      data: components["schemas"]["PermissionList"];
+      message: string;
+    };
+    PermissionMenuBinding: {
+      component?: string;
+      hidden: number;
+      id: number;
+      parent_id: number;
+      path?: string;
+      permission?: string;
+      status: number;
+      title: string;
+    };
+    PermissionPage: {
+      list: components["schemas"]["PermissionItem"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    PermissionPageEnvelope: {
+      code: number;
+      data: components["schemas"]["PermissionPage"];
+      message: string;
+    };
+    PermissionSaveRequest: {
+      code: string;
+      description?: string;
+      method?: string;
+      name: string;
+      parent_id?: number;
+      path?: string;
+      type?: number;
+    };
+    PersonalAccessToken: {
+      created_at: string;
+      expires_at?: string | null;
+      id: number;
+      last_used_at?: string | null;
+      last_used_ip?: string;
+      name: string;
+      revoked_at?: string | null;
+      scopes: string;
+      token_prefix: string;
+    };
+    PersonalAccessTokenList: {
+      list: components["schemas"]["PersonalAccessToken"][];
+    };
+    PersonalAccessTokenListEnvelope: {
+      code: number;
+      data: components["schemas"]["PersonalAccessTokenList"];
+      message: string;
+    };
+    PlainTextPayload: string;
+    PresignConfirmRequest: {
+      hash?: string;
+      upload_token: string;
+    };
+    PresignDownloadResponse: {
+      download_url: string;
+      expires_at?: string;
+      expires_in?: number;
+      mode: "presigned" | "proxy";
+      storage_type: string;
+      supported: boolean;
+    };
+    PresignDownloadResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["PresignDownloadResponse"];
+      message: string;
+    };
+    PresignUploadRequest: {
+      content_type?: string;
+      expires_seconds?: number;
+      file_name: string;
+      file_size: number;
+    };
+    PresignUploadResponse: {
+      expires_at?: string;
+      expires_in?: number;
+      fallback_endpoint?: string;
+      headers?: Record<string, string>;
+      method?: string;
+      mode: "direct" | "local";
+      object_key?: string;
+      storage_type: string;
+      supported: boolean;
+      upload_token?: string;
+      upload_url?: string;
+    };
+    PresignUploadResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["PresignUploadResponse"];
+      message: string;
+    };
+    PublicSSOProvider: {
+      authorize_path: string;
+      icon: string;
+      legacy?: boolean;
+      name: string;
+      provider_type: string;
+      slug: string;
+    };
+    PublicSSOProviderList: {
+      list: components["schemas"]["PublicSSOProvider"][];
+    };
+    PublicSSOProviderListEnvelope: {
+      code: number;
+      data: components["schemas"]["PublicSSOProviderList"];
+      message: string;
+    };
+    PublishAgentVersionRequest: {
+      instructions: string;
+      max_steps: number;
+      model_id: number;
+      timeout_seconds: number;
+      tools: string[];
     };
     RedisClientsInfo: {
       blocked: number;
@@ -25322,6 +33414,142 @@ export interface components {
       total_commands_processed?: number;
       total_connections_received?: number;
     };
+    RefreshTokenRequest: {
+      refresh_token: string;
+    };
+    RegisterRequest: {
+      email: string;
+      invite_token: string;
+      password: string;
+      username: string;
+    };
+    RegisterResult: {
+      user: components["schemas"]["UserInfo"];
+    };
+    RegisterResultEnvelope: {
+      code: number;
+      data: components["schemas"]["RegisterResult"];
+      message: string;
+    };
+    ResetPasswordRequest: {
+      new_password: string;
+      token: string;
+    };
+    ResetUserPasswordRequest: {
+      must_change?: boolean;
+      password: string;
+    };
+    RevokeOtherSessionsResult: {
+      revoked_others: boolean;
+    };
+    RevokeOtherSessionsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["RevokeOtherSessionsResult"];
+      message: string;
+    };
+    RevokedResult: {
+      revoked: boolean;
+    };
+    RevokedResultEnvelope: {
+      code: number;
+      data: components["schemas"]["RevokedResult"];
+      message: string;
+    };
+    RoleSummary: {
+      code: string;
+      description?: string;
+      id: number;
+      name: string;
+    };
+    SSEEventStreamPayload: string;
+    SSOAuthorizeResult: {
+      authorize_url: string;
+      state: string;
+    };
+    SSOAuthorizeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["SSOAuthorizeResult"];
+      message: string;
+    };
+    SSOProviderItem: {
+      auth_url: string;
+      client_id: string;
+      created_at: string;
+      default_role_id?: number;
+      enabled: boolean;
+      has_client_secret: boolean;
+      icon?: string;
+      id: number;
+      issuer_url?: string;
+      jit_enabled?: boolean;
+      jwks_url?: string;
+      name: string;
+      provider_type: string;
+      role_mapping_json?: Record<string, number>;
+      scopes?: string;
+      slug: string;
+      sort_order?: number;
+      tenant_id: number;
+      token_url: string;
+      updated_at: string;
+      userinfo_url?: string;
+    };
+    SSOProviderItemEnvelope: {
+      code: number;
+      data: components["schemas"]["SSOProviderItem"];
+      message: string;
+    };
+    SSOProviderMutationRequest: {
+      auth_url: string;
+      clear_client_secret?: boolean;
+      client_id: string;
+      client_secret?: string;
+      default_role_id?: number;
+      enabled?: boolean;
+      icon?: string;
+      issuer_url?: string;
+      jit_enabled?: boolean;
+      jwks_url?: string;
+      name: string;
+      provider_type: string;
+      role_mapping_json?: Record<string, number>;
+      scopes?: string;
+      slug: string;
+      sort_order?: number;
+      token_url: string;
+      userinfo_url?: string;
+    };
+    SSOProviderPage: {
+      list: components["schemas"]["SSOProviderItem"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SSOProviderPageEnvelope: {
+      code: number;
+      data: components["schemas"]["SSOProviderPage"];
+      message: string;
+    };
+    SSOProviderPreset: {
+      auth_url: string;
+      icon?: string;
+      issuer_url?: string;
+      jwks_url?: string;
+      label: string;
+      provider_type: string;
+      scopes?: string;
+      supports_oidc: boolean;
+      token_url: string;
+      userinfo_url?: string;
+    };
+    SSOProviderPresetList: {
+      list: components["schemas"]["SSOProviderPreset"][];
+    };
+    SSOProviderPresetListEnvelope: {
+      code: number;
+      data: components["schemas"]["SSOProviderPresetList"];
+      message: string;
+    };
     SaveAlertRuleRequest: {
       duration_seconds?: number;
       enabled?: boolean;
@@ -25335,6 +33563,16 @@ export interface components {
       silence_until?: string;
       target?: string;
       threshold: number;
+    };
+    SaveAlertSilenceRequest: {
+      comment?: string;
+      enabled?: boolean;
+      ends_at: string;
+      metric_pattern?: string;
+      name: string;
+      severity?: string;
+      starts_at: string;
+      target_pattern?: string;
     };
     SaveJobRequest: {
       concurrent?: number;
@@ -25358,6 +33596,54 @@ export interface components {
       next_run_time?: string;
       status: number;
       updated_at?: string;
+    };
+    ScheduledJobLog: {
+      created_at: string;
+      duration: number;
+      id: number;
+      job_id: number;
+      job_name: string;
+      message?: string;
+      status: number;
+    };
+    SecurityEvent: {
+      actor_id: string;
+      actor_type: string;
+      created_at: string;
+      id: number;
+      notified_at?: string | null;
+      occurred_at: string;
+      rule: string;
+      severity: "info" | "warning" | "critical";
+      summary: string;
+      target: string;
+      tenant_id: number;
+    };
+    SecurityEventList: {
+      list: components["schemas"]["SecurityEvent"][];
+      total: number;
+    };
+    SecurityEventListEnvelope: {
+      code: number;
+      data: components["schemas"]["SecurityEventList"];
+      message: string;
+    };
+    SendSmsRequest: {
+      mobile: string;
+      params?: Record<string, string>;
+      template_code: string;
+    };
+    SendSmsResult: {
+      content: string;
+      error?: string;
+      log_id: number;
+      provider_msg_id?: string;
+      status: "sending" | "success" | "failure";
+    };
+    SendSmsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["SendSmsResult"];
+      message: string;
     };
     ServerCPUInfo: {
       cores: number;
@@ -25416,6 +33702,366 @@ export interface components {
       list: components["schemas"]["ServiceHealthRow"][];
       total: number;
     };
+    SettingSnapshotRollbackResult: {
+      restored_count: number;
+      restored_keys: string[];
+      snapshot_id: number;
+      snapshot_name: string;
+    };
+    SettingSnapshotRollbackResultEnvelope: {
+      code: number;
+      data: components["schemas"]["SettingSnapshotRollbackResult"];
+      message: string;
+    };
+    SmsChannel: {
+      config?: Record<string, string> | null;
+      created_at: string;
+      id: number;
+      name: string;
+      provider: "debug" | "aliyun" | "tencent";
+      remark?: string;
+      status: number;
+      tenant_id: number;
+      updated_at: string;
+    };
+    SmsChannelEnvelope: {
+      code: number;
+      data: components["schemas"]["SmsChannel"];
+      message: string;
+    };
+    SmsChannelList: components["schemas"]["SmsChannel"][];
+    SmsChannelListEnvelope: {
+      code: number;
+      data: components["schemas"]["SmsChannelList"];
+      message: string;
+    };
+    SmsChannelPage: {
+      list: components["schemas"]["SmsChannel"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SmsChannelPageEnvelope: {
+      code: number;
+      data: components["schemas"]["SmsChannelPage"];
+      message: string;
+    };
+    SmsChannelSaveRequest: {
+      config?: Record<string, string>;
+      name: string;
+      provider: "debug" | "aliyun" | "tencent";
+      remark?: string;
+      status?: number;
+    };
+    SmsLog: {
+      channel_id: number;
+      channel_name?: string;
+      content: string;
+      created_at: string;
+      error?: string;
+      id: number;
+      mobile: string;
+      params?: Record<string, string> | null;
+      provider: string;
+      provider_msg_id?: string;
+      status: "sending" | "success" | "failure";
+      template_code: string;
+      tenant_id: number;
+      updated_at: string;
+    };
+    SmsLogPage: {
+      list: components["schemas"]["SmsLog"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SmsLogPageEnvelope: {
+      code: number;
+      data: components["schemas"]["SmsLogPage"];
+      message: string;
+    };
+    SmsTemplate: {
+      channel_id: number;
+      code: string;
+      content: string;
+      created_at: string;
+      id: number;
+      name: string;
+      provider_template_id?: string;
+      remark?: string;
+      status: number;
+      tenant_id: number;
+      type: number;
+      updated_at: string;
+    };
+    SmsTemplateEnvelope: {
+      code: number;
+      data: components["schemas"]["SmsTemplate"];
+      message: string;
+    };
+    SmsTemplatePage: {
+      list: components["schemas"]["SmsTemplate"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SmsTemplatePageEnvelope: {
+      code: number;
+      data: components["schemas"]["SmsTemplatePage"];
+      message: string;
+    };
+    SmsTemplateSaveRequest: {
+      channel_id: number;
+      code: string;
+      content: string;
+      name: string;
+      provider_template_id?: string;
+      remark?: string;
+      status?: number;
+      type?: number;
+    };
+    StatusUpdateRequest: {
+      status: number;
+    };
+    StepUpMethodsResult: {
+      has_passkey: boolean;
+      has_password: boolean;
+      has_totp: boolean;
+      methods: string[];
+    };
+    StepUpMethodsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["StepUpMethodsResult"];
+      message: string;
+    };
+    StepUpPasskeyBeginRequest: {
+      scope: string;
+    };
+    StepUpPasskeyFinishRequest: {
+      ceremony_id: string;
+      credential: unknown;
+    };
+    StepUpTokenResult: {
+      expires_in: number;
+      method: string;
+      scope: string;
+      step_up_token: string;
+    };
+    StepUpTokenResultEnvelope: {
+      code: number;
+      data: components["schemas"]["StepUpTokenResult"];
+      message: string;
+    };
+    StepUpVerifyRequest: {
+      current_password: string;
+      scope: string;
+      totp_code?: string;
+    };
+    SystemDashboardSummary: {
+      menu_count?: number;
+      notices: components["schemas"]["Notice"][];
+      online_count?: number;
+    };
+    SystemDashboardSummaryEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemDashboardSummary"];
+      message: string;
+    };
+    SystemPost: {
+      code: string;
+      created_at?: string;
+      id: number;
+      name: string;
+      remark?: string;
+      sort: number;
+      status: number;
+      tenant_id?: number;
+    };
+    SystemPostEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemPost"];
+      message: string;
+    };
+    SystemPostList: components["schemas"]["SystemPost"][];
+    SystemPostListEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemPostList"];
+      message: string;
+    };
+    SystemPostPage: {
+      list: components["schemas"]["SystemPost"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SystemPostPageEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemPostPage"];
+      message: string;
+    };
+    SystemPostSaveRequest: {
+      code: string;
+      name: string;
+      remark?: string;
+      sort?: number;
+      status?: number;
+    };
+    SystemRole: {
+      code: string;
+      created_at?: string;
+      data_scope?: string;
+      description?: string;
+      id: number;
+      name: string;
+      permissions?: components["schemas"]["PermissionItem"][];
+      tenant_id?: number;
+      updated_at?: string;
+    };
+    SystemRoleEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemRole"];
+      message: string;
+    };
+    SystemRoleList: components["schemas"]["SystemRole"][];
+    SystemRoleListEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemRoleList"];
+      message: string;
+    };
+    SystemRolePage: {
+      list: components["schemas"]["SystemRole"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SystemRolePageEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemRolePage"];
+      message: string;
+    };
+    SystemRoleSaveRequest: {
+      code: string;
+      data_scope?: string;
+      description?: string;
+      name: string;
+    };
+    SystemSetting: {
+      setting_key: string;
+      updated_at?: string;
+      value_json: Record<string, unknown>;
+    };
+    SystemSettingBatchRequest: {
+      items: { setting_key: string; value_json: Record<string, unknown>; }[];
+    };
+    SystemSettingEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemSetting"];
+      message: string;
+    };
+    SystemSettingList: components["schemas"]["SystemSetting"][];
+    SystemSettingListEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemSettingList"];
+      message: string;
+    };
+    SystemSettingSnapshot: {
+      created_at: string;
+      created_by: number;
+      created_by_name?: string;
+      id: number;
+      item_count: number;
+      name: string;
+      remark?: string;
+      scope: string;
+      snapshot_json?: Record<string, Record<string, unknown>>;
+    };
+    SystemSettingSnapshotEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemSettingSnapshot"];
+      message: string;
+    };
+    SystemSettingSnapshotList: components["schemas"]["SystemSettingSnapshot"][];
+    SystemSettingSnapshotListEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemSettingSnapshotList"];
+      message: string;
+    };
+    SystemSettingUpsertRequest: {
+      value_json: Record<string, unknown>;
+    };
+    SystemUser: {
+      avatar?: string;
+      created_at?: string;
+      department_id?: number;
+      email?: string;
+      employment_status?: "active" | "probation" | "onboarding" | "leaving";
+      id: number;
+      job_level?: string;
+      must_change_password?: boolean;
+      nickname?: string;
+      org_tags?: string[];
+      phone?: string;
+      roles?: components["schemas"]["RoleSummary"][];
+      status: number;
+      tenant_id?: number;
+      updated_at?: string;
+      username: string;
+    };
+    SystemUserEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemUser"];
+      message: string;
+    };
+    SystemUserPage: {
+      list: components["schemas"]["SystemUser"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    SystemUserPageEnvelope: {
+      code: number;
+      data: components["schemas"]["SystemUserPage"];
+      message: string;
+    };
+    SystemUserSaveRequest: {
+      avatar?: string;
+      department_id?: number;
+      email?: string;
+      employment_status?: "active" | "probation" | "onboarding" | "leaving";
+      job_level?: string;
+      nickname?: string;
+      org_tags?: string[];
+      password?: string;
+      phone?: string;
+      post_ids?: number[];
+      status?: number;
+      username?: string;
+    };
+    TOTPRecoveryCodesResult: {
+      recovery_codes: string[];
+    };
+    TOTPRecoveryCodesResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TOTPRecoveryCodesResult"];
+      message: string;
+    };
+    TOTPSetupRequest: {
+      current_password: string;
+    };
+    TOTPSetupResult: {
+      otpauth_url: string;
+      qr_code?: string;
+      secret: string;
+    };
+    TOTPSetupResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TOTPSetupResult"];
+      message: string;
+    };
+    TOTPVerificationRequest: {
+      code: string;
+      current_password: string;
+    };
     TaskRunEnvelope: {
       code: number;
       data: components["schemas"]["OpsTaskRun"];
@@ -25450,6 +34096,600 @@ export interface components {
       data: components["schemas"]["TaskRunSummary"];
       message: string;
     };
+    TenantCreateRequest: {
+      code: string;
+      max_users?: number;
+      name: string;
+      package_id?: number;
+      plan?: string;
+      status?: number;
+    };
+    TenantCreateResult: {
+      admin: components["schemas"]["TenantInitialAdmin"] | null;
+      tenant: components["schemas"]["TenantInfo"];
+    };
+    TenantCreateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantCreateResult"];
+      message: string;
+    };
+    TenantDetail: {
+      tenant: components["schemas"]["TenantInfo"];
+      user_count: number;
+    };
+    TenantDetailEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantDetail"];
+      message: string;
+    };
+    TenantInfo: {
+      code: string;
+      created_at?: string;
+      id: number;
+      max_users: number;
+      name: string;
+      package_id?: number | null;
+      plan: string;
+      status: number;
+      updated_at?: string;
+    };
+    TenantInfoEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantInfo"];
+      message: string;
+    };
+    TenantInitialAdmin: {
+      initial_password: string;
+      username: string;
+    };
+    TenantPackageInfo: {
+      created_at?: string;
+      id: number;
+      name: string;
+      permission_codes: string[];
+      remark?: string;
+      status: number;
+      storage_quota_mb: number;
+      updated_at?: string;
+    };
+    TenantPackageInfoEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantPackageInfo"];
+      message: string;
+    };
+    TenantPackageList: components["schemas"]["TenantPackageInfo"][];
+    TenantPackageListEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantPackageList"];
+      message: string;
+    };
+    TenantPackagePage: {
+      list: components["schemas"]["TenantPackageInfo"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    TenantPackagePageEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantPackagePage"];
+      message: string;
+    };
+    TenantPackageSaveRequest: {
+      name: string;
+      permission_codes: string[];
+      remark?: string;
+      status?: number;
+      storage_quota_mb?: number;
+    };
+    TenantPage: {
+      list: components["schemas"]["TenantInfo"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    TenantPageEnvelope: {
+      code: number;
+      data: components["schemas"]["TenantPage"];
+      message: string;
+    };
+    TenantUpdateRequest: {
+      max_users?: number;
+      name?: string;
+      package_id?: number;
+      plan?: string;
+      status?: number;
+    };
+    Ticket: {
+      ai_summary?: string;
+      assignee_user_id: number;
+      category?: string;
+      closed_at?: string;
+      contact_name?: string;
+      contact_phone?: string;
+      conversation_public_id?: string;
+      created_at: string;
+      creator_user_id: number;
+      customer_id?: number;
+      description?: string;
+      due_at?: string;
+      escalated_at?: string;
+      escalated_to_user_id?: number;
+      first_response_at?: string;
+      first_response_due_at?: string;
+      id: number;
+      im_visitor_id?: number;
+      merged_into_id?: number;
+      parent_ticket_id?: number;
+      priority: string;
+      rated_at?: string;
+      rating_comment?: string;
+      rating_score?: number;
+      resolve_note?: string;
+      resolved_at?: string;
+      source: string;
+      status: string;
+      tags?: string[];
+      tags_json?: string;
+      ticket_no: string;
+      title: string;
+      updated_at: string;
+    };
+    TicketAIDraftRequest: {
+      tone?: "professional" | "warm" | "concise";
+      use_kb?: boolean;
+    };
+    TicketAIDraftResult: {
+      draft: string;
+      kb_refs: { document_id: number; score: number; title: string; }[];
+      source: string;
+    };
+    TicketAIDraftResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketAIDraftResult"];
+      message: string;
+    };
+    TicketAISummaryResult: {
+      source: string;
+      summary: string;
+    };
+    TicketAISummaryResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketAISummaryResult"];
+      message: string;
+    };
+    TicketAITriageRequest: {
+      description?: string;
+      title: string;
+    };
+    TicketAITriageResult: {
+      category: string;
+      priority: string;
+      reason: string;
+      source: string;
+      tags: string[];
+    };
+    TicketAITriageResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketAITriageResult"];
+      message: string;
+    };
+    TicketAgentMetric: {
+      assigned: number;
+      avg_frt_minutes?: number;
+      avg_mttr_minutes?: number;
+      avg_rating?: number;
+      overdue: number;
+      rated_count: number;
+      resolved: number;
+      user_id: number;
+    };
+    TicketAnalytics: {
+      agents: components["schemas"]["TicketAgentMetric"][];
+      avg_frt_minutes?: number;
+      avg_mttr_minutes?: number;
+      avg_rating?: number;
+      by_category: components["schemas"]["TicketKeyCount"][];
+      by_priority: components["schemas"]["TicketKeyCount"][];
+      by_source: components["schemas"]["TicketKeyCount"][];
+      daily_trend: components["schemas"]["TicketDailyPoint"][];
+      days: number;
+      escalation_count: number;
+      frt_met_rate?: number;
+      overdue_open: number;
+      rated_count: number;
+      score_dist: Record<string, number>;
+      sla_met_rate?: number;
+      top_tags: components["schemas"]["TicketKeyCount"][];
+      total_closed: number;
+      total_created: number;
+      total_resolved: number;
+    };
+    TicketAnalyticsEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketAnalytics"];
+      message: string;
+    };
+    TicketApplyMacroRequest: {
+      macro_id: number;
+    };
+    TicketAssignRequest: {
+      assignee_user_id: number;
+    };
+    TicketAttachment: {
+      content_type?: string;
+      name: string;
+      size?: number;
+      url: string;
+    };
+    TicketBatchRequest: {
+      action: "assign" | "status" | "priority" | "category" | "add_tags";
+      assignee_user_id?: number;
+      category?: string;
+      ids: number[];
+      note?: string;
+      priority?: string;
+      status?: string;
+      tags?: string[];
+    };
+    TicketBatchResult: {
+      skipped: number;
+      updated: number;
+    };
+    TicketBatchResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketBatchResult"];
+      message: string;
+    };
+    TicketCommentRequest: {
+      attachments?: components["schemas"]["TicketAttachment"][];
+      content: string;
+      is_internal?: boolean;
+    };
+    TicketCreateRequest: {
+      assignee_user_id?: number;
+      category?: string;
+      contact_name?: string;
+      contact_phone?: string;
+      conversation_public_id?: string;
+      customer_id?: number;
+      description?: string;
+      due_at?: string;
+      im_visitor_id?: number;
+      parent_ticket_id?: number;
+      priority?: string;
+      source?: string;
+      tags?: string[];
+      title: string;
+    };
+    TicketDailyPoint: {
+      created: number;
+      day: string;
+      overdue: number;
+      resolved: number;
+    };
+    TicketDetailPayload: {
+      children?: components["schemas"]["Ticket"][];
+      events: components["schemas"]["TicketEvent"][];
+      merged_into?: components["schemas"]["Ticket"] | null;
+      parent?: components["schemas"]["Ticket"] | null;
+      ticket: components["schemas"]["Ticket"];
+    };
+    TicketDetailPayloadEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketDetailPayload"];
+      message: string;
+    };
+    TicketEnvelope: {
+      code: number;
+      data: components["schemas"]["Ticket"];
+      message: string;
+    };
+    TicketEvent: {
+      attachments_json?: string;
+      by_user_id: number;
+      content?: string;
+      created_at: string;
+      from_status?: string;
+      id: number;
+      is_internal?: boolean;
+      kind: string;
+      ticket_id: number;
+      to_status?: string;
+    };
+    TicketEventEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketEvent"];
+      message: string;
+    };
+    TicketEventList: {
+      list: components["schemas"]["TicketEvent"][];
+    };
+    TicketEventListEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketEventList"];
+      message: string;
+    };
+    TicketKeyCount: {
+      count: number;
+      key: string;
+    };
+    TicketList: {
+      list: components["schemas"]["Ticket"][];
+      total: number;
+    };
+    TicketListEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketList"];
+      message: string;
+    };
+    TicketMacro: {
+      add_tags?: string[];
+      assign_user_id: number;
+      created_at?: string;
+      created_by: number;
+      description?: string;
+      id: number;
+      is_internal: boolean;
+      name: string;
+      reply_content?: string;
+      scope: string;
+      set_category?: string;
+      set_priority?: string;
+      set_status?: string;
+      sort: number;
+    };
+    TicketMacroEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketMacro"];
+      message: string;
+    };
+    TicketMacroList: {
+      list: components["schemas"]["TicketMacro"][];
+    };
+    TicketMacroListEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketMacroList"];
+      message: string;
+    };
+    TicketMacroSaveRequest: {
+      add_tags?: string[];
+      assign_user_id?: number;
+      description?: string;
+      is_internal?: boolean;
+      name: string;
+      reply_content?: string;
+      scope?: string;
+      set_category?: string;
+      set_priority?: string;
+      set_status?: string;
+      sort?: number;
+    };
+    TicketMergeRequest: {
+      note?: string;
+      target_ticket_id: number;
+    };
+    TicketMergeResult: {
+      source: components["schemas"]["Ticket"];
+      target: components["schemas"]["Ticket"];
+    };
+    TicketMergeResultEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketMergeResult"];
+      message: string;
+    };
+    TicketRateRequest: {
+      comment?: string;
+      score: number;
+    };
+    TicketRoutingRule: {
+      assign_user_id: number;
+      category_filter: string;
+      created_at?: string;
+      enabled: boolean;
+      id: number;
+      keyword_contains: string;
+      name: string;
+      priority_filter: string;
+      sort: number;
+      source_filter: string;
+    };
+    TicketRoutingRuleEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketRoutingRule"];
+      message: string;
+    };
+    TicketRoutingRuleList: {
+      list: components["schemas"]["TicketRoutingRule"][];
+    };
+    TicketRoutingRuleListEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketRoutingRuleList"];
+      message: string;
+    };
+    TicketRoutingRuleSaveRequest: {
+      assign_user_id?: number;
+      category_filter?: string;
+      enabled?: boolean;
+      keyword_contains?: string;
+      name: string;
+      priority_filter?: string;
+      sort?: number;
+      source_filter?: string;
+    };
+    TicketSLAPolicy: {
+      high_hours: number;
+      low_hours: number;
+      normal_hours: number;
+      urgent_hours: number;
+    };
+    TicketSLAPolicyEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketSLAPolicy"];
+      message: string;
+    };
+    TicketSLAPolicyItem: {
+      business_hours_only: boolean;
+      enabled: boolean;
+      escalate_to_user_id: number;
+      frt_minutes: number;
+      id?: number;
+      priority: string;
+      resolution_minutes: number;
+      updated_at?: string;
+    };
+    TicketSLAPolicyItemEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketSLAPolicyItem"];
+      message: string;
+    };
+    TicketSLAPolicyList: {
+      list: components["schemas"]["TicketSLAPolicyItem"][];
+    };
+    TicketSLAPolicyListEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketSLAPolicyList"];
+      message: string;
+    };
+    TicketSLAPolicyUpsertRequest: {
+      business_hours_only: boolean;
+      enabled: boolean;
+      escalate_to_user_id: number;
+      frt_minutes: number;
+      resolution_minutes: number;
+    };
+    TicketStats: {
+      avg_rating?: number;
+      closed: number;
+      in_progress: number;
+      mine_open: number;
+      mine_overdue: number;
+      open: number;
+      overdue: number;
+      rated_count?: number;
+      resolved: number;
+      unassigned?: number;
+    };
+    TicketStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketStats"];
+      message: string;
+    };
+    TicketStatusRequest: {
+      note?: string;
+      status: string;
+    };
+    TicketTemplate: {
+      created_at?: string;
+      created_by: number;
+      default_assignee_id: number;
+      default_body?: string;
+      default_category?: string;
+      default_priority: string;
+      default_tags?: string[];
+      default_title?: string;
+      description?: string;
+      enabled: boolean;
+      id: number;
+      name: string;
+      sort: number;
+    };
+    TicketTemplateEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketTemplate"];
+      message: string;
+    };
+    TicketTemplateList: {
+      list: components["schemas"]["TicketTemplate"][];
+    };
+    TicketTemplateListEnvelope: {
+      code: number;
+      data: components["schemas"]["TicketTemplateList"];
+      message: string;
+    };
+    TicketTemplateSaveRequest: {
+      default_assignee_id?: number;
+      default_body?: string;
+      default_category?: string;
+      default_priority?: string;
+      default_tags?: string[];
+      default_title?: string;
+      description?: string;
+      enabled?: boolean;
+      name: string;
+      sort?: number;
+    };
+    TicketUpdateRequest: {
+      category?: string;
+      contact_name?: string;
+      contact_phone?: string;
+      customer_id?: number;
+      description?: string;
+      due_at?: string | null;
+      priority?: string;
+      tags?: string[];
+      title?: string;
+    };
+    UnblockIPResult: {
+      ip: string;
+    };
+    UnblockIPResultEnvelope: {
+      code: number;
+      data: components["schemas"]["UnblockIPResult"];
+      message: string;
+    };
+    UpdateProfileRequest: {
+      avatar?: string;
+      email?: string;
+      nickname?: string;
+      phone?: string;
+    };
+    UserImportResult: {
+      errors?: components["schemas"]["UserImportRowError"][];
+      failed: number;
+      success: number;
+      total: number;
+    };
+    UserImportResultEnvelope: {
+      code: number;
+      data: components["schemas"]["UserImportResult"];
+      message: string;
+    };
+    UserImportRowError: {
+      reason: string;
+      row: number;
+      username: string;
+    };
+    UserInfo: {
+      avatar?: string;
+      created_at?: string;
+      department_id?: number;
+      email?: string;
+      id: number;
+      is_platform_admin?: boolean;
+      must_change_password?: boolean;
+      nickname?: string;
+      password_changed_at?: string | null;
+      permissions?: string[];
+      phone?: string;
+      roles?: components["schemas"]["RoleSummary"][];
+      status: number;
+      tenant_id?: number;
+      totp_enabled?: boolean;
+      updated_at?: string;
+      username: string;
+    };
+    UserInfoEnvelope: {
+      code: number;
+      data: components["schemas"]["UserInfo"];
+      message: string;
+    };
+    VerifyTOTPLoginRequest: {
+      challenge_id: string;
+      code: string;
+    };
+    WebSocketUpgradeResponse: {
+      protocol?: string;
+    };
     WebhookDelivery: {
       attempts: number;
       created_at: string;
@@ -25462,6 +34702,11 @@ export interface components {
       response_status?: number;
       status: string;
       subscription_id: number;
+    };
+    WebhookDeliveryEnvelope: {
+      code: number;
+      data: components["schemas"]["WebhookDelivery"];
+      message: string;
     };
     WebhookDeliveryList: {
       list: components["schemas"]["WebhookDelivery"][];
@@ -25488,6 +34733,25 @@ export interface components {
     WebhookSecretResult: {
       secret: string;
       subscription: components["schemas"]["WebhookSubscription"];
+    };
+    WebhookSignatureCheckRequest: {
+      payload: string;
+      secret: string;
+      signature?: string;
+      timestamp?: number;
+    };
+    WebhookSignatureCheckResult: {
+      expected_signature: string;
+      headers: Record<string, string>;
+      signature_provided: boolean;
+      signed_content_preview: string;
+      timestamp: number;
+      valid: boolean;
+    };
+    WebhookSignatureCheckResultEnvelope: {
+      code: number;
+      data: components["schemas"]["WebhookSignatureCheckResult"];
+      message: string;
     };
     WebhookSubscription: {
       consecutive_failures: number;
@@ -25516,6 +34780,14 @@ export interface components {
     WebhookSubscriptionListEnvelope: {
       code: number;
       data: components["schemas"]["WebhookSubscriptionList"];
+      message: string;
+    };
+    WsTicketResult: {
+      ticket: string;
+    };
+    WsTicketResultEnvelope: {
+      code: number;
+      data: components["schemas"]["WsTicketResult"];
       message: string;
     };
   };

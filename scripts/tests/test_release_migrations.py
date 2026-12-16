@@ -103,7 +103,11 @@ class MigrationHistoryTests(unittest.TestCase):
             MIGRATIONS.load_baseline(ROOT, "0" * 40)
 
     def test_live_v2_baseline_matches_frozen_digests(self):
-        issues = MIGRATIONS.check_history(ROOT / MIGRATIONS.MIGRATION_PATH, MIGRATIONS.V2_BASELINE_SHA256)
+        frozen = MIGRATIONS.V2_BASELINE_SHA256
+        self.assertEqual(len(frozen), 18)
+        versions = sorted(int(MIGRATIONS.SQL_NAME.fullmatch(name).group(1)) for name in frozen)
+        self.assertEqual(versions, list(range(1, 19)))
+        issues = MIGRATIONS.check_history(ROOT / MIGRATIONS.MIGRATION_PATH, frozen)
         self.assertEqual(issues, [])
 
 

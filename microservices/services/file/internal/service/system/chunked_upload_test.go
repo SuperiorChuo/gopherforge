@@ -43,7 +43,7 @@ func (f *fakeUploadSessionDAO) GetByIDContext(_ context.Context, id uint) (*loca
 }
 
 func (f *fakeUploadSessionDAO) GetPendingByHashContext(_ context.Context, hash string, tenantID, userID uint) (*localmodel.UploadSession, error) {
-	// 与真实 DAO 对齐：tenant_id + user_id 过滤 + id DESC 取最新
+	// Match real DAO behavior: filter by tenant_id and user_id and pick latest by id DESC.
 	var best *localmodel.UploadSession
 	for _, s := range f.rows {
 		if s.Hash == hash && s.Status == "pending" && s.TenantID == tenantID && s.UserID == userID {
@@ -96,7 +96,7 @@ func TestChunkBitmapAppend(t *testing.T) {
 	if b != "[1,2,3]" {
 		t.Fatalf("sorted bitmap = %q, want [1,2,3]", b)
 	}
-	b, _ = appendChunkBitmap(b, 2) // 幂等
+	b, _ = appendChunkBitmap(b, 2) // idempotent
 	if b != "[1,2,3]" {
 		t.Fatalf("duplicate append changed bitmap: %q", b)
 	}
@@ -131,10 +131,10 @@ func TestChunkPartValidation(t *testing.T) {
 }
 
 func TestChunkResumeReusesPendingSession(t *testing.T) {
-	// fileDAO 用 sqlmock：quota 查询报错 → enforceStorageQuota fail-open（不限量）
+	// Use sqlmock for fileDAO: quota query error causes enforceStorageQuota to fail open (unlimited).
 	db, mock := setupSystemUserServiceContextTestDB(t)
-	// 三次 Init（同 hash 续传/不同 size 新建/跨用户拒绝）各触发 quota + hash 查询；
-	// 改名场景用独立 hash，其 mock 在下方单独注册
+	// Three Init calls (resume, different size, cross-user) each trigger quota + hash queries;
+	// the rename scenario uses a distinct hash mocked separately below.
 	for range 3 {
 		mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(storage_quota_mb, 0) FROM tenant_packages WHERE id = $1`)).
 			WithArgs(uint(1)).WillReturnError(gorm.ErrRecordNotFound)
@@ -145,7 +145,7 @@ func TestChunkResumeReusesPendingSession(t *testing.T) {
 	sess := &localmodel.UploadSession{ID: 1, TenantID: 1, UserID: 1, Hash: "abc123", FileSize: 100, TotalChunks: 2, Status: "pending", ChunkSize: 5, ReceivedBitmap: "1"}
 	_ = svc.sessionDAO.CreateContext(context.Background(), sess)
 
-	// 同 hash 再次 Init → 返回既有 session（保留 bitmap），不新建
+	// Re-initializing with the same hash returns the existing session (preserving bitmap).
 	got, already, err := svc.InitChunkedUploadContext(context.Background(), ChunkedInitRequest{
 		FileName: "a.bin", FileSize: 100, Hash: "abc123",
 	}, 1)
@@ -159,7 +159,7 @@ func TestChunkResumeReusesPendingSession(t *testing.T) {
 		t.Fatalf("resume session = %+v, want id=1 bitmap=1", got)
 	}
 
-	// 不同 FileSize → 不续传，新建 session
+	// Different FileSize does not resume; creates a new session.
 	got2, _, err := svc.InitChunkedUploadContext(context.Background(), ChunkedInitRequest{
 		FileName: "a.bin", FileSize: 200, Hash: "abc123",
 	}, 1)
@@ -170,7 +170,7 @@ func TestChunkResumeReusesPendingSession(t *testing.T) {
 		t.Fatalf("different-size init = %+v, want new session", got2)
 	}
 
-	// 跨用户（user 2）→ 不接管 user 1 的 session，新建
+	// Cross-user (user 2) must not hijack user 1's session; creates a new session.
 	got3, _, err := svc.InitChunkedUploadContext(context.Background(), ChunkedInitRequest{
 		FileName: "a.bin", FileSize: 100, Hash: "abc123",
 	}, 2)
@@ -181,7 +181,7 @@ func TestChunkResumeReusesPendingSession(t *testing.T) {
 		t.Fatalf("cross-user init = %+v, want new session owned by user 2", got3)
 	}
 
-	// 同人重传改名（独立 hash，避免不同-size 的 ID=2 挡在前面）→ 回写新文件名
+	// Same user resuming with a new filename updates the session's stored filename.
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(storage_quota_mb, 0) FROM tenant_packages WHERE id = $1`)).
 		WithArgs(uint(1)).WillReturnError(gorm.ErrRecordNotFound)
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "files" WHERE tenant_id = $1 AND hash = $2 ORDER BY "files"."id" LIMIT $3`)).
@@ -205,7 +205,7 @@ func TestChunkCompleteRequiresAllParts(t *testing.T) {
 	sess := &localmodel.UploadSession{ID: 1, TenantID: 1, UserID: 1, TotalChunks: 2, Status: "pending", ChunkSize: 5, FileName: "a.bin"}
 	_ = svc.sessionDAO.CreateContext(context.Background(), sess)
 
-	// 只传 1 片 → complete 拒绝
+	// Missing parts must be rejected on complete.
 	if _, err := svc.CompleteChunkedUploadContext(context.Background(), 1, 1); err != ErrChunkIncomplete {
 		t.Fatalf("incomplete complete error = %v, want ErrChunkIncomplete", err)
 	}
@@ -213,7 +213,7 @@ func TestChunkCompleteRequiresAllParts(t *testing.T) {
 
 func TestMergeChunksAssemblesInOrder(t *testing.T) {
 	dir := t.TempDir()
-	// 分片 1 = "hel", 分片 2 = "lo,", 分片 3 = "world"
+	// Parts: 1="hel", 2="lo,", 3="world"
 	if err := os.WriteFile(filepath.Join(dir, "1"), []byte("hel"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -236,11 +236,80 @@ func TestMergeChunksAssemblesInOrder(t *testing.T) {
 		t.Fatalf("merged = %q, want hello,world", got)
 	}
 
-	// 缺片 → ErrChunkIncomplete
+	// Missing part must fail with ErrChunkIncomplete.
 	if err := os.Remove(filepath.Join(dir, "2")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mergeChunks(dir, 3); err != ErrChunkIncomplete {
 		t.Fatalf("missing part error = %v, want ErrChunkIncomplete", err)
 	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 0
+	}
+	return len(p), nil
+}
+
+func TestUploadChunkRejectsOversizedPayloadAndCleansTempFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	prevPath := config.Cfg.Upload.LocalPath
+	config.Cfg.Upload.LocalPath = tmpDir
+	t.Cleanup(func() { config.Cfg.Upload.LocalPath = prevPath })
+
+	dao := newFakeUploadSessionDAO()
+	svc := &FileService{sessionDAO: dao}
+
+	t.Run("rejects payload exceeding session chunk size", func(t *testing.T) {
+		sess := &localmodel.UploadSession{
+			TenantID: 1, UserID: 7, TotalChunks: 2, Status: "pending", ChunkSize: 16, FileName: "small.bin",
+		}
+		_ = dao.CreateContext(context.Background(), sess)
+
+		_, err := svc.UploadChunkContext(context.Background(), sess.ID, 7, 1, bytes.NewReader(bytes.Repeat([]byte("a"), 17)))
+		if err != ErrChunkTooLarge {
+			t.Fatalf("oversized chunk error = %v, want ErrChunkTooLarge", err)
+		}
+		partDir := chunkDir(sess.ID)
+		if _, statErr := os.Stat(filepath.Join(partDir, "1")); !os.IsNotExist(statErr) {
+			t.Fatalf("oversized part file must not exist on disk")
+		}
+		if _, statErr := os.Stat(filepath.Join(partDir, "1.tmp")); !os.IsNotExist(statErr) {
+			t.Fatalf("partial temp file must be removed after oversized rejection")
+		}
+		if sess.ReceivedCount != 0 {
+			t.Fatalf("ReceivedCount = %d, want 0", sess.ReceivedCount)
+		}
+
+		// Exact limit must succeed.
+		got, err := svc.UploadChunkContext(context.Background(), sess.ID, 7, 1, bytes.NewReader(bytes.Repeat([]byte("b"), 16)))
+		if err != nil {
+			t.Fatalf("exact-limit chunk failed: %v", err)
+		}
+		if got.ReceivedCount != 1 {
+			t.Fatalf("ReceivedCount = %d, want 1", got.ReceivedCount)
+		}
+	})
+
+	t.Run("enforces hard default chunk cap even when session chunk size is larger", func(t *testing.T) {
+		sess := &localmodel.UploadSession{
+			TenantID: 1, UserID: 7, TotalChunks: 1, Status: "pending", ChunkSize: chunkUploadChunkSize * 10, FileName: "big.bin",
+		}
+		_ = dao.CreateContext(context.Background(), sess)
+
+		_, err := svc.UploadChunkContext(context.Background(), sess.ID, 7, 1, io.LimitReader(zeroReader{}, chunkUploadChunkSize+1))
+		if err != ErrChunkTooLarge {
+			t.Fatalf("default-cap oversized chunk error = %v, want ErrChunkTooLarge", err)
+		}
+		partDir := chunkDir(sess.ID)
+		if _, statErr := os.Stat(filepath.Join(partDir, "1")); !os.IsNotExist(statErr) {
+			t.Fatalf("oversized part file must not exist on disk")
+		}
+		if _, statErr := os.Stat(filepath.Join(partDir, "1.tmp")); !os.IsNotExist(statErr) {
+			t.Fatalf("partial temp file must be removed after default-cap rejection")
+		}
+	})
 }

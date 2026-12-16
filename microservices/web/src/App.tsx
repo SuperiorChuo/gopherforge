@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Provider } from 'react-redux'
-import { BrowserRouter, useRoutes } from 'react-router-dom'
+import { BrowserRouter, useLocation, useRoutes } from 'react-router-dom'
 import { ConfigProvider, App as AntApp, theme as antdTheme, type ThemeConfig } from 'antd'
 import { StyleProvider } from '@ant-design/cssinjs'
 import zhCN from 'antd/locale/zh_CN'
@@ -13,14 +13,22 @@ import GlassEmpty from '@/components/common/GlassEmpty'
 import { ThemeContext, THEME_STORAGE_KEY, type ThemeMode } from '@/theme/ThemeContext'
 import { createPersistentStyleCache } from '@/theme/persistentStyleCache'
 import { LocaleContext, LOCALE_STORAGE_KEY, type Locale } from '@/i18n/LocaleContext'
-import i18n, { loadEnDictionary } from '@/i18n/init'
+import i18n, { ensureEnShardsForPath, loadEnDictionary, setTargetLocale } from '@/i18n/init'
+import { isMobileAppPath, MOBILE_LOGIN } from '@/utils/mobile-path'
 import 'dayjs/locale/zh-cn'
 
-function AppRoutes() {
+function AppRoutes({ locale }: { locale: Locale }) {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    if (locale === 'en') {
+      void ensureEnShardsForPath(pathname)
+    }
+  }, [locale, pathname])
   return useRoutes(routes)
 }
 
 function OfflineBanner() {
+  const { pathname } = useLocation()
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
 
   useEffect(() => {
@@ -35,7 +43,8 @@ function OfflineBanner() {
     }
   }, [])
 
-  if (isOnline) return null
+  // 移动端 /m 壳内已自带内联离线提示，避免与桌面固定条双渲染重叠；/m/login 不在 MobileLayout 内仍保留提示。
+  if (isOnline || (isMobileAppPath(pathname) && pathname !== MOBILE_LOGIN)) return null
 
   return (
     <div
@@ -93,7 +102,7 @@ const darkTheme: ThemeConfig = {
     colorBorderSecondary: 'rgba(148, 163, 184, 0.12)',
     colorText: 'rgba(226, 232, 240, 0.88)',
     colorTextSecondary: 'rgba(148, 163, 184, 0.85)',
-    colorTextTertiary: 'rgba(148, 163, 184, 0.6)',
+    colorTextTertiary: 'rgba(148, 163, 184, 0.82)',
     colorTextQuaternary: 'rgba(148, 163, 184, 0.4)',
     boxShadowSecondary: '0 10px 34px rgba(0, 0, 0, 0.45)',
   },
@@ -152,8 +161,8 @@ const lightTheme: ThemeConfig = {
   token: {
     colorPrimary: '#2563eb',
     colorInfo: '#2563eb',
-    colorSuccess: '#059669',
-    colorWarning: '#d97706',
+    colorSuccess: '#047857',
+    colorWarning: '#b45309',
     colorError: '#dc2626',
     borderRadius: 8,
     fontSize: 14,
@@ -164,8 +173,8 @@ const lightTheme: ThemeConfig = {
     colorBorder: 'rgba(15, 23, 42, 0.15)',
     colorBorderSecondary: 'rgba(15, 23, 42, 0.06)',
     colorText: 'rgba(15, 23, 42, 0.88)',
-    colorTextSecondary: 'rgba(71, 85, 105, 0.9)',
-    colorTextTertiary: 'rgba(100, 116, 139, 0.75)',
+    colorTextSecondary: '#334155',
+    colorTextTertiary: '#475569',
     colorTextQuaternary: 'rgba(148, 163, 184, 0.6)',
     boxShadowSecondary: '0 10px 34px rgba(37, 99, 235, 0.1)',
   },
@@ -235,16 +244,16 @@ export default function App() {
     let cancelled = false
     localStorage.setItem(LOCALE_STORAGE_KEY, locale)
     document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN'
+    setTargetLocale(locale)
     if (locale === 'en') {
-      // en 词典与 AntD en_US 语言包按需并行加载：中文首屏零英文语言包体积开销。
+      // en 核心 + 当前路由域分片与 AntD en_US 语言包按需并行加载：中文首屏零英文语言包体积开销。
       Promise.all([
-        loadEnDictionary(),
+        loadEnDictionary(window.location.pathname),
         import('antd/locale/en_US').then((m) => m.default).catch(() => null),
       ])
-        .then(([bundle, antdEn]) => {
+        .then(([, antdEn]) => {
           if (cancelled) return
           if (antdEn) setEnAntdLocale(antdEn)
-          i18n.addResourceBundle('en', 'translation', bundle, true, true)
           void i18n.changeLanguage('en')
           dayjs.locale('en')
         })
@@ -254,7 +263,7 @@ export default function App() {
           dayjs.locale('en')
         })
     } else {
-      i18n.changeLanguage(locale)
+      void i18n.changeLanguage(locale)
       dayjs.locale('zh-cn')
     }
     return () => {
@@ -352,11 +361,11 @@ export default function App() {
               renderEmpty={renderEmpty}
             >
               <AntApp>
-                <OfflineBanner />
                 <FeedbackBridge />
                 <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+                  <OfflineBanner />
                   <ErrorBoundary>
-                    <AppRoutes />
+                    <AppRoutes locale={locale} />
                   </ErrorBoundary>
                 </BrowserRouter>
                 {import.meta.env.VITE_DEMO === '1' && (
@@ -367,7 +376,7 @@ export default function App() {
                       background: 'rgba(37,99,235,.88)', boxShadow: '0 4px 16px rgba(37,99,235,.35)',
                     }}
                   >
-                    演示模式 · 纯前端假数据 · 任意账号可登录
+                    {i18n.t('演示模式 · 纯前端假数据 · 任意账号可登录')}
                   </div>
                 )}
               </AntApp>

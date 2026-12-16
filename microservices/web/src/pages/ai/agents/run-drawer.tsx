@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Button, Collapse, Descriptions, Drawer, Dropdown, Input, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
 import { CheckOutlined, CloseOutlined, DownloadOutlined, MessageOutlined, ReloadOutlined, SendOutlined, StopOutlined, ToolOutlined } from '@ant-design/icons'
@@ -87,14 +87,25 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
   const canRun = hasPerm('ai:agent:run')
   const canApprove = hasPerm('ai:agent:approve')
 
-  const [overrideRunId, setOverrideRunId] = useState<number | null>(null)
+  const [overrideState, setOverrideState] = useState<{
+    baseRunId: number | null
+    open: boolean
+    id: number
+  } | null>(null)
+  const overrideRunId =
+    overrideState && overrideState.baseRunId === runId && overrideState.open === open
+      ? overrideState.id
+      : null
   const effectiveRunId = overrideRunId ?? runId
+  const currentOpenRunId = open ? effectiveRunId : null
 
+  const [prevOpenRunId, setPrevOpenRunId] = useState<number | null>(currentOpenRunId)
   const [details, setDetails] = useState<AgentRunDetails | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(currentOpenRunId !== null)
   const [loadError, setLoadError] = useState(false)
   const refreshIDRef = useRef(0)
-  const [live, setLive] = useState(false)
+  const [liveRunId, setLiveRunId] = useState<number | null>(null)
+  const live = currentOpenRunId !== null && liveRunId === currentOpenRunId
   const [cancelling, setCancelling] = useState(false)
   const [approvalReason, setApprovalReason] = useState('')
   const [decisionAction, setDecisionAction] = useState<'approve' | 'reject' | null>(null)
@@ -107,29 +118,44 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
   // 事件流刷新节流的计时器与上次刷新时刻（声明在使用它们的 stopStream 之前，避免阅读时误判先后）。
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastRefreshAtRef = useRef(0)
+  const onChangedRef = useRef(onChanged)
+  useLayoutEffect(() => {
+    onChangedRef.current = onChanged
+  }, [onChanged])
+
+  if (currentOpenRunId !== prevOpenRunId) {
+    setPrevOpenRunId(currentOpenRunId)
+    setDetails(null)
+    setLoading(currentOpenRunId !== null)
+    setLoadError(false)
+    setStreamText('')
+    setFollowUpInput('')
+    setApprovalReason('')
+    setLiveRunId(null)
+  }
 
   const selectRun = useCallback((nextId: number) => {
     if (onSelectRun) {
-      setOverrideRunId(null)
+      setOverrideState(null)
       onSelectRun(nextId)
     } else {
-      setOverrideRunId(nextId)
+      setOverrideState({ baseRunId: runId, open, id: nextId })
     }
-  }, [onSelectRun])
+  }, [onSelectRun, open, runId])
 
-  useEffect(() => {
-    setOverrideRunId(null)
-  }, [runId, open])
-
-  const stopStream = useCallback(() => {
+  const abortStream = useCallback(() => {
     streamRef.current?.abort()
     streamRef.current = null
     if (refreshTimerRef.current !== null) {
       clearTimeout(refreshTimerRef.current)
       refreshTimerRef.current = null
     }
-    setLive(false)
   }, [])
+
+  const stopStream = useCallback(() => {
+    abortStream()
+    setLiveRunId(null)
+  }, [abortStream])
 
   const refresh = useCallback(async (id: number, silent = false) => {
     const requestID = ++refreshIDRef.current
@@ -180,7 +206,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
       if (!ACTIVE_STATUSES.has(runDetails.run.status)) return
       const controller = new AbortController()
       streamRef.current = controller
-      setLive(true)
+      setLiveRunId(runDetails.run.id)
       const lastEventId = runDetails.events.length
         ? Math.max(...runDetails.events.map((event) => event.id))
         : undefined
@@ -210,7 +236,7 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
             // 用户可能在刷新完成前切换到另一个 Run；不能误停新流。
             if (streamRef.current !== controller) return
             stopStream()
-            onChanged?.()
+            onChangedRef.current?.()
           })
           return
         }
@@ -223,37 +249,44 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
         if (streamRef.current === controller) stopStream()
       })
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [refresh, stopStream, onChanged],
+    [refresh, scheduleStreamRefresh, stopStream, t],
   )
 
   useEffect(() => {
+    streamStepRef.current = null
+    followUpKeyRef.current = null
     if (!open || effectiveRunId === null) {
-      stopStream()
-      setDetails(null)
-      setLoadError(false)
-      setStreamText('')
-      streamStepRef.current = null
-      setFollowUpInput('')
-      setApprovalReason('')
-      followUpKeyRef.current = null
+      abortStream()
       refreshIDRef.current += 1
       return
     }
-    stopStream()
-    setDetails(null)
-    setLoadError(false)
-    setStreamText('')
-    streamStepRef.current = null
-    setFollowUpInput('')
-    setApprovalReason('')
-    followUpKeyRef.current = null
-    void refresh(effectiveRunId).then((next) => {
-      if (next) ensureStream(next)
-    })
-    return () => { refreshIDRef.current += 1; stopStream() }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, effectiveRunId])
+    abortStream()
+    const requestID = ++refreshIDRef.current
+    void (async () => {
+      try {
+        const next = await getAgentRun(effectiveRunId)
+        if (next.run.id !== effectiveRunId) throw new Error('invalid run details')
+        if (requestID !== refreshIDRef.current) return
+        setDetails(next)
+        setLoadError(false)
+        if (next.run.output || !ACTIVE_STATUSES.has(next.run.status)) {
+          setStreamText('')
+          streamStepRef.current = null
+        }
+        setLoading(false)
+        ensureStream(next)
+      } catch {
+        if (requestID === refreshIDRef.current) {
+          setLoadError(true)
+          setLoading(false)
+        }
+      }
+    })()
+    return () => {
+      refreshIDRef.current += 1
+      abortStream()
+    }
+  }, [open, effectiveRunId, abortStream, ensureStream])
 
   const handleCancel = async () => {
     if (effectiveRunId === null) return

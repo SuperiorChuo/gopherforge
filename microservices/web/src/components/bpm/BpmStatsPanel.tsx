@@ -29,7 +29,6 @@ export default function BpmStatsPanel() {
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
     getBpmStats(days)
       .then((d) => {
         if (alive) setStats(d)
@@ -62,7 +61,12 @@ export default function BpmStatsPanel() {
             { label: t('近 30 天'), value: 30 },
             { label: t('近 90 天'), value: 90 },
           ]}
-          onChange={(v) => setDays(v)}
+          onChange={(v) => {
+            if (v !== days) {
+              setDays(v)
+              setLoading(true)
+            }
+          }}
         />
       </div>
 

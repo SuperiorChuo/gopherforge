@@ -162,11 +162,7 @@ func TestAlertVoiceDelivery(t *testing.T) {
 				}
 				for _, status := range []string{"firing", "resolved"} {
 					send(status, 1, 0)
-					// Existing Store.Send dedupe relies on an inbox Message. Pure voice
-					// has no dedupe record; fixing that store contract is a separate task.
-					if channels == "inbox,voice" {
-						send(status, 0, 1)
-					}
+					send(status, 0, 1)
 				}
 				shutdown()
 				mu.Lock()

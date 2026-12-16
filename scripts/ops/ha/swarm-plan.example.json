@@ -1,0 +1,21 @@
+{
+  "registry": "registry.example.internal:5000",
+  "images": {
+    "allinone-core": "registry.example.internal:5000/gak/allinone-core@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "ai-service": "registry.example.internal:5000/gak/ai-service@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "im-service": "registry.example.internal:5000/gak/im-service@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "cc-service": "registry.example.internal:5000/gak/cc-service@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "ticket-service": "registry.example.internal:5000/gak/ticket-service@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "notify-service": "registry.example.internal:5000/gak/notify-service@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "bpm-service": "registry.example.internal:5000/gak/bpm-service@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "frontend": "registry.example.internal:5000/gak/frontend@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "probe_image": "registry.example.internal:5000/ops/netcheck@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "mounts": {
+    "data": "/srv/gak/data",
+    "core_uploads": "/srv/gak/core_uploads",
+    "im_uploads": "/srv/gak/im_uploads",
+    "edge_cert": "/srv/gak/edge_cert"
+  },
+  "sentinel": false
+}

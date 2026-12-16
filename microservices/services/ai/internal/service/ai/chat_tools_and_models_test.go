@@ -55,6 +55,7 @@ func openTestAIDB(t *testing.T, name string) *gorm.DB {
 }
 
 func TestModelDiscoverAndBatchImportHybrid(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	db := openTestAIDB(t, "model-discover-batch")
 	svc := NewAIModelService(dao.NewAIModelDAO(db), nil)
 

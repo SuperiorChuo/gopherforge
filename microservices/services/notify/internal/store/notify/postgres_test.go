@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/go-admin-kit/services/notify/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/auditevents"
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
+	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/outbox"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -34,7 +37,8 @@ func postgresFixture(t *testing.T) (*Store, *gorm.DB, string) {
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || !strings.HasPrefix(strings.TrimPrefix(u.Path, "/"), "notify_regression_") {
 		t.Fatal("NOTIFY_TEST_POSTGRES_DSN must be a PostgreSQL URL for a notify_regression_ database")
 	}
-	cfg := &gorm.Config{PrepareStmt: true, Logger: logger.Default.LogMode(logger.Silent)}
+	cfg := database.DefaultGORMConfig()
+	cfg.Logger = logger.Default.LogMode(logger.Silent)
 	admin, err := gorm.Open(postgres.Open(dsn), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -256,5 +260,103 @@ func TestPostgresUnicodeTemplateAndDeliveryDetail(t *testing.T) {
 	logs, err := st.ListDeliveryLogs(2, 20, 20)
 	if err != nil || len(logs) != 1 || logs[0].Detail != strings.Repeat("错", 500) {
 		t.Fatalf("Unicode logs=%+v err=%v", logs, err)
+	}
+}
+
+func TestPostgresConcurrentRefAndPartialChannelRetry(t *testing.T) {
+	st, _, _ := postgresFixture(t)
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"contacts":{"7":{"email":"user@example.test"}}}`))
+	}))
+	t.Cleanup(identity.Close)
+	st.identityResolver = nil
+	st.SetIdentity(identity.URL, "test")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	in := BatchSendInput{
+		TenantID: 2, UserIDs: []uint64{7}, Title: "Invoice ready",
+		RefType: "invoice", RefID: "72", Channels: []string{"inbox", "email", "sms"}, ExternalAttempts: 3,
+	}
+	const callers = 8
+	type outcome struct {
+		res *BatchSendResult
+		err error
+	}
+	start := make(chan struct{})
+	calls := make(chan outcome, callers)
+	for range callers {
+		go func() {
+			<-start
+			res, err := st.SendBatch(ctx, in)
+			calls <- outcome{res, err}
+		}()
+	}
+	close(start)
+	created, queued, skipped := 0, 0, 0
+	for range callers {
+		result := <-calls
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		created += result.res.Created
+		queued += result.res.Queued
+		skipped += result.res.Skipped
+	}
+	if created != 1 || queued != 1 || skipped != callers-1 {
+		t.Fatalf("created=%d queued=%d skipped=%d", created, queued, skipped)
+	}
+	rows, err := st.ClaimOutboxJobs(2, time.Minute)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("claimed jobs: %+v, %v", rows, err)
+	}
+	job := rows[0]
+	// The ASCII prefix puts byte 480 inside a three-byte Chinese character.
+	providerError := "sms: " + strings.Repeat("短信服务暂时不可用", 100)
+	logs := BuildDeliveryLogs(job.TenantID, job.UserID, job.MessageID, job.TemplateCode, job.RefType, job.RefID, []channel.Result{
+		{Channel: "email", Status: "sent"}, {Channel: "sms", Status: "failed", Detail: providerError},
+	})
+	if err := st.RecordOutboxAttempt(job, logs, 1, 3, []string{"sms"}, providerError); err != nil {
+		t.Fatal(err)
+	}
+	var retry model.OutboxJob
+	if err := st.db.First(&retry, job.ID).Error; err != nil || retry.Attempts != 1 || retry.Channels != "sms" || retry.LastError != string([]rune(providerError)[:480]) {
+		t.Fatalf("partial delivery retry state: %+v, %v", retry, err)
+	}
+	for _, receipt := range []struct{ channel, status, detail string }{
+		{"email", "sent", ""}, {"sms", "failed", string([]rune(providerError)[:500])},
+	} {
+		var saved model.DeliveryLog
+		if err := st.db.Where("ref_id = ? AND channel = ?", job.RefID, receipt.channel).First(&saved).Error; err != nil || saved.Status != receipt.status || saved.Detail != receipt.detail {
+			t.Fatalf("%s receipt: %+v, %v", receipt.channel, saved, err)
+		}
+	}
+	if err := st.RecordOutboxAttempt(job, logs, 1, 3, []string{"sms"}, "stale lease"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("stale worker: %v", err)
+	}
+	if res, err := st.SendBatch(ctx, in); err != nil || res.Queued != 0 || res.Skipped != 1 {
+		t.Fatalf("partially delivered retry: %+v, %v", res, err)
+	}
+	if err := st.ReplayOutboxJob(job.ID, job.TenantID, false); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = st.ClaimOutboxJobs(2, time.Minute)
+	if err != nil || len(rows) != 1 || rows[0].Channels != "sms" {
+		t.Fatalf("remaining channels: %+v, %v", rows, err)
+	}
+	logs = BuildDeliveryLogs(job.TenantID, job.UserID, job.MessageID, job.TemplateCode, job.RefType, job.RefID, []channel.Result{{Channel: "sms", Status: "sent"}})
+	if err := st.RecordOutboxAttempt(rows[0], logs, 1, 3, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := st.SendBatch(ctx, in); err != nil || res.Queued != 0 || res.Skipped != 1 {
+		t.Fatalf("completed retry: %+v, %v", res, err)
+	}
+	for _, check := range []struct {
+		row  any
+		want int64
+	}{{&model.Message{}, 1}, {&model.DeliveryLog{}, 3}, {&model.OutboxJob{}, 0}} {
+		var count int64
+		if err := st.db.Model(check.row).Where("ref_id = ?", in.RefID).Count(&count).Error; err != nil || count != check.want {
+			t.Fatalf("%T count=%d want=%d err=%v", check.row, count, check.want, err)
+		}
 	}
 }

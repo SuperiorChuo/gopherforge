@@ -144,6 +144,7 @@ func main() {
 		Concurrency: cfg.TranscribeConcurrency,
 	})
 	go srv.RunVoiceNotifyLoop(loopCtx)
+	go srv.RunSettlementLoop(loopCtx)
 
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.AppPort,

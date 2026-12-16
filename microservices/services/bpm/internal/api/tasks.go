@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -76,7 +77,7 @@ func (s *Server) GetTask(c *gin.Context) {
 	}
 	var formSchema json.RawMessage
 	var def model.ProcessDefinition
-	if err := s.Store.DB().Where("id = ?", inst.DefinitionID).First(&def).Error; err == nil {
+	if err := dbscope.Tenant(s.Store.DB(), inst.TenantID).Where("id = ?", inst.DefinitionID).First(&def).Error; err == nil {
 		if fs, err := form.Parse(def.FormSchema); err == nil && fs != nil {
 			formSchema = json.RawMessage(def.FormSchema)
 		}

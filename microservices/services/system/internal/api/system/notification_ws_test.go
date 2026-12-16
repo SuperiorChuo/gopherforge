@@ -202,6 +202,85 @@ func TestNotificationWebSocketConsumesTicketSendsActiveNoticesAndPublishesTarget
 	}
 }
 
+func TestNotificationWebSocketHeartbeatAndStaleReadDeadline(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setNotificationWebSocketTestJWTConfig(t)
+	restoreStore := jwt.SetTokenBlacklistStore(newNotificationWebSocketTicketStore())
+	t.Cleanup(restoreStore)
+
+	origPong, origPing, origWrite := notificationWSPongWait, notificationWSPingPeriod, notificationWSWriteWait
+	notificationWSPongWait = 160 * time.Millisecond
+	notificationWSPingPeriod = 50 * time.Millisecond
+	notificationWSWriteWait = 100 * time.Millisecond
+	t.Cleanup(func() {
+		notificationWSPongWait = origPong
+		notificationWSPingPeriod = origPing
+		notificationWSWriteWait = origWrite
+	})
+
+	db, mock := setupNoticeAPITestDB(t)
+	for i := 0; i < 2; i++ {
+		mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "notices" WHERE tenant_id = $1 AND status = 1 AND ((start_time IS NULL OR start_time <= NOW())) AND ((end_time IS NULL OR end_time >= NOW())) ORDER BY created_at DESC LIMIT $2`)).
+			WithArgs(uint(1), 50).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "title", "content", "type", "status", "created_at", "updated_at"}))
+	}
+
+	broadcaster := systemsvc.NewNotificationBroadcaster()
+	api := &NotificationAPI{
+		noticeService: systemsvc.NewNoticeServiceWithDB(db),
+		broadcaster:   broadcaster,
+	}
+	router := gin.New()
+	router.GET("/api/v1/ws/notifications", api.Connect)
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+
+	// 1. Live client receives server Ping frames and responds with Pong.
+	ticket1, err := jwt.GenerateWebSocketTicket(101, "live-user", time.Minute)
+	if err != nil {
+		t.Fatalf("GenerateWebSocketTicket(1) error = %v", err)
+	}
+	liveConn := dialNotificationWebSocket(t, server.URL, ticket1)
+	defer liveConn.Close()
+
+	var pings int32
+	liveConn.SetPingHandler(func(appData string) error {
+		atomic.AddInt32(&pings, 1)
+		return liveConn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(time.Second))
+	})
+
+	_ = liveConn.SetReadDeadline(time.Now().Add(220 * time.Millisecond))
+	for {
+		if _, _, err := liveConn.ReadMessage(); err != nil {
+			break
+		}
+	}
+	if atomic.LoadInt32(&pings) == 0 {
+		t.Fatal("expected notification websocket server to emit Ping frames")
+	}
+
+	// 2. Unresponsive client (never answers Pong) is disconnected after notificationWSPongWait.
+	ticket2, err := jwt.GenerateWebSocketTicket(102, "stale-user", time.Minute)
+	if err != nil {
+		t.Fatalf("GenerateWebSocketTicket(2) error = %v", err)
+	}
+	staleConn := dialNotificationWebSocket(t, server.URL, ticket2)
+	defer staleConn.Close()
+	staleConn.SetPingHandler(func(string) error { return nil }) // drop pings without pong
+
+	_ = staleConn.SetReadDeadline(time.Now().Add(time.Second))
+	closed := false
+	for {
+		if _, _, err := staleConn.ReadMessage(); err != nil {
+			closed = true
+			break
+		}
+	}
+	if !closed {
+		t.Fatal("expected unresponsive notification websocket client to be closed after pong timeout")
+	}
+}
+
 func dialNotificationWebSocket(t *testing.T, serverURL, ticket string) *websocket.Conn {
 	t.Helper()
 

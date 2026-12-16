@@ -11,6 +11,7 @@ import (
 )
 
 func TestRerankMatchesReordersCandidates(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/rerank" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
@@ -61,6 +62,7 @@ func TestRerankMatchesReordersCandidates(t *testing.T) {
 }
 
 func TestRerankMatchesReturnsErrorOnUpstreamFailure(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rate limited", http.StatusTooManyRequests)
 	}))

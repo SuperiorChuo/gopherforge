@@ -26,28 +26,35 @@ type StringSubscriber struct {
 	cancel  context.CancelFunc
 	channel string
 	pubsub  *goredis.PubSub
+	closeFn func() error
 	once    sync.Once
 	err     error
 	done    chan struct{}
 }
 
+// NewStringSubscriber wraps a custom teardown callback in a StringSubscriber
+// handle, allowing higher-level packages to multiplex a shared Pub/Sub
+// subscription while preserving the idempotent Close lifecycle contract.
+func NewStringSubscriber(closeFn func() error) *StringSubscriber {
+	return &StringSubscriber{closeFn: closeFn}
+}
+
 // InitRedis initializes the process-wide Redis client.
 func InitRedis(cfg Config) error {
-	Client = goredis.NewClient(&goredis.Options{
-		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-		Password: cfg.Password,
-		DB:       cfg.DB,
-		PoolSize: cfg.PoolSize,
-	})
-
-	ctx := context.Background()
-	_, err := Client.Ping(ctx).Result()
+	client, _, err := NewClient(cfg)
 	if err != nil {
+		return err
+	}
+	if client == nil {
+		return fmt.Errorf("missing Redis host or Sentinel configuration")
+	}
+	if err := client.Ping(context.Background()).Err(); err != nil {
+		_ = client.Close()
 		return fmt.Errorf("failed to connect redis: %w", err)
 	}
-
+	Client = client
 	logger.Info("redis connected",
-		logger.String("address", fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)),
+		logger.String("address", client.Options().Addr),
 		logger.Int("database", cfg.DB),
 	)
 	return nil
@@ -117,6 +124,10 @@ func (s *StringSubscriber) Close() error {
 	}
 
 	s.once.Do(func() {
+		if s.closeFn != nil {
+			s.err = s.closeFn()
+			return
+		}
 		s.cancel()
 		s.err = s.pubsub.Close()
 		<-s.done

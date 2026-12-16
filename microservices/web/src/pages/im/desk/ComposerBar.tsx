@@ -61,11 +61,12 @@ type ComposerBarProps = {
 function interpolateQuickReply(
   raw: string,
   vars: { visitorName?: string; agentName?: string; siteName?: string },
+  t: (key: string) => string,
 ): string {
   return raw
-    .replace(/\{\{\s*visitor_name\s*\}\}/gi, vars.visitorName || '您好')
-    .replace(/\{\{\s*agent_name\s*\}\}/gi, vars.agentName || '客服专员')
-    .replace(/\{\{\s*site_name\s*\}\}/gi, vars.siteName || '在线客服')
+    .replace(/\{\{\s*visitor_name\s*\}\}/gi, vars.visitorName || t('您好'))
+    .replace(/\{\{\s*agent_name\s*\}\}/gi, vars.agentName || t('客服专员'))
+    .replace(/\{\{\s*site_name\s*\}\}/gi, vars.siteName || t('在线客服'))
 }
 
 /**
@@ -347,7 +348,7 @@ const ComposerBar = memo(function ComposerBar({
   }, [quickReplies, slashQuery])
 
   const applyQuickReplyText = (content: string, replaceAll = false) => {
-    const resolved = interpolateQuickReply(content, { visitorName, agentName, siteName })
+    const resolved = interpolateQuickReply(content, { visitorName, agentName, siteName }, t)
     setText((prev) => (replaceAll || !prev ? resolved : `${prev}${resolved}`))
   }
 

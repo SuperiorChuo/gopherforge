@@ -43,13 +43,14 @@ export default function GatewayDashboard({ overview, overviewFailed, health, hea
   const [alertErrors, setAlertErrors] = useState<string[]>([])
   const [ranking, setRanking] = useState<'error_rate' | 'p99_ms'>('p99_ms')
   const trendRef = useRef<HTMLElement>(null)
-  const services = useMemo(() => dashboardServices(overview?.routes ?? []), [overview])
-  const topologyUnknown = !overview || overviewFailed || overview.warnings.includes('Traefik is unavailable')
-  const metricsUnknown = !overview || overviewFailed || overview.warnings.some(w => w.includes('Metrics unavailable') || w.includes('Prometheus'))
-  const sampled = services.filter(s => overview?.metrics[s.name]?.qps != null)
-  const qps = sampled.reduce((sum, s) => sum + (overview?.metrics[s.name]?.qps ?? 0), 0)
+  const overviewWarnings = Array.isArray(overview?.warnings) ? overview.warnings : []
+  const services = useMemo(() => dashboardServices(Array.isArray(overview?.routes) ? overview.routes : []), [overview])
+  const topologyUnknown = !overview || overviewFailed || overviewWarnings.includes('Traefik is unavailable')
+  const metricsUnknown = !overview || overviewFailed || overviewWarnings.some(w => w.includes('Metrics unavailable') || w.includes('Prometheus'))
+  const sampled = services.filter(s => overview?.metrics?.[s.name]?.qps != null)
+  const qps = sampled.reduce((sum, s) => sum + (overview?.metrics?.[s.name]?.qps ?? 0), 0)
   const ranked = services.flatMap(s => {
-    const raw = overview?.metrics[s.name]?.[ranking]
+    const raw = overview?.metrics?.[s.name]?.[ranking]
     return raw != null && Number.isFinite(raw) && raw > 0 ? [{ name: s.name, value: ranking === 'error_rate' ? raw * 100 : raw }] : []
   }).sort((a, b) => b.value - a.value).slice(0, 8)
   const activeTrend = trend?.service === service && trend?.range === range ? trend : null

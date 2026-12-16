@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Card,
@@ -24,6 +24,7 @@ import GlassEmpty from '@/components/common/GlassEmpty';
 import ListPageShell from '@/components/common/ListPageShell';
 import TableToolbar from '@/components/common/TableToolbar';
 import TableRowActions from '@/components/common/TableRowActions';
+import { useTableQuery } from '@/hooks/useTableQuery';
 import {
   getAIQuotaList,
   upsertAIQuota,
@@ -31,32 +32,32 @@ import {
   type AIQuota,
 } from '@/api/ai/quota';
 
+const EMPTY_QUOTA_PARAMS = {} as const;
+
 const AIQuotaManagement: React.FC = () => {
   const { t } = useTranslation();
-  const [loading, setLoading] = useState(false);
-  const [dataSource, setDataSource] = useState<AIQuota[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingQuota, setEditingQuota] = useState<AIQuota | null>(null);
   const [form] = Form.useForm();
 
-  // 加载数据
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const list = await getAIQuotaList();
-      setDataSource(list || []);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : t('加载失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // 挂载时加载一次；后续由搜索/分页显式触发，loadData 身份刻意排除。
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    loadData();
+  const fetchQuotas = useCallback(async () => {
+    const list = (await getAIQuotaList()) || [];
+    return { list, total: list.length };
   }, []);
+
+  const onLoadError = useCallback(() => {
+    message.error(t('加载失败'));
+  }, [t]);
+
+  const {
+    list: dataSource,
+    loading,
+    reload: loadData,
+  } = useTableQuery({
+    params: EMPTY_QUOTA_PARAMS,
+    fetcher: fetchQuotas,
+    onError: onLoadError,
+  });
 
   // 打开新增/编辑模态框
   const handleOpenModal = (record?: AIQuota) => {
@@ -107,7 +108,7 @@ const AIQuotaManagement: React.FC = () => {
       message.success(editingQuota ? t('更新成功') : t('创建成功'));
 
       setModalVisible(false);
-      loadData();
+      void loadData();
     } catch (error) {
       if (error && typeof error === 'object' && 'errorFields' in error) {
         return; // 表单验证错误
@@ -121,7 +122,7 @@ const AIQuotaManagement: React.FC = () => {
     try {
       await deleteAIQuota(id);
       message.success(t('删除成功'));
-      loadData();
+      void loadData();
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('删除失败'));
     }

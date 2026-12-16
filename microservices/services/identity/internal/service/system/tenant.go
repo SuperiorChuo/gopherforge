@@ -385,7 +385,12 @@ var platformOnlyPermissionPrefixes = []string{
 	"system:setting:",
 	"system:edge-cert:",
 	"system:codegen:",
+	"system:gateway:",
+	"system:monitor:",
+	"system:job:",
+	"system:alert:",
 	"monitor:gateway:",
+	"ai:model:",
 }
 
 func isPlatformOnlyPermission(code string) bool {

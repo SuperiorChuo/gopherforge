@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
+
 	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/model"
 	"gorm.io/gorm"
-	"time"
 )
 
 // advanceFrom 从 done 节点（已完成）的执行后继继续推进游标：
@@ -202,27 +204,22 @@ func (e *Engine) runFrom(tx *gorm.DB, inst *model.ProcessInstance, sc *flow.Sche
 			return nil
 
 		case flow.TypeWebhook:
-			if err := e.execWebhookNode(tx, inst, node); err != nil {
-				if node.Webhook != nil && node.Webhook.OnError == "continue" {
-					writeLog(tx, inst, node.ID, 0, model.ActionWebhook, 0,
-						map[string]any{"status": "error_continued", "error": err.Error()})
-					return e.advanceFrom(tx, inst, sc, node, eff)
-				}
-				return e.suspend(tx, inst, node.ID, "Webhook 自动化节点执行失败，实例挂起待处理",
-					map[string]any{"error": err.Error()})
-			}
-			return e.advanceFrom(tx, inst, sc, node, eff)
+			// 绝不在数据库事务/FOR UPDATE 行锁内发起外部 HTTP 调用：
+			// 先登记待执行凭证并提交释放连接与行锁，事务外执行完毕后再开短事务幂等落库推进。
+			return e.enqueuePendingAuto(tx, inst, node, eff)
 
 		case flow.TypeAIReview:
-			if err := e.execAIReviewNode(tx, inst, node); err != nil {
-				if node.AIReview != nil && node.AIReview.OnError == "suspend" {
-					return e.suspend(tx, inst, node.ID, "AI 审查节点执行失败，实例挂起待处理",
-						map[string]any{"error": err.Error()})
-				}
-				writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0,
-					map[string]any{"status": "fallback_continued", "error": err.Error()})
+			if node.AIReview == nil {
+				return e.advanceFrom(tx, inst, sc, node, eff)
 			}
-			return e.advanceFrom(tx, inst, sc, node, eff)
+			if strings.TrimSpace(e.AIAPIBase) == "" {
+				writeLog(tx, inst, node.ID, 0, model.ActionAIReview, 0, map[string]any{
+					"decision": "skipped",
+					"summary":  "未配置 AI 服务地址，已自动放行供后续审批人参考",
+				})
+				return e.advanceFrom(tx, inst, sc, node, eff)
+			}
+			return e.enqueuePendingAuto(tx, inst, node, eff)
 
 		default:
 			return fmt.Errorf("未知节点类型: %s", node.Type)
@@ -236,6 +233,13 @@ func (e *Engine) suspend(tx *gorm.DB, inst *model.ProcessInstance, nodeID, reaso
 	detail := map[string]any{"reason": reason}
 	for k, v := range extra {
 		detail[k] = v
+	}
+	vars := parseVars(inst.Variables)
+	if len(vars.PendingAuto) > 0 {
+		vars.PendingAuto = nil
+		if err := saveVars(tx, inst, vars); err != nil {
+			return err
+		}
 	}
 	inst.Status = model.InstSuspended
 	inst.CurrentNodeID = nodeID

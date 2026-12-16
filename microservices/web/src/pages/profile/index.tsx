@@ -29,6 +29,8 @@ import { formatDateTime } from '@/utils/format'
 import { copyToClipboard } from '@/utils/clipboard'
 import { cleanupOldAvatars, uploadAvatar } from '@/api/system/file'
 import StepUpModal from '@/components/auth/StepUpModal'
+import { passwordPolicyHint, passwordPolicyRule } from '@/utils/password-policy'
+import { passwordChangeError } from '@/utils/password-change-error'
 import SecurityCenterCards from './SecurityCenterCards'
 
 export default function ProfilePage() {
@@ -141,11 +143,13 @@ export default function ProfilePage() {
     const values = await pwdForm.validateFields()
     setPwdLoading(true)
     try {
-      await changePassword({ old_password: values.old_password, new_password: values.new_password })
+      await changePassword({ old_password: values.old_password, new_password: values.new_password }, { silent: true })
       message.success(t('密码修改成功'))
       pwdForm.resetFields()
     } catch (err) {
-      message.error(t('密码修改失败'))
+      const failure = passwordChangeError(err, t)
+      if (failure.field) pwdForm.setFields([{ name: failure.field, errors: [failure.message] }])
+      else message.error(failure.message)
       throw err
     } finally {
       setPwdLoading(false)
@@ -329,7 +333,12 @@ export default function ProfilePage() {
               <Form.Item name="old_password" label={t('当前密码')} rules={[{ required: true, message: t('请输入当前密码') }]}>
                 <Input.Password />
               </Form.Item>
-              <Form.Item name="new_password" label={t('新密码')} rules={[{ required: true, message: t('请输入新密码') }]}>
+              <Form.Item
+                name="new_password"
+                label={t('新密码')}
+                tooltip={t(passwordPolicyHint)}
+                rules={[{ required: true, message: t('请输入新密码') }, passwordPolicyRule(t(passwordPolicyHint))]}
+              >
                 <Input.Password />
               </Form.Item>
               <Form.Item

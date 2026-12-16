@@ -66,25 +66,13 @@ type OutboxOptions struct {
 }
 
 const (
-	defaultOutboxWorkers      = 8
-	defaultOutboxBatchSize    = 16
+	defaultOutboxWorkers = 8
+
 	defaultOutboxTimeout      = 20 * time.Second
 	defaultOutboxPollInterval = 10 * time.Second
 	maxOutboxPollInterval     = 30 * time.Second
 	defaultOutboxMaxAttempts  = 5
 )
-
-func filterExternalChannels(chs []string) []string {
-	out := make([]string, 0, len(chs))
-	for _, c := range chs {
-		name := strings.ToLower(strings.TrimSpace(c))
-		switch name {
-		case "email", "sms", "voice", "feishu", "wecom", "dingtalk", "slack", "webhook":
-			out = append(out, name)
-		}
-	}
-	return out
-}
 
 // NewOutbox 启动持久化外发 worker 池。store 或 dispatcher 为 nil 时返回 nil（外发关闭）。
 func NewOutbox(st *store.Store, disp *channel.Dispatcher, opts OutboxOptions) *Outbox {
@@ -191,7 +179,7 @@ func (o *Outbox) EnqueueBatch(jobs []outboxJob) (queued int, dropped int) {
 	valid := make([]outboxJob, 0, len(jobs))
 	extList := make([][]string, 0, len(jobs))
 	for _, j := range jobs {
-		ext := filterExternalChannels(j.channels)
+		ext := channel.ExternalChannels(j.channels)
 		if len(ext) == 0 {
 			continue
 		}
@@ -264,7 +252,7 @@ func (o *Outbox) Dropped() uint64 {
 }
 
 func (o *Outbox) claimBatch() []model.OutboxJob {
-	rows, err := o.store.ClaimOutboxJobs(defaultOutboxBatchSize, o.lease)
+	rows, err := o.store.ClaimOutboxJobs(1, o.lease)
 	if err != nil {
 		log.Printf("notify outbox: claim error: %v", err)
 		return nil
@@ -278,13 +266,9 @@ func (o *Outbox) drainDue() {
 		if len(rows) == 0 {
 			return
 		}
-		if len(rows) >= defaultOutboxBatchSize {
-			// 队列仍有积压，立即唤醒其余空闲 worker 并行抢批处理。
-			o.signalWake()
-		}
-		for _, row := range rows {
-			o.deliverPersisted(row)
-		}
+		// Lease only the next delivery; waiting behind earlier slow sends must not consume its lease.
+		o.signalWake()
+		o.deliverPersisted(rows[0])
 	}
 }
 
@@ -341,7 +325,9 @@ func (o *Outbox) deliverPersisted(row model.OutboxJob) {
 		if maxA <= 0 {
 			maxA = o.maxAttempts
 		}
-		_ = o.store.RetryOutboxJob(row.ID, maxA, maxA, nil, "invalid payload json: "+err.Error())
+		if updateErr := o.store.RecordOutboxAttempt(row, nil, maxA, maxA, nil, "invalid payload json: "+err.Error()); updateErr != nil {
+			log.Printf("notify outbox: mark invalid payload failed (id=%d): %v", row.ID, updateErr)
+		}
 		return
 	}
 	channels := channel.ParseChannels(row.Channels)
@@ -350,10 +336,7 @@ func (o *Outbox) deliverPersisted(row model.OutboxJob) {
 	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 	defer cancel()
 	results := o.dispatcher.DeliverExternal(ctx, channels, contact, payload)
-	if len(results) > 0 {
-		o.store.SaveDeliveryLogs(row.TenantID, row.UserID, row.MessageID,
-			row.TemplateCode, row.RefType, row.RefID, results)
-	}
+	logs := store.BuildDeliveryLogs(row.TenantID, row.UserID, row.MessageID, row.TemplateCode, row.RefType, row.RefID, results)
 
 	var failedChs []string
 	var errMsgs []string
@@ -367,15 +350,12 @@ func (o *Outbox) deliverPersisted(row model.OutboxJob) {
 			errMsgs = append(errMsgs, r.Channel+": "+detail)
 		}
 	}
-	if len(failedChs) > 0 {
-		if err := o.store.RetryOutboxJob(row.ID, row.Attempts+1, row.MaxAttempts, failedChs, strings.Join(errMsgs, "; ")); err != nil {
-			log.Printf("notify outbox: retry update failed (id=%d): %v", row.ID, err)
-		}
+	if err := o.store.RecordOutboxAttempt(row, logs, row.Attempts+1, row.MaxAttempts, failedChs, strings.Join(errMsgs, "; ")); err != nil {
+		log.Printf("notify outbox: persist delivery result failed (id=%d): %v", row.ID, err)
 		return
 	}
-	o.sent.Add(1)
-	if err := o.store.FinishOutboxJob(row.ID); err != nil {
-		log.Printf("notify outbox: finish delete failed (id=%d): %v", row.ID, err)
+	if len(failedChs) == 0 {
+		o.sent.Add(1)
 	}
 }
 

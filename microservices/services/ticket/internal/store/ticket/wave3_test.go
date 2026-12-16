@@ -115,3 +115,49 @@ func TestWave3SLARoutingInternalNoteAndEscalation(t *testing.T) {
 		t.Fatalf("expected ticket escalated to #99, got %+v", loaded)
 	}
 }
+
+func TestEscalationSelectsEligibleTicketsBeforeLimit(t *testing.T) {
+	checkEscalationBeyondFirstPage(t, openWave3TicketStore(t))
+}
+
+func checkEscalationBeyondFirstPage(t *testing.T, st *Store) {
+	t.Helper()
+	ctx := context.Background()
+	_, err := st.UpsertSLAPolicy(22, model.TicketSLAPolicy{
+		Priority: model.PriorityUrgent, Enabled: true, ResolutionMinutes: 60, EscalateToUserID: 99,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := time.Now().Add(-2 * time.Hour)
+	for i := 0; i < 50; i++ {
+		if _, err := st.CreateTicket(ctx, 11, CreateTicketInput{Title: "No escalation owner", CreatorUserID: 7, DueAt: &older}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due := older.Add(time.Hour)
+	target, err := st.CreateTicket(ctx, 22, CreateTicketInput{Title: "Eligible ticket", CreatorUserID: 9, Priority: model.PriorityUrgent, DueAt: &due})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 0, 0} {
+		n, err := st.EscalateOverdueTickets(ctx, 50)
+		if n != want || err != nil {
+			t.Fatalf("escalated %d, want %d, err=%v", n, want, err)
+		}
+	}
+	target, err = st.GetTicket(target.ID, 22)
+	if err != nil || target.EscalatedAt == nil || target.AssigneeUserID != 99 {
+		t.Fatalf("ticket after escalation: %+v, %v", target, err)
+	}
+	var events, notifications int64
+	if err := st.db.Model(&model.TicketEvent{}).Where("ticket_id = ? AND kind = ?", target.ID, model.EventEscalated).Count(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Model(&model.NotificationJob{}).Where("tenant_id = ? AND user_id = ?", 22, 99).Count(&notifications).Error; err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 || notifications != 1 {
+		t.Fatalf("escalation events=%d, notifications=%d", events, notifications)
+	}
+}

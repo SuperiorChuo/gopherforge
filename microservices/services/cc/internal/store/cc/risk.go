@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
@@ -62,14 +63,14 @@ func (CCRiskAttempt) TableName() string { return "cc_risk_attempts" }
 func (s *Store) GetOrCreatePolicy(ctx context.Context, tenantID uint64) (*CCRiskPolicy, error) {
 	tenantID = EnsureTenant(tenantID)
 	var p CCRiskPolicy
-	err := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID).First(&p).Error
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ?", tenantID).First(&p).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		p = CCRiskPolicy{TenantID: tenantID}
-		if cerr := s.db.WithContext(ctx).Create(&p).Error; cerr != nil && !isUniqueViolation(cerr) {
+		if cerr := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Create(&p).Error; cerr != nil && !isUniqueViolation(cerr) {
 			return nil, cerr
 		}
-		if err := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID).First(&p).Error; err != nil {
+		if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ?", tenantID).First(&p).Error; err != nil {
 			return nil, err
 		}
 		return &p, nil
@@ -87,7 +88,7 @@ func (s *Store) SavePolicy(ctx context.Context, p *CCRiskPolicy) (*CCRiskPolicy,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.db.WithContext(ctx).Model(&CCRiskPolicy{}).Where("id = ?", existing.ID).Updates(map[string]any{
+	if err := dbscope.Tenant(s.db.WithContext(ctx), p.TenantID).Model(&CCRiskPolicy{}).Where("id = ?", existing.ID).Updates(map[string]any{
 		"outbound_start":                strings.TrimSpace(p.OutboundStart),
 		"outbound_end":                  strings.TrimSpace(p.OutboundEnd),
 		"outbound_weekdays":             strings.TrimSpace(p.OutboundWeekdays),
@@ -101,7 +102,7 @@ func (s *Store) SavePolicy(ctx context.Context, p *CCRiskPolicy) (*CCRiskPolicy,
 		return nil, err
 	}
 	var out CCRiskPolicy
-	if err := s.db.WithContext(ctx).First(&out, existing.ID).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), p.TenantID).First(&out, existing.ID).Error; err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -111,7 +112,7 @@ const maxRiskListRows = 500
 
 func (s *Store) ListRiskLists(ctx context.Context, tenantID uint64) ([]CCRiskListEntry, error) {
 	var list []CCRiskListEntry
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ?", EnsureTenant(tenantID)).
 		Order("id DESC").
 		Limit(maxRiskListRows).
@@ -137,7 +138,7 @@ func (s *Store) CreateRiskList(ctx context.Context, e *CCRiskListEntry) (*CCRisk
 	if e.ListType != "black" && e.ListType != "white" {
 		return nil, errors.New("list_type must be black or white")
 	}
-	if err := s.db.WithContext(ctx).Create(e).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), e.TenantID).Create(e).Error; err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -147,7 +148,7 @@ func (s *Store) DeleteRiskList(ctx context.Context, tenantID, id uint64) (bool, 
 	if id == 0 {
 		return false, nil
 	}
-	res := s.db.WithContext(ctx).
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).
 		Delete(&CCRiskListEntry{})
 	return res.RowsAffected > 0, res.Error
@@ -157,7 +158,7 @@ func (s *Store) RecordRiskAttempt(ctx context.Context, tenantID uint64, fromExt,
 	if at.IsZero() {
 		at = time.Now()
 	}
-	return s.db.WithContext(ctx).Create(&CCRiskAttempt{
+	return dbscope.Tenant(s.db.WithContext(ctx), tenantID).Create(&CCRiskAttempt{
 		TenantID:  EnsureTenant(tenantID),
 		FromExt:   strings.TrimSpace(fromExt),
 		Callee:    strings.TrimSpace(callee),
@@ -171,7 +172,7 @@ func (s *Store) CountOutboundAttempts(ctx context.Context, tenantID uint64, from
 	hourAgo := now.Add(-time.Hour)
 	minAgo := now.Add(-time.Minute)
 	count := func(conds ...any) (int, error) {
-		q := s.db.WithContext(ctx).Model(&CCRiskAttempt{}).Where("tenant_id = ?", tenantID)
+		q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCRiskAttempt{}).Where("tenant_id = ?", tenantID)
 		if len(conds) > 0 {
 			q = q.Where(conds[0], conds[1:]...)
 		}

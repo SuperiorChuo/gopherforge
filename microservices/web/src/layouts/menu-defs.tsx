@@ -186,6 +186,7 @@ export const MENU_DEFS: MenuDef[] = [
       { label: 'SSO 身份源', key: '/system/sso', icon: <SafetyCertificateOutlined /> },
       { label: 'Webhook 订阅', key: '/system/webhooks', icon: <ApiOutlined /> },
       { label: '边缘证书', key: '/system/edge-certs', icon: <SafetyCertificateOutlined /> },
+      { label: '接口文档', key: '/system/api-docs', icon: <ApiOutlined /> },
     ],
   },
   {
@@ -296,7 +297,9 @@ export const pathBreadcrumbMap: Record<string, string> = {
   '/system/codegen': '代码生成',
   '/system/sms': '短信管理',
   '/system/oauth2': 'OAuth2 应用',
+  '/system/sso': 'SSO 身份源',
   '/system/webhooks': 'Webhook 订阅',
+  '/system/api-docs': '接口文档',
   '/system/inbox': '站内信',
   '/system/notify-templates': '通知模板',
   '/system/errcodes': '错误码管理',

@@ -45,8 +45,8 @@ function CompactTagList({
   const items = values ?? []
   const visible = items.slice(0, 2)
   const remaining = items.slice(2)
-  const display = (value: string) => labels?.[value] ?? value
-  const remainingLabel = remaining.map(display).join('、')
+  const display = (value: string) => (labels?.[value] ? t(labels[value]) : value)
+  const remainingLabel = remaining.map(display).join(', ')
 
   if (items.length === 0) return <span className="cell-muted">—</span>
 
@@ -55,7 +55,7 @@ function CompactTagList({
       {visible.map((value, index) => (
         <Tooltip key={`${value}-${index}`} title={display(value)}>
           <Tag variant="filled" color={color} className="oauth2-list-tag">
-            {t(display(value))}
+            {display(value)}
           </Tag>
         </Tooltip>
       ))}
@@ -124,8 +124,8 @@ function ClientsTab() {
     setLoading(true)
     try {
       const res = await OAuth2API.getOAuth2ClientList(params)
-      setList(res.list)
-      setTotal(res.total)
+      setList(Array.isArray(res?.list) ? res.list : [])
+      setTotal(res?.total ?? 0)
     } catch {
       message.error(t('获取应用列表失败'))
     } finally {
@@ -143,7 +143,14 @@ function ClientsTab() {
     }
   }, [fetchList])
   useEffect(() => {
-    OAuth2API.getOAuth2Catalog().then(setCatalog).catch(() => undefined)
+    OAuth2API.getOAuth2Catalog()
+      .then((res) => {
+        setCatalog({
+          scopes: Array.isArray(res?.scopes) ? res.scopes : [],
+          grant_types: Array.isArray(res?.grant_types) ? res.grant_types : [],
+        })
+      })
+      .catch(() => undefined)
   }, [])
 
   const openCreate = () => {
@@ -170,9 +177,9 @@ function ClientsTab() {
       logo: record.logo,
       description: record.description,
       client_type: record.client_type,
-      redirect_uris: record.redirect_uris.join('\n'),
-      scopes: record.scopes,
-      grant_types: record.grant_types,
+      redirect_uris: (record.redirect_uris ?? []).join('\n'),
+      scopes: record.scopes ?? [],
+      grant_types: record.grant_types ?? [],
       access_token_ttl: record.access_token_ttl,
       refresh_token_ttl: record.refresh_token_ttl,
       auto_approve: record.auto_approve,
@@ -366,12 +373,12 @@ function ClientsTab() {
             <Input.TextArea rows={3} placeholder={'https://app.example.com/callback\nhttps://staging.example.com/callback'} />
           </Form.Item>
           <Form.Item name="scopes" label={t('授权范围（scope）')} rules={[{ required: true, message: t('请选择 scope') }]}>
-            <Select mode="multiple" options={catalog.scopes.map((s) => ({ value: s, label: s }))} />
+            <Select mode="multiple" options={(catalog.scopes ?? []).map((s) => ({ value: s, label: s }))} />
           </Form.Item>
           <Form.Item name="grant_types" label={t('授权模式')} rules={[{ required: true, message: t('请选择授权模式') }]}>
             <Select
               mode="multiple"
-              options={catalog.grant_types
+              options={(catalog.grant_types ?? [])
                 .filter((g) => !(clientType === CLIENT_TYPE.PUBLIC && g === 'client_credentials'))
                 .map((g) => ({ value: g, label: t(GRANT_LABELS[g] ?? g) }))}
             />
@@ -457,8 +464,8 @@ function TokensTab() {
     setLoading(true)
     try {
       const res = await OAuth2API.getOAuth2TokenList(params)
-      setList(res.list)
-      setTotal(res.total)
+      setList(Array.isArray(res?.list) ? res.list : [])
+      setTotal(res?.total ?? 0)
     } catch {
       message.error(t('获取令牌列表失败'))
     } finally {

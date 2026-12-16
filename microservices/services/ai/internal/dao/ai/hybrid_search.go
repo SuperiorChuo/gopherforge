@@ -242,41 +242,78 @@ func (d *DocumentDAO) KeywordSearchChunksFilteredContext(ctx context.Context, qu
 	return rankKeywordMatches(rows, query, terms, topK), nil
 }
 
+func buildPostgresFTSQuery(hasCollection bool) string {
+	collectionClause := ""
+	limitPlaceholder := "$3"
+	if hasCollection {
+		collectionClause = " AND d.collection_id = $3"
+		limitPlaceholder = "$4"
+	}
+	return fmt.Sprintf(
+		`SELECT c.id AS chunk_id, c.document_id, d.title, c.chunk_index, c.content,
+		        COALESCE(ts_rank_cd(c.tsv, plainto_tsquery('simple', $1)), 0) AS score
+		 FROM ai_document_chunks c
+		 JOIN ai_documents d ON d.id = c.document_id
+		 WHERE d.tenant_id = $2%s AND (c.tsv @@ plainto_tsquery('simple', $1))
+		 ORDER BY score DESC, c.id ASC
+		 LIMIT %s`,
+		collectionClause, limitPlaceholder,
+	)
+}
+
 func (d *DocumentDAO) keywordCandidatesPostgres(ctx context.Context, tenantID uint, collectionID *uint, terms []string, limit int) ([]ChunkMatch, error) {
 	tsQueryInput := strings.Join(terms, " ")
-	likeOp := "ILIKE"
-	conds := make([]string, 0, 1+len(terms)*2)
-	args := make([]any, 0, 4+len(terms)*2)
-
+	args := make([]any, 0, 4)
 	args = append(args, tsQueryInput, tenantID)
-	conds = append(conds, "c.tsv @@ plainto_tsquery('simple', $1)")
-	idx := 3
+	if collectionID != nil {
+		args = append(args, *collectionID)
+	}
+	args = append(args, limit)
+
+	// GORM's Raw(sql, args...) routes any SQL containing "@" (such as Postgres "@@")
+	// through NamedExpr, which drops positional $1..$N vars. Bind Statement.Vars
+	// explicitly so PostgreSQL receives all positional arguments cleanly.
+	tx := d.dbWithContext(ctx).Raw(buildPostgresFTSQuery(collectionID != nil))
+	tx.Statement.Vars = args
+	var rows []ChunkMatch
+	if err := tx.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) > 0 {
+		return rows, nil
+	}
+	return d.keywordCandidatesPostgresFallback(ctx, tenantID, collectionID, terms, limit)
+}
+
+// keywordCandidatesPostgresFallback runs only when the GIN-backed FTS query
+// returns zero hits (for example unspaced CJK phrases or title-only terms) so
+// cross-table ILIKE predicates never defeat idx_ai_document_chunks_tsv.
+func (d *DocumentDAO) keywordCandidatesPostgresFallback(ctx context.Context, tenantID uint, collectionID *uint, terms []string, limit int) ([]ChunkMatch, error) {
+	conds := make([]string, 0, len(terms)*2)
+	args := make([]any, 0, 3+len(terms)*2)
+	args = append(args, tenantID)
 	collectionClause := ""
 	if collectionID != nil {
-		collectionClause = fmt.Sprintf(" AND d.collection_id = $%d", idx)
+		collectionClause = " AND d.collection_id = ?"
 		args = append(args, *collectionID)
-		idx++
 	}
 	for _, term := range terms {
 		pat := "%" + escapeLikePattern(term) + "%"
-		conds = append(conds, fmt.Sprintf("c.content %s $%d ESCAPE '\\'", likeOp, idx))
+		conds = append(conds, `c.content ILIKE ? ESCAPE '\'`)
 		args = append(args, pat)
-		idx++
-		conds = append(conds, fmt.Sprintf("d.title %s $%d ESCAPE '\\'", likeOp, idx))
+		conds = append(conds, `d.title ILIKE ? ESCAPE '\'`)
 		args = append(args, pat)
-		idx++
 	}
 	args = append(args, limit)
 
 	sqlStr := fmt.Sprintf(
-		`SELECT c.id AS chunk_id, c.document_id, d.title, c.chunk_index, c.content,
-		        COALESCE(ts_rank_cd(to_tsvector('simple', coalesce(d.title, '') || ' ' || coalesce(c.content, '')), plainto_tsquery('simple', $1)), 0) AS score
+		`SELECT c.id AS chunk_id, c.document_id, d.title, c.chunk_index, c.content, 0 AS score
 		 FROM ai_document_chunks c
 		 JOIN ai_documents d ON d.id = c.document_id
-		 WHERE d.tenant_id = $2%s AND (%s)
-		 ORDER BY score DESC, c.id ASC
-		 LIMIT $%d`,
-		collectionClause, strings.Join(conds, " OR "), idx,
+		 WHERE d.tenant_id = ?%s AND (%s)
+		 ORDER BY c.document_id ASC, c.chunk_index ASC
+		 LIMIT ?`,
+		collectionClause, strings.Join(conds, " OR "),
 	)
 	var rows []ChunkMatch
 	err := d.dbWithContext(ctx).Raw(sqlStr, args...).Scan(&rows).Error

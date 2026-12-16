@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
@@ -23,6 +23,7 @@ import ListPageShell from '@/components/common/ListPageShell'
 import TableToolbar from '@/components/common/TableToolbar'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { useTableQuery } from '@/hooks/useTableQuery'
 import { useUrlParams } from '@/hooks/useUrlParams'
 import { formatDateTime } from '@/utils/format'
 import { downloadCsv } from '@/utils/exportCsv'
@@ -113,9 +114,6 @@ function FsBadge({ fs }: { fs: CcFsStatus | null }) {
 
 export default function CcCallsPage() {
   const { t } = useTranslation()
-  const [list, setList] = useState<CcCall[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(false)
   const [params, setParams] = useUrlParams<SearchParams>({ page: 1, page_size: 10 })
   const [fs, setFs] = useState<CcFsStatus | null>(null)
   const [testing, setTesting] = useState(false)
@@ -140,27 +138,29 @@ export default function CcCallsPage() {
     callback_at?: Dayjs | null
   }>()
 
-  const fetchList = async (p: SearchParams) => {
-    setLoading(true)
-    try {
-      const res = await listCcCalls(p)
-      setList(res.list ?? [])
-      setTotal(res.total ?? 0)
-    } catch {
-      message.error(t('获取话单失败'))
-    } finally {
-      setLoading(false)
+  const fetchList = useCallback(async (p: SearchParams) => {
+    const res = await listCcCalls(p)
+    return { list: res.list ?? [], total: res.total ?? 0 }
+  }, [])
+
+  const onLoadError = useCallback(() => {
+    message.error(t('获取话单失败'))
+  }, [t])
+
+  const { list, total, loading, reload } = useTableQuery({
+    params,
+    fetcher: fetchList,
+    onError: onLoadError,
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    getCcFsStatus()
+      .then((res) => { if (!cancelled) setFs(res) })
+      .catch(() => { if (!cancelled) setFs({ configured: false }) })
+    return () => {
+      cancelled = true
     }
-  }
-
-  // 列表页惯用式：params 引用变化即重拉（含搜索/分页），fetchList 身份刻意排除。
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    fetchList(params)
-  }, [params])
-
-  useEffect(() => {
-    getCcFsStatus().then(setFs).catch(() => setFs({ configured: false }))
   }, [])
 
   // 卸载时中止转写轮询，避免卸载后继续请求与 setState
@@ -317,7 +317,7 @@ export default function CcCallsPage() {
       dataIndex: 'status',
       width: 114,
       render: (v: string, row: CcCall) => {
-        const reason = (row.hangup_class ? (HANGUP_CLASS_LABEL[row.hangup_class] || row.hangup_class) : '') || row.hangup_cause
+        const reason = (row.hangup_class ? (HANGUP_CLASS_LABEL[row.hangup_class] ? t(HANGUP_CLASS_LABEL[row.hangup_class]) : row.hangup_class) : '') || row.hangup_cause
         return (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, minWidth: 0 }}>
             {statusTag(v, t)}
@@ -532,7 +532,7 @@ export default function CcCallsPage() {
               >
                 {t('导出')}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={() => void fetchList(params)}>{t('刷新')}</Button>
+              <Button icon={<ReloadOutlined />} onClick={() => void reload()}>{t('刷新')}</Button>
             </Space>
           }
         />}
@@ -667,7 +667,7 @@ export default function CcCallsPage() {
               })
               message.success(t('话后小结已保存'))
               setWrapUpModal(null)
-              void fetchList(params)
+              void reload()
             } catch {
               message.error(t('保存话后小结失败'))
             } finally {

@@ -16,10 +16,10 @@ For local development without application containers, install Go **1.27.5+** and
 
 ## Start the services {#one-command-startup}
 
-This example uses `v2.2.0`. Check the ports and credentials in `microservices/.env` before running the last command.
+This example uses `v2.3.0`. Check the ports and credentials in `microservices/.env` before running the last command.
 
 ```bash
-git clone --depth 1 --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 make compose-up

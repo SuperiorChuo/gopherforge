@@ -89,7 +89,7 @@ html[data-theme='light'] .m-app-blocked {
 }
 
 html[data-theme='light'] .m-brand-kicker {
-  color: rgba(71, 85, 105, 0.78);
+  color: #475569;
 }
 
 .m-brand-title {
@@ -258,7 +258,7 @@ html[data-theme='light'] .m-card-label {
 }
 
 .m-card-value.is-muted {
-  color: rgba(148, 163, 184, 0.7);
+  color: rgba(148, 163, 184, 0.82);
   font-size: 24px;
   font-weight: 600;
 }
@@ -314,10 +314,18 @@ html[data-theme='light'] .m-card-hint {
   border: 0;
   background: none;
   padding: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
   color: #a5b4fc;
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+}
+
+.m-touch-btn.ant-btn {
+  min-height: 42px;
+  height: auto;
 }
 
 html[data-theme='light'] .m-link-btn {
@@ -750,7 +758,9 @@ html[data-theme='light'] .m-tile em {
   color: #b45309;
 }
 
-/* 悬浮液态玻璃底部 Dock（留出 16px 外边距供 GlassLens 膨胀与拖拽透镜呼吸） */
+/* 悬浮液态玻璃底部 Dock（留出 16px 外边距供 GlassLens 膨胀与拖拽透镜呼吸）
+ * WebGL2 <GlassLens> 活跃（[data-glass-host]:not([data-glass-off])）时由高不透明表面承载，
+ * 避免与 WebGL 透镜叠跑全宽 CSS backdrop-filter 引发移动端滚动期双重读回；无 WebGL2 时启用毛玻璃兜底。 */
 .m-tabbar {
   position: sticky;
   bottom: calc(10px + env(safe-area-inset-bottom, 0px));
@@ -761,22 +771,32 @@ html[data-theme='light'] .m-tile em {
   margin-top: 8px;
   padding: 6px;
   border-radius: 26px;
-  background: rgba(18, 20, 36, 0.78);
+  background: rgba(18, 20, 36, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  backdrop-filter: blur(16px) saturate(1.4);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 14px 36px rgba(0, 0, 0, 0.42);
 }
 
+.m-tabbar:not([data-glass-host]),
+.m-tabbar[data-glass-off] {
+  background: rgba(18, 20, 36, 0.78);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+
 html[data-theme='light'] .m-tabbar {
-  background: rgba(255, 255, 255, 0.76);
+  background: rgba(255, 255, 255, 0.92);
   border-color: rgba(255, 255, 255, 0.9);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 1),
     0 14px 34px rgba(37, 99, 235, 0.14),
     0 0 0 1px rgba(15, 23, 42, 0.05);
+}
+
+html[data-theme='light'] .m-tabbar:not([data-glass-host]),
+html[data-theme='light'] .m-tabbar[data-glass-off] {
+  background: rgba(255, 255, 255, 0.76);
 }
 
 .m-tab {
@@ -842,13 +862,14 @@ html[data-theme='light'] .m-field span {
 .m-input {
   appearance: none;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, 0.18);
   background: rgba(10, 11, 20, 0.45);
   color: inherit;
   padding: 0 12px;
   font: inherit;
+  font-size: 16px;
   box-sizing: border-box;
 }
 

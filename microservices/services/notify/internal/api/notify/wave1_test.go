@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,5 +149,160 @@ func TestPublishRealtimeMessageBroadcastsOnRedisChannel(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for Redis realtime notification")
+	}
+}
+
+func TestTypeForCodeAndRealtimeCategories(t *testing.T) {
+	codeCases := map[string]string{
+		"bpm.task_assigned": "bpm",
+		"ops_alert":         "ops_alert",
+		"cc.missed":         "cc",
+		"ticket.overdue":    "ticket",
+		"im.transfer_human": "im",
+		"system.notice":     "system",
+		"login_alert":       "system",
+		"custom.other":      "notice",
+	}
+	for code, want := range codeCases {
+		if got := typeForCode(code); got != want {
+			t.Fatalf("typeForCode(%q) = %q, want %q", code, got, want)
+		}
+	}
+
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("miniredis: %v", err)
+	}
+	defer mr.Close()
+	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+
+	sub := rdb.Subscribe(context.Background(), NotificationRedisChannel)
+	defer sub.Close()
+	if _, err := sub.Receive(context.Background()); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	srv := &Server{RedisClient: rdb}
+	publishCases := []struct {
+		inType string
+		want   string
+	}{
+		{"bpm", "bpm"},
+		{"alert", "ops_alert"},
+		{"cc_billing", "cc"},
+		{"ticket", "ticket"},
+		{"im", "im"},
+		{"security", "system"},
+	}
+	for i, tc := range publishCases {
+		srv.publishRealtimeMessage(context.Background(), 7, uint64(100+i), tc.inType, "title", "content", "/link")
+		select {
+		case msg := <-sub.Channel():
+			var payload realtimePayload
+			if err := json.Unmarshal([]byte(msg.Payload), &payload); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if payload.Type != tc.want {
+				t.Fatalf("publishRealtimeMessage(%q) emitted type=%q, want %q", tc.inType, payload.Type, tc.want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for realtime category %q", tc.want)
+		}
+	}
+}
+
+func TestReadAndDeleteEndpointsBroadcastInboxSync(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("miniredis: %v", err)
+	}
+	defer mr.Close()
+	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+
+	sub := rdb.Subscribe(context.Background(), NotificationRedisChannel)
+	defer sub.Close()
+	if _, err := sub.Receive(context.Background()); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	srv, r := coreServer(t)
+	srv.RedisClient = rdb
+
+	msgs := []model.Message{
+		{TenantID: 1, UserID: 10, Title: "m1", Type: "bpm"},
+		{TenantID: 1, UserID: 10, Title: "m2", Type: "ops_alert"},
+		{TenantID: 1, UserID: 10, Title: "m3", Type: "cc"},
+	}
+	for i := range msgs {
+		if err := srv.Store.DB().Create(&msgs[i]).Error; err != nil {
+			t.Fatalf("seed message %d: %v", i, err)
+		}
+	}
+
+	expectSync := func(wantAction string) {
+		t.Helper()
+		select {
+		case msg := <-sub.Channel():
+			var payload realtimePayload
+			if err := json.Unmarshal([]byte(msg.Payload), &payload); err != nil {
+				t.Fatalf("unmarshal sync payload: %v", err)
+			}
+			if payload.Type != "inbox_sync" || payload.Content != wantAction || payload.UserID != 10 || !strings.HasPrefix(payload.ID, "inbox-sync-") {
+				t.Fatalf("unexpected sync payload = %+v, want action=%q user=10", payload, wantAction)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for inbox_sync %q", wantAction)
+		}
+	}
+
+	userRequest(t, r, http.MethodPost, fmt.Sprintf("/api/v1/notify/messages/%d/read", msgs[0].ID), "", 10, 1, "", http.StatusOK)
+	expectSync("read")
+
+	userRequest(t, r, http.MethodPost, "/api/v1/notify/messages/batch-read", fmt.Sprintf(`{"ids":[%d]}`, msgs[1].ID), 10, 1, "", http.StatusOK)
+	expectSync("batch_read")
+
+	userRequest(t, r, http.MethodPost, "/api/v1/notify/messages/read-all", "", 10, 1, "", http.StatusOK)
+	expectSync("read_all")
+
+	userRequest(t, r, http.MethodPost, "/api/v1/notify/messages/batch-delete", fmt.Sprintf(`{"ids":[%d]}`, msgs[2].ID), 10, 1, "", http.StatusOK)
+	expectSync("batch_delete")
+}
+
+func TestReceiveAlertsPublishesRealtimeOpsAlert(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("miniredis: %v", err)
+	}
+	defer mr.Close()
+	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+
+	sub := rdb.Subscribe(context.Background(), NotificationRedisChannel)
+	defer sub.Close()
+	if _, err := sub.Receive(context.Background()); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	srv, r := newAlertsServer(t)
+	srv.RedisClient = rdb
+
+	w := postAlerts(r, amPayload, "tkn", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("postAlerts status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	select {
+	case msg := <-sub.Channel():
+		var payload realtimePayload
+		if err := json.Unmarshal([]byte(msg.Payload), &payload); err != nil {
+			t.Fatalf("unmarshal alert realtime payload: %v", err)
+		}
+		if payload.Type != "ops_alert" || payload.UserID != 1 || !strings.HasPrefix(payload.ID, "inbox-") {
+			t.Fatalf("unexpected alert realtime payload: %+v", payload)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for ops_alert realtime push")
 	}
 }

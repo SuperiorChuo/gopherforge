@@ -4,10 +4,10 @@ test.use({ serviceWorkers: 'block' })
 
 test('个人页在确认两步验证变更后立即更新，并忽略变更前的资料', async ({ page }) => {
   let enabled = false
-  let holdMenus = false
-  let pendingMenus = 0
-  const oldMenus = Promise.withResolvers<void>()
-  const newMenus = Promise.withResolvers<void>()
+  let holdProfiles = false
+  let pendingProfiles = 0
+  const oldProfile = Promise.withResolvers<void>()
+  const newProfile = Promise.withResolvers<void>()
   const recoveryCode = 'ABCDE-FGHIJ-KLMNO'
   const avatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJv0AAAAASUVORK5CYII=', 'base64')
 
@@ -22,9 +22,10 @@ test('个人页在确认两步验证变更后立即更新，并忽略变更前�
     let data: unknown = []
     if (path === '/api/v1/user/me') {
       data = { id: 100, username: 'fixture-user', roles: [], permissions: ['profile:read'], totp_enabled: enabled }
-    } else if (path === '/api/v1/user/menus' && holdMenus) {
-      pendingMenus++
-      await (pendingMenus === 1 ? oldMenus : newMenus).promise
+      if (holdProfiles) {
+        pendingProfiles++
+        await (pendingProfiles === 1 ? oldProfile : newProfile).promise
+      }
     } else if (path === '/api/v1/files/avatar') {
       data = { url: '/avatar/fixture-image' }
     } else if (path === '/api/v1/user/2fa/setup') {
@@ -69,10 +70,10 @@ test('个人页在确认两步验证变更后立即更新，并忽略变更前�
   const status = page.locator('.totp-panel-state')
   await expect(status).toHaveText('未启用')
   try {
-    // 头像保存会先读取旧资料，再等菜单；清理头像的请求标志着整次刷新已经结束。
-    holdMenus = true
+    // 头像保存读取变更前的账号资料，延迟返回快照；清理头像请求标志着这次刷新已经结束。
+    holdProfiles = true
     await page.locator('.profile-hero input[type="file"]').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: avatar })
-    await expect.poll(() => pendingMenus).toBe(1)
+    await expect.poll(() => pendingProfiles).toBe(1)
     await page.getByRole('button', { name: '启用 TOTP' }).click()
     const enable = page.getByRole('dialog', { name: '启用 TOTP' })
     await enable.getByLabel('当前密码').fill('FixturePassword12')
@@ -91,7 +92,7 @@ test('个人页在确认两步验证变更后立即更新，并忽略变更前�
     await expect(recovery).toContainText(recoveryCode)
     await expect(status).toHaveText('已启用')
     const cleaned = page.waitForResponse(r => r.url().endsWith('/files/avatar/cleanup'))
-    oldMenus.resolve()
+    oldProfile.resolve()
     await (await cleaned).finished()
     await recovery.getByRole('button', { name: '我已保存' }).click()
     await expect(status).toHaveText('已启用')
@@ -104,7 +105,7 @@ test('个人页在确认两步验证变更后立即更新，并忽略变更前�
     await expect(status).toHaveText('未启用')
     expect(enabled).toBe(false)
   } finally {
-    oldMenus.resolve()
-    newMenus.resolve()
+    oldProfile.resolve()
+    newProfile.resolve()
   }
 })

@@ -2,6 +2,8 @@
 
 The **cc service** (call control plane) plus `freeswitch-cc/` (FreeSWITCH media + control-api) form the call center: the platform issues commands, the media plane executes, and events flow back signed with HMAC.
 
+Each outbound call has a distinct ID linking its reservation, hangup and billing. The service stores a settlement job with the call record, retries failed debits and deduplicates charges by call ID.
+
 ## Capabilities
 
 - **Architecture**: the `cc` service drives FreeSWITCH control-api over HTTP; the media plane runs its own compose stack for independent upgrades.

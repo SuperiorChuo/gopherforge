@@ -24,6 +24,7 @@ import TabbedPageShell from '@/components/common/TabbedPageShell'
 import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { useAppSelector } from '@/hooks/store'
+import { displayUserName, useUserNameMap } from '@/hooks/useUserNameMap'
 import { formatDateTime } from '@/utils/format'
 
 const { Text, Paragraph } = Typography
@@ -143,6 +144,7 @@ function AccountTab() {
 // ---- 资金流水页签 ----
 function TxnsTab() {
   const { t } = useTranslation()
+  const userMap = useUserNameMap()
   const [list, setList] = useState<CcAccountTxn[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -200,8 +202,9 @@ function TxnsTab() {
     {
       title: t('操作人'),
       dataIndex: 'operator_id',
-      width: 100,
-      render: (v: number) => (v ? <span className="cell-mono">#{v}</span> : <span className="cell-dim">{t('系统')}</span>),
+      width: 120,
+      render: (v: number) =>
+        v ? <span>{displayUserName(userMap, v)}</span> : <span className="cell-dim">{t('系统')}</span>,
     },
     { title: t('备注'), dataIndex: 'remark', render: (v: string) => v || <span className="cell-dim">—</span> },
   ]

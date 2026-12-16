@@ -37,7 +37,7 @@ func TestHTTPM2CcAndActions(t *testing.T) {
 	}
 	w, env := call(t, r, "POST", "/api/v1/bpm/definitions", map[string]any{
 		"key": "m2_flow", "name": "M2 流程", "biz_type": "demo", "node_tree": tree,
-	}, asUser("1"))
+	}, adminHdr("1"))
 	if w.Code != 200 {
 		t.Fatalf("create def: %d %s", w.Code, w.Body.String())
 	}
@@ -45,7 +45,7 @@ func TestHTTPM2CcAndActions(t *testing.T) {
 		ID uint64 `json:"id"`
 	}
 	mustDecode(t, env.Data, &def)
-	if w, _ := call(t, r, "POST", fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", def.ID), nil, asUser("1")); w.Code != 200 {
+	if w, _ := call(t, r, "POST", fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", def.ID), nil, adminHdr("1")); w.Code != 200 {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}
 	w, env = call(t, r, "POST", "/api/v1/bpm/internal/instances", map[string]any{

@@ -2,7 +2,6 @@ package store
 
 import (
 	"github.com/go-admin-kit/services/im/internal/model"
-	"gorm.io/gorm"
 	"time"
 )
 
@@ -23,6 +22,7 @@ func (s *Store) ListLowRatedConversations(tenantID uint64, f LowRatedFilter) ([]
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	maxScore := f.MaxScore
 	if maxScore <= 0 || maxScore > 5 {
 		maxScore = 3
@@ -66,12 +66,12 @@ type AgentStat struct {
 }
 
 type DailyStatPoint struct {
-	Day           string   `json:"day"`
-	Total         int64    `json:"total"`
-	Closed        int64    `json:"closed"`
-	BotResolved   int64    `json:"bot_resolved"`
-	HumanHandled  int64    `json:"human_handled"`
-	AvgRating     *float64 `json:"avg_rating,omitempty"`
+	Day          string   `json:"day"`
+	Total        int64    `json:"total"`
+	Closed       int64    `json:"closed"`
+	BotResolved  int64    `json:"bot_resolved"`
+	HumanHandled int64    `json:"human_handled"`
+	AvgRating    *float64 `json:"avg_rating,omitempty"`
 }
 
 type StatsOverview struct {
@@ -104,36 +104,70 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	out := &StatsOverview{ScoreDist: map[int]int{}}
-	base := s.db.Model(&model.Conversation{}).Where("tenant_id = ?", tenantID)
-	if err := base.Session(&gorm.Session{}).Where("status IN ?", []string{"queued", "assigned", "bot_serving"}).Count(&out.TotalOpen).Error; err != nil {
-		return nil, err
-	}
-	if err := base.Session(&gorm.Session{}).Where("status = ?", "queued").Count(&out.TotalQueued).Error; err != nil {
-		return nil, err
-	}
-	_ = base.Session(&gorm.Session{}).Where("has_offline_message = ? AND created_at >= ?", true, since).Count(&out.OfflineCount).Error
 
-	closed := s.db.Model(&model.Conversation{}).Where("tenant_id = ? AND status = ? AND closed_at >= ?", tenantID, "closed", since)
-	if err := closed.Session(&gorm.Session{}).Count(&out.ClosedInRange).Error; err != nil {
+	// 单次条件聚合统计活跃会话与排队数（命中 idx_im_conversations_wb_list）
+	type openAggRow struct {
+		TotalOpen   int64
+		TotalQueued int64
+	}
+	var openAgg openAggRow
+	if err := s.db.Model(&model.Conversation{}).
+		Select("COUNT(*) AS total_open, COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) AS total_queued").
+		Where("tenant_id = ? AND status IN ?", tenantID, []string{"queued", "assigned", "bot_serving"}).
+		Scan(&openAgg).Error; err != nil {
 		return nil, err
 	}
-	if err := closed.Session(&gorm.Session{}).Where("rating_score IS NOT NULL").Count(&out.RatedInRange).Error; err != nil {
+	out.TotalOpen = openAgg.TotalOpen
+	out.TotalQueued = openAgg.TotalQueued
+
+	// 离线留言数（命中 idx_im_conversations_tenant_created_at）
+	_ = s.db.Model(&model.Conversation{}).
+		Where("tenant_id = ? AND has_offline_message = ? AND created_at >= ?", tenantID, true, since).
+		Count(&out.OfflineCount).Error
+
+	// 单次 SQL 聚合区间内关闭会话的关闭数、获评数、平均评分及机器人独立解决数
+	// （命中 idx_im_conversations_tenant_closed_at，避免多次扫描及 5000 行截断）
+	type closedAggRow struct {
+		ClosedInRange int64
+		RatedInRange  int64
+		AvgRating     *float64
+		BotResolved   int64
+	}
+	var closedAgg closedAggRow
+	if err := s.db.Model(&model.Conversation{}).
+		Select(
+			"COUNT(*) AS closed_in_range, "+
+				"COUNT(rating_score) AS rated_in_range, "+
+				"AVG(rating_score) AS avg_rating, "+
+				"COALESCE(SUM(CASE WHEN human_transferred = ? AND agent_user_id IS NULL THEN 1 ELSE 0 END), 0) AS bot_resolved",
+			false,
+		).
+		Where("tenant_id = ? AND status = ? AND closed_at >= ?", tenantID, "closed", since).
+		Scan(&closedAgg).Error; err != nil {
 		return nil, err
 	}
+	out.ClosedInRange = closedAgg.ClosedInRange
+	out.RatedInRange = closedAgg.RatedInRange
+	if closedAgg.RatedInRange > 0 && closedAgg.AvgRating != nil {
+		v := *closedAgg.AvgRating
+		out.AvgRating = &v
+	}
+	out.BotTotal = closedAgg.ClosedInRange
+	out.BotResolved = closedAgg.BotResolved
+	if out.BotTotal > 0 {
+		out.BotDeflectionRate = float64(out.BotResolved) / float64(out.BotTotal)
+	}
+
 	if out.RatedInRange > 0 {
-		var avg float64
-		if err := closed.Session(&gorm.Session{}).Where("rating_score IS NOT NULL").
-			Select("AVG(rating_score)").Scan(&avg).Error; err != nil {
-			return nil, err
-		}
-		out.AvgRating = &avg
 		type distRow struct {
 			Score int
 			N     int
 		}
 		var dist []distRow
-		if err := closed.Session(&gorm.Session{}).Where("rating_score IS NOT NULL").
+		if err := s.db.Model(&model.Conversation{}).
+			Where("tenant_id = ? AND status = ? AND closed_at >= ? AND rating_score IS NOT NULL", tenantID, "closed", since).
 			Select("rating_score AS score, COUNT(*) AS n").Group("rating_score").Scan(&dist).Error; err != nil {
 			return nil, err
 		}
@@ -166,7 +200,8 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 		out.BotHelpfulRate = float64(out.BotFeedbackUp) / float64(totalFB)
 	}
 
-	// 扫描区间内最多 5000 条会话轻量字段，跨方言精确计算 FRT / AHT / 排队 / 机器人独立解决率 / AI 质检 / 按日趋势
+	// 仅投影窄标量列（不加载 context/summary/qa_report/rating_comment/last_message_preview 等宽 TEXT 列），
+	// 谓词显式带 status='closed' 以便 PG BitmapOr 命中 (tenant_id, created_at) + (tenant_id, closed_at WHERE status='closed') 索引。
 	type convSample struct {
 		Status            string
 		CreatedAt         time.Time
@@ -183,7 +218,7 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 	var samples []convSample
 	_ = s.db.Model(&model.Conversation{}).
 		Select("status, created_at, queued_at, assigned_at, first_agent_reply_at, closed_at, human_transferred, agent_user_id, rating_score, qa_score, qa_risk_level").
-		Where("tenant_id = ? AND (created_at >= ? OR closed_at >= ?)", tenantID, since, since).
+		Where("tenant_id = ? AND (created_at >= ? OR (status = ? AND closed_at >= ?))", tenantID, since, "closed", since).
 		Order("id DESC").Limit(5000).Scan(&samples).Error
 
 	var frtSum, ahtSum, queueSum float64
@@ -221,11 +256,7 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 			}
 		}
 		if c.Status == "closed" && c.ClosedAt != nil && !c.ClosedAt.Before(since) {
-			out.BotTotal++
 			isBotOnly := !c.HumanTransferred && c.AgentUserID == nil
-			if isBotOnly {
-				out.BotResolved++
-			}
 			b := getDay(*c.ClosedAt)
 			b.closed++
 			if isBotOnly {
@@ -298,9 +329,6 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 		v := queueSum / float64(queueCnt)
 		out.AvgQueueWaitSeconds = &v
 	}
-	if out.BotTotal > 0 {
-		out.BotDeflectionRate = float64(out.BotResolved) / float64(out.BotTotal)
-	}
 	if out.QAEvaluatedCount > 0 {
 		v := qaSum / float64(out.QAEvaluatedCount)
 		out.QAAvgScore = &v
@@ -351,9 +379,11 @@ func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) 
 	for _, r := range rows {
 		agentIDs = append(agentIDs, r.AgentUserID)
 	}
-	if presences, err := s.GetPresenceMap(agentIDs); err == nil {
-		for id, p := range presences {
-			names[id] = p.DisplayName
+	if len(agentIDs) > 0 {
+		if presences, err := s.GetPresenceMap(agentIDs); err == nil {
+			for id, p := range presences {
+				names[id] = p.DisplayName
+			}
 		}
 	}
 	for _, r := range rows {
@@ -419,6 +449,7 @@ func (s *Store) SupervisorOverview(tenantID uint64) (*SupervisorOverviewData, er
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	groups, err := s.ListSkillGroups(tenantID)
 	if err != nil {
 		return nil, err
@@ -559,6 +590,7 @@ func (s *Store) SupervisorOverview(tenantID uint64) (*SupervisorOverviewData, er
 // QueuePosition 返回 conv 在排队会话中的 1 基位置
 // （同租户；按 queued_at 再按 id 的 FIFO）。
 func (s *Store) QueuePosition(conv *model.Conversation) int64 {
+	s = s.withTenant(s.db, conv.TenantID)
 	if conv.Status != "queued" {
 		return 0
 	}
@@ -578,6 +610,7 @@ func (s *Store) QueuePosition(conv *model.Conversation) int64 {
 
 // OnlineAgentCount 报告指定租户下 online/busy 且活跃的坐席数，用于离线通知决策。
 func (s *Store) OnlineAgentCount(tenantID uint64) (int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	var n int64
 	q := s.db.Model(&model.AgentPresence{}).Where("status IN ?", []string{"online", "busy"})
 	if tenantID > 0 {

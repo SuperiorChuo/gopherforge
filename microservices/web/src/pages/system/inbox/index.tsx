@@ -35,10 +35,15 @@ interface Params {
   page_size: number
 }
 
+const NOTIFY_INBOX_CHANGED_EVENT = 'notify-inbox-changed'
+
 const typeLabels: Record<string, { text: string; color: string }> = {
   notice: { text: '通知', color: 'blue' },
   ticket: { text: '工单', color: 'red' },
   im: { text: 'IM', color: 'green' },
+  bpm: { text: '审批', color: 'purple' },
+  ops_alert: { text: '告警', color: 'volcano' },
+  cc: { text: '呼叫', color: 'cyan' },
   system: { text: '系统', color: 'default' },
 }
 
@@ -94,10 +99,25 @@ export default function InboxPage() {
     }
   }, [loadMeta])
 
+  useEffect(() => {
+    const onInboxChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ source?: string }>).detail
+      if (detail?.source === 'inbox') return
+      void reload()
+    }
+    window.addEventListener(NOTIFY_INBOX_CHANGED_EVENT, onInboxChanged)
+    return () => window.removeEventListener(NOTIFY_INBOX_CHANGED_EVENT, onInboxChanged)
+  }, [reload])
+
+  const emitInboxChanged = () => {
+    window.dispatchEvent(new CustomEvent(NOTIFY_INBOX_CHANGED_EVENT, { detail: { source: 'inbox' } }))
+  }
+
   const openItem = async (row: NotifyMessage) => {
     if (!row.read_at) {
       try {
         await markNotifyRead(row.id)
+        emitInboxChanged()
       } catch {
         /* silent */
       }
@@ -116,6 +136,7 @@ export default function InboxPage() {
     try {
       const res = await markAllNotifyRead()
       message.success(t('已读 {{n}} 条', { n: res?.updated ?? 0 }))
+      emitInboxChanged()
       void reload()
     } catch {
       message.error(t('操作失败'))
@@ -129,6 +150,7 @@ export default function InboxPage() {
       const res = await batchMarkNotifyRead(selectedIds)
       message.success(t('已读 {{n}} 条', { n: res?.updated ?? 0 }))
       setSelectedIds([])
+      emitInboxChanged()
       void reload()
     } catch {
       message.error(t('操作失败'))
@@ -144,6 +166,7 @@ export default function InboxPage() {
       const res = await batchDeleteNotifyMessages(selectedIds)
       message.success(t('已删除 {{n}} 条', { n: res?.deleted ?? 0 }))
       setSelectedIds([])
+      emitInboxChanged()
       void reload()
     } catch {
       message.error(t('删除失败'))
@@ -219,6 +242,7 @@ export default function InboxPage() {
                 void (async () => {
                   try {
                     await markNotifyRead(row.id)
+                    emitInboxChanged()
                     void reload()
                   } catch {
                     message.error(t('标记失败'))
@@ -319,6 +343,9 @@ export default function InboxPage() {
               options={[
                 { value: 'ticket', label: t('工单') },
                 { value: 'im', label: 'IM' },
+                { value: 'bpm', label: t('审批') },
+                { value: 'ops_alert', label: t('告警') },
+                { value: 'cc', label: t('呼叫') },
                 { value: 'notice', label: t('通知') },
                 { value: 'system', label: t('系统') },
               ]}

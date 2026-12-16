@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Card, Col, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd'
 import {
@@ -45,19 +45,30 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async (d: number) => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
-      setData(await getTicketAnalytics(d))
+      const res = await getTicketAnalytics(d)
+      if (reqId === reqIdRef.current) setData(res)
     } catch {
-      message.error(t('加载工单统计报表失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载工单统计报表失败'))
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [t])
 
   useEffect(() => {
-    void load(days)
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load(days)
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [days, load])
 
   const onExport = async () => {
@@ -80,14 +91,19 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
     }
   }
 
-  const trend = useMemo(() => data?.daily_trend ?? [], [data?.daily_trend])
+  const trend = useMemo(() => (Array.isArray(data?.daily_trend) ? data.daily_trend : []), [data])
+  const byCategory = Array.isArray(data?.by_category) ? data.by_category : []
+  const topTags = Array.isArray(data?.top_tags) ? data.top_tags : []
+  const byPriority = Array.isArray(data?.by_priority) ? data.by_priority : []
+  const bySource = Array.isArray(data?.by_source) ? data.by_source : []
+  const agentMetrics = Array.isArray(data?.agents) ? data.agents : []
   const maxDayVal = useMemo(
     () => Math.max(1, ...trend.map((p) => Math.max(p.created, p.resolved))),
     [trend],
   )
 
-  const slaPct = data?.sla_met_rate != null ? `${(data.sla_met_rate * 100).toFixed(1)}%` : '—'
-  const frtPct = data?.frt_met_rate != null ? `${(data.frt_met_rate * 100).toFixed(1)}%` : '—'
+  const slaPct = typeof data?.sla_met_rate === 'number' ? `${(data.sla_met_rate * 100).toFixed(1)}%` : '—'
+  const frtPct = typeof data?.frt_met_rate === 'number' ? `${(data.frt_met_rate * 100).toFixed(1)}%` : '—'
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -169,7 +185,7 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
           <Card size="small" variant="borderless" className="stat-card" loading={loading}>
             <Statistic
               title={t('平均满意度 CSAT')}
-              value={data?.avg_rating != null ? data.avg_rating.toFixed(2) : '—'}
+              value={typeof data?.avg_rating === 'number' ? data.avg_rating.toFixed(2) : '—'}
               prefix={<StarOutlined />}
               suffix={data?.rated_count ? <Text type="secondary" style={{ fontSize: 11 }}>/ 5 ({data.rated_count})</Text> : undefined}
             />
@@ -220,13 +236,14 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
 
         <Col xs={24} lg={10}>
           <Card size="small" variant="borderless" loading={loading} title={t('工单分类与高频标签')}>
-            {!data || (data.by_category.length === 0 && data.top_tags.length === 0) ? (
+            {!data || (byCategory.length === 0 && topTags.length === 0) ? (
               <GlassEmpty text={t('暂无分类数据')} compact />
             ) : (
               <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                 <div>
-                  {data.by_category.slice(0, 6).map((row) => {
-                    const pct = data.total_created > 0 ? Math.round((row.count / data.total_created) * 100) : 0
+                  {byCategory.slice(0, 6).map((row) => {
+                    const totalCreated = data.total_created ?? 0
+                    const pct = totalCreated > 0 ? Math.round((row.count / totalCreated) * 100) : 0
                     return (
                       <div key={row.key} className="ticket-dist-row">
                         <span className="ticket-dist-label">{row.key}</span>
@@ -240,12 +257,12 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
                     )
                   })}
                 </div>
-                {data.top_tags.length > 0 && (
+                {topTags.length > 0 && (
                   <div>
                     <Text type="secondary" style={{ fontSize: 12 }}>{t('热门标签')}</Text>
                     <div style={{ marginTop: 6 }}>
                       <Space size={[6, 6]} wrap>
-                        {data.top_tags.map((tg) => (
+                        {topTags.map((tg) => (
                           <Tag key={tg.key} color="geekblue" variant="filled">
                             #{tg.key} · {tg.count}
                           </Tag>
@@ -268,7 +285,7 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
                 <Text type="secondary" style={{ fontSize: 12 }}>{t('按优先级')}</Text>
                 <div style={{ marginTop: 6 }}>
                   <Space wrap size={6}>
-                    {(data?.by_priority ?? []).map((p) => {
+                    {byPriority.map((p) => {
                       const pm = PRIORITY_META[p.key]
                       return (
                         <Tag key={p.key} color={pm?.color} variant="filled">
@@ -283,7 +300,7 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
                 <Text type="secondary" style={{ fontSize: 12 }}>{t('按渠道来源')}</Text>
                 <div style={{ marginTop: 6 }}>
                   <Space wrap size={6}>
-                    {(data?.by_source ?? []).map((s) => (
+                    {bySource.map((s) => (
                       <Tag key={s.key} color="blue" variant="filled">
                         {SOURCE_META[s.key] ? t(SOURCE_META[s.key]) : s.key}: {s.count}
                       </Tag>
@@ -301,7 +318,7 @@ export default function TicketAnalyticsPanel({ userMap }: TicketAnalyticsPanelPr
               rowKey="user_id"
               size="small"
               pagination={false}
-              dataSource={data?.agents ?? []}
+              dataSource={agentMetrics}
               locale={{ emptyText: <GlassEmpty text={t('暂无处理人数据')} compact /> }}
               scroll={{ x: 600 }}
               columns={[

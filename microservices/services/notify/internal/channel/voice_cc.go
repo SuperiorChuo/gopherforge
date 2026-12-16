@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 // CCVoiceSender 把语音通知入队到 cc-service 内部端点。空 base/token = 未启用。
@@ -23,7 +25,7 @@ func NewCCVoice(base, token string) *CCVoiceSender {
 	return &CCVoiceSender{
 		Base:   strings.TrimRight(strings.TrimSpace(base), "/"),
 		Token:  strings.TrimSpace(token),
-		Client: &http.Client{Timeout: 8 * time.Second},
+		Client: &http.Client{Timeout: 8 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 	}
 }
 

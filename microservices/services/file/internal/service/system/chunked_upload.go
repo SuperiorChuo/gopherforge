@@ -14,14 +14,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-admin-kit/services/file/internal/config"
 	localmodel "github.com/go-admin-kit/services/file/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
-// chunkUploadChunkSize is the fixed part size the frontend slices with.
+// chunkUploadChunkSize is the fixed maximum part size the frontend slices with.
 const chunkUploadChunkSize = 5 * 1024 * 1024 // 5 MB
+
+// MaxChunkUploadBytes exposes the maximum allowed byte length of a single chunk part.
+const MaxChunkUploadBytes = chunkUploadChunkSize
 
 // chunkUploadTTL bounds how long an unfinished session lives before the lazy
 // prune on the next init removes it.
@@ -32,6 +34,7 @@ var (
 	ErrChunkSessionForbidden = errors.New("chunk upload session does not belong to current user")
 	ErrChunkSessionDone      = errors.New("chunk upload session already completed")
 	ErrChunkPartInvalid      = errors.New("invalid chunk part number")
+	ErrChunkTooLarge         = errors.New("chunk size exceeds limit")
 	ErrChunkIncomplete       = errors.New("chunk upload incomplete")
 )
 
@@ -71,7 +74,7 @@ func (s *FileService) InitChunkedUploadContext(ctx context.Context, req ChunkedI
 	}
 
 	if req.Hash != "" {
-		// 秒传：同 hash 已入库，跳过整个上传。
+		// Instant deduplication: skip upload when the same hash already exists for this tenant.
 		existing, err := s.fileDAO.GetByHashContext(ctx, req.Hash)
 		if err == nil && existing != nil && existing.TenantID == tenantID {
 			return nil, true, nil
@@ -79,11 +82,11 @@ func (s *FileService) InitChunkedUploadContext(ctx context.Context, req ChunkedI
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, false, err
 		}
-		// 断点续传：同 hash 且同 user 的未完成 session 复用（保留已上传分片 bitmap）。
-		// 按 user_id 过滤查询——否则最新 session 是别人的就会永远续传失败（新建）。
+		// Resumable upload: reuse an unfinished session matching hash, tenant, and user
+		// while preserving the uploaded chunk bitmap.
 		if pending, perr := s.sessionDAO.GetPendingByHashContext(ctx, req.Hash, tenantID, userID); perr == nil && pending != nil {
 			if pending.FileSize == req.FileSize {
-				// 同人重传且文件名变化 → 回写新文件名，避免完成时存旧名。
+				// Update stored filename when the same user resumes with a renamed file.
 				if req.FileName != "" && pending.FileName != req.FileName {
 					_ = s.sessionDAO.UpdateFileNameContext(ctx, pending.ID, req.FileName)
 					pending.FileName = req.FileName
@@ -137,22 +140,38 @@ func (s *FileService) UploadChunkContext(ctx context.Context, sessionID uint, us
 		return nil, ErrChunkPartInvalid
 	}
 
+	maxChunkBytes := session.ChunkSize
+	if maxChunkBytes <= 0 || maxChunkBytes > chunkUploadChunkSize {
+		maxChunkBytes = chunkUploadChunkSize
+	}
+
 	dir := chunkDir(session.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	partPath := filepath.Join(dir, strconv.Itoa(partN))
-	dst, err := os.Create(partPath)
+	tmpPath := partPath + ".tmp"
+	dst, err := os.Create(tmpPath)
 	if err != nil {
 		return nil, err
 	}
-	_, copyErr := io.Copy(dst, body)
+	written, copyErr := io.Copy(dst, io.LimitReader(body, maxChunkBytes+1))
 	closeErr := dst.Close()
 	if copyErr != nil {
+		_ = os.Remove(tmpPath)
 		return nil, copyErr
 	}
 	if closeErr != nil {
+		_ = os.Remove(tmpPath)
 		return nil, closeErr
+	}
+	if written > maxChunkBytes {
+		_ = os.Remove(tmpPath)
+		return nil, ErrChunkTooLarge
+	}
+	if err := os.Rename(tmpPath, partPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, err
 	}
 
 	bitmap, err := appendChunkBitmap(session.ReceivedBitmap, partN)
@@ -313,7 +332,7 @@ func inspectChunks(dir string, total int, needHash bool) ([]byte, string, int64,
 }
 
 func chunkDir(sessionID uint) string {
-	return filepath.Join(config.Cfg.Upload.LocalPath, "chunks", strconv.FormatUint(uint64(sessionID), 10))
+	return filepath.Join(chunksRootDir(), strconv.FormatUint(uint64(sessionID), 10))
 }
 
 func mergeChunks(dir string, total int) (io.ReadCloser, error) {

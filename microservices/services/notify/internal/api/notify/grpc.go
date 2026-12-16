@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	notifyv1 "github.com/go-admin-kit/services/api/gen/notify/v1"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // NotifyGRPC 实现 notifyv1.NotifyServiceServer（Phase 3：发信 gRPC 版）。
@@ -19,6 +22,9 @@ func NewNotifyGRPC(srv *Server) *NotifyGRPC { return &NotifyGRPC{srv: srv} }
 
 // InternalSend 发站内信（批量 fan-out）。
 func (g *NotifyGRPC) InternalSend(ctx context.Context, req *notifyv1.InternalSendRequest) (*notifyv1.InternalSendResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, errNoRecipients.Error())
+	}
 	users := req.UserIds
 	if req.UserId > 0 {
 		users = append(users, req.UserId)
@@ -30,7 +36,7 @@ func (g *NotifyGRPC) InternalSend(ctx context.Context, req *notifyv1.InternalSen
 	if tenantID == 0 {
 		tenantID = 1
 	}
-	res, err := g.srv.Store.SendBatch(ctx, store.BatchSendInput{
+	res, err := g.srv.acceptBatch(ctx, store.BatchSendInput{
 		TenantID:     tenantID,
 		UserIDs:      users,
 		TemplateCode: req.TemplateCode,
@@ -43,11 +49,8 @@ func (g *NotifyGRPC) InternalSend(ctx context.Context, req *notifyv1.InternalSen
 		Link:         req.Link,
 	})
 	if err != nil {
-		return nil, err
+		return nil, grpcSendError(err)
 	}
-	// 与 HTTP InternalSend 统一：外部渠道异步落盘 Outbox，站内信实时推 WebSocket。
-	g.srv.publishRealtimeBatch(ctx, res)
-	g.srv.enqueueExternalDeliveries(tenantID, req.RefType, req.RefId, req.Vars, res)
 	return &notifyv1.InternalSendResponse{
 		Created:  int64(res.Created),
 		Rejected: int64(res.Rejected),
@@ -76,9 +79,19 @@ func (g *NotifyGRPC) InternalAlert(ctx context.Context, req *notifyv1.InternalAl
 	}
 	created, skipped, err := g.srv.processAlerts(ctx, webhook, g.srv.AlertUserID)
 	if err != nil {
-		return nil, err
+		return nil, grpcSendError(err)
 	}
 	return &notifyv1.InternalAlertResponse{Created: int64(created), Skipped: int64(skipped)}, nil
+}
+
+func grpcSendError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return status.FromContextError(err).Err()
+	}
+	if errors.Is(err, store.ErrStoreUnavailable) || errors.Is(err, store.ErrIdentityUnavailable) {
+		return status.Error(codes.Unavailable, err.Error())
+	}
+	return err
 }
 
 var errNoRecipients = &noRecipientsError{}

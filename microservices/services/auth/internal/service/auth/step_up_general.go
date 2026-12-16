@@ -373,30 +373,35 @@ func stepUpTokenRedisKey(rawToken string) string {
 
 // IsPrivilegedPATScopes determines whether creating a PAT with the requested
 // scopes requires fresh Step-Up verification (`pat.create.privileged`).
-// Wildcard, empty (defaults to '*'), admin/system/auth namespaces, or elevated
-// write/delete/manage/export scopes require Step-Up; narrow read-only scopes do not.
+// Scopes are normalized first so empty or blank-only lists (which default to
+// "*") are always treated as privileged, along with wildcards, admin/system/
+// auth/ai:model namespaces, and mutating/elevated action scopes.
 func IsPrivilegedPATScopes(scopes []string) bool {
-	if len(scopes) == 0 {
-		return true
-	}
-	for _, raw := range scopes {
-		for _, part := range strings.Split(raw, ",") {
-			sc := strings.ToLower(strings.TrimSpace(part))
-			if sc == "" {
-				continue
-			}
-			if sc == "*" || sc == "*:*" ||
-				strings.HasPrefix(sc, "admin:") ||
-				strings.HasPrefix(sc, "system:") ||
-				strings.HasPrefix(sc, "auth:") ||
-				strings.HasSuffix(sc, ":*") ||
-				strings.HasSuffix(sc, ":write") ||
-				strings.HasSuffix(sc, ":delete") ||
-				strings.HasSuffix(sc, ":manage") ||
-				strings.HasSuffix(sc, ":admin") ||
-				strings.HasSuffix(sc, ":export") {
-				return true
-			}
+	normalized := NormalizePATScopes(scopes)
+	for _, raw := range normalized {
+		sc := strings.ToLower(raw)
+		if sc == "*" || sc == "*:*" || sc == "*:*:*" ||
+			strings.Contains(sc, "*") ||
+			strings.HasPrefix(sc, "admin:") ||
+			strings.HasPrefix(sc, "system:") ||
+			strings.HasPrefix(sc, "auth:") ||
+			strings.HasPrefix(sc, "ai:model:") ||
+			strings.HasSuffix(sc, ":create") ||
+			strings.HasSuffix(sc, ":update") ||
+			strings.HasSuffix(sc, ":write") ||
+			strings.HasSuffix(sc, ":delete") ||
+			strings.HasSuffix(sc, ":manage") ||
+			strings.HasSuffix(sc, ":admin") ||
+			strings.HasSuffix(sc, ":export") ||
+			strings.HasSuffix(sc, ":reset") ||
+			strings.HasSuffix(sc, ":publish") ||
+			strings.HasSuffix(sc, ":approve") ||
+			strings.HasSuffix(sc, ":run") ||
+			strings.HasSuffix(sc, ".write") ||
+			strings.HasSuffix(sc, ".manage") ||
+			strings.HasSuffix(sc, ".admin") ||
+			strings.HasSuffix(sc, ".delete") {
+			return true
 		}
 	}
 	return false

@@ -5,15 +5,16 @@ ARG MAIN_SRC=builder
 FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 
 ARG VITE_CC_SIP_WS_URL
+ARG NPM_REGISTRY=https://registry.npmjs.org
 ENV VITE_CC_SIP_WS_URL=${VITE_CC_SIP_WS_URL}
 
 WORKDIR /app
 
 COPY package*.json ./
 
-# 内网服务器构建用国内 npm 镜像；npm 缓存挂 BuildKit cache mount，lockfile 变更时不必全量重下
+# 默认使用上游 npm 官方源；内网/国内环境可通过 --build-arg NPM_REGISTRY=https://registry.npmmirror.com 覆写
 RUN --mount=type=cache,target=/root/.npm \
-    npm config set registry https://registry.npmmirror.com \
+    npm config set registry "${NPM_REGISTRY}" \
     && if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 COPY . .
@@ -25,7 +26,7 @@ COPY .bin/html /app/dist
 
 FROM ${MAIN_SRC} AS assets
 
-FROM nginx:alpine
+FROM nginx:1.27-alpine
 
 COPY --from=assets /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf

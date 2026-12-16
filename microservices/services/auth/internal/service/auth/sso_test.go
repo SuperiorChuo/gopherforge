@@ -351,3 +351,167 @@ func TestSSODiscoveryAndFullPKCECallbackWithJITAndRoleMapping(t *testing.T) {
 		t.Fatalf("expected existing user ID %d without JIT, got %+v", cbRes.User.ID, cbRes2)
 	}
 }
+
+func TestSSOMatchOrProvisionRequiresVerifiedEmail(t *testing.T) {
+	db := setupSSOTestDB(t)
+	svc := NewSSOServiceWithDB(db, nil)
+
+	existingAdmin := &model.User{
+		TenantID: 1,
+		Username: "corp_admin",
+		Email:    "admin@corp.example",
+		Status:   1,
+	}
+	if err := db.Create(existingAdmin).Error; err != nil {
+		t.Fatalf("seed existing user: %v", err)
+	}
+	existingCEO := &model.User{
+		TenantID: 1,
+		Username: "corp_ceo",
+		Email:    "ceo@corp.example",
+		Status:   1,
+	}
+	if err := db.Create(existingCEO).Error; err != nil {
+		t.Fatalf("seed ceo user: %v", err)
+	}
+
+	provNoJIT := &localmodel.AuthIdentityProvider{
+		TenantID:   1,
+		Slug:       "no-jit-idp",
+		JITEnabled: false,
+	}
+
+	// 1. Unverified email MUST NOT auto-link to existing local user when JIT is disabled.
+	if _, _, err := svc.matchOrProvisionUser(context.Background(), provNoJIT, &externalIdentity{
+		Subject:       "attacker-sub-1",
+		Email:         "admin@corp.example",
+		EmailVerified: false,
+	}); !errors.Is(err, ErrSSOJITDisabled) {
+		t.Fatalf("unverified email with JIT=false: got err=%v, want ErrSSOJITDisabled", err)
+	}
+
+	// 2. Non-boolean email_verified claims (e.g. string "true") must evaluate false.
+	if extractBoolClaimTrue(map[string]any{"email_verified": "true"}, "email_verified") {
+		t.Fatal("extractBoolClaimTrue must require strict boolean true")
+	}
+	if !extractBoolClaimTrue(map[string]any{"email_verified": true}, "email_verified") {
+		t.Fatal("extractBoolClaimTrue should accept boolean true")
+	}
+
+	// 3. Verified email DOES auto-link to existing local user inside the same tenant.
+	linked, jitCreated, err := svc.matchOrProvisionUser(context.Background(), provNoJIT, &externalIdentity{
+		Subject:       "legit-admin-sub",
+		Email:         "admin@corp.example",
+		EmailVerified: true,
+	})
+	if err != nil || jitCreated || linked.ID != existingAdmin.ID {
+		t.Fatalf("verified email auto-link: user=%+v jit=%v err=%v, want ID=%d", linked, jitCreated, err, existingAdmin.ID)
+	}
+
+	// 4. With JIT enabled, unverified email matching an existing user must NOT hijack them
+	// and must NOT copy the conflicting email onto the newly provisioned JIT account.
+	provJIT := &localmodel.AuthIdentityProvider{
+		TenantID:      1,
+		Slug:          "jit-idp",
+		JITEnabled:    true,
+		DefaultRoleID: 10,
+	}
+	jitUser, jitCreated, err := svc.matchOrProvisionUser(context.Background(), provJIT, &externalIdentity{
+		Subject:       "attacker-sub-2",
+		Username:      "attacker",
+		Email:         "ceo@corp.example",
+		EmailVerified: false,
+	})
+	if err != nil || !jitCreated {
+		t.Fatalf("unverified email with JIT=true: user=%+v jit=%v err=%v", jitUser, jitCreated, err)
+	}
+	if jitUser.ID == existingCEO.ID {
+		t.Fatal("unverified email hijacked existing CEO account!")
+	}
+	if jitUser.Email != "" {
+		t.Fatalf("expected conflicting unverified email to be stripped on JIT user, got %q", jitUser.Email)
+	}
+}
+
+func TestSSOValidateIDTokenClaimsRequiresExpAudNonceAndHTTPSFallback(t *testing.T) {
+	provider := &localmodel.AuthIdentityProvider{
+		IssuerURL: "https://idp.example.com",
+		TokenURL:  "http://idp.example.com/token",
+		ClientID:  "client-123",
+	}
+	baseClaims := func() gojwt.MapClaims {
+		return gojwt.MapClaims{
+			"iss":   "https://idp.example.com",
+			"sub":   "user-1",
+			"aud":   "client-123",
+			"exp":   float64(time.Now().Add(5 * time.Minute).Unix()),
+			"nonce": "nonce-abc",
+		}
+	}
+
+	// Valid claims pass.
+	if err := validateIDTokenClaims(baseClaims(), provider, "nonce-abc"); err != nil {
+		t.Fatalf("valid claims failed: %v", err)
+	}
+
+	// Missing exp must fail.
+	cNoExp := baseClaims()
+	delete(cNoExp, "exp")
+	if err := validateIDTokenClaims(cNoExp, provider, "nonce-abc"); !errors.Is(err, ErrSSOIdentityInvalid) {
+		t.Fatalf("missing exp: got %v, want ErrSSOIdentityInvalid", err)
+	}
+
+	// Missing aud must fail.
+	cNoAud := baseClaims()
+	delete(cNoAud, "aud")
+	if err := validateIDTokenClaims(cNoAud, provider, "nonce-abc"); !errors.Is(err, ErrSSOIdentityInvalid) {
+		t.Fatalf("missing aud: got %v, want ErrSSOIdentityInvalid", err)
+	}
+
+	// Wrong aud must fail.
+	cWrongAud := baseClaims()
+	cWrongAud["aud"] = "other-client"
+	if err := validateIDTokenClaims(cWrongAud, provider, "nonce-abc"); !errors.Is(err, ErrSSOIdentityInvalid) {
+		t.Fatalf("wrong aud: got %v, want ErrSSOIdentityInvalid", err)
+	}
+
+	// Missing nonce when expectedNonce != "" must fail.
+	cNoNonce := baseClaims()
+	delete(cNoNonce, "nonce")
+	if err := validateIDTokenClaims(cNoNonce, provider, "nonce-abc"); !errors.Is(err, ErrSSOIdentityInvalid) {
+		t.Fatalf("missing nonce: got %v, want ErrSSOIdentityInvalid", err)
+	}
+
+	// Nonce mismatch must fail.
+	cWrongNonce := baseClaims()
+	cWrongNonce["nonce"] = "different-nonce"
+	if err := validateIDTokenClaims(cWrongNonce, provider, "nonce-abc"); !errors.Is(err, ErrSSOIdentityInvalid) {
+		t.Fatalf("wrong nonce: got %v, want ErrSSOIdentityInvalid", err)
+	}
+
+	// ParseUnverified without JWKS must reject plain HTTP token_url when allowPrivate is false.
+	db := setupSSOTestDB(t)
+	svc := NewSSOServiceWithDB(db, nil)
+	rawToken, _ := gojwt.NewWithClaims(gojwt.SigningMethodHS256, baseClaims()).SignedString([]byte("test-signing-key"))
+	if _, err := svc.verifyOrParseIDToken(context.Background(), provider, rawToken, "nonce-abc"); !errors.Is(err, ErrSSOIdentityInvalid) {
+		t.Fatalf("plain HTTP token_url without JWKS: got %v, want ErrSSOIdentityInvalid", err)
+	}
+}
+
+func TestSSOOutboundClientReusesSharedTransport(t *testing.T) {
+	db := setupSSOTestDB(t)
+	svc1 := NewSSOServiceWithDB(db, nil)
+	svc2 := NewSSOServiceWithDB(db, nil)
+
+	c1 := svc1.outboundClient()
+	c2 := svc2.outboundClient()
+	if c1 == nil || c2 == nil {
+		t.Fatal("outboundClient returned nil")
+	}
+	if c1 != c2 {
+		t.Fatal("expected SSOService outboundClient to reuse shared default http.Client")
+	}
+	if c1.Transport != newSSRFSafeHTTPClient().Transport {
+		t.Fatal("expected newSSRFSafeHTTPClient to share the same SSRF-safe *http.Transport")
+	}
+}

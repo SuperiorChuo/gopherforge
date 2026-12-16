@@ -68,7 +68,7 @@ func RegisterProtectedRoutesWithDeps(r *gin.RouterGroup, deps sharedapi.Dependen
 		jobAPI = &JobAPI{service: svc}
 	}
 
-	monitorGroup := r.Group("/monitor")
+	monitorGroup := r.Group("/monitor", middleware.PlatformAdminMiddleware())
 	monitorGroup.GET("/server", middleware.PermissionMiddleware("system:monitor:server"), serverAPI.GetServerInfo)
 	monitorGroup.GET("/services", middleware.PermissionMiddleware("system:monitor:server"), serverAPI.GetServicesHealth)
 	monitorGroup.GET("/mysql", middleware.PermissionMiddleware("system:monitor:mysql"), mysqlHandler)

@@ -17,6 +17,16 @@ const (
 	// StreamFrameNotify wakes subscribed SSE handlers to poll newly committed DB events.
 	StreamFrameNotify = "notify"
 
+	// RunStreamFrame EventType constants for durable run lifecycle notifications.
+	EventRunStarted         = "run.started"
+	EventStepStarted        = "step.started"
+	EventStepCompleted      = "step.completed"
+	EventRunCompleted       = "run.completed"
+	EventRunSucceeded       = "run.succeeded"
+	EventRunFailed          = "run.failed"
+	EventRunCancelled       = "run.cancelled"
+	EventRunWaitingApproval = "run.waiting_approval"
+
 	redisStreamChannelPrefix = "ai:agent:stream:"
 	redisStreamPattern       = "ai:agent:stream:*"
 )
@@ -27,6 +37,18 @@ type RunStreamFrame struct {
 	RunID       uint64
 	StepOrdinal int
 	Delta       string
+	EventType   string
+}
+
+// IsTerminalEvalEvent reports whether this notification represents a terminal
+// run state or human-approval pause that unblocks eval runners immediately.
+func (f RunStreamFrame) IsTerminalEvalEvent() bool {
+	switch f.EventType {
+	case EventRunCompleted, EventRunSucceeded, EventRunFailed, EventRunCancelled, EventRunWaitingApproval:
+		return true
+	default:
+		return false
+	}
 }
 
 type redisStreamEnvelope struct {
@@ -36,6 +58,7 @@ type redisStreamEnvelope struct {
 	Kind        string `json:"k"`
 	StepOrdinal int    `json:"s,omitempty"`
 	Delta       string `json:"d,omitempty"`
+	EventType   string `json:"e,omitempty"`
 }
 
 type runStreamKey struct {
@@ -158,6 +181,7 @@ func (h *RunStreamHub) handleRedisPayload(payload string) {
 		RunID:       env.RunID,
 		StepOrdinal: env.StepOrdinal,
 		Delta:       env.Delta,
+		EventType:   env.EventType,
 	})
 }
 
@@ -206,12 +230,17 @@ func (h *RunStreamHub) PublishDelta(tenantID uint, runID uint64, stepOrdinal int
 }
 
 func (h *RunStreamHub) Notify(tenantID uint, runID uint64) {
+	h.NotifyEvent(tenantID, runID, "")
+}
+
+func (h *RunStreamHub) NotifyEvent(tenantID uint, runID uint64, eventType string) {
 	if h == nil || tenantID == 0 || runID == 0 {
 		return
 	}
 	frame := RunStreamFrame{
-		Kind:  StreamFrameNotify,
-		RunID: runID,
+		Kind:      StreamFrameNotify,
+		RunID:     runID,
+		EventType: eventType,
 	}
 	h.broadcast(runStreamKey{tenantID: tenantID, runID: runID}, frame)
 }
@@ -226,6 +255,7 @@ func (h *RunStreamHub) broadcast(key runStreamKey, frame RunStreamFrame) {
 			Kind:        frame.Kind,
 			StepOrdinal: frame.StepOrdinal,
 			Delta:       frame.Delta,
+			EventType:   frame.EventType,
 		}
 		select {
 		case h.pubCh <- env:
@@ -251,6 +281,11 @@ func (h *RunStreamHub) broadcastLocal(key runStreamKey, frame RunStreamFrame) {
 		}
 	}
 	h.mu.RUnlock()
+}
+
+// ActiveSubscriptions returns the current number of active RunStreamHub subscribers.
+func (h *RunStreamHub) ActiveSubscriptions() int {
+	return h.activeSubscriptions()
 }
 
 func (h *RunStreamHub) activeSubscriptions() int {

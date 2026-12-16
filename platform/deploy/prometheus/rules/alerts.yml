@@ -135,20 +135,27 @@ groups:
           summary: "PG 检测到死锁"
           description: "最近 5 分钟发生死锁，速率 {{ $value }}"
 
-      # 慢查询（单条 >5s，5 分钟内 >10 条）
+      # 慢查询（过去 5 分钟单类语句平均执行时间 >5s；依赖 postgres-exporter --collector.stat_statements）
       - alert: PostgresSlowQueries
-        expr: rate(pg_stat_statements_mean_exec_time_seconds[5m]) > 5
+        expr: >
+          max by (instance) (
+            rate(pg_stat_statements_seconds_total[5m])
+            / (rate(pg_stat_statements_calls_total[5m]) > 0)
+          ) > 5
         for: 5m
         labels: { severity: warning }
         annotations:
-          summary: "PG 慢查询均值 >5s"
-          description: "pg_stat_statements 平均执行时间 {{ $value }}s"
+          summary: "PG 慢查询均值 >5s：{{ $labels.instance }}"
+          description: "最近 5 分钟 pg_stat_statements 最慢语句平均执行时间 {{ $value | printf \"%.2f\" }}s（持续 5 分钟 >5s）"
 
-      # 证书过期（<30 天）
+      # 证书过期（<30 天；采集自 Traefik 内置 Prometheus 指标，排除默认自签兜底证书并按域取最新续签）
       - alert: CertificateExpiring
-        expr: probe_ssl_earliest_cert_expiry - time() < 30 * 86400
+        expr: >
+          (max by (instance, cn, sans) (
+            traefik_tls_certs_not_after{job="traefik", cn!="TRAEFIK DEFAULT CERT"}
+          ) - time()) < 30 * 86400
         for: 1h
         labels: { severity: warning }
         annotations:
-          summary: "证书将在 {{ $value | humanizeDuration }} 后过期"
-          description: "域名 {{ $labels.instance }} 的 SSL 证书即将过期，需续签"
+          summary: "TLS 证书将在 {{ $value | humanizeDuration }} 后过期：{{ $labels.cn }}"
+          description: "网关 {{ $labels.instance }} 加载的证书 {{ $labels.cn }}（SAN: {{ $labels.sans }}）将在 30 天内过期，请检查 EdgeCert 续签状态。"

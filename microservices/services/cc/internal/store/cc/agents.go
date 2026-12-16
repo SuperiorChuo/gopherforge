@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"gorm.io/gorm"
 )
 
@@ -29,9 +29,12 @@ func (Agent) TableName() string { return "cc_agents" }
 var ErrExtensionTaken = errors.New("extension already bound to another user")
 
 func (s *Store) ListAgents(ctx context.Context, tenantID uint64) ([]Agent, error) {
-	return fullread.All[Agent](s.db.WithContext(ctx).
+	var list []Agent
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ?", tenantID).
-		Order("extension ASC"))
+		Order("extension ASC").
+		Find(&list).Error
+	return list, err
 }
 
 // BindAgent 为 user_id 建立或更新分机绑定（按 tenant+user 幂等 upsert）。
@@ -40,7 +43,7 @@ func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
 	a.TenantID = EnsureTenant(a.TenantID)
 	a.Extension = strings.TrimSpace(a.Extension)
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(s.db.WithContext(ctx), a.TenantID).Transaction(func(tx *gorm.DB) error {
 		var owner Agent
 		err := tx.Where("extension = ?", a.Extension).First(&owner).Error
 		switch {
@@ -81,7 +84,7 @@ func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
 	}
 
 	var out Agent
-	if err := s.db.WithContext(ctx).
+	if err := dbscope.Tenant(s.db.WithContext(ctx), a.TenantID).
 		Where("tenant_id = ? AND user_id = ?", a.TenantID, a.UserID).
 		First(&out).Error; err != nil {
 		return nil, err
@@ -93,7 +96,7 @@ func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
 // 先查主键再按 id 删——audittrail 插件要求删除谓词含主键。
 func (s *Store) UnbindAgent(ctx context.Context, tenantID, userID uint64) (bool, error) {
 	var existing Agent
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND user_id = ?", EnsureTenant(tenantID), userID).
 		First(&existing).Error
 	if err != nil {
@@ -102,7 +105,7 @@ func (s *Store) UnbindAgent(ctx context.Context, tenantID, userID uint64) (bool,
 		}
 		return false, err
 	}
-	res := s.db.WithContext(ctx).
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("id = ?", existing.ID).
 		Delete(&Agent{})
 	return res.RowsAffected > 0, res.Error
@@ -111,7 +114,7 @@ func (s *Store) UnbindAgent(ctx context.Context, tenantID, userID uint64) (bool,
 // GetAgentByExtension 供 webhook 话单归因：agent_ext → 绑定用户。
 func (s *Store) GetAgentByExtension(ctx context.Context, tenantID uint64, ext string) (*Agent, error) {
 	var a Agent
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND extension = ?", EnsureTenant(tenantID), strings.TrimSpace(ext)).
 		First(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -126,7 +129,7 @@ func (s *Store) GetAgentByExtension(ctx context.Context, tenantID uint64, ext st
 // GetAgentByUser 查某租户下指定用户绑定的分机（供 WebPhone 自动拉取凭据用）。
 func (s *Store) GetAgentByUser(ctx context.Context, tenantID, userID uint64) (*Agent, error) {
 	var a Agent
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND user_id = ?", EnsureTenant(tenantID), userID).
 		First(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

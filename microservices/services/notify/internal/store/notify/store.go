@@ -9,11 +9,13 @@ import (
 
 	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/model"
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
+	"github.com/go-admin-kit/services/shared/pkg/dbschema"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
 	"github.com/go-admin-kit/services/shared/pkg/resilience"
-	"gorm.io/driver/postgres"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -42,7 +44,7 @@ func (s *Store) SetIdentity(apiBase, internalToken string) {
 }
 
 func Open(dsn string, defaultChannels string) (*Store, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{PrepareStmt: true})
+	db, err := dbscope.Open(dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -71,30 +73,49 @@ func NewWithDBAndIdentity(db *gorm.DB, defaultChannels, identityAPIBase, identit
 		identityPool:     grpcx.NewConnPool(resolver, "identity-service"),
 		identityBreaker:  resilience.NewBreaker(5, 10*time.Second),
 	}
-	if err := db.AutoMigrate(&model.Template{}, &model.Message{}, &model.DeliveryLog{}, &model.OutboxJob{}, &model.UserPreference{}); err != nil {
+	configure, err := dbschema.StartupDDL(db)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureIndexes(); err != nil {
-		return nil, err
+	if configure {
+		if err := db.AutoMigrate(&model.Template{}, &model.Message{}, &model.DeliveryLog{}, &model.OutboxJob{}, &model.UserPreference{}); err != nil {
+			return nil, err
+		}
+		if err := s.ensureIndexes(); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.seedTemplates(); err != nil {
 		return nil, err
 	}
 	s.backfillChannels()
+	s.backfillDefaultTemplateLinks()
 	return s, nil
 }
 
 func (s *Store) DB() *gorm.DB { return s.db }
 
 // ensureIndexes 补 gorm tag 表达不了的组合索引（AutoMigrate 系服务，全部
-// CREATE INDEX IF NOT EXISTS 幂等），并清掉被组合索引取代的旧单列索引。
-// 仅 PG 执行（测试注入 sqlite）。原来 notify_messages 只有 6 个单列索引，
-// 而热路径查询都是多列条件，PG 每次只能用其中一个。
+// CREATE INDEX IF NOT EXISTS 幂等，同时兼容 PostgreSQL 与 SQLite），并在 PG 上
+// 清掉被组合索引取代的旧单列索引。
 func (s *Store) ensureIndexes() error {
-	if s.db.Name() != "postgres" {
-		return nil
+	for _, stmt := range indexStatements() {
+		if err := s.db.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("ensure index (%s): %w", stmt, err)
+		}
 	}
-	stmts := []string{
+	if s.db.Name() == "postgres" {
+		for _, stmt := range legacyDropIndexStatements() {
+			if err := s.db.Exec(stmt).Error; err != nil {
+				return fmt.Errorf("ensure index (%s): %w", stmt, err)
+			}
+		}
+	}
+	return nil
+}
+
+func indexStatements() []string {
+	return []string{
 		// fan-out 去重：tenant+user+ref(+template_code) + 24h 时间窗，
 		// 批量化后是 user_id IN (...) 的单次扫描，这条索引直接支撑它。
 		`CREATE INDEX IF NOT EXISTS idx_notify_messages_dedupe ON notify_messages (tenant_id, user_id, ref_type, ref_id, created_at)`,
@@ -104,18 +125,20 @@ func (s *Store) ensureIndexes() error {
 		`CREATE INDEX IF NOT EXISTS idx_notify_messages_list ON notify_messages (tenant_id, user_id, id DESC)`,
 		// 持久化外发 outbox 抢单扫描：status + next_at + id。
 		`CREATE INDEX IF NOT EXISTS idx_notify_outbox_jobs_claim ON notify_outbox_jobs (status, next_at, id)`,
+		// 投递日志时间窗统计与通道/状态聚合查询。
+		`CREATE INDEX IF NOT EXISTS idx_notify_delivery_logs_tenant_created ON notify_delivery_logs (tenant_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_notify_delivery_logs_tenant_ch_status_created ON notify_delivery_logs (tenant_id, channel, status, created_at DESC)`,
+	}
+}
+
+func legacyDropIndexStatements() []string {
+	return []string{
 		// 被上面组合索引取代的旧单列索引。
 		`DROP INDEX IF EXISTS idx_notify_messages_tenant_id`,
 		`DROP INDEX IF EXISTS idx_notify_messages_user_id`,
 		`DROP INDEX IF EXISTS idx_notify_messages_ref_type`,
 		`DROP INDEX IF EXISTS idx_notify_messages_ref_id`,
 	}
-	for _, stmt := range stmts {
-		if err := s.db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("ensure index (%s): %w", stmt, err)
-		}
-	}
-	return nil
 }
 
 func defaultTemplatesForTenant(tenantID uint64) []model.Template {
@@ -139,7 +162,7 @@ func defaultTemplatesForTenant(tenantID uint64) []model.Template {
 			TenantID: tenantID, Code: "im.transfer_human", Channel: "inbox", Channels: "inbox", Enabled: true,
 			TitleTpl: "IM 转人工待接入",
 			BodyTpl:  "会话 {{public_id}} 已转人工（{{reason}}），请及时接入。",
-			LinkTpl:  "/im/desk",
+			LinkTpl:  "/im/desk?cid={{public_id}}",
 		},
 		{
 			TenantID: tenantID, Code: "ticket.comment", Channel: "inbox", Channels: "inbox", Enabled: true,
@@ -220,6 +243,60 @@ func (s *Store) backfillChannels() {
 	_ = s.db.Exec(`UPDATE notify_templates SET channels = channel WHERE channels IS NULL OR channels = ''`).Error
 }
 
+// backfillDefaultTemplateLinks upgrades unmodified legacy default links to deep links.
+func (s *Store) backfillDefaultTemplateLinks() {
+	_ = s.db.Exec(`UPDATE notify_templates SET link_tpl = '/im/desk?cid={{public_id}}' WHERE code = 'im.transfer_human' AND link_tpl = '/im/desk'`).Error
+}
+
+// TypeForTemplateCode maps a notification template code to its canonical category.
+func TypeForTemplateCode(code string) string {
+	c := strings.ToLower(strings.TrimSpace(code))
+	switch {
+	case strings.HasPrefix(c, "ticket."):
+		return "ticket"
+	case strings.HasPrefix(c, "im."):
+		return "im"
+	case strings.HasPrefix(c, "bpm."):
+		return "bpm"
+	case c == "ops_alert" || strings.HasPrefix(c, "ops_alert.") || strings.HasPrefix(c, "alert."):
+		return "ops_alert"
+	case strings.HasPrefix(c, "cc.") || strings.HasPrefix(c, "cc_"):
+		return "cc"
+	case strings.HasPrefix(c, "system.") || strings.HasPrefix(c, "sys.") || c == "login_alert" || c == "security_alert":
+		return "system"
+	default:
+		return "notice"
+	}
+}
+
+// NormalizeMessageType resolves an explicit or template-derived notification category.
+func NormalizeMessageType(rawType, templateCode string) string {
+	t := strings.ToLower(strings.TrimSpace(rawType))
+	switch {
+	case t == "":
+		return TypeForTemplateCode(templateCode)
+	case t == "notice":
+		if inferred := TypeForTemplateCode(templateCode); inferred != "notice" {
+			return inferred
+		}
+		return "notice"
+	case t == "bpm" || strings.HasPrefix(t, "bpm.") || strings.HasPrefix(t, "bpm_"):
+		return "bpm"
+	case t == "ops_alert" || t == "alert" || strings.HasPrefix(t, "ops_alert.") || strings.HasPrefix(t, "alert."):
+		return "ops_alert"
+	case t == "cc" || strings.HasPrefix(t, "cc.") || strings.HasPrefix(t, "cc_"):
+		return "cc"
+	case t == "ticket" || strings.HasPrefix(t, "ticket.") || strings.HasPrefix(t, "ticket_"):
+		return "ticket"
+	case t == "im" || strings.HasPrefix(t, "im.") || strings.HasPrefix(t, "im_"):
+		return "im"
+	case t == "system" || t == "security" || strings.HasPrefix(t, "system.") || strings.HasPrefix(t, "sys."):
+		return "system"
+	default:
+		return t
+	}
+}
+
 func render(tpl string, vars map[string]string) string {
 	out := tpl
 	for k, v := range vars {
@@ -272,11 +349,12 @@ func (s *Store) resolveTemplate(ctx context.Context, in SendInput) (Rendered, er
 	msgType := in.Type
 	if code != "" {
 		var tpl model.Template
-		err := s.db.WithContext(ctx).Where("tenant_id = ? AND code = ?", in.TenantID, code).First(&tpl).Error
+		db := s.withTenant(s.db.WithContext(ctx), in.TenantID).db
+		err := db.Where("tenant_id = ? AND code = ?", in.TenantID, code).First(&tpl).Error
 		// Only an absent tenant template permits platform fallback. Disabled
 		// templates and database failures must not silently enable delivery.
 		if errors.Is(err, gorm.ErrRecordNotFound) && in.TenantID != 1 {
-			err = s.db.WithContext(ctx).Where("tenant_id = 1 AND code = ?", code).First(&tpl).Error
+			err = platformTemplates(db).Where("code = ?", code).First(&tpl).Error
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return Rendered{}, fmt.Errorf("%w: template lookup: %w", ErrStoreUnavailable, err)
@@ -309,9 +387,7 @@ func (s *Store) resolveTemplate(ctx context.Context, in SendInput) (Rendered, er
 	if len(chs) == 0 {
 		chs = channel.ParseChannels(s.defaultChannels)
 	}
-	if msgType == "" {
-		msgType = "notice"
-	}
+	msgType = NormalizeMessageType(msgType, code)
 	return Rendered{Title: title, Content: content, Link: link, Type: msgType, Code: code, Channels: chs}, nil
 }
 
@@ -331,6 +407,7 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 	if in.TenantID == 0 {
 		in.TenantID = 1
 	}
+	s = s.withTenant(s.db.WithContext(ctx), in.TenantID)
 	allowed, err := s.userInTenant(ctx, in.TenantID, in.UserID)
 	if err != nil {
 		return nil, err
@@ -351,7 +428,7 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 	// 否则 Alertmanager repeat_interval / 小时级扫描会刷屏。
 	if in.RefID != "" && in.RefType != "" {
 		since := time.Now().Add(-24 * time.Hour)
-		q := s.db.WithContext(ctx).Model(&model.Message{}).
+		q := s.db.Model(&model.Message{}).
 			Where("tenant_id = ? AND user_id = ? AND ref_type = ? AND ref_id = ? AND created_at > ?",
 				in.TenantID, in.UserID, in.RefType, in.RefID, since)
 		if r.Code != "" {
@@ -385,7 +462,7 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 			RefType:      in.RefType,
 			RefID:        in.RefID,
 		}
-		if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
+		if err := s.db.Create(m).Error; err != nil {
 			// GORM's rollback error may otherwise hide the cancellation cause.
 			return nil, fmt.Errorf("%w: create message: %w", ErrStoreUnavailable, errors.Join(err, ctx.Err()))
 		}
@@ -416,7 +493,7 @@ func (s *Store) GetUserContact(ctx context.Context, tenantID, userID uint64) cha
 
 // SaveDeliveryLogs 一次外发结果的日志（一条批量 INSERT，原为逐条 Create）。
 func (s *Store) SaveDeliveryLogs(tenantID, userID, messageID uint64, code, refType, refID string, results []channel.Result) {
-	s.SaveDeliveryLogsBatch(BuildDeliveryLogs(tenantID, userID, messageID, code, refType, refID, results))
+	s.withTenant(s.db, tenantID).SaveDeliveryLogsBatch(BuildDeliveryLogs(tenantID, userID, messageID, code, refType, refID, results))
 }
 
 func truncate(s string, n int) string {
@@ -435,6 +512,7 @@ type ListFilter struct {
 }
 
 func (s *Store) ListMessages(tenantID, userID uint64, f ListFilter) ([]model.Message, int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	q := s.db.Model(&model.Message{}).Where("tenant_id = ? AND user_id = ?", tenantID, userID)
 	if f.UnreadOnly {
 		q = q.Where("read_at IS NULL")
@@ -459,6 +537,7 @@ func (s *Store) ListMessages(tenantID, userID uint64, f ListFilter) ([]model.Mes
 }
 
 func (s *Store) UnreadCount(tenantID, userID uint64) (int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	var n int64
 	err := s.db.Model(&model.Message{}).
 		Where("tenant_id = ? AND user_id = ? AND read_at IS NULL", tenantID, userID).
@@ -467,6 +546,7 @@ func (s *Store) UnreadCount(tenantID, userID uint64) (int64, error) {
 }
 
 func (s *Store) MarkRead(tenantID, userID, id uint64) error {
+	s = s.withTenant(s.db, tenantID)
 	now := time.Now()
 	res := s.db.Model(&model.Message{}).
 		Where("id = ? AND tenant_id = ? AND user_id = ? AND read_at IS NULL", id, tenantID, userID).
@@ -475,6 +555,7 @@ func (s *Store) MarkRead(tenantID, userID, id uint64) error {
 }
 
 func (s *Store) MarkAllRead(tenantID, userID uint64) (int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	now := time.Now()
 	res := s.db.Model(&model.Message{}).
 		Where("tenant_id = ? AND user_id = ? AND read_at IS NULL", tenantID, userID).
@@ -488,6 +569,7 @@ func (s *Store) ListTemplates(tenantID uint64) ([]model.Template, error) {
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	var owned int64
 	if err := s.db.Model(&model.Template{}).Where("tenant_id = ?", tenantID).Count(&owned).Error; err == nil && owned == 0 {
 		_ = s.EnsureTenantTemplates(tenantID)
@@ -527,6 +609,7 @@ func (s *Store) CreateTemplate(ctx context.Context, tenantID uint64, in Template
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
 	code := strings.TrimSpace(in.Code)
 	if code == "" || len(code) > 64 {
 		return nil, errors.New("code is required (1-64 chars)")
@@ -540,7 +623,7 @@ func (s *Store) CreateTemplate(ctx context.Context, tenantID uint64, in Template
 		return nil, errors.New("body_tpl required")
 	}
 	var dup int64
-	if err := s.db.WithContext(ctx).Model(&model.Template{}).Where("tenant_id = ? AND code = ?", tenantID, code).Count(&dup).Error; err != nil {
+	if err := s.db.Model(&model.Template{}).Where("tenant_id = ? AND code = ?", tenantID, code).Count(&dup).Error; err != nil {
 		return nil, err
 	}
 	if dup > 0 {
@@ -557,7 +640,7 @@ func (s *Store) CreateTemplate(ctx context.Context, tenantID uint64, in Template
 		Channels: csv,
 		Enabled:  in.Enabled,
 	}
-	if err := s.db.WithContext(ctx).Create(t).Error; err != nil {
+	if err := s.db.Create(t).Error; err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -567,7 +650,8 @@ func (s *Store) DeleteTemplate(ctx context.Context, id, tenantID uint64) error {
 	if tenantID == 0 {
 		tenantID = 1
 	}
-	res := s.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&model.Template{})
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	res := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&model.Template{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -579,6 +663,7 @@ func (s *Store) DeleteTemplate(ctx context.Context, id, tenantID uint64) error {
 
 // BatchMarkRead marks the specified inbox messages as read for a user.
 func (s *Store) BatchMarkRead(tenantID, userID uint64, ids []uint64) (int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -591,6 +676,7 @@ func (s *Store) BatchMarkRead(tenantID, userID uint64, ids []uint64) (int64, err
 
 // BatchDeleteMessages deletes the specified inbox messages owned by a user.
 func (s *Store) BatchDeleteMessages(tenantID, userID uint64, ids []uint64) (int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -605,11 +691,21 @@ func (s *Store) GetTemplate(id, tenantID uint64) (*model.Template, error) {
 	}
 	var t model.Template
 	// tenant template first, then system tenant=1
-	err := s.db.Where("id = ? AND (tenant_id = ? OR tenant_id = 1)", id, tenantID).First(&t).Error
+	db := s.withTenant(s.db, tenantID).db
+	err := db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) && tenantID != 1 {
+		err = platformTemplates(db).Where("id = ?", id).First(&t).Error
+	}
 	if err != nil {
 		return nil, err
 	}
 	return &t, nil
+}
+
+// Shared defaults are deliberately readable by other tenants. Use an isolated SELECT
+// scope restricted to tenant 1, including on connections with database row policies.
+func platformTemplates(db *gorm.DB) *gorm.DB {
+	return db.WithContext(tenant.WithContext(db.Statement.Context, 1)).Where("tenant_id = 1")
 }
 
 // TemplateUpdate is a partial update for ops console.
@@ -625,8 +721,9 @@ func (s *Store) UpdateTemplate(ctx context.Context, id, tenantID uint64, in Temp
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
 	var t model.Template
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		// Shared defaults are readable, not writable by other tenants. Lock
 		// the owned row before applying a partial edit to avoid stale Save.
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -684,6 +781,7 @@ func (s *Store) PreviewTemplate(id, tenantID uint64, vars map[string]string) (ti
 // ListAllDeliveryLogs 租户内全部发送日志（管理视图，分页 + 筛选；邮件管理面，
 // 路线图第 12 项）。channel/status 空=不过滤，keyword 匹配 target/template_code。
 func (s *Store) ListAllDeliveryLogs(tenantID uint64, channelName, status, keyword string, page, pageSize int) ([]model.DeliveryLog, int64, error) {
+	s = s.withTenant(s.db, tenantID)
 	q := s.db.Model(&model.DeliveryLog{}).Where("tenant_id = ?", tenantID)
 	if channelName != "" {
 		q = q.Where("channel = ?", channelName)
@@ -711,6 +809,7 @@ func (s *Store) ListAllDeliveryLogs(tenantID uint64, channelName, status, keywor
 }
 
 func (s *Store) ListDeliveryLogs(tenantID, userID uint64, limit int) ([]model.DeliveryLog, error) {
+	s = s.withTenant(s.db, tenantID)
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}

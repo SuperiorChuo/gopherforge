@@ -1,6 +1,6 @@
 # 部署完整产品
 
-本指南部署 12 个 API 服务（7 核心平台 + 5 横向引擎）、独立迁移器（`migrator`）、内嵌 AI worker 和 React 前端，并支持可选的双模高密度核心部署（`allinone-core`）。呼叫媒体栈（`freeswitch-cc/`）单独启动。源码提交和镜像清单见 [v2.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0)。
+本指南部署 12 个 API 服务（7 核心平台 + 5 横向引擎）、独立迁移器（`migrator`）、内嵌 AI worker 和 React 前端，并支持可选的双模高密度核心部署（`allinone-core`）。呼叫媒体栈（`freeswitch-cc/`）单独启动。源码提交和镜像清单见 [v2.3.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0)。
 
 ## 准备
 
@@ -13,7 +13,7 @@
 ## 源码构建
 
 ```bash
-git clone --branch v2.2.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp microservices/.env.example microservices/.env
 # 先编辑安全配置
@@ -26,12 +26,12 @@ make compose-up
 
 发布工作流自动构造镜像矩阵，完整主应用共 **15 个唯一多架构镜像**：12 个 API 服务 + 独立 `migrate`（`services/migrator`）+ `frontend`（Compose 14 个核心编排镜像）+ 双模高密度核心镜像 `allinone`（AI worker 内嵌于 `ai-service`）。FreeSWITCH 媒体栈另行交付。历史上自 **v0.3.0** 起提供双架构，但每次仍须核对实际镜像及公开 SHA。
 
-从 GHCR 拉取 `v2.0.0` 镜像并启动应用。
+从 GHCR 拉取 `v2.3.0` 镜像并启动应用。
 
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.2.0
+export IMAGE_TAG=v2.3.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -47,7 +47,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.2.0
+export IMAGE_TAG=v2.3.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core

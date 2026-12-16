@@ -237,6 +237,14 @@ export default function UserPage() {
     }
   }, [])
 
+  // URL 查询参数变更（如已在用户页通过 ⌘K 跳转到 ?keyword=...）时同步回填筛选输入框
+  useEffect(() => {
+    searchForm.setFieldsValue({
+      keyword: params.keyword,
+      status: params.status,
+    })
+  }, [params.keyword, params.status, searchForm])
+
   const handleSearch = (values: { keyword?: string; status?: number }) => {
     setParams({ ...params, page: 1, keyword: values.keyword, status: values.status })
   }

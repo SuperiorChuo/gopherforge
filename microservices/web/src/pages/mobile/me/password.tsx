@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { changePassword } from '@/api/auth'
 import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
+import { meetsPasswordPolicy, passwordPolicyHint } from '@/utils/password-policy'
+import { passwordChangeError } from '@/utils/password-change-error'
 import { message } from '@/utils/feedback'
 import { MOBILE_GLASS_SECONDARY } from '../nav'
 
@@ -17,12 +19,12 @@ export default function MobilePasswordPage() {
   const clickedSubmitRef = useRef(false)
 
   const handleSubmit = async () => {
-    if (!oldPassword || !newPassword) {
+    if (!oldPassword) {
       message.error(t('请输入当前密码'))
       throw new Error('validation')
     }
-    if (newPassword.length < 6) {
-      message.error(t('密码至少 6 位'))
+    if (!meetsPasswordPolicy(newPassword)) {
+      message.error(t(passwordPolicyHint))
       throw new Error('validation')
     }
     if (newPassword !== confirmPassword) {
@@ -31,14 +33,14 @@ export default function MobilePasswordPage() {
     }
     setSubmitting(true)
     try {
-      await changePassword({ old_password: oldPassword, new_password: newPassword })
+      await changePassword({ old_password: oldPassword, new_password: newPassword }, { silent: true })
       message.success(t('密码修改成功'))
       setOldPassword('')
       setNewPassword('')
       setConfirmPassword('')
       navigate('/m/me', { replace: true })
     } catch (err) {
-      message.error(t('密码修改失败，请检查当前密码是否正确'))
+      message.error(passwordChangeError(err, t).message)
       throw err
     } finally {
       setSubmitting(false)
@@ -66,7 +68,7 @@ export default function MobilePasswordPage() {
     <main className="m-page">
       <form className="m-sheet-card is-static" onSubmit={handleFormSubmit}>
         <h3>{t('修改密码')}</h3>
-        <p className="m-meta">{t('改完立即生效，下次登录用新密码')}</p>
+        <p className="m-meta">{t(passwordPolicyHint)}</p>
         <label className="m-field">
           <span>{t('当前密码')}</span>
           <input

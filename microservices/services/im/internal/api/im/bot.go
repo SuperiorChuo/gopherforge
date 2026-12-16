@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
@@ -23,7 +24,11 @@ import (
 	"github.com/google/uuid"
 )
 
-const maxBotVisionImageBytes = 4 << 20 // 4 MiB cap for base64 Vision payload
+const (
+	// 2 MiB raw cap (~2.67 MiB base64) to protect 256M containers from OOM under concurrent Vision uploads.
+	maxBotVisionImageBytes   = 2 << 20
+	maxBotVisionDataURIBytes = (maxBotVisionImageBytes+2)/3*4 + 64
+)
 
 type transferHumanReq struct {
 	Reason string `json:"reason"`
@@ -104,7 +109,13 @@ func (s *Server) pushTransferInbox(conv *model.Conversation, reason string) {
 		reason = "transfer"
 	}
 	publicID := conv.PublicID.String()
+	sem := s.notifySemaphore()
+	if !acquireSem(sem, 0) {
+		log.Printf("im transfer notify saturated (cap=%d), dropping notification for conv=%s", cap(sem), publicID)
+		return
+	}
 	go func() {
+		defer func() { <-sem }()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		_, err := s.Notify.Send(ctx, notifyclient.SendInput{
@@ -209,6 +220,10 @@ func (s *Server) readAttachmentDataURI(ctx context.Context, rawURL string) strin
 	const prefix = "/im/uploads/"
 	u := strings.TrimSpace(rawURL)
 	if strings.HasPrefix(u, "data:image/") {
+		if len(u) > maxBotVisionDataURIBytes {
+			log.Printf("im bot vision: skipping oversized inline data URI (%d bytes > %d)", len(u), maxBotVisionDataURIBytes)
+			return ""
+		}
 		return u
 	}
 	if !strings.HasPrefix(u, prefix) {
@@ -224,18 +239,42 @@ func (s *Server) readAttachmentDataURI(ctx context.Context, rawURL string) strin
 		rc, size, ct, openErr := s.Storage.Open(ctx, key)
 		if openErr == nil {
 			defer rc.Close()
-			if size <= maxBotVisionImageBytes {
-				if b, rerr := io.ReadAll(io.LimitReader(rc, maxBotVisionImageBytes+1)); rerr == nil && len(b) <= maxBotVisionImageBytes {
-					data = b
-					contentType = ct
-				}
+			if size > maxBotVisionImageBytes {
+				log.Printf("im bot vision: skipping oversized image key=%s (%d bytes > %d)", key, size, maxBotVisionImageBytes)
+				return ""
 			}
+			b, rerr := io.ReadAll(io.LimitReader(rc, maxBotVisionImageBytes+1))
+			if rerr != nil {
+				return ""
+			}
+			if len(b) > maxBotVisionImageBytes {
+				log.Printf("im bot vision: skipping oversized image key=%s (> %d bytes)", key, maxBotVisionImageBytes)
+				return ""
+			}
+			data = b
+			contentType = ct
 		}
 	}
 	if len(data) == 0 && s.UploadDir != "" {
 		p := filepath.Join(s.UploadDir, filepath.FromSlash(key))
-		if b, rerr := os.ReadFile(p); rerr == nil && len(b) > 0 && len(b) <= maxBotVisionImageBytes {
-			data = b
+		info, statErr := os.Stat(p)
+		if statErr == nil && !info.IsDir() {
+			if info.Size() > maxBotVisionImageBytes {
+				log.Printf("im bot vision: skipping oversized local image key=%s (%d bytes > %d)", key, info.Size(), maxBotVisionImageBytes)
+				return ""
+			}
+			f, openErr := os.Open(p)
+			if openErr == nil {
+				b, rerr := io.ReadAll(io.LimitReader(f, maxBotVisionImageBytes+1))
+				_ = f.Close()
+				if rerr == nil && len(b) > 0 {
+					if len(b) > maxBotVisionImageBytes {
+						log.Printf("im bot vision: skipping oversized local image key=%s (> %d bytes)", key, maxBotVisionImageBytes)
+						return ""
+					}
+					data = b
+				}
+			}
 		}
 	}
 	if len(data) == 0 {
@@ -270,7 +309,24 @@ func (s *Server) afterVisitorMessage(conv *model.Conversation, msg *model.Messag
 	publicID := conv.PublicID.String()
 	convID := conv.ID
 	siteID := conv.SiteID
+
+	sem := s.botSemaphore()
+	if !acquireSem(sem, s.asyncSemWait()) {
+		log.Printf("im bot worker saturated (cap=%d), dropping async reply for conv=%s", cap(sem), publicID)
+		return
+	}
+	runToken := uuid.NewString()
+	workerCtx, cancel := context.WithTimeout(context.Background(), s.botWorkerTimeout())
+	s.registerBotWorker(convID, runToken, cancel)
+
 	go func() {
+		defer func() {
+			s.finishBotWorker(convID, runToken, cancel)
+			<-sem
+		}()
+		if workerCtx.Err() != nil {
+			return
+		}
 		c, err := s.Store.GetConversationByPublicID(publicID)
 		if err != nil || c.Status != "bot_serving" {
 			return
@@ -344,11 +400,18 @@ func (s *Server) afterVisitorMessage(conv *model.Conversation, msg *model.Messag
 			s.AgentHub.Publish(c.TenantID, ev)
 		}
 
-		reply, hits, kbMode, usedModel, toolCalls, err := s.botReply(context.Background(), site, c, text, imageURL, onDelta)
+		reply, hits, kbMode, usedModel, toolCalls, err := s.botReply(workerCtx, site, c, text, imageURL, onDelta)
 		if err != nil {
+			// 被同会话更新的访客消息抢占取消时静默退出，不产生重复错误气泡。
+			if errors.Is(err, context.Canceled) && errors.Is(workerCtx.Err(), context.Canceled) {
+				return
+			}
 			log.Printf("im bot reply: %v", err)
 			reply = "抱歉，智能助手暂时无法回答。您可以回复「转人工」接入坐席。"
 			kbMode = "error"
+		}
+		if errors.Is(workerCtx.Err(), context.Canceled) {
+			return
 		}
 		// 若模型运行期间访客已转人工则跳过
 		if latest, err := s.Store.GetConversationByPublicID(publicID); err != nil || latest.Status != "bot_serving" {
@@ -450,36 +513,21 @@ func (s *Server) botReply(
 
 	var hits []store.KBHit
 	kbMode := "off"
-	kbSource := "" // vector | keyword
 	if kbOn && strings.TrimSpace(lastVisitorText) != "" {
-		// 优先 ai-service 混合/向量检索（支持按站点知识集过滤），失败/无命中再降级关键词
-		if s.KBVector != nil && s.KBVector.Enabled() {
-			vctx, vcancel := context.WithTimeout(ctx, 10*time.Second)
-			vhits, verr := s.KBVector.SearchVectorWithCollection(vctx, tenantID, lastVisitorText, 3, colID)
-			vcancel()
-			if verr != nil {
-				log.Printf("im kb vector: %v", verr)
-				s.Store.RecordKBSearch(tenantID, "vector_error")
-			} else if len(vhits) > 0 {
-				hits = vhits
-				kbSource = "vector"
-			}
-		}
-		if len(hits) == 0 {
-			found, err := s.Store.SearchKnowledgeInCollection(tenantID, colID, lastVisitorText, 3)
-			if err != nil {
-				log.Printf("im kb keyword: %v", err)
-			} else if len(found) > 0 {
-				hits = found
-				kbSource = "keyword"
-			}
-		}
+		vctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		var kbSource string
+		var searchErr error
+		hits, kbSource, searchErr = s.KBVector.SearchForBot(vctx, tenantID, lastVisitorText, 3, colID)
+		cancel()
 		if len(hits) > 0 {
 			kbMode = "rag"
 			system = store.BuildKBSystemPrompt(system, hits)
-			if kbSource != "" {
-				s.Store.RecordKBSearch(tenantID, kbSource)
-			}
+			s.Store.RecordKBSearch(tenantID, kbSource)
+		} else if searchErr != nil {
+			kbMode = "error"
+			log.Printf("im: knowledge search failed: %v", searchErr)
+			s.Store.RecordKBSearch(tenantID, "vector_error")
+			system += "\n\n知识库暂时无法查询。涉及具体业务数据时请建议转人工核实。"
 		} else {
 			kbMode = "miss"
 			s.Store.RecordKBSearch(tenantID, "miss")
@@ -701,19 +749,15 @@ func (s *Server) AgentSuggestReply(c *gin.Context) {
 	}
 
 	var hits []store.KBHit
+	kbStatus := "off"
 	if lastVisitorMsg != "" {
-		if s.KBVector != nil && s.KBVector.Enabled() {
-			vctx, vcancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
-			vhits, verr := s.KBVector.SearchVectorWithCollection(vctx, conv.TenantID, lastVisitorMsg, 3, colID)
-			vcancel()
-			if verr == nil && len(vhits) > 0 {
-				hits = vhits
-			}
-		}
-		if len(hits) == 0 {
-			if found, kerr := s.Store.SearchKnowledgeInCollection(conv.TenantID, colID, lastVisitorMsg, 3); kerr == nil && len(found) > 0 {
-				hits = found
-			}
+		vctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		var err error
+		hits, kbStatus, err = s.KBVector.SearchForBot(vctx, conv.TenantID, lastVisitorMsg, 3, colID)
+		cancel()
+		if err != nil {
+			kbStatus = "error"
+			log.Printf("im: suggestion knowledge search failed: %v", err)
 		}
 	}
 
@@ -739,14 +783,14 @@ func (s *Server) AgentSuggestReply(c *gin.Context) {
 				if src == "" {
 					src = "ai-service"
 				}
-				OK(c, gin.H{"suggestions": suggestions, "kb_hits": hits, "source": src})
+				OK(c, gin.H{"suggestions": suggestions, "kb_hits": hits, "kb_status": kbStatus, "source": src})
 				return
 			}
 		}
 	}
 
 	if s.Bot == nil {
-		OK(c, gin.H{"suggestions": fallbackSuggestions(lastVisitorMsg, hits), "kb_hits": hits, "source": "fallback"})
+		OK(c, gin.H{"suggestions": fallbackSuggestions(lastVisitorMsg, hits), "kb_hits": hits, "kb_status": kbStatus, "source": "fallback"})
 		return
 	}
 
@@ -754,14 +798,14 @@ func (s *Server) AgentSuggestReply(c *gin.Context) {
 	defer cancel()
 	raw, err := s.Bot.Complete(ctx, system, []bot.Message{{Role: "user", Content: dialog.String()}})
 	if err != nil {
-		OK(c, gin.H{"suggestions": fallbackSuggestions(lastVisitorMsg, hits), "kb_hits": hits, "source": "fallback"})
+		OK(c, gin.H{"suggestions": fallbackSuggestions(lastVisitorMsg, hits), "kb_hits": hits, "kb_status": kbStatus, "source": "fallback"})
 		return
 	}
 	suggestions := parseSuggestions(raw)
 	if len(suggestions) == 0 {
 		suggestions = fallbackSuggestions(lastVisitorMsg, hits)
 	}
-	OK(c, gin.H{"suggestions": suggestions, "kb_hits": hits, "source": s.Bot.Name()})
+	OK(c, gin.H{"suggestions": suggestions, "kb_hits": hits, "kb_status": kbStatus, "source": s.Bot.Name()})
 }
 
 func parseSuggestions(raw string) []string {

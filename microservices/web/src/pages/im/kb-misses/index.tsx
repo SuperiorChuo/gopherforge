@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Button, Card, Col, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography,
   Grid,
@@ -59,6 +60,7 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 
 export default function ImKbMissesPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
   const [list, setList] = useState<KBMiss[]>([])
@@ -330,7 +332,7 @@ export default function ImKbMissesPage() {
           extra={
             <Space wrap>
               <Tag color="orange">{t('待处理')} {openCount}</Tag>
-              <Button href="/ai/knowledge">{t('打开 AI 知识库')}</Button>
+              <Button onClick={() => navigate('/ai/knowledge')}>{t('打开 AI 知识库')}</Button>
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => {
@@ -430,9 +432,9 @@ export default function ImKbMissesPage() {
               width: 120,
               render: (id?: string) =>
                 id ? (
-                  <a href={`/im/desk?cid=${encodeURIComponent(id)}`} className="cell-mono" style={{ fontSize: 12 }}>
+                  <Link to={`/im/desk?cid=${encodeURIComponent(id)}`} className="cell-mono" style={{ fontSize: 12 }}>
                     {id.slice(0, 8)}
-                  </a>
+                  </Link>
                 ) : (
                   '—'
                 ),

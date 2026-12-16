@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,6 +20,12 @@ import (
 
 type jsonCDR struct {
 	Variables map[string]string `json:"variables"`
+	Callflow  []struct {
+		CallerProfile struct {
+			Caller      string `json:"caller_id_number"`
+			Destination string `json:"destination_number"`
+		} `json:"caller_profile"`
+	} `json:"callflow"`
 }
 
 // CDRAuth 形如 "user:pass"（与 FS 侧 CC_CDR_CRED 一致）；开发环境空值禁用
@@ -63,11 +68,8 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 		ok(c, gin.H{"accepted": true, "stored": false})
 		return
 	}
-	// 留档原始 CDR
-	_ = s.Store.LogWebhook(c.Request.Context(), "cdr.json", uuid, string(raw))
 
 	rec := &store.Call{
-		TenantID:  s.resolveCDRTenant(c.Request.Context(), v),
 		CallID:    uuid,
 		Direction: firstNonEmpty(v["direction"], v["call_direction"]),
 		Caller:    firstNonEmpty(v["caller_id_number"], v["effective_caller_id_number"]),
@@ -80,8 +82,20 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 		// mod_json_cdr 的 variables 里自然带出。
 		CollectedDigits: v["cc_collected"],
 	}
+	for _, flow := range cdr.Callflow {
+		rec.Caller = firstNonEmpty(rec.Caller, flow.CallerProfile.Caller)
+		rec.Callee = firstNonEmpty(rec.Callee, flow.CallerProfile.Destination)
+	}
+	rec.TenantID, err = s.resolveCDRTenant(c.Request.Context(), v["cc_tenant_id"], rec.Caller, firstNonEmpty(rec.AgentExt, rec.Callee))
+	if err != nil {
+		log.Printf("cc CDR tenant lookup call=%s: %v", uuid, err)
+		fail(c, http.StatusServiceUnavailable, "resolve cdr tenant failed")
+		return
+	}
+	billSec := -1
 	rec.HangupCause = v["hangup_cause"]
-	if sec, err := strconv.Atoi(v["billsec"]); err == nil {
+	if sec, err := strconv.Atoi(v["billsec"]); err == nil && sec >= 0 {
+		billSec = sec
 		rec.DurationSec = sec
 	}
 	if ts := epochField(v, "start_epoch"); ts != nil {
@@ -93,9 +107,10 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 	if ts := epochField(v, "end_epoch"); ts != nil {
 		rec.EndedAt = ts
 	}
-	saved, err := s.Store.ApplyEvent(c.Request.Context(), "cdr.json", rec)
+	saved, err := s.Store.AcceptCDR(c.Request.Context(), rec, string(raw), billSec)
 	if err != nil {
-		fail(c, http.StatusInternalServerError, "persist cdr failed")
+		log.Printf("cc accept CDR call=%s: %v", uuid, err)
+		fail(c, http.StatusServiceUnavailable, "persist cdr failed")
 		return
 	}
 	// 挂机后的三个挂钩统一用 saved（ApplyEvent 与既有 ESL 事件合并后的完整行）：
@@ -104,8 +119,10 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 	if saved.DurationSec == 0 {
 		saved.DurationSec = rec.DurationSec
 	}
-	// 挂机入账：外呼且通话时长>0 时按费率计费；失败只 log 不影响 CDR 响应。
-	s.chargeFromCDR(c, saved)
+	// 先尝试立即入账；失败时任务已持久化，后台按首次接收时的金额重试。
+	if err := s.Store.SettleCall(c.Request.Context(), uuid); err != nil {
+		log.Printf("cc charge queued call=%s: %v", uuid, err)
+	}
 	// 挂机也推一条 call.hangup（带 billsec），坐席弹屏/监控台即时收尾。
 	s.pushCallEvent("call.hangup", saved)
 	if vid, err := strconv.ParseUint(v["cc_voice_id"], 10, 64); err == nil && vid > 0 {
@@ -121,79 +138,39 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 //  3. 被叫分机（dialed_extension，呼入落到的坐席分机）的绑定；
 //  4. 都查不到回默认租户 1。
 //
-// 查询失败只记日志按默认租户处理——话单入库不能因归属查询挂掉。
-func (s *Server) resolveCDRTenant(ctx context.Context, v map[string]string) uint64 {
-	if id, err := strconv.ParseUint(v["cc_tenant_id"], 10, 64); err == nil && id > 0 {
-		return id
+// A failed binding lookup cannot establish ownership; let the PBX retry delivery.
+func (s *Server) resolveCDRTenant(ctx context.Context, explicit, caller, destination string) (uint64, error) {
+	if id, err := strconv.ParseUint(explicit, 10, 64); err == nil && id > 0 {
+		return id, nil
 	}
-	for _, ext := range []string{
-		firstNonEmpty(v["caller_id_number"], v["effective_caller_id_number"]),
-		v["dialed_extension"],
-	} {
+	for _, ext := range []string{caller, destination} {
 		if ext == "" {
 			continue
 		}
 		bound, err := s.Store.GetAgentByExtensionAny(ctx, ext)
 		if err != nil {
-			log.Printf("cdr tenant: lookup ext=%s failed: %v", ext, err)
-			continue
+			return 0, err
 		}
 		if bound != nil {
-			return bound.TenantID
+			return bound.TenantID, nil
 		}
 	}
-	return 1
+	return 1, nil
 }
 
-// chargeFromCDR 按费率对一通已完成的外呼计费入账。
-// 计费口径：outbound 且 billsec>0；MatchRate(callee) 命中→
-//
-//	amount = connectFee + ceil(billsec/step)*step/60*ratePerMin
-//
-// 整数运算：amount = connectFee + ((billsec+step-1)/step)*step*ratePerMin/60。
-// 未命中费率 = 不计费（免费）。任何失败只记日志，不影响 CDR HTTP 响应。
-// 租户归属由 resolveCDRTenant 解析（分机绑定 cc_agents），费率与扣费均按该租户。
-func (s *Server) chargeFromCDR(c *gin.Context, rec *store.Call) {
-	if !strings.EqualFold(rec.Direction, "outbound") || rec.DurationSec <= 0 {
-		return
+func (s *Server) RunSettlementLoop(ctx context.Context) {
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		if err := s.Store.ReconcileSettlements(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("cc settle reconciliation: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 	}
-	ctx := c.Request.Context()
-	rate, err := s.Store.MatchRate(ctx, rec.TenantID, rec.Callee)
-	if err != nil {
-		log.Printf("cdr charge: match rate failed call=%s: %v", rec.CallID, err)
-		return
-	}
-	if rate == nil {
-		return // 未命中费率 = 免费不计费
-	}
-	amount := billAmount(int64(rec.DurationSec), rate)
-	charged, err := s.Store.ChargeCall(ctx, &store.CCCallCharge{
-		TenantID: rec.TenantID,
-		CallID:   rec.CallID,
-		Caller:   rec.Caller,
-		Callee:   rec.Callee,
-		BillSec:  rec.DurationSec,
-		RateID:   rate.ID,
-		Amount:   amount,
-	})
-	if err != nil {
-		log.Printf("cdr charge: charge call failed call=%s: %v", rec.CallID, err)
-		return
-	}
-	s.consumePrepaidReservation(store.EnsureTenant(rec.TenantID))
-	log.Printf("cdr charge: call=%s billsec=%d amount=%d balance_after=%d",
-		rec.CallID, rec.DurationSec, charged.Amount, charged.BalanceAfter)
-}
-
-// billAmount 用整数运算算一通话费（分）。step 兜底 60，避免除零。
-func billAmount(billSec int64, rate *store.CCRate) int64 {
-	step := int64(rate.BillingStep)
-	if step <= 0 {
-		step = 60
-	}
-	// ceil(billSec/step)*step = 进位到步长的计费秒数
-	billedSec := ((billSec + step - 1) / step) * step
-	return rate.ConnectFee + billedSec*rate.RatePerMin/60
 }
 
 func epochField(v map[string]string, key string) *time.Time {

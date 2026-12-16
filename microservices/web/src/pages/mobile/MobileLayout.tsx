@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Alert, Button, Space, Spin } from 'antd'
@@ -14,7 +14,7 @@ import {
   UserOutlined,
   WifiOutlined,
 } from '@ant-design/icons'
-import RequiredPasswordChange from '@/components/auth/RequiredPasswordChange'
+const RequiredPasswordChange = lazy(() => import('@/components/auth/RequiredPasswordChange'))
 import {
   GlassButton,
   GlassButtonGroup,
@@ -22,9 +22,11 @@ import {
   GlassButtonGroupSeparator,
   GlassLens,
 } from '@/components/liquid-glass'
+import { getGlassEngine } from '@/components/liquid-glass/engine'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
 import { useThemeMode } from '@/theme/ThemeContext'
-import { fetchCurrentUser, logout } from '@/store/slices/authSlice'
+import AccountBootstrap from '@/components/auth/AccountBootstrap'
+import { logout } from '@/store/slices/authSlice'
 import { getToken } from '@/utils/request'
 import { MOBILE_BASE, mobileLoginPath } from '@/utils/mobile-path'
 import { MOBILE_GLASS_SECONDARY, mobileBackPath, mobileTitleKey } from './nav'
@@ -47,11 +49,8 @@ export default function MobileLayout() {
   const { mode, toggle } = useThemeMode()
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const token = getToken()
-  // 移动壳不拦无权限用户：首页卡片按权限自行降级，有 userInfo 即可渲染。
-  const authReady = !!userInfo
-  const [bootError, setBootError] = useState<string | null>(null)
-  const [booting, setBooting] = useState(false)
   const [offline, setOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false))
+  const [glassLensActive] = useState(() => Boolean(getGlassEngine()))
   const [installReady, setInstallReady] = useState(() => canPromptInstall())
   const [installDismissed, setInstallDismissed] = useState(() => {
     try {
@@ -111,65 +110,28 @@ export default function MobileLayout() {
     })
   }, [location.pathname, navigate])
 
-  const loadCurrentUser = useCallback(() => {
-    setBooting(true)
-    setBootError(null)
-    void dispatch(fetchCurrentUser())
-      .unwrap()
-      .catch(() => setBootError(t('加载账号失败')))
-      .finally(() => setBooting(false))
-  }, [dispatch, t])
-
   useEffect(() => {
-    if (!token) {
-      navigate(mobileLoginPath(location.pathname + location.search), { replace: true })
-      return
-    }
-    if (authReady) return
-    let active = true
-    void Promise.resolve().then(() => {
-      if (active) loadCurrentUser()
-    })
-    return () => {
-      active = false
-    }
-  }, [token, authReady, navigate, location.pathname, location.search, loadCurrentUser])
+    if (!token) navigate(mobileLoginPath(location.pathname + location.search), { replace: true })
+  }, [token, navigate, location.pathname, location.search])
 
   const path = location.pathname
 
   if (!token) return null
 
-  if (!userInfo) {
-    return (
-      <div className="m-app-loading">
-        <div className="m-app-glow" aria-hidden="true" data-glass-skip="" />
-        {bootError ? (
-          <div className="m-force-card">
-            <h2>{t('加载账号失败')}</h2>
-            <p>{t('请检查网络后重试')}</p>
-            <GlassButton
-              size="md"
-              material="tinted"
-              className="w-full bg-blue-600 text-white dark:bg-indigo-600"
-              disabled={booting}
-              onClick={loadCurrentUser}
-            >
-              {booting ? t('加载中…') : t('重试')}
-            </GlassButton>
-          </div>
-        ) : (
-          <Spin size="large" />
-        )}
-      </div>
-    )
-  }
+  if (!userInfo) return <AccountBootstrap key={token} />
 
   const handleLogout = async () => {
     await dispatch(logout())
     navigate(mobileLoginPath(MOBILE_BASE), { replace: true })
   }
 
-  if (userInfo.must_change_password) return <RequiredPasswordChange mobile />
+  if (userInfo.must_change_password) {
+    return (
+      <Suspense fallback={<div className="m-app-loading"><Spin size="large" /></div>}>
+        <RequiredPasswordChange mobile />
+      </Suspense>
+    )
+  }
 
   const title = t(mobileTitleKey(path))
   const backTo = mobileBackPath(path)
@@ -276,10 +238,11 @@ export default function MobileLayout() {
         role="tablist"
         aria-label={t('功能切换')}
         data-glass-host=""
+        data-glass-off={glassLensActive ? undefined : ''}
         data-glass-skip=""
         className="m-tabbar isolate"
       >
-        <GlassLens key={mode} value={activeTab} />
+        <GlassLens key={mode} value={activeTab} disabled={!glassLensActive} />
         {tabs.map((tab) => (
           <button
             key={tab.key}

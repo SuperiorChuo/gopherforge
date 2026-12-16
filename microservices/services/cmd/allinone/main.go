@@ -31,6 +31,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
+	"github.com/go-admin-kit/services/shared/pkg/health"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -49,6 +50,62 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func tracingOptionsFromEnv(appEnv string) bootstrap.TracingOptions {
+	sampleRatio := 1.0
+	if raw := strings.TrimSpace(os.Getenv("TRACING_SAMPLE_RATIO")); raw != "" {
+		if parsed, parseErr := strconv.ParseFloat(raw, 64); parseErr == nil {
+			sampleRatio = parsed
+		}
+	}
+	return bootstrap.TracingOptions{
+		Enabled:      strings.EqualFold(envOr("TRACING_ENABLED", "false"), "true"),
+		ServiceName:  envOr("OTEL_SERVICE_NAME", envOr("TRACING_SERVICE_NAME", "go-admin-kit-allinone")),
+		Environment:  envOr("TRACING_ENVIRONMENT", appEnv),
+		OTLPEndpoint: envOr("TRACING_OTLP_ENDPOINT", "otel-collector:4317"),
+		SampleRatio:  sampleRatio,
+	}
+}
+
+func newAllInOneRouter(
+	appEnv string,
+	trustedProxies []string,
+	allowOrigins []string,
+	tracing bootstrap.TracingOptions,
+	deps sharedapi.Dependencies,
+	modules []string,
+	ready *replicaReadiness,
+) (*gin.Engine, error) {
+	return bootstrap.NewRouter(bootstrap.RouterOptions{
+		Env:             appEnv,
+		TrustedProxies:  trustedProxies,
+		RequestIDHeader: "X-Request-ID",
+		Tracing: bootstrap.TracingOptions{
+			Enabled:     tracing.Enabled,
+			ServiceName: tracing.ServiceName,
+		},
+		SecurityHeaders: true,
+		InstallMetrics:  true,
+		DB:              deps.DB,
+		BeforeRateLimit: func(r *gin.Engine) {
+			ready.registerProbes(r)
+			if hasModule(modules, "auth") {
+				authmod.RegisterBeforeRateLimit(r, deps)
+			}
+			if hasModule(modules, "monitor") {
+				monitormod.RegisterBeforeRateLimit(r, deps)
+			}
+		},
+		CORS: bootstrap.CORSOptions{
+			AllowOrigins:     allowOrigins,
+			AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+			AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Request-ID", "X-Act-Tenant-ID", "X-Step-Up-Token", "X-Device-ID", "traceparent", "tracestate", "baggage"},
+			ExposeHeaders:    []string{"Content-Length", "X-Request-ID", "X-Trace-Id"},
+			AllowCredentials: true,
+			MaxAgeHours:      12,
+		},
+	})
 }
 
 func parseCompatPorts(raw string, primaryPort int) ([]int, error) {
@@ -181,28 +238,22 @@ func run(ctx context.Context) error {
 
 	sh := graceful.New(graceful.WithTimeout(15 * time.Second))
 	lifecycleCtx, cancelLifecycle := context.WithCancel(ctx)
+	defer cancelLifecycle()
 	sh.Register("lifecycle-cancel", func(context.Context) error {
 		cancelLifecycle()
 		return nil
 	})
 
-	if strings.EqualFold(envOr("TRACING_ENABLED", "false"), "true") {
-		sampleRatio := 1.0
-		if raw := strings.TrimSpace(os.Getenv("TRACING_SAMPLE_RATIO")); raw != "" {
-			if parsed, parseErr := strconv.ParseFloat(raw, 64); parseErr == nil {
-				sampleRatio = parsed
-			}
-		}
-		if shutdownTracing, traceErr := bootstrap.InitTracing(ctx, bootstrap.TracingOptions{
-			Enabled:      true,
-			ServiceName:  envOr("TRACING_SERVICE_NAME", "go-admin-kit-allinone"),
-			Environment:  envOr("TRACING_ENVIRONMENT", appEnv),
-			OTLPEndpoint: envOr("TRACING_OTLP_ENDPOINT", "otel-collector:4317"),
-			SampleRatio:  sampleRatio,
-		}); traceErr != nil {
+	tracingOpts := tracingOptionsFromEnv(appEnv)
+	tracingActive := false
+	if tracingOpts.Enabled {
+		if shutdownTracing, traceErr := bootstrap.InitTracing(ctx, tracingOpts); traceErr != nil {
 			logger.Warn("tracing init failed（继续启动）", logger.Err(traceErr))
-		} else if shutdownTracing != nil {
-			sh.Register("tracing", shutdownTracing)
+		} else {
+			tracingActive = true
+			if shutdownTracing != nil {
+				sh.Register("tracing", shutdownTracing)
+			}
 		}
 	}
 
@@ -219,39 +270,18 @@ func run(ctx context.Context) error {
 		Redis: redis.Client,
 	}
 
+	ready := new(replicaReadiness)
 	trustedProxies := strings.Split(envOr("TRUSTED_PROXIES", "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"), ",")
 	allowOrigins := strings.Split(envOr("CORS_ALLOW_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"), ",")
 
-	router, err := bootstrap.NewRouter(bootstrap.RouterOptions{
-		Env:             appEnv,
-		TrustedProxies:  trustedProxies,
-		RequestIDHeader: "X-Request-ID",
-		SecurityHeaders: true,
-		InstallMetrics:  true,
-		DB:              database.DB,
-		BeforeRateLimit: func(r *gin.Engine) {
-			RegisterLBHealthRoute(r)
-			if hasModule(modules, "auth") {
-				authmod.RegisterBeforeRateLimit(r, deps)
-			}
-			if hasModule(modules, "monitor") {
-				monitormod.RegisterBeforeRateLimit(r, deps)
-			}
-		},
-		CORS: bootstrap.CORSOptions{
-			AllowOrigins:     allowOrigins,
-			AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-			AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Request-ID", "X-Act-Tenant-ID", "X-Step-Up-Token", "X-Device-ID"},
-			ExposeHeaders:    []string{"Content-Length", "X-Request-ID"},
-			AllowCredentials: true,
-			MaxAgeHours:      12,
-		},
-	})
+	routerTracing := tracingOpts
+	routerTracing.Enabled = tracingActive
+	router, err := newAllInOneRouter(appEnv, trustedProxies, allowOrigins, routerTracing, deps, modules, ready)
 	if err != nil {
 		return err
 	}
 
-	if err := MountModules(router, deps, modules); err != nil {
+	if err := MountModules(router, deps, modules, ready); err != nil {
 		return err
 	}
 
@@ -269,7 +299,7 @@ func run(ctx context.Context) error {
 	}
 
 	if strings.ToLower(envOr("ALLINONE_GRPC_ENABLED", "true")) != "false" {
-		stopGRPC, grpcErr := startAllInOneGRPCServers(deps, modules)
+		stopGRPC, grpcErr := startAllInOneGRPCServers(deps, modules, ready)
 		if grpcErr != nil {
 			return grpcErr
 		}
@@ -298,12 +328,14 @@ func run(ctx context.Context) error {
 		})
 		go func(port int, s *http.Server, l net.Listener) {
 			if serveErr := s.Serve(l); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				ready.listenerFailed.Store(true)
 				logger.Error("allinone compat http server error", logger.Int("port", port), logger.Err(serveErr))
 			}
 		}(p, compatSrv, lis)
 	}
 
-	logger.Info("allinone modular monolith ready",
+	go ready.sample(lifecycleCtx, health.NewWithClients(deps.DB, deps.Redis).CheckDependencies)
+	logger.Info("allinone listeners configured",
 		logger.String("modules", strings.Join(modules, ",")),
 		logger.Int("port", appPort),
 		logger.String("compat_ports", os.Getenv("ALLINONE_COMPAT_PORTS")),
@@ -319,6 +351,6 @@ func run(ctx context.Context) error {
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		DrainDelay:   time.Duration(drainSeconds) * time.Second,
-		OnDrain:      BeginDrain,
+		OnDrain:      func() { ready.draining.Store(true) },
 	}, sh)
 }

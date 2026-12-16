@@ -29,8 +29,8 @@ services:
     restart: "no"
     command: ["sh", "-c", "n=0; until ./migrate -config ./configs/config.yaml -dir ./migrations up; do n=$$((n+1)); [ $$n -ge $${MIGRATE_MAX_RETRIES:-30} ] && exit 1; echo \"[migrate] not ready, retry $$n/$${MIGRATE_MAX_RETRIES:-30}\"; sleep $${MIGRATE_RETRY_INTERVAL:-2}; done"]
     environment:
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
       DB_USER: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
@@ -65,10 +65,12 @@ services:
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WECOM_WEBHOOK_URL: ${ALERT_WECOM_WEBHOOK_URL:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: go-admin-kit-redis
@@ -161,10 +163,12 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8082
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: go-admin-kit-redis
@@ -206,7 +210,7 @@ services:
       # would also capture `/api/v1/login-logs` and `/api/v1/user/me` would
       # capture `/api/v1/user/menus` (both monolith routes). Exact-path routes
       # use Path(); only true subtrees use PathPrefix() with a trailing slash.
-      traefik.http.routers.auth.rule: "Path(`/api/v1/login`) || PathPrefix(`/api/v1/login/`) || Path(`/api/v1/register`) || Path(`/api/v1/refresh`) || Path(`/api/v1/logout`) || Path(`/api/v1/captcha`) || PathPrefix(`/api/v1/captcha/`) || PathPrefix(`/api/v1/oauth/`) || PathPrefix(`/api/v1/oauth2/`) || PathPrefix(`/api/v1/auth/`) || Path(`/api/v1/console-routes`) || PathPrefix(`/api/v1/console-routes/`) || PathPrefix(`/api/v1/password/`) || Path(`/api/v1/user/me`) || Path(`/api/v1/user/profile`) || Path(`/api/v1/user/password`) || PathPrefix(`/api/v1/user/2fa/`)"
+      traefik.http.routers.auth.rule: "Path(`/api/v1/login`) || PathPrefix(`/api/v1/login/`) || Path(`/api/v1/register`) || Path(`/api/v1/refresh`) || Path(`/api/v1/logout`) || Path(`/api/v1/captcha`) || PathPrefix(`/api/v1/captcha/`) || PathPrefix(`/api/v1/oauth/`) || PathPrefix(`/api/v1/oauth2/`) || PathPrefix(`/api/v1/auth/`) || Path(`/api/v1/console-routes`) || PathPrefix(`/api/v1/console-routes/`) || PathPrefix(`/api/v1/password/`) || Path(`/api/v1/user/me`) || Path(`/api/v1/user/profile`) || Path(`/api/v1/user/password`) || PathPrefix(`/api/v1/user/2fa/`) || PathPrefix(`/api/v1/login-security/`)"
       traefik.http.routers.auth.entrypoints: web,websecure
       traefik.http.routers.auth.priority: "100"
       traefik.http.services.auth.loadbalancer.server.port: "8082"
@@ -239,10 +243,12 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: go-admin-kit-redis
@@ -313,10 +319,12 @@ services:
       EDGE_CERT_CLEAR_LEGACY_SECRETS: ${EDGE_CERT_CLEAR_LEGACY_SECRETS:-false}
       CODEGEN_REPO_ROOT: ${CODEGEN_REPO_ROOT:-/app/repository-snapshot}
       CODEGEN_WRITE_ENABLED: ${CODEGEN_WRITE_ENABLED:-false}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: go-admin-kit-redis
@@ -401,10 +409,12 @@ services:
       WEBHOOK_REQUEST_TIMEOUT_SECONDS: ${WEBHOOK_REQUEST_TIMEOUT_SECONDS:-10}
       # 操作/登录日志保留天数；<=0（默认）关闭自动清理，audit_logs 不在清理范围
       AUDIT_LOG_RETENTION_DAYS: ${AUDIT_LOG_RETENTION_DAYS:-0}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: audit_svc,public
@@ -421,7 +431,7 @@ services:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${AUDIT_SERVICE_PORT:-8085}:8085"
     labels:
       traefik.enable: "true"
-      traefik.http.routers.audit.rule: "Path(`/api/v1/login-logs`) || PathPrefix(`/api/v1/login-logs/`) || Path(`/api/v1/operation-logs`) || PathPrefix(`/api/v1/operation-logs/`) || Path(`/api/v1/logs/audit`) || Path(`/api/v1/webhooks`) || PathPrefix(`/api/v1/webhooks/`) || Path(`/api/v1/webhook-deliveries`)"
+      traefik.http.routers.audit.rule: "Path(`/api/v1/login-logs`) || PathPrefix(`/api/v1/login-logs/`) || Path(`/api/v1/operation-logs`) || PathPrefix(`/api/v1/operation-logs/`) || Path(`/api/v1/logs/audit`) || Path(`/api/v1/security-events`) || PathPrefix(`/api/v1/security-events/`) || Path(`/api/v1/login-risk-events`) || PathPrefix(`/api/v1/login-risk-events/`) || Path(`/api/v1/webhooks`) || PathPrefix(`/api/v1/webhooks/`) || Path(`/api/v1/webhook-deliveries`)"
       traefik.http.routers.audit.entrypoints: web,websecure
       traefik.http.routers.audit.priority: "100"
       traefik.http.routers.audit.middlewares: auth-chain
@@ -454,10 +464,12 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8086
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: go-admin-kit-redis
@@ -534,10 +546,12 @@ services:
       DB_SEARCH_PATH: ai_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${AI_DB_SCOPE:-off}
+      DB_USER: ${AI_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${AI_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: go-admin-kit-redis
@@ -606,10 +620,12 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8088
       DB_SEARCH_PATH: im_svc,public
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${IM_DB_SCOPE:-off}
+      DB_USER: ${IM_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${IM_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
@@ -688,10 +704,12 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8089
       DB_SEARCH_PATH: cc_svc,public
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CC_DB_SCOPE:-off}
+      DB_USER: ${CC_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CC_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
@@ -790,10 +808,12 @@ services:
       APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8094
       DB_SEARCH_PATH: ticket_svc,public
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${TICKET_DB_SCOPE:-off}
+      DB_USER: ${TICKET_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${TICKET_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
@@ -845,10 +865,12 @@ services:
       DB_SEARCH_PATH: bpm_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${BPM_DB_SCOPE:-off}
+      DB_USER: ${BPM_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${BPM_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
@@ -910,10 +932,12 @@ services:
       DB_SEARCH_PATH: notify_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${NOTIFY_DB_SCOPE:-off}
+      DB_USER: ${NOTIFY_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${NOTIFY_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: ${REDIS_HOST:-go-admin-kit-redis}
@@ -971,6 +995,13 @@ services:
     image: ${IMAGE_PREFIX:-go-admin-kit}-frontend:${IMAGE_TAG:-latest}
     container_name: go-admin-kit-frontend
     restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.5"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     labels:
@@ -988,6 +1019,13 @@ services:
     image: traefik:v3.8.1
     container_name: go-admin-kit-gateway
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     labels:
       # auth-verify 中间件定义挂在 gateway（常驻 docker provider）：
       # auth-service 已迁 swarm，定义不能跟着走，否则两边 provider 都找不到
@@ -1041,6 +1079,7 @@ services:
       - --providers.swarm=true
       - --providers.swarm.exposedbydefault=false
       - --providers.swarm.network=go-admin-kit-net
+      - --providers.swarm.refreshSeconds=3s
       - --entrypoints.web.address=:80
       # 自定义 system-acme router 是唯一 HTTP-01 owner；允许它绕过内建 ACME router。
       - --entrypoints.web.allowACMEByPass=true
@@ -1068,6 +1107,15 @@ services:
       # 网络内由 prometheus 容器抓取）。router 级标签开着才有按路由的 P99。
       - --metrics.prometheus=true
       - --metrics.prometheus.addrouterslabels=true
+      # 分布式链路追踪（按需与 --profile monitoring 和 TRACING_ENABLED=true 一同启用）：
+      # Traefik 启用 CLI command 后不会再读取 TRAEFIK_* 环境变量，且 monitoring profile
+      # 未启动时 otel-collector:4317 不可达会产生后台导出失败日志；开启监控栈后取消
+      # 以下 5 行注释即可由网关生成根 span 并自动透传 W3C traceparent：
+      # - --tracing.serviceName=go-admin-kit-gateway
+      # - --tracing.sampleRate=${TRACING_SAMPLE_RATIO:-0.1}
+      # - --tracing.otlp.grpc=true
+      # - --tracing.otlp.grpc.endpoint=${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
+      # - --tracing.otlp.grpc.insecure=true
       # Dashboard/API for inspecting routers; the host port below binds it to
       # loopback only. Remove both lines if you don't want it at all.
       # 管理端口仅绑定回环地址；若要加认证，
@@ -1145,7 +1193,7 @@ services:
     container_name: go-admin-kit-node-exporter
     restart: unless-stopped
     mem_limit: 64m
-    cpus: "0.10"
+    cpus: "0.25"
     profiles:
       - monitoring
     pid: host
@@ -1201,6 +1249,7 @@ services:
     container_name: go-admin-kit-grafana
     restart: unless-stopped
     mem_limit: 512m
+    cpus: "1.0"
     # 与 prometheus 同 profile：默认渲染不悬空 depends_on，monitoring profile 一起起
     profiles:
       - monitoring
@@ -1230,6 +1279,10 @@ services:
     container_name: go-admin-kit-otel-collector
     restart: unless-stopped
     mem_limit: 384m
+    cpus: "0.5"
+    # 与 jaeger 同 profile：默认栈不悬空 depends_on，按需随 --profile monitoring 启动
+    profiles:
+      - monitoring
     command:
       - --config=/etc/otelcol/config.yaml
     ports:
@@ -1251,18 +1304,16 @@ services:
     container_name: go-admin-kit-jaeger
     restart: unless-stopped
     mem_limit: 512m
-    command:
-      - --set
-      - extensions.jaeger_query.base_path=/jaeger
+    cpus: "0.5"
+    # 安全加固：auth-chain 的 ForwardAuth 允许匿名透传（由业务微服务下游鉴权），
+    # Jaeger 无内置鉴权，不得经 Traefik 公网暴露 /jaeger；改为 monitoring profile + 仅回环绑定，
+    # 运维经 SSH 隧道或 Grafana 内网 datasource 代理访问。
+    profiles:
+      - monitoring
     environment:
       TZ: ${TZ:-Asia/Shanghai}
-    # 不再暴露宿主机端口；经 Traefik 网关 /jaeger 路径访问（需登录鉴权）。
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.jaeger.rule: PathPrefix("/jaeger")
-      traefik.http.routers.jaeger.entrypoints: web
-      traefik.http.routers.jaeger.middlewares: auth-chain@docker
-      traefik.http.services.jaeger.loadbalancer.server.port: "16686"
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
     networks:
       - go-admin-kit-net
 

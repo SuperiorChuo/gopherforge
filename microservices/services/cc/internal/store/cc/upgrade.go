@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ type CallWrapUpInput struct {
 func (s *Store) SaveCallWrapUp(ctx context.Context, tenantID uint64, callID string, in CallWrapUpInput) (*Call, error) {
 	tid := EnsureTenant(tenantID)
 	var call Call
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&call).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&call).Error; err != nil {
 		return nil, err
 	}
 	cleanTags := make([]string, 0, len(in.Tags))
@@ -51,10 +52,10 @@ func (s *Store) SaveCallWrapUp(ctx context.Context, tenantID uint64, callID stri
 		"wrap_up_at":   now,
 		"updated_at":   now,
 	}
-	if err := s.db.WithContext(ctx).Model(&Call{}).Where("id = ?", call.ID).Updates(updates).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&Call{}).Where("id = ?", call.ID).Updates(updates).Error; err != nil {
 		return nil, err
 	}
-	if err := s.db.WithContext(ctx).First(&call, call.ID).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).First(&call, call.ID).Error; err != nil {
 		return nil, err
 	}
 	return &call, nil
@@ -73,7 +74,7 @@ type QcReviewInput struct {
 func (s *Store) ReviewQcResult(ctx context.Context, tenantID uint64, callID string, in QcReviewInput) (*CCQcResult, error) {
 	tid := EnsureTenant(tenantID)
 	var res CCQcResult
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
 		return nil, err
 	}
 	sc := strings.TrimSpace(in.ScorecardJSON)
@@ -107,10 +108,10 @@ func (s *Store) ReviewQcResult(ctx context.Context, tenantID uint64, callID stri
 		updates["manual_score"] = score
 		updates["score"] = score
 	}
-	if err := s.db.WithContext(ctx).Model(&CCQcResult{}).Where("id = ?", res.ID).Updates(updates).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCQcResult{}).Where("id = ?", res.ID).Updates(updates).Error; err != nil {
 		return nil, err
 	}
-	if err := s.db.WithContext(ctx).First(&res, res.ID).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).First(&res, res.ID).Error; err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -119,11 +120,11 @@ func (s *Store) ReviewQcResult(ctx context.Context, tenantID uint64, callID stri
 func (s *Store) AppealQcResult(ctx context.Context, tenantID uint64, callID string, userID uint64, reason string) (*CCQcResult, error) {
 	tid := EnsureTenant(tenantID)
 	var res CCQcResult
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	if err := s.db.WithContext(ctx).Model(&CCQcResult{}).Where("id = ?", res.ID).Updates(map[string]any{
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCQcResult{}).Where("id = ?", res.ID).Updates(map[string]any{
 		"review_status": "appealed",
 		"appeal_reason": TruncateRunes(strings.TrimSpace(reason), 1000),
 		"appealed_by":   userID,
@@ -131,7 +132,7 @@ func (s *Store) AppealQcResult(ctx context.Context, tenantID uint64, callID stri
 	}).Error; err != nil {
 		return nil, err
 	}
-	if err := s.db.WithContext(ctx).First(&res, res.ID).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).First(&res, res.ID).Error; err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -190,7 +191,7 @@ func (s *Store) ListCampaigns(ctx context.Context, tenantID uint64, status strin
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	q := s.db.WithContext(ctx).Model(&CCCampaign{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaign{}).Where("tenant_id = ?", EnsureTenant(tenantID))
 	if st := strings.TrimSpace(status); st != "" {
 		q = q.Where("status = ?", st)
 	}
@@ -205,7 +206,7 @@ func (s *Store) ListCampaigns(ctx context.Context, tenantID uint64, status strin
 
 func (s *Store) GetCampaign(ctx context.Context, tenantID, id uint64) (*CCCampaign, error) {
 	var c CCCampaign
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&c).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&c).Error; err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -216,13 +217,13 @@ func (s *Store) CreateCampaign(ctx context.Context, c *CCCampaign) error {
 	if c.Status == "" {
 		c.Status = "draft"
 	}
-	return s.db.WithContext(ctx).Create(c).Error
+	return dbscope.Tenant(s.db.WithContext(ctx), c.TenantID).Create(c).Error
 }
 
 func (s *Store) UpdateCampaign(ctx context.Context, tenantID, id uint64, updates map[string]any) (*CCCampaign, error) {
 	tid := EnsureTenant(tenantID)
 	updates["updated_at"] = time.Now()
-	res := s.db.WithContext(ctx).Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tid, id).Updates(updates)
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tid, id).Updates(updates)
 	if res.Error != nil {
 		return nil, res.Error
 	}
@@ -234,7 +235,7 @@ func (s *Store) UpdateCampaign(ctx context.Context, tenantID, id uint64, updates
 
 func (s *Store) DeleteCampaign(ctx context.Context, tenantID, id uint64) error {
 	tid := EnsureTenant(tenantID)
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("tenant_id = ? AND campaign_id = ?", tid, id).Delete(&CCCampaignLead{}).Error; err != nil {
 			return err
 		}
@@ -256,7 +257,7 @@ func (s *Store) ListCampaignLeads(ctx context.Context, tenantID, campaignID uint
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 20
 	}
-	q := s.db.WithContext(ctx).Model(&CCCampaignLead{}).
+	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaignLead{}).
 		Where("tenant_id = ? AND campaign_id = ?", EnsureTenant(tenantID), campaignID)
 	if st := strings.TrimSpace(status); st != "" {
 		q = q.Where("status = ?", st)
@@ -283,7 +284,7 @@ func (s *Store) ImportCampaignLeads(ctx context.Context, tenantID, campaignID ui
 		return 0, 0, err
 	}
 	seen := make(map[string]struct{}, len(items))
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		for _, item := range items {
 			phone := strings.TrimSpace(item.Phone)
 			if phone == "" {
@@ -329,7 +330,7 @@ func (s *Store) ClaimNextCampaignLead(ctx context.Context, tenantID, campaignID,
 		return nil, nil, ErrCampaignNotActive
 	}
 	var claimed CCCampaignLead
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		q := tx.Where("tenant_id = ? AND campaign_id = ? AND status = ?", tid, campaignID, "pending").
 			Order("id ASC").Limit(1)
 		if tx.Name() == "postgres" {
@@ -379,7 +380,7 @@ type LeadOutcomeInput struct {
 func (s *Store) RecordCampaignLeadOutcome(ctx context.Context, tenantID, campaignID, leadID uint64, in LeadOutcomeInput) (*CCCampaignLead, *CCCampaign, error) {
 	tid := EnsureTenant(tenantID)
 	var lead CCCampaignLead
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("tenant_id = ? AND campaign_id = ? AND id = ?", tid, campaignID, leadID).First(&lead).Error; err != nil {
 			return err
 		}
@@ -465,7 +466,7 @@ func (s *Store) RecordAgentStatus(ctx context.Context, tenantID uint64, ext stri
 	}
 	now := time.Now()
 	var created CCAgentStatusLog
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		var prev CCAgentStatusLog
 		err := tx.Where("tenant_id = ? AND agent_ext = ? AND ended_at IS NULL", tid, ext).
 			Order("id DESC").First(&prev).Error

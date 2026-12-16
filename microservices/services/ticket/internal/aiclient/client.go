@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 type Client struct {
@@ -23,7 +25,7 @@ func New(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		Token:   strings.TrimSpace(token),
-		HTTP:    &http.Client{Timeout: 35 * time.Second},
+		HTTP:    &http.Client{Timeout: 35 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 	}
 }
 

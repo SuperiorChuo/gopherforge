@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 // Message 是模型的一次对话轮次。
@@ -84,7 +86,8 @@ func NewOpenAI(cfg Config) *OpenAI {
 	return &OpenAI{
 		cfg: cfg,
 		httpClient: &http.Client{
-			Timeout: cfg.Timeout,
+			Timeout:   cfg.Timeout,
+			Transport: observability.WrapHTTPTransport(nil),
 		},
 	}
 }

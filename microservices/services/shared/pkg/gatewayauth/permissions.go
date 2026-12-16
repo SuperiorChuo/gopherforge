@@ -57,6 +57,12 @@ func IdentityFromGinContext(c *gin.Context) (Identity, bool) {
 	}
 	rawPlatform := strings.TrimSpace(c.GetHeader(HeaderPlatformAdmin))
 	platformAdmin := rawPlatform == "1" || strings.EqualFold(rawPlatform, "true")
+	tokenType := strings.ToLower(strings.TrimSpace(c.GetHeader(HeaderTokenType)))
+	if tokenType == TokenTypePAT {
+		if _, wildcard := HasAnyPermission(c.GetHeader(HeaderPermissions)); !wildcard {
+			platformAdmin = false
+		}
+	}
 	if platformAdmin {
 		if rawAct := strings.TrimSpace(c.GetHeader(HeaderActTenantID)); rawAct != "" {
 			if actID, err := strconv.ParseUint(rawAct, 10, 64); err == nil && actID > 0 {
@@ -69,7 +75,7 @@ func IdentityFromGinContext(c *gin.Context) (Identity, bool) {
 		Username:      strings.TrimSpace(c.GetHeader(HeaderUsername)),
 		TenantID:      tenantID,
 		PlatformAdmin: platformAdmin,
-		TokenType:     strings.ToLower(strings.TrimSpace(c.GetHeader(HeaderTokenType))),
+		TokenType:     tokenType,
 	}, true
 }
 

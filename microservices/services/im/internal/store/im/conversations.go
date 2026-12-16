@@ -23,6 +23,7 @@ func (s *Store) CreateConversation(tenantID, siteID, visitorID uint64, channel, 
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	c := model.Conversation{
 		PublicID:         uuid.New(),
 		TenantID:         tenantID,
@@ -69,6 +70,7 @@ func (s *Store) ListAgentConversations(tenantID, agentUserID uint64, scope strin
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	q := s.db.Model(&model.Conversation{}).Where("tenant_id = ?", tenantID)
 	switch scope {
 	case "mine":
@@ -119,6 +121,7 @@ func (s *Store) ListQueuedForSkillGroups(tenantID uint64, skillGroupIDs []uint64
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	var list []model.Conversation
 	//nolint:unbounded-find -- 查询由调用方上限 limit 和有限技能组 ID 集合共同约束。
 	err := s.db.Where("tenant_id = ? AND status = ? AND skill_group_id IN ?", tenantID, "queued", ids).
@@ -129,6 +132,7 @@ func (s *Store) ListQueuedForSkillGroups(tenantID uint64, skillGroupIDs []uint64
 
 // TransferToHuman 将 bot_serving → queued（然后自动分配）。
 func (s *Store) TransferToHuman(c *model.Conversation, reason string) error {
+	s = s.withTenant(s.db, c.TenantID)
 	if c.Status == "closed" {
 		return errors.New("conversation already closed")
 	}
@@ -153,6 +157,7 @@ func (s *Store) TransferToHuman(c *model.Conversation, reason string) error {
 }
 
 func (s *Store) SaveSummary(c *model.Conversation, summary string) error {
+	s = s.withTenant(s.db, c.TenantID)
 	c.Summary = summary
 	return s.db.Model(c).Update("summary", summary).Error
 }
@@ -188,6 +193,7 @@ func (s *Store) SaveQAResult(conversationID uint64, score int16, riskLevel, repo
 
 // ForceTakeover 主管强接会话（将已分配或排队中的会话直接转由 supervisorID 接管）。
 func (s *Store) ForceTakeover(c *model.Conversation, supervisorID uint64, note string) error {
+	s = s.withTenant(s.db, c.TenantID)
 	if c.Status == "closed" {
 		return errors.New("conversation already closed")
 	}
@@ -225,6 +231,7 @@ func (s *Store) ListQAConversations(tenantID uint64, f QAFilter) ([]model.Conver
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	s = s.withTenant(s.db, tenantID)
 	days := f.Days
 	if days <= 0 || days > 365 {
 		days = 30
@@ -256,6 +263,7 @@ func (s *Store) ListQAConversations(tenantID uint64, f QAFilter) ([]model.Conver
 }
 
 func (s *Store) AssignConversation(c *model.Conversation, agentUserID uint64) error {
+	s = s.withTenant(s.db, c.TenantID)
 	now := time.Now()
 	c.AgentUserID = &agentUserID
 	c.Status = "assigned"
@@ -269,6 +277,7 @@ type CloseOpts struct {
 }
 
 func (s *Store) CloseConversation(c *model.Conversation, opts CloseOpts) error {
+	s = s.withTenant(s.db, c.TenantID)
 	now := time.Now()
 	c.Status = "closed"
 	c.ClosedAt = &now
@@ -282,6 +291,7 @@ func (s *Store) CloseConversation(c *model.Conversation, opts CloseOpts) error {
 
 // RateConversation 记录访客 CSAT（M5）：仅限已关闭会话，且只评一次。
 func (s *Store) RateConversation(c *model.Conversation, score int16, comment string) error {
+	s = s.withTenant(s.db, c.TenantID)
 	if c.Status != "closed" {
 		return errors.New("conversation is not closed")
 	}
@@ -305,6 +315,7 @@ func (s *Store) RateConversation(c *model.Conversation, score int16, comment str
 // TransferConversation 将会话转给其他坐席，或重新排队。
 // targetAgentID == 0 → 重新排队（可选转入新的技能组）。
 func (s *Store) TransferConversation(c *model.Conversation, fromAgentID, targetAgentID uint64, skillGroupID *uint64, note string) error {
+	s = s.withTenant(s.db, c.TenantID)
 	if c.Status == "closed" {
 		return errors.New("conversation already closed")
 	}
@@ -353,6 +364,7 @@ func (s *Store) TryAutoAssign(c *model.Conversation) error {
 	if c == nil || c.Status != "queued" {
 		return nil
 	}
+	s = s.withTenant(s.db, c.TenantID)
 	sgID := uint64(0)
 	if c.SkillGroupID != nil {
 		sgID = *c.SkillGroupID
@@ -480,6 +492,7 @@ func (s *Store) AppendSystemEvent(conversationID uint64, event string, payload m
 }
 
 func (s *Store) EnsureOpenConversation(tenantID, siteID, visitorID uint64, channel, contextJSON string, skillGroupID *uint64, botEnabled bool) (*model.Conversation, error) {
+	s = s.withTenant(s.db, tenantID)
 	var c model.Conversation
 	err := s.db.Where("visitor_id = ? AND status IN ?", visitorID, []string{"queued", "assigned", "created", "bot_serving"}).
 		Order("id DESC").First(&c).Error

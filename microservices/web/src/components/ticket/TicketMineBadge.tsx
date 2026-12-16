@@ -122,9 +122,9 @@ function TicketMineBadge() {
   const badgeTitle =
     mineOpen > 0
       ? mineOverdue > 0
-        ? `我的未结 ${mineOpen}（超时 ${mineOverdue}）`
-        : `我的未结 ${mineOpen}`
-      : '我的未结工单'
+        ? t('我的未结 {{open}}（超时 {{overdue}}）', { open: mineOpen, overdue: mineOverdue })
+        : t('我的未结 {{open}}', { open: mineOpen })
+      : t('我的未结工单')
 
   const hasOverdue = mineOverdue > 0
 
@@ -164,14 +164,25 @@ function TicketMineBadge() {
         tickets.map((tk) => {
           const priority = PRIORITY_META[tk.priority] ?? PRIORITY_META.normal
           return (
-            <div
+            <button
+              type="button"
               className="notice-bell-item"
               key={tk.id}
-              role="button"
-              style={{ cursor: 'pointer' }}
+              style={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                background: 'transparent',
+                borderTop: 0,
+                borderLeft: 0,
+                borderRight: 0,
+                font: 'inherit',
+                color: 'inherit',
+                cursor: 'pointer',
+              }}
               onClick={() => handleClickItem(tk.id)}
             >
-              <div className="notice-bell-item-head">
+              <span className="notice-bell-item-head">
                 <Tag color={priority.color} variant="filled" style={{ marginInlineEnd: 0 }}>
                   {t(priority.label)}
                 </Tag>
@@ -183,17 +194,17 @@ function TicketMineBadge() {
                   }
                   label={STATUS_LABELS[tk.status] || tk.status}
                 />
-              </div>
-              <span className="notice-bell-item-title">
+              </span>
+              <span className="notice-bell-item-title" style={{ display: 'block' }}>
                 {tk.ticket_no && <span className="cell-mono" style={{ marginRight: 6 }}>#{tk.ticket_no}</span>}
                 {tk.title}
               </span>
               {tk.due_at && (
-                <div className="notice-bell-item-time">
+                <span className="notice-bell-item-time" style={{ display: 'block' }}>
                   {t('截止')}: {formatDateTime(tk.due_at)}
-                </div>
+                </span>
               )}
-            </div>
+            </button>
           )
         })
       )}

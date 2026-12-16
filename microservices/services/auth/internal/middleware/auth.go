@@ -13,9 +13,13 @@ type ctxKey string
 // TenantIDContextKey stores the authenticated tenant id in context.Context.
 const TenantIDContextKey ctxKey = "tenant_id"
 
+// PlatformAdminContextKey stores whether the authenticated actor is a platform admin.
+const PlatformAdminContextKey ctxKey = "platform_admin"
+
 var authOptions = sharedmw.AuthOptions{
 	TrustForwardAuth: false,
 	TenantContextKey: TenantIDContextKey,
+	PlatformAdminKey: PlatformAdminContextKey,
 	SetSessionID:     true,
 	Deps:             sharedAuthDeps,
 	OnAuthenticated: func(c *gin.Context, username string) {

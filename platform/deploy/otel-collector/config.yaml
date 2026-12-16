@@ -17,8 +17,6 @@ exporters:
     endpoint: jaeger:4317
     tls:
       insecure: true
-  debug:
-    verbosity: basic
 
 extensions:
   health_check:
@@ -36,4 +34,3 @@ service:
         - batch
       exporters:
         - otlp/jaeger
-        - debug

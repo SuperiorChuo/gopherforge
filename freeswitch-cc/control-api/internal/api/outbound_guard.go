@@ -79,7 +79,7 @@ func (s *Server) runGuardESL(cmd string) {
 }
 
 func (s *Server) enforceSoftphoneRisk(uuid, from, to string) {
-	dec := s.queryCCRisk(from, to)
+	dec := s.queryCCRisk(uuid, from, to)
 	if !dec.Allow {
 		log.Printf("outbound guard: reject uuid=%s from=%s to=%s reason=%s", uuid, from, to, dec.Reason)
 		if s.killChannel != nil {
@@ -102,8 +102,8 @@ func (s *Server) enforceSoftphoneRisk(uuid, from, to string) {
 	}
 }
 
-func (s *Server) queryCCRisk(from, to string) riskCheckDecision {
-	body, err := json.Marshal(map[string]string{"from_ext": from, "to": to})
+func (s *Server) queryCCRisk(uuid, from, to string) riskCheckDecision {
+	body, err := json.Marshal(map[string]string{"from_ext": from, "to": to, "call_id": uuid})
 	if err != nil {
 		return riskCheckDecision{Allow: true}
 	}

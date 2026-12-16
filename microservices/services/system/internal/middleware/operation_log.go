@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/shared/pkg/oplog"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	localmodel "github.com/go-admin-kit/services/system/internal/model"
 )
 
@@ -53,8 +54,12 @@ var opLogEngine = oplog.New(oplog.Config[localmodel.OperationLog]{
 		actor := GetAuditActor(c)
 		return actor.ActorType, actor.ActorID
 	},
+	ResolveTenant: func(c *gin.Context) uint {
+		return tenant.EnsureID(c.Request.Context(), c.GetUint("tenant_id"))
+	},
 	Build: func(e oplog.Entry) *localmodel.OperationLog {
 		return &localmodel.OperationLog{
+			TenantID:     e.TenantID,
 			UserID:       e.UserID,
 			Username:     e.Username,
 			ActorType:    e.ActorType,

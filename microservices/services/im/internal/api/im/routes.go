@@ -30,6 +30,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/im/offline-message", s.limitWrites(), s.VisitorOfflineMessage)
 
 	// 坐席（M1 + M3 + M4）
+	r.POST("/api/v1/im/ws/ticket", gatewayauth.RequireAnyPermission("im:agent:access", "im:admin:manage"), s.CreateWebSocketTicket)
 	agent := r.Group("/api/v1/im/agent", gatewayauth.RequireAnyPermission("im:agent:access", "im:admin:manage"))
 	agent.POST("/ws/ticket", s.CreateWebSocketTicket)
 	agent.GET("/me", s.AgentMe)

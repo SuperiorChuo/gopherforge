@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Versioned sync/transaction core. Configure REMOTE and REMOTE_DIR directly.
+# Versioned sync/transaction core. Local dev-sync.sh supplies machine defaults.
 # REMOTE=host REMOTE_DIR=/path bash scripts/dev-sync-core.sh once [-- command args...]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,24 +33,14 @@ if [ $# -gt 0 ]; then
   [ $# -gt 0 ] || { echo "-- 后需要远端命令" >&2; exit 2; }
 fi
 
-sha="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 dirty="$(git -C "$ROOT" status --porcelain | wc -l | tr -d ' ')"
 if [ "$dirty" != 0 ] && [ "${GAK_SYNC_CONTINUOUS:-0}" != 1 ]; then
   echo "[dev-sync] 提醒：将同步当前工作区，包含 ${dirty} 个未提交文件。"
 fi
 if [ "${SKIP_BUILD_INFO:-0}" != 1 ]; then
-  unchanged=0
-  if [ "${GAK_SYNC_CONTINUOUS:-0}" = 1 ] && python3 - "$ROOT/BUILD_INFO.json" "$sha" "$dirty" <<'PY'
-import json, sys
-try:
-    with open(sys.argv[1]) as stream:
-        info = json.load(stream)
-    sys.exit(0 if info.get('sha') == sys.argv[2] and info.get('dirty') == int(sys.argv[3]) else 1)
-except (OSError, ValueError, AttributeError):
-    sys.exit(1)
-PY
-  then unchanged=1; fi
-  [ "$unchanged" = 1 ] || bash "$ROOT/scripts/build-info.sh" -q
+  bash "$ROOT/scripts/build-info.sh" -q
+else
+  bash "$ROOT/scripts/build-info.sh" --check
 fi
 
 echo "[dev-sync] $ROOT -> $REMOTE:$REMOTE_DIR"

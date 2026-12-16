@@ -8,7 +8,7 @@
 
 ## 通用升级步骤
 
-升级时，源码和镜像使用同一版本标签。本例使用 [v2.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0)。
+升级时，源码和镜像使用同一版本标签。本例使用 [v2.3.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0)。
 
 **使用镜像部署 / 升级（v0.2.0 起）**
 
@@ -16,7 +16,7 @@
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
+export IMAGE_TAG=v2.3.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -25,6 +25,40 @@ docker compose --profile compose-fallback ps
 应用回退不等于数据库回退。先验证 schema 兼容性；不兼容时按演练方案恢复匹配的数据库备份与应用，不能仅切旧镜像。
 
 从源码构建时，先检出目标版本标签，再运行 `make compose-up`。
+
+## 从 2.2.0 升级到 2.3.0
+
+无破坏性变更，100% 向后兼容 `v2.0.0`–`v2.2.0` 冻结数据库基线（`000001`–`000018`）、12 微服务拓扑与双模 `allinone-core`：
+
+- **5 份前向增量迁移（`000093`–`000097`）**：继续保留 `000001`–`000018` 冻结迁移原字节不变与 `19`–`92` 历史兼容号段。升级前务必先做 PostgreSQL 备份并在隔离副本演练，由独立 `migrator`（内置 PostgreSQL 咨询锁）按序执行：
+  - `000093_cc_call_settlement.sql`：呼叫中心话单与结算任务原子入库、按通话 ID 去重与并发额度保护。
+  - `000094_audit_event_receipts.sql`：审计日志 JetStream 消费回执同事务提交去重表。
+  - `000095_ai_schedule_occurrences.sql`：AI Agent 定时任务按计划时刻去重与失败重试记录。
+  - `000096_runtime_schema.sql`：收敛各业务域运行时表结构至迁移器统一管理。
+  - `000097_legacy_schema_parity.sql`：补齐历史库知识库同步、告警认领、维护静默窗、配置快照与审计哈希链字段。
+- **呼叫中心升级顺序（关键）**：启用呼叫中心模块时，**必须先升级 FreeSWITCH `control-api`，再执行增量迁移 `000093`–`000097` 并升级 `cc-service`**；历史已完成话单保留版本 `0`，不会重复回扣。
+- **可选高可用、灾备与受限账号（Opt-In）**：默认单机 Compose 与 Swarm 拓扑零改动平滑升级。生产可按需启用 PostgreSQL 异机物理备库 / PITR / macOS 加密备份拉取与隔离演练、Redis Sentinel、Swarm 双栈多节点发布/完整包回退以及 7 组受限数据库运行账号；注意工单（`ticket`）与审批（`bpm`）已默认拒绝无租户上下文查询，升级前请核对自定义后台调用。
+- **OpenAPI 3.1、国际化与认证策略更新**：
+  - OpenAPI 3.1 升级至 100% 强类型契约（615 路径 / 767 端点 / 1,251 Schema）并开放内置 `/system/api-docs` 菜单，前端 `schema.d.ts` 全同步。
+  - 英文词典拆分为 9 个路由按需分包（`en/core` 首包体积下降 85.5%，中文界面保持 0 kB 额外加载开销），全站清扫 132 处英文漏译。
+  - 首次改密与个人中心密码校验改为严格按 8–128 个 UTF-8 字节及英文大小写、数字执行；`allinone-core` 接入 OTel 链路追踪中间件与就绪/存活分离探针。
+- **升级后验收**：确认 `migrator` 到达 `000097`，检查 `/api/v1/health/live` 与 `/api/v1/health/ready`、`/system/api-docs`、呼叫中心话单结算、通知分类实时同步与 Prometheus/Grafana 指标采集正常。
+
+## 从 2.1.0 升级到 2.2.0
+
+无破坏性变更，100% 向后兼容 `v2.0.0` / `v2.1.0` 数据库基线、12 微服务拓扑与双模 `allinone-core`：
+
+- **11 份前向增量迁移（`000008`–`000018`）**：升级前务必先做 `pg_dump` 备份并在隔离副本演练，由独立 `migrator` 自动按序执行：
+  - **Auth v2 现代认证（`000008_auth_sso_otp_oidc.sql`、`000009_auth_passkey_stepup.sql`）**：新增多租户外部 SSO 身份源（`auth_identity_providers`）、邮箱/短信 OTP 无密码登录与重置、OIDC `end_session` 与 RFC 8628 设备授权流、Passkey/WebAuthn 凭证表（`user_webauthn_credentials`）及全平台通用 Step-Up 二次确认。生产建议在 `.env` 配置 `AUTH_SECRET_ENCRYPTION_KEY`（静态加密 OIDC 私钥/TOTP/SSO 密钥）并在「系统设置 → 安全设置」或 `WEBAUTHN_RP_*` 确认 Passkey Relying Party 域名。
+  - **12 模块全面打磨升级（`000010`–`000018`）**：覆盖 AI 生图与 Agent Studio / RAG 调试（`000010`、`000014`）、IM 客户 360 / 质检 / 知识盲区（`000011`、`000012`）、工单看板 / 模板 / CSAT（`000013`）、BPM 外出代理与超时升级（`000015`）、CC 话后小结 / 外呼线索池 / 4 维质检与坐席状态（`000016`）、消息个人偏好 DND 与监控告警认领/静默窗（`000017`）、审计防篡改哈希链 / 配置快照 / 文件孤儿清理（`000018`）。
+- **密码与会话安全行为升级**：新密码自动使用 Argon2id 哈希并在登录时对历史 bcrypt 透明升级；Refresh Token 启用令牌族（`family_id`）重放吊销；禁用 2FA、重置 OAuth2 客户端密钥、创建高权限 PAT 与修改企业 SSO 均强制 Step-Up 二次确认。
+- **升级后验收**：检查 `migrator` 迁移日志确认到达 `000018`，核对 `/api/v1/health/ready`、Auth v2（SSO / OTP / Passkey / Step-Up）、`/system/api-docs` OpenAPI 3.1 契约及核心业务页面可用性。
+
+## 从 2.0.0 升级到 2.1.0
+
+无破坏性变更，顺延追加 3 份前向迁移（`000005_personal_access_tokens.sql`、`000006_ai_wave2_infra.sql`、`000007_hr_org_chart.sql`）：
+
+- 引入个人访问令牌 PAT、AI Wave 2（OpenAI 兼容 API 网关 / Hybrid RAG / MCP 工具 / Agent 审批台）、HR 混合布局组织架构图与编制管理、全站 `GraphCanvas` 拓扑画布及四大横向引擎（工单 SLA / IM 悬浮窗与 AI 建议 / CC 全局 WebPhone / BPM 并行网关与动态表单）深度闭环。
 
 ## v2.0.0 破坏性大版本（纯净 12 微服务脚手架 + 4 份干净基线 SQL）
 

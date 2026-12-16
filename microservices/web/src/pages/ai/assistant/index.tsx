@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import {
   Alert,
   Badge,
@@ -527,9 +528,9 @@ export default function AiAssistantPage() {
           description={
             <span>
               {t('未检测到可用的模型凭证。管理员可在')}
-              <a href="/system/ai-models"> {t('AI 模型配置')} </a>
+              <Link to="/system/ai-models"> {t('AI 模型配置')} </Link>
               {t('或')}
-              <a href="/system/setting"> {t('系统设置 → AI 服务')} </a>
+              <Link to="/system/setting"> {t('系统设置 → AI 服务')} </Link>
               {t('中配置模型并填写 API Key，保存后即时生效（无需重启）。')}
             </span>
           }

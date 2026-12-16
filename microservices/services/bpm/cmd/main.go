@@ -7,6 +7,7 @@
 package main
 
 import (
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/observability"
 
 	"context"
@@ -195,7 +196,7 @@ func runCallbackLoop(ctx context.Context, st *store.Store, dispatcher *callback.
 			StartedAt: start, Err: err,
 		})
 		if sincePurge.IsZero() || time.Since(sincePurge) >= time.Hour {
-			if n, perr := idempotency.PurgeOlderThan(st.DB(), "bpm_idempotency_key", idempotency.DefaultTTL); perr != nil {
+			if n, perr := idempotency.PurgeOlderThan(dbscope.Worker(st.DB()), "bpm_idempotency_key", idempotency.DefaultTTL); perr != nil {
 				log.Printf("bpm idempotency purge: %v", perr)
 			} else if n > 0 {
 				log.Printf("bpm idempotency purge: deleted %d keys", n)
@@ -219,7 +220,7 @@ func deliverCallbacksOnce(ctx context.Context, st *store.Store, dispatcher *call
 	for i := range jobs {
 		job := &jobs[i]
 		var inst model.ProcessInstance
-		if err := st.DB().Where("id = ? AND tenant_id = ?", job.InstanceID, job.TenantID).
+		if err := dbscope.Tenant(st.DB(), job.TenantID).Where("id = ? AND tenant_id = ?", job.InstanceID, job.TenantID).
 			First(&inst).Error; err != nil {
 			if firstErr == nil {
 				firstErr = err

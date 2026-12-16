@@ -58,11 +58,27 @@ func (o AuthOptions) deps() AuthDependencies {
 	return o.Deps()
 }
 
+func isPATRequest(c *gin.Context) bool {
+	return strings.EqualFold(strings.TrimSpace(c.GetString(gatewayauth.ContextKeyTokenType)), gatewayauth.TokenTypePAT) ||
+		strings.EqualFold(strings.TrimSpace(c.GetHeader(gatewayauth.HeaderTokenType)), gatewayauth.TokenTypePAT) ||
+		strings.HasPrefix(strings.TrimSpace(consoleauth.TokenFromGinContext(c)), "gf_pat_")
+}
+
+func hasWildcardForwardAuthPermissions(c *gin.Context) bool {
+	_, wildcard := gatewayauth.HasAnyPermission(c.GetHeader(gatewayauth.HeaderPermissions))
+	return wildcard
+}
+
 // PlatformAdminMiddleware restricts a route to platform operators.
 func PlatformAdminMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if value, ok := c.Get("platform_admin"); !ok || value != true {
 			response.Forbidden(c, "platform administrator required")
+			c.Abort()
+			return
+		}
+		if isPATRequest(c) && !hasWildcardForwardAuthPermissions(c) {
+			response.Forbidden(c, "scoped personal access token cannot access platform admin endpoints")
 			c.Abort()
 			return
 		}
@@ -75,9 +91,7 @@ func PlatformAdminMiddleware() gin.HandlerFunc {
 // OAuth2 secret resets, etc.) so a leaked PAT cannot escalate or lock out an account.
 func RejectPATMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if strings.EqualFold(strings.TrimSpace(c.GetString(gatewayauth.ContextKeyTokenType)), gatewayauth.TokenTypePAT) ||
-			strings.EqualFold(strings.TrimSpace(c.GetHeader(gatewayauth.HeaderTokenType)), gatewayauth.TokenTypePAT) ||
-			strings.HasPrefix(strings.TrimSpace(consoleauth.TokenFromGinContext(c)), "gf_pat_") {
+		if isPATRequest(c) {
 			response.Forbidden(c, "personal access tokens are not permitted on account security endpoints")
 			c.Abort()
 			return
@@ -238,6 +252,11 @@ func NewRoleMiddleware(opts AuthOptions, requiredRoles ...string) gin.HandlerFun
 		userID, exists := c.Get("user_id")
 		if !exists {
 			response.UnauthorizedWithCode(c, response.ErrorCodeAuthContextMissing, "user not found in context")
+			c.Abort()
+			return
+		}
+		if isPATRequest(c) && !hasWildcardForwardAuthPermissions(c) {
+			response.Forbidden(c, "scoped personal access token cannot satisfy role-based access control")
 			c.Abort()
 			return
 		}

@@ -1,46 +1,99 @@
 #!/usr/bin/env node
-// en.json 骨架生成器：扫描 src/ 下 t() 用到的全部中文 key（词法级，TS7 无经典 AST API），
-// 合并进 en.json（保留已译值,新 key 置空串 → en 模式回落中文）。
-// 用法：node scripts/i18n/extract.mjs [--write]   # 不带 --write 只预览新增
-import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// 分片词典骨架生成 / 孤儿清理 / 分片重排工具（配合 src/i18n/en/*.json）。
+// 用法：
+//   node scripts/i18n/extract.mjs              # 预览缺失 key、孤儿 key 与分片错位
+//   node scripts/i18n/extract.mjs --write      # 将缺失 key 写入对应域分片（空串占位）
+//   node scripts/i18n/extract.mjs --prune      # 清理所有孤儿 key
+//   node scripts/i18n/extract.mjs --rebalance  # 按消费域将全部词条归一化到最佳分片
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  EN_DIR,
+  SHARDS,
+  loadEnShards,
+  resolveTargetShard,
+  scanWorkspace,
+} from './shared.mjs'
 
-const WEB = dirname(dirname(dirname(fileURLToPath(import.meta.url)))) // .../microservices/web
-const SRC = join(WEB, 'src')
-const EN = join(SRC, 'i18n/locales/en.json')
 const WRITE = process.argv.includes('--write')
+const PRUNE = process.argv.includes('--prune')
+const REBALANCE = process.argv.includes('--rebalance')
 
-const files = []
-const walk = (d) => {
-  for (const name of readdirSync(d)) {
-    if (name === 'i18n' || name === 'node_modules' || name === '.vite') continue
-    const f = join(d, name)
-    if (statSync(f).isDirectory()) walk(f)
-    else if (/\.(ts|tsx)$/.test(name)) files.push(f)
-  }
-}
-walk(SRC)
+const { shards, merged, seenIn } = loadEnShards()
+const { tKeys, allReferencedStrings, keyDomains } = scanWorkspace()
 
-const KEYS_RE = /(?:^|[^\w.])(?:i18n\.)?t\(\s*['"`]([^'"`]*[一-鿿][^'"`]*)['"`]/g
-const keys = new Set()
-for (const f of files) {
-  const src = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
-  let m
-  while ((m = KEYS_RE.exec(src))) keys.add(m[1].trim())
+const missing = [...tKeys].filter((k) => !(k in merged)).sort()
+const orphans = Object.keys(merged).filter((k) => !allReferencedStrings.has(k)).sort()
+const misplaced = []
+for (const [key, shard] of seenIn.entries()) {
+  const domains = keyDomains.get(key)
+  if (!domains || domains.size === 0) continue
+  const target = resolveTargetShard(domains)
+  if (shard !== target) misplaced.push({ key, from: shard, to: target })
 }
 
-const en = existsSync(EN) ? JSON.parse(readFileSync(EN, 'utf8')) : {}
-const added = [...keys].filter((k) => !(k in en)).sort()
-if (!added.length) {
-  console.log('✅ en.json 已覆盖全部 t() key,无新增')
+if (!missing.length && !orphans.length && (!REBALANCE || !misplaced.length)) {
+  console.log(`✅ src/i18n/en/*.json 已同步（${Object.keys(merged).length} 条 key，0 缺失，0 孤儿）`)
   process.exit(0)
 }
-console.log(`新增 ${added.length} 个 key:`)
-for (const k of added) console.log(`  "${k}": ""`)
+
+if (missing.length) {
+  console.log(`缺失 ${missing.length} 个 t() key:`)
+  for (const k of missing) {
+    const target = resolveTargetShard(keyDomains.get(k))
+    console.log(`  [${target}] ${JSON.stringify(k)}: ""`)
+  }
+}
+if (orphans.length) {
+  console.log(`孤儿 ${orphans.length} 个 key:`)
+  for (const k of orphans.slice(0, 30)) {
+    console.log(`  [${seenIn.get(k)}] ${JSON.stringify(k)}`)
+  }
+  if (orphans.length > 30) console.log(`  … 其余 ${orphans.length - 30} 个`)
+}
+if (misplaced.length) {
+  console.log(`可重排分片 ${misplaced.length} 个 key`)
+}
+
+if (!WRITE && !PRUNE && !REBALANCE) {
+  process.exit(0)
+}
+
+const nextShards = Object.fromEntries(SHARDS.map((s) => [s, { ...shards[s] }]))
 
 if (WRITE) {
-  for (const k of added) en[k] = ''
-  writeFileSync(EN, JSON.stringify(en, null, 2) + '\n')
-  console.log(`✅ 已写入 ${EN}（共 ${Object.keys(en).length} 个 key）`)
+  for (const k of missing) {
+    const target = resolveTargetShard(keyDomains.get(k))
+    nextShards[target][k] = ''
+  }
 }
+
+if (PRUNE) {
+  for (const k of orphans) {
+    for (const s of SHARDS) delete nextShards[s][k]
+  }
+}
+
+if (REBALANCE) {
+  const allEntries = {}
+  for (const s of SHARDS) {
+    Object.assign(allEntries, nextShards[s])
+    nextShards[s] = {}
+  }
+  for (const [k, v] of Object.entries(allEntries)) {
+    const target = resolveTargetShard(keyDomains.get(k))
+    nextShards[target][k] = v
+  }
+}
+
+mkdirSync(EN_DIR, { recursive: true })
+let total = 0
+for (const s of SHARDS) {
+  const sorted = {}
+  for (const k of Object.keys(nextShards[s]).sort()) {
+    sorted[k] = nextShards[s][k]
+  }
+  writeFileSync(join(EN_DIR, `${s}.json`), JSON.stringify(sorted, null, 2) + '\n')
+  total += Object.keys(sorted).length
+}
+console.log(`✅ 已更新 ${EN_DIR}/*.json（共 ${total} 条 key）`)

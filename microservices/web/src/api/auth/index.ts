@@ -22,8 +22,8 @@ export const register = (data: { username: string; password: string; email: stri
 export const logout = (data?: { refresh_token: string }) =>
   request.post('/api/v1/logout', data)
 
-export const getCurrentUser = () =>
-  request.get<unknown, UserInfo>('/api/v1/user/me')
+export const getCurrentUser = (options?: { signal?: AbortSignal; silent?: boolean }) =>
+  request.get<unknown, UserInfo>('/api/v1/user/me', options)
 
 export const getUserMenus = () =>
   request.get<unknown, MenuItem[]>('/api/v1/user/menus', { silent: true })

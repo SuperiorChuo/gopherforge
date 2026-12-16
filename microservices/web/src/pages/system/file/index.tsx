@@ -708,22 +708,32 @@ function StorageGovernanceDrawer({
   const [cleaning, setCleaning] = useState(false)
   const [lastCleanup, setLastCleanup] = useState<FileAPI.OrphanCleanupResult | null>(null)
 
-  const loadSessions = async () => {
+  const reqIdRef = useRef(0)
+
+  const loadSessions = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const res = await FileAPI.listUploadSessions(50)
-      setSessions(res ?? [])
+      if (reqId === reqIdRef.current) setSessions(res ?? [])
     } catch {
-      message.error(t('加载分片会话失败'))
+      if (reqId === reqIdRef.current) message.error(t('加载分片会话失败'))
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
-  }
+  }, [t])
 
   useEffect(() => {
-    if (open) void loadSessions()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+    if (!open) return
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadSessions()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
+  }, [open, loadSessions])
 
   const handleCleanup = async () => {
     setCleaning(true)

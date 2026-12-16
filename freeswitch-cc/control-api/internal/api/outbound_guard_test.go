@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -137,9 +138,14 @@ func TestGuardOutboundKillsOnPaymentRequired402(t *testing.T) {
 }
 
 func TestGuardOutboundAppliesMaxDurationAndTenantID(t *testing.T) {
+	const uid = "cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee"
 	var cmds []string
 	var mu sync.Mutex
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["call_id"] != uid {
+			t.Errorf("guard call_id = %q (%v)", body["call_id"], err)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"code":200,"data":{"allow":true,"tenant_id":5,"max_duration":120}}`))
 	}))
@@ -154,7 +160,7 @@ func TestGuardOutboundAppliesMaxDurationAndTenantID(t *testing.T) {
 		},
 		riskHTTP: ts.Client(),
 	}
-	const uid = "cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee"
+
 	srv.GuardOutbound(map[string]string{
 		"Event-Name":                "CHANNEL_CREATE",
 		"Unique-ID":                 uid,

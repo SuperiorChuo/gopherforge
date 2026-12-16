@@ -31,7 +31,13 @@ export default function MobileBpmStartPage() {
   }, [t])
 
   useEffect(() => {
-    void load()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load()
+    })
+    return () => {
+      active = false
+    }
   }, [load])
 
   const onSubmit = async () => {
@@ -59,7 +65,7 @@ export default function MobileBpmStartPage() {
           <div className="m-page-titles">
             <p className="m-page-summary">{selected.name}</p>
           </div>
-          <Button size="small" onClick={() => setSelected(null)}>{t('重选流程')}</Button>
+          <Button size="middle" className="m-touch-btn" onClick={() => setSelected(null)}>{t('重选流程')}</Button>
         </div>
         <section className="m-sheet-card is-static">
           <Form form={form} layout="vertical">

@@ -4,17 +4,49 @@ SemVer applies; from **1.0.0** onward the core platform and stable public APIs r
 
 ## General procedure (image-based, v0.2.0+)
 
-Pin the source and images to the same release tag. This example uses [v2.0.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0).
+Pin the source and images to the same release tag. This example uses [v2.3.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0).
 
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.1.0
+export IMAGE_TAG=v2.3.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## Upgrading from 2.2.0 to 2.3.0
+
+Fully backward-compatible with the frozen `v2.0.0`–`v2.2.0` SQL baseline (`000001`–`000018`), the 12-service topology, and optional `allinone-core` deployments:
+
+- **5 forward-only migrations (`000093`–`000097`)**: preserves the frozen `000001`–`000018` SQL bytes and reserves legacy sequence numbers `19`–`92`. Take a PostgreSQL backup and rehearse on an isolated copy first; standalone `migrator` (now guarded by a PostgreSQL advisory lock) applies them in order:
+  - `000093_cc_call_settlement.sql`: atomic CDR and call-settlement job persistence, per-call-ID deduplication, and concurrent quota leak protection.
+  - `000094_audit_event_receipts.sql`: transactional JetStream consumer receipt deduplication table for audit ingestion.
+  - `000095_ai_schedule_occurrences.sql`: scheduled-timestamp deduplication and retry tracking for AI Agent triggers.
+  - `000096_runtime_schema.sql`: consolidates service-owned runtime tables under migration management.
+  - `000097_legacy_schema_parity.sql`: backfills KB URL sync, alert ack/silence, config snapshot, and audit hash-chain columns on legacy databases.
+- **Call Center upgrade order (important)**: when using the Call Center domain, **upgrade FreeSWITCH `control-api` first, then run migrations `000093`–`000097` and upgrade `cc-service`**. Historical completed CDRs remain at version `0` and are never retroactively charged.
+- **Opt-in HA, DR, and least-privilege accounts**: default single-host Compose and Swarm topologies upgrade in place without config changes. Production clusters can opt into PostgreSQL physical standby / PITR / encrypted macOS backup pull & isolated restore drills, Redis Sentinel, multi-node dual-stack Swarm rollout/rollback bundles, and 7 restricted database runtime accounts. Note that `ticket` and `bpm` now reject tenantless queries by default—audit any custom background callers before upgrading.
+- **OpenAPI 3.1, route-split i18n, and platform updates**:
+  - OpenAPI 3.1 reaches 100% strongly-typed coverage (615 paths / 767 operations / 1,251 schemas) with regenerated `schema.d.ts` and an interactive `/system/api-docs` console menu.
+  - English translations are split into 9 route-level lazy chunks (`en/core` initial payload **-85.5%**, 0 kB overhead for Chinese), with 132 missed English translations resolved.
+  - Password validation on first login and profile pages now enforces **8–128 UTF-8 bytes** plus uppercase, lowercase, and digit requirements; `allinone-core` adds OTel tracing middleware, W3C `traceparent` propagation, readiness/liveness probe separation, and per-module leader election.
+- **Post-upgrade verification**: confirm `migrator` reached version `000097`, check `/api/v1/health/live`, `/api/v1/health/ready`, `/system/api-docs`, Call Center settlement, real-time notification category sync, and Prometheus/Grafana telemetry.
+
+## Upgrading from 2.1.0 to 2.2.0
+
+Fully backward-compatible with the `v2.0.0` / `v2.1.0` clean schema baseline, 12-service topology, and optional `allinone-core` deployment:
+
+- **11 forward-only migrations (`000008`–`000018`)**: take a `pg_dump` backup and rehearse on an isolated copy first; `migrator` applies them automatically in order:
+  - **Auth v2 (`000008_auth_sso_otp_oidc.sql`, `000009_auth_passkey_stepup.sql`)**: adds multi-tenant enterprise SSO identity providers (`auth_identity_providers`), email/SMS OTP passwordless login & password reset, OIDC `end_session` & RFC 8628 device flow, Passkey/WebAuthn credentials (`user_webauthn_credentials`), and platform-wide Step-Up verification. In production, configure `AUTH_SECRET_ENCRYPTION_KEY` (envelope encryption for OIDC private keys, TOTP secrets, and SSO secrets) and verify Passkey Relying Party settings (`security.webauthn` hot setting or `WEBAUTHN_RP_*`).
+  - **12-module upgrades (`000010`–`000018`)**: AI image generation & Agent Studio / RAG recall debugger (`000010`, `000014`), IM Customer 360 / auto-QC / KB misses (`000011`, `000012`), Ticket Kanban / templates / CSAT (`000013`), BPM delegation rules & timeout escalation (`000015`), CC wrap-up / outbound campaigns / 4D QC & agent status logs (`000016`), Notify per-user DND preferences & Monitor alert ack/silence windows (`000017`), and Audit tamper-evident hash chain / System config snapshots / File orphan cleanup (`000018`).
+- **Auth security behavior changes**: new passwords hash with Argon2id (legacy bcrypt hashes transparently upgrade on login); refresh tokens enforce family revocation on rotated token reuse; disabling 2FA, resetting OAuth2 client secrets, creating privileged PATs, and modifying enterprise SSO IdPs require Step-Up verification.
+- **Post-upgrade verification**: confirm `migrator` reached version `000018`, verify `/api/v1/health/ready`, test Auth v2 (SSO / OTP / Passkey / Step-Up), and check the OpenAPI 3.1 contract explorer (`/system/api-docs`).
+
+## Upgrading from 2.0.0 to 2.1.0
+
+Fully backward-compatible; appends 3 forward-only migrations (`000005_personal_access_tokens.sql`, `000006_ai_wave2_infra.sql`, `000007_hr_org_chart.sql`) introducing Personal Access Tokens, AI Wave 2 (OpenAI-compatible gateway, Hybrid RAG, MCP tools, Agent approvals), HR hybrid org-chart & headcounts, unified `GraphCanvas` visualizations, and deep horizontal engine enhancements across Ticket, IM, CC, and BPM.
 
 ## v2.0.0 Breaking Major Release (12-Service Pure Scaffold + 4-File Clean SQL Baseline)
 

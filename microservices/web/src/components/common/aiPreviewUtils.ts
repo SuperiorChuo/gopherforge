@@ -3,6 +3,78 @@
  * Markdown outputs (zero DOM/React imports so Node unit tests can import directly).
  */
 
+export interface ConsoleEntry {
+  level: 'log' | 'info' | 'warn' | 'error'
+  text: string
+}
+
+/**
+ * Strict Content-Security-Policy injected into sandboxed AI preview iframes.
+ * Blocks all outbound network requests (fetch/XHR/WebSocket/images/fonts/scripts/forms/frames)
+ * to prevent prompt-injected exfiltration or LAN probing.
+ */
+export const PREVIEW_HTML_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; frame-src 'none';"
+
+export const PREVIEW_SVG_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; frame-src 'none';"
+
+const PREVIEW_HTML_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_HTML_CSP}" />`
+const PREVIEW_SVG_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_SVG_CSP}" />`
+
+/** Generate a cryptographically random token / frame ID for iframe postMessage isolation. */
+export function createPreviewBridgeToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  return `preview-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+export async function exportSvgAsPng(svgCode: string, filename = 'ai-graphic.png'): Promise<void> {
+  const svg = normalizeSvgMarkup(svgCode)
+  const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+  const url = URL.createObjectURL(svgBlob)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new window.Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('svg render failed'))
+      el.src = url
+    })
+    const width = Math.max(img.naturalWidth || 640, 320)
+    const height = Math.max(img.naturalHeight || 640, 320)
+    const scale = 2
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.min(width * scale, 4096)
+    canvas.height = Math.min(height * scale, 4096)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('canvas unavailable')
+    ctx.scale(canvas.width / width, canvas.height / height)
+    ctx.drawImage(img, 0, 0, width, height)
+    const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!pngBlob) throw new Error('png export failed')
+    downloadBlob(pngBlob, filename)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 export type AiPreviewKind = 'svg' | 'html' | 'js' | 'markdown' | 'csv' | 'image'
 
 export interface AiPreviewArtifact {
@@ -126,6 +198,7 @@ export function buildSvgPreviewSrcDoc(svgCode: string, bg: 'checker' | 'light' |
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
+${PREVIEW_SVG_CSP_META}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
   *, *::before, *::after { box-sizing: border-box; }
@@ -188,25 +261,30 @@ function buildConsoleBridgeScript(bridgeToken: string): string {
 
 /**
  * Build an origin-isolated HTML preview document (used with
- * `<iframe sandbox="allow-scripts allow-forms allow-modals allow-popups">`,
- * deliberately omitting `allow-same-origin`).
+ * `<iframe sandbox="allow-scripts">`, deliberately omitting
+ * `allow-same-origin`, `allow-forms`, `allow-modals`, and `allow-popups`).
  */
 export function buildHtmlPreviewSrcDoc(htmlCode: string, bridgeToken: string): string {
   const bridge = buildConsoleBridgeScript(bridgeToken)
+  const headPrefix = `${PREVIEW_HTML_CSP_META}${bridge}`
   const trimmed = htmlCode.trim()
   if (/<!doctype\s+html|<html[\s>]/i.test(trimmed)) {
     if (/<head[\s>]/i.test(trimmed)) {
-      return trimmed.replace(/<head([^>]*)>/i, `<head$1>${bridge}`)
+      return trimmed.replace(/<head([^>]*)>/i, `<head$1>${headPrefix}`)
     }
     if (/<body[\s>]/i.test(trimmed)) {
-      return trimmed.replace(/<body([^>]*)>/i, `<head>${bridge}</head><body$1>`)
+      return trimmed.replace(/<body([^>]*)>/i, `<head>${headPrefix}</head><body$1>`)
     }
-    return `${bridge}\n${trimmed}`
+    if (/<html[\s>]/i.test(trimmed)) {
+      return trimmed.replace(/<html([^>]*)>/i, `<html$1><head>${headPrefix}</head>`)
+    }
+    return `<head>${headPrefix}</head>\n${trimmed}`
   }
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
+${PREVIEW_HTML_CSP_META}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 ${bridge}
 <style>
@@ -239,6 +317,7 @@ export function buildJsRunnerSrcDoc(jsCode: string, bridgeToken: string): string
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
+${PREVIEW_HTML_CSP_META}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 ${bridge}
 <style>

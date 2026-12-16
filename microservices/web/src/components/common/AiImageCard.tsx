@@ -29,41 +29,36 @@ const AiImageCard = memo(function AiImageCard({
   const { t } = useTranslation()
   const safe = isSafeImageSrc(src)
   const isInternalAuthImage = safe && src.startsWith('/api/v1/ai/images/')
-  const [resolvedUrl, setResolvedUrl] = useState<string>(() => (isInternalAuthImage ? '' : src))
-  const [loading, setLoading] = useState<boolean>(isInternalAuthImage)
-  const [loadFailed, setLoadFailed] = useState<boolean>(false)
   const [reloadSeq, setReloadSeq] = useState<number>(0)
+  const requestKey = `${src}\0${reloadSeq}`
+  const [blobState, setBlobState] = useState<{ key: string; url: string; failed: boolean } | null>(null)
+  const [directFailedKey, setDirectFailedKey] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!safe) return
-    if (!isInternalAuthImage) {
-      setResolvedUrl(src)
-      setLoading(false)
-      setLoadFailed(false)
-      return
-    }
+    if (!isInternalAuthImage) return
     let active = true
     let objectUrl = ''
-    setLoading(true)
-    setLoadFailed(false)
     request
       .get<unknown, Blob>(src, { responseType: 'blob', silent: true })
       .then((blob) => {
         if (!active) return
         objectUrl = URL.createObjectURL(blob)
-        setResolvedUrl(objectUrl)
-        setLoading(false)
+        setBlobState({ key: requestKey, url: objectUrl, failed: false })
       })
       .catch(() => {
         if (!active) return
-        setLoading(false)
-        setLoadFailed(true)
+        setBlobState({ key: requestKey, url: '', failed: true })
       })
     return () => {
       active = false
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [src, safe, isInternalAuthImage, reloadSeq])
+  }, [src, isInternalAuthImage, requestKey])
+
+  const currentBlob = isInternalAuthImage && blobState?.key === requestKey ? blobState : null
+  const loading = isInternalAuthImage ? currentBlob === null : false
+  const resolvedUrl = isInternalAuthImage ? (currentBlob?.url ?? '') : src
+  const loadFailed = isInternalAuthImage ? (currentBlob?.failed ?? false) : directFailedKey === requestKey
 
   if (!safe) return null
 
@@ -117,7 +112,13 @@ const AiImageCard = memo(function AiImageCard({
             alt={alt || t('AI 生成图片')}
             className="ai-img-el"
             preview={{ mask: t('点击放大预览') }}
-            onError={() => setLoadFailed(true)}
+            onError={() => {
+              if (isInternalAuthImage) {
+                setBlobState({ key: requestKey, url: '', failed: true })
+              } else {
+                setDirectFailedKey(requestKey)
+              }
+            }}
           />
         )}
       </div>

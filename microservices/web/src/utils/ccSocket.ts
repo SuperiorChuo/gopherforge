@@ -31,17 +31,62 @@ let connecting = false
 let retries = 0
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let pingTimer: ReturnType<typeof setInterval> | null = null
+let recoveryAttached = false
 const handlers = new Set<Handler>()
 
-function clearTimers() {
+function clearReconnectTimer() {
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
   }
+}
+
+function clearPingTimer() {
   if (pingTimer) {
     clearInterval(pingTimer)
     pingTimer = null
   }
+}
+
+function clearTimers() {
+  clearReconnectTimer()
+  clearPingTimer()
+}
+
+function recoverIfNeeded() {
+  if (handlers.size === 0 || connecting) return
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+  retries = 0
+  clearReconnectTimer()
+  void connect()
+}
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    recoverIfNeeded()
+  }
+}
+
+function handleOnline() {
+  recoverIfNeeded()
+}
+
+function attachRecoveryListeners() {
+  if (recoveryAttached || typeof window === 'undefined') return
+  recoveryAttached = true
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+  window.addEventListener('online', handleOnline)
+}
+
+function detachRecoveryListeners() {
+  if (!recoveryAttached || typeof window === 'undefined') return
+  recoveryAttached = false
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
+  window.removeEventListener('online', handleOnline)
 }
 
 function scheduleReconnect() {
@@ -78,11 +123,19 @@ async function connect() {
   ws = sock
 
   sock.onopen = () => {
+    if (ws !== sock) {
+      try {
+        sock.close()
+      } catch {
+        /* ignore */
+      }
+      return
+    }
     retries = 0
-    if (pingTimer) clearInterval(pingTimer)
+    clearPingTimer()
     // 应用层心跳：给一些反代（Traefik 默认放行 WS，但空闲连接仍可能被中间设备回收）兜底
     pingTimer = setInterval(() => {
-      if (sock.readyState === WebSocket.OPEN) {
+      if (ws === sock && sock.readyState === WebSocket.OPEN) {
         try {
           sock.send(JSON.stringify({ type: 'ping' }))
         } catch {
@@ -93,6 +146,7 @@ async function connect() {
   }
 
   sock.onmessage = (event) => {
+    if (ws !== sock) return
     let msg: Partial<CcCallEvent> | null = null
     try {
       msg = JSON.parse(event.data)
@@ -113,15 +167,14 @@ async function connect() {
   }
 
   sock.onclose = () => {
-    if (ws === sock) ws = null
-    if (pingTimer) {
-      clearInterval(pingTimer)
-      pingTimer = null
-    }
+    if (ws !== sock) return
+    ws = null
+    clearPingTimer()
     scheduleReconnect()
   }
 
   sock.onerror = () => {
+    if (ws !== sock) return
     // onclose 会紧随其后触发重连，这里不重复安排
     try {
       sock.close()
@@ -135,10 +188,12 @@ async function connect() {
 // 最后一个取消订阅时断开连接（引用计数）。
 export function subscribeCcEvents(cb: Handler): () => void {
   handlers.add(cb)
+  attachRecoveryListeners()
   void connect()
   return () => {
     handlers.delete(cb)
     if (handlers.size === 0) {
+      detachRecoveryListeners()
       clearTimers()
       retries = 0
       if (ws) {

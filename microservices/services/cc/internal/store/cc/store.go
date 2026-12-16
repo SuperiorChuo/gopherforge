@@ -12,20 +12,23 @@ import (
 	"time"
 
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
-	"gorm.io/driver/postgres"
+	"github.com/go-admin-kit/services/shared/pkg/dbschema"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Call mirrors freeswitch-cc's cc_calls shape plus tenant scoping. call.* 事件
 // 按 call_id 幂等 upsert：乱序/重放的 webhook 不会产生重复行。
 type Call struct {
-	ID        uint64 `gorm:"primaryKey" json:"id"`
-	TenantID  uint64 `gorm:"not null;default:1;index" json:"tenant_id"`
-	CallID    string `gorm:"size:64;uniqueIndex" json:"call_id"`
-	Direction string `gorm:"size:16" json:"direction"`
-	Caller    string `gorm:"size:64;index" json:"caller"`
-	Callee    string `gorm:"size:64" json:"callee"`
-	AgentExt  string `gorm:"size:32;index" json:"agent_ext"`
+	SettlementVersion int16  `gorm:"not null;default:0" json:"-"`
+	ID                uint64 `gorm:"primaryKey" json:"id"`
+	TenantID          uint64 `gorm:"not null;default:1;index" json:"tenant_id"`
+	CallID            string `gorm:"size:64;uniqueIndex" json:"call_id"`
+	Direction         string `gorm:"size:16" json:"direction"`
+	Caller            string `gorm:"size:64;index" json:"caller"`
+	Callee            string `gorm:"size:64" json:"callee"`
+	AgentExt          string `gorm:"size:32;index" json:"agent_ext"`
 	// AgentUserID 由 webhook 侧按 cc_agents 绑定归因（分机 → 用户），可空。
 	AgentUserID *uint64 `gorm:"index" json:"agent_user_id,omitempty"`
 	Queue       string  `gorm:"size:64" json:"queue"`
@@ -37,7 +40,7 @@ type Call struct {
 	Recording   string `gorm:"size:512" json:"recording"`
 	// CollectedDigits 是 IVR 收号（play_and_get_digits 存 cc_collected）随 CDR
 	// variables 带出的按键串，可空。
-	CollectedDigits string     `gorm:"size:64" json:"collected_digits"`
+	CollectedDigits string `gorm:"size:64" json:"collected_digits"`
 	// 话后小结（Call Wrap-Up）：坐席通话结束后记录处理结果、标签、备注与回访时间
 	Disposition string     `gorm:"size:32;not null;default:''" json:"disposition,omitempty"`
 	WrapUpNote  string     `gorm:"type:text;not null;default:''" json:"wrap_up_note,omitempty"`
@@ -70,14 +73,21 @@ type Store struct {
 }
 
 func Open(dsn string) (*Store, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{PrepareStmt: true})
+	db, err := dbscope.Open(dsn)
 	if err != nil {
 		return nil, err
 	}
 	connpool.Apply(db)
 	s := &Store{db: db}
+	configure, err := dbschema.StartupDDL(db)
+	if err != nil {
+		return nil, err
+	}
+	if !configure {
+		return s, nil
+	}
 	if err := db.AutoMigrate(&Call{}, &WebhookLog{}, &Agent{}, &Contact{},
-		&CCRate{}, &CCBillingAccount{}, &CCCallCharge{}, &CCAccountTxn{}, &CCBill{},
+		&CCPrepaidHold{}, &CCRateVersion{}, &CCSettlement{}, &CCRate{}, &CCBillingAccount{}, &CCCallCharge{}, &CCAccountTxn{}, &CCBill{},
 		&CCTranscript{}, &CCQcKeyword{}, &CCQcResult{}, &CCTranscribeJob{},
 		&CCRiskPolicy{}, &CCRiskListEntry{}, &CCRiskAttempt{}, &CCVoiceNotify{},
 		&CCCampaign{}, &CCCampaignLead{}, &CCAgentStatusLog{}); err != nil {
@@ -150,9 +160,11 @@ func ensureIndexStatements() []string {
 		// Phase 4：话后小结 / 质检人工复核 / 外呼批次 / 坐席状态流水
 		`CREATE INDEX IF NOT EXISTS idx_cc_calls_tenant_disposition ON cc_calls (tenant_id, disposition) WHERE disposition <> ''`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_qc_results_tenant_review ON cc_qc_results (tenant_id, review_status, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_qc_results_tenant_created ON cc_qc_results (tenant_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_campaigns_tenant_id_desc ON cc_campaigns (tenant_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_campaign_leads_claim ON cc_campaign_leads (tenant_id, campaign_id, status, id ASC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_agent_status_logs_lookup ON cc_agent_status_logs (tenant_id, agent_ext, started_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_agent_status_logs_tenant_started ON cc_agent_status_logs (tenant_id, started_at)`,
 	}
 }
 
@@ -173,23 +185,27 @@ func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, 
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			toCreate := *in
 			toCreate.ID = 0
+			toCreate.SettlementVersion = 1
 			if toCreate.HangupCause != "" && toCreate.HangupClass == "" {
 				toCreate.HangupClass = ClassifyHangup(toCreate.HangupCause)
 			}
-			cerr := s.db.WithContext(ctx).Create(&toCreate).Error
-			if cerr == nil {
+			created := s.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "call_id"}}, DoNothing: true}).Create(&toCreate)
+			if created.Error != nil {
+				return nil, created.Error
+			}
+			if created.RowsAffected > 0 {
 				*in = toCreate
 				return &toCreate, nil
 			}
-			if isUniqueViolation(cerr) {
-				continue
-			}
-			return nil, cerr
+			continue
 		case err != nil:
 			return nil, err
 		}
 
 		updates := map[string]any{"updated_at": time.Now()}
+		if existing.SettlementVersion == 0 && existing.Status != "hangup" && existing.EndedAt == nil {
+			updates["settlement_version"] = 1
+		}
 		setIf := func(col string, v string) {
 			if v != "" {
 				updates[col] = v
@@ -271,7 +287,7 @@ func (s *Store) PurgeWebhookLogs(ctx context.Context, before time.Time) (int64, 
 // GetCall 按 call_id 查话单（转写质检拉录音用）。未命中返回 gorm.ErrRecordNotFound。
 func (s *Store) GetCall(ctx context.Context, tenantID uint64, callID string) (*Call, error) {
 	var call Call
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&call).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&call).Error; err != nil {
 		return nil, err
 	}
 	return &call, nil
@@ -283,7 +299,7 @@ func (s *Store) GetCall(ctx context.Context, tenantID uint64, callID string) (*C
 func (s *Store) FindCallByRecording(ctx context.Context, tenantID uint64, file string) (*Call, error) {
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(file)
 	var call Call
-	if err := s.db.WithContext(ctx).
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND (recording = ? OR recording LIKE ? ESCAPE '\\')", tenantID, file, "%/"+escaped).
 		First(&call).Error; err != nil {
 		return nil, err
@@ -310,7 +326,7 @@ func (s *Store) ListCalls(ctx context.Context, q ListCallsQuery) ([]Call, int64,
 	if q.PageSize <= 0 || q.PageSize > 200 {
 		q.PageSize = 20
 	}
-	db := s.db.WithContext(ctx).Model(&Call{}).Where("tenant_id = ?", q.TenantID)
+	db := dbscope.Tenant(s.db.WithContext(ctx), q.TenantID).Model(&Call{}).Where("tenant_id = ?", q.TenantID)
 	if q.Status != "" {
 		db = db.Where("status = ?", q.Status)
 	}
@@ -403,15 +419,15 @@ func (CCQcKeyword) TableName() string { return "cc_qc_keywords" }
 // CCQcResult 一通电话的质检结论（按 call_id 唯一）。Hits 存命中明细 JSON
 // 数组 [{word,type,count}]；支持可选 LLM 语义质检与话者分离分析。
 type CCQcResult struct {
-	ID                  uint64     `gorm:"primaryKey" json:"id"`
-	TenantID            uint64     `gorm:"not null;default:1;index" json:"tenant_id"`
-	CallID              string     `gorm:"size:64;uniqueIndex" json:"call_id"`
-	Score               int        `json:"score"`
-	Hits                string     `gorm:"type:jsonb" json:"hits"`
-	QcMode              string     `gorm:"size:32;default:'keyword'" json:"qc_mode"`
-	LLMScore            *int       `json:"llm_score,omitempty"`
-	LLMSummary          string     `gorm:"type:text" json:"llm_summary,omitempty"`
-	SpeakerAnalysisJSON string     `gorm:"type:jsonb" json:"speaker_analysis,omitempty"`
+	ID                  uint64 `gorm:"primaryKey" json:"id"`
+	TenantID            uint64 `gorm:"not null;default:1;index" json:"tenant_id"`
+	CallID              string `gorm:"size:64;uniqueIndex" json:"call_id"`
+	Score               int    `json:"score"`
+	Hits                string `gorm:"type:jsonb" json:"hits"`
+	QcMode              string `gorm:"size:32;default:'keyword'" json:"qc_mode"`
+	LLMScore            *int   `json:"llm_score,omitempty"`
+	LLMSummary          string `gorm:"type:text" json:"llm_summary,omitempty"`
+	SpeakerAnalysisJSON string `gorm:"type:jsonb" json:"speaker_analysis,omitempty"`
 	// 人工复核打分卡 & 坐席申诉闭环
 	ReviewStatus  string     `gorm:"size:16;not null;default:'unreviewed'" json:"review_status"`
 	ManualScore   *int       `json:"manual_score,omitempty"`
@@ -451,10 +467,10 @@ func (s *Store) UpsertTranscript(ctx context.Context, t *CCTranscript) error {
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		var existing CCTranscript
-		err := s.db.WithContext(ctx).Where("call_id = ?", t.CallID).First(&existing).Error
+		err := dbscope.Tenant(s.db.WithContext(ctx), t.TenantID).Where("call_id = ?", t.CallID).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			t.ID = 0
-			cerr := s.db.WithContext(ctx).Create(t).Error
+			cerr := dbscope.Tenant(s.db.WithContext(ctx), t.TenantID).Create(t).Error
 			if cerr == nil {
 				return nil
 			}
@@ -468,7 +484,7 @@ func (s *Store) UpsertTranscript(ctx context.Context, t *CCTranscript) error {
 		}
 		t.ID = existing.ID
 		t.CreatedAt = existing.CreatedAt
-		return s.db.WithContext(ctx).Save(t).Error
+		return dbscope.Tenant(s.db.WithContext(ctx), t.TenantID).Save(t).Error
 	}
 	return fmt.Errorf("upsert transcript %s: concurrent conflict retry exhausted", t.CallID)
 }
@@ -476,7 +492,7 @@ func (s *Store) UpsertTranscript(ctx context.Context, t *CCTranscript) error {
 // GetTranscript 单查转写（未命中返回 gorm.ErrRecordNotFound）。
 func (s *Store) GetTranscript(ctx context.Context, tenantID uint64, callID string) (*CCTranscript, error) {
 	var t CCTranscript
-	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&t).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&t).Error; err != nil {
 		return nil, err
 	}
 	return &t, nil
@@ -485,17 +501,17 @@ func (s *Store) GetTranscript(ctx context.Context, tenantID uint64, callID strin
 // ListKeywords 列关键词库（按类型、创建时间）。
 func (s *Store) ListKeywords(ctx context.Context, tenantID uint64) ([]CCQcKeyword, error) {
 	var list []CCQcKeyword
-	err := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ?", tenantID).
 		Order("type ASC, id DESC").Limit(500).Find(&list).Error
 	return list, err
 }
 
 func (s *Store) CreateKeyword(ctx context.Context, k *CCQcKeyword) error {
-	return s.db.WithContext(ctx).Create(k).Error
+	return dbscope.Tenant(s.db.WithContext(ctx), k.TenantID).Create(k).Error
 }
 
 func (s *Store) DeleteKeyword(ctx context.Context, tenantID, id uint64) error {
-	res := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&CCQcKeyword{})
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&CCQcKeyword{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -515,10 +531,10 @@ func (s *Store) UpsertQcResult(ctx context.Context, r *CCQcResult) error {
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		var existing CCQcResult
-		err := s.db.WithContext(ctx).Where("call_id = ?", r.CallID).First(&existing).Error
+		err := dbscope.Tenant(s.db.WithContext(ctx), r.TenantID).Where("call_id = ?", r.CallID).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			r.ID = 0
-			cerr := s.db.WithContext(ctx).Create(r).Error
+			cerr := dbscope.Tenant(s.db.WithContext(ctx), r.TenantID).Create(r).Error
 			if cerr == nil {
 				return nil
 			}
@@ -532,7 +548,7 @@ func (s *Store) UpsertQcResult(ctx context.Context, r *CCQcResult) error {
 		}
 		r.ID = existing.ID
 		r.CreatedAt = existing.CreatedAt
-		return s.db.WithContext(ctx).Save(r).Error
+		return dbscope.Tenant(s.db.WithContext(ctx), r.TenantID).Save(r).Error
 	}
 	return fmt.Errorf("upsert qc result %s: concurrent conflict retry exhausted", r.CallID)
 }
@@ -541,7 +557,7 @@ func (s *Store) UpsertQcResult(ctx context.Context, r *CCQcResult) error {
 // 未命中返回 gorm.ErrRecordNotFound。
 func (s *Store) GetQcResult(ctx context.Context, tenantID uint64, callID string) (*CCQcResult, error) {
 	var r CCQcResult
-	if err := s.db.WithContext(ctx).
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND call_id = ?", EnsureTenant(tenantID), callID).First(&r).Error; err != nil {
 		return nil, err
 	}
@@ -582,7 +598,7 @@ func (s *Store) ListQcResultsFiltered(ctx context.Context, tenantID uint64, f Qc
 	if f.PageSize <= 0 || f.PageSize > 200 {
 		f.PageSize = 20
 	}
-	q := s.db.WithContext(ctx).
+	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Table("cc_qc_results").
 		Joins("LEFT JOIN cc_calls ON cc_calls.call_id = cc_qc_results.call_id").
 		Where("cc_qc_results.tenant_id = ?", EnsureTenant(tenantID))
@@ -650,11 +666,11 @@ func (s *Store) FilterTenantRecordingFiles(ctx context.Context, tenantID uint64,
 			args = append(args, name, "%/"+escaper.Replace(name))
 		}
 		var matched []string
-		err := s.db.WithContext(ctx).
+		err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 			Model(&Call{}).
 			Where("tenant_id = ? AND recording <> ''", tid).
 			Where(strings.Join(conds, " OR "), args...).
-			Limit(len(chunk) * 4).
+			Limit(len(chunk)*4).
 			Pluck("recording", &matched).Error
 		if err != nil {
 			return nil, err
@@ -674,7 +690,7 @@ func (s *Store) ListTenantRecordingFiles(ctx context.Context, tenantID uint64, l
 		limit = 500
 	}
 	var recs []string
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Model(&Call{}).
 		Where("tenant_id = ? AND recording <> ''", EnsureTenant(tenantID)).
 		Order("id DESC").
@@ -698,7 +714,7 @@ func (s *Store) ListTenantRecentCallIDs(ctx context.Context, tenantID uint64, li
 		limit = 200
 	}
 	var ids []string
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Model(&Call{}).
 		Where("tenant_id = ?", EnsureTenant(tenantID)).
 		Order("id DESC").

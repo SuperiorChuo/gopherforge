@@ -40,11 +40,13 @@ func (s *Store) ClaimOutboxJobs(limit int, lease time.Duration) ([]model.OutboxJ
 			return nil
 		}
 		ids := make([]uint64, len(claimed))
+		expires := now.Add(lease).Truncate(time.Millisecond)
 		for i := range claimed {
 			ids[i] = claimed[i].ID
+			claimed[i].NextAt = expires
 		}
 		return tx.Model(&model.OutboxJob{}).Where("id IN ?", ids).
-			Update("next_at", now.Add(lease)).Error
+			Update("next_at", expires).Error
 	})
 	return claimed, err
 }
@@ -56,12 +58,9 @@ func (s *Store) FinishOutboxJob(id uint64) error {
 
 // RetryOutboxJob 投递失败时更新重试退避与仅剩失败渠道，达到上限转 dead。
 func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChannels []string, lastErr string) error {
-	if len(lastErr) > 480 {
-		lastErr = lastErr[:480]
-	}
 	updates := map[string]any{
 		"attempts":   attempts,
-		"last_error": lastErr,
+		"last_error": deliveryDetail(lastErr, 480),
 	}
 	if len(failedChannels) > 0 {
 		updates["channels"] = strings.Join(failedChannels, ",")
@@ -85,6 +84,28 @@ func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChann
 	return s.db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
 }
 
+// RecordOutboxAttempt commits receipts and remaining work together. The lease timestamp
+// prevents a worker superseded by a replay or another worker from changing its successor's job.
+func (s *Store) RecordOutboxAttempt(row model.OutboxJob, logs []model.DeliveryLog, attempts, maxAttempts int, failed []string, detail string) error {
+	return s.withTenant(s.db, row.TenantID).db.Transaction(func(tx *gorm.DB) error {
+		var active model.OutboxJob
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND status = ? AND next_at = ?", row.ID, "pending", row.NextAt).First(&active).Error; err != nil {
+			return err
+		}
+		if len(logs) > 0 {
+			if err := tx.CreateInBatches(&logs, createBatchSize).Error; err != nil {
+				return err
+			}
+		}
+		attempt := Store{db: tx}
+		if detail != "" {
+			return attempt.RetryOutboxJob(row.ID, attempts, maxAttempts, failed, detail)
+		}
+		return attempt.FinishOutboxJob(row.ID)
+	})
+}
+
 // ListOutboxJobs lists pending/dead outbox jobs for ops inspection & DLQ management.
 func (s *Store) ListOutboxJobs(tenantID uint64, isPlatformAdmin bool, status string, page, pageSize int) ([]model.OutboxJob, int64, error) {
 	q := s.db.Model(&model.OutboxJob{})
@@ -92,7 +113,7 @@ func (s *Store) ListOutboxJobs(tenantID uint64, isPlatformAdmin bool, status str
 		if tenantID == 0 {
 			tenantID = 1
 		}
-		q = q.Where("tenant_id = ?", tenantID)
+		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
 	}
 	if st := strings.TrimSpace(status); st != "" && st != "all" {
 		q = q.Where("status = ?", st)
@@ -119,7 +140,7 @@ func (s *Store) ReplayOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error
 		if tenantID == 0 {
 			tenantID = 1
 		}
-		q = q.Where("tenant_id = ?", tenantID)
+		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
 	}
 	res := q.Updates(map[string]any{
 		"status":     "pending",
@@ -143,7 +164,7 @@ func (s *Store) ReplayAllDeadOutboxJobs(tenantID uint64, isPlatformAdmin bool) (
 		if tenantID == 0 {
 			tenantID = 1
 		}
-		q = q.Where("tenant_id = ?", tenantID)
+		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
 	}
 	res := q.Updates(map[string]any{
 		"status":     "pending",
@@ -161,7 +182,7 @@ func (s *Store) DeleteOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error
 		if tenantID == 0 {
 			tenantID = 1
 		}
-		q = q.Where("tenant_id = ?", tenantID)
+		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
 	}
 	res := q.Delete(&model.OutboxJob{})
 	if res.Error != nil {

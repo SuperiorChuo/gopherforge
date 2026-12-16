@@ -173,7 +173,8 @@ export default function MobileAlertsPage() {
                 {canManage && (
                   <Space wrap size={6} style={{ marginTop: 8 }}>
                     <Button
-                      size="small"
+                      size="middle"
+                      className="m-touch-btn"
                       icon={<StopOutlined />}
                       loading={actingId === row.id}
                       onClick={() => void handleSilence(row, 60)}
@@ -181,14 +182,16 @@ export default function MobileAlertsPage() {
                       {t('静默 1h')}
                     </Button>
                     <Button
-                      size="small"
+                      size="middle"
+                      className="m-touch-btn"
                       loading={actingId === row.id}
                       onClick={() => void handleSilence(row, 240)}
                     >
                       {t('静默 4h')}
                     </Button>
                     <Button
-                      size="small"
+                      size="middle"
+                      className="m-touch-btn"
                       loading={actingId === row.id}
                       onClick={() => void handleSilence(row, 1440)}
                     >
@@ -226,7 +229,8 @@ export default function MobileAlertsPage() {
                   <Space wrap size={6} style={{ marginTop: 8 }}>
                     {ackStatus === 'unacked' && (
                       <Button
-                        size="small"
+                        size="middle"
+                        className="m-touch-btn"
                         type="primary"
                         icon={<BellOutlined />}
                         loading={actingId === ev.id}
@@ -236,7 +240,8 @@ export default function MobileAlertsPage() {
                       </Button>
                     )}
                     <Button
-                      size="small"
+                      size="middle"
+                      className="m-touch-btn"
                       icon={<CheckCircleOutlined />}
                       loading={actingId === ev.id}
                       onClick={() => openAckModal(ev, 'resolved')}

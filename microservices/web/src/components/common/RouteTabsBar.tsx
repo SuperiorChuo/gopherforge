@@ -33,65 +33,59 @@ export default function RouteTabsBar({
   const [tabs, setTabs] = useState<TabItem[]>(loadTabs)
 
   const currentPath = location.pathname
-
-  useEffect(() => {
-    if (!currentPath || currentPath === '/403' || currentPath === '/404' || currentPath === '/500') {
-      return
-    }
-    const label = titleOf(currentPath) || currentPath
+  const isTrackedPath =
+    !!currentPath &&
+    currentPath !== '/403' &&
+    currentPath !== '/404' &&
+    currentPath !== '/500'
+  const resolvedLabel = isTrackedPath ? titleOf(currentPath) || currentPath : ''
+  const syncKey = isTrackedPath ? `${currentPath}\0${resolvedLabel}` : ''
+  const [lastSyncKey, setLastSyncKey] = useState('')
+  if (syncKey && syncKey !== lastSyncKey) {
+    setLastSyncKey(syncKey)
     setTabs((prev) => {
       const exists = prev.find((tab) => tab.path === currentPath)
-      const next = exists
-        ? prev.map((tab) => (tab.path === currentPath ? { ...tab, label } : tab))
-        : [...prev, { path: currentPath, label }].slice(-12)
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-      } catch {
-        /* ignore */
-      }
-      return next
+      if (exists && exists.label === resolvedLabel) return prev
+      return exists
+        ? prev.map((tab) => (tab.path === currentPath ? { ...tab, label: resolvedLabel } : tab))
+        : [...prev, { path: currentPath, label: resolvedLabel }].slice(-12)
     })
-  }, [currentPath, titleOf])
+  }
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(tabs))
+    } catch {
+      /* ignore */
+    }
+  }, [tabs])
 
   const closeTab = (path: string) => {
     if (path === HOME_TAB.path) return
-    setTabs((prev) => {
-      const idx = prev.findIndex((x) => x.path === path)
-      const next = prev.filter((x) => x.path !== path)
-      const safe = next.length ? next : [HOME_TAB]
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(safe))
-      } catch {
-        /* ignore */
-      }
-      if (path === currentPath) {
-        const fallback = safe[Math.max(0, idx - 1)] || HOME_TAB
-        navigate(fallback.path)
-      }
-      return safe
-    })
+    const idx = tabs.findIndex((x) => x.path === path)
+    if (idx === -1) return
+    const next = tabs.filter((x) => x.path !== path)
+    const safe = next.length ? next : [HOME_TAB]
+    setTabs(safe)
+    if (path === currentPath) {
+      const fallback = safe[Math.max(0, idx - 1)] || HOME_TAB
+      navigate(fallback.path)
+    }
   }
 
   const closeOthers = () => {
     setTabs((prev) => {
       const cur = prev.find((x) => x.path === currentPath)
       const next = cur && cur.path !== HOME_TAB.path ? [HOME_TAB, cur] : [HOME_TAB]
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-      } catch {
-        /* ignore */
+      if (prev.length === next.length && prev.every((item, idx) => item.path === next[idx].path)) {
+        return prev
       }
       return next
     })
   }
 
   const closeAll = () => {
-    setTabs([HOME_TAB])
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify([HOME_TAB]))
-    } catch {
-      /* ignore */
-    }
+    setTabs((prev) => (prev.length === 1 && prev[0].path === HOME_TAB.path ? prev : [HOME_TAB]))
     if (currentPath !== HOME_TAB.path) navigate(HOME_TAB.path)
   }
 
@@ -109,7 +103,11 @@ export default function RouteTabsBar({
         zIndex: 2,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+      <div
+        role="tablist"
+        aria-label={t('页面标签')}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}
+      >
         {tabs.map((tab) => {
           const active = tab.path === currentPath
           return (

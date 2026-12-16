@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Modal, Segmented, Space, Tooltip } from 'antd'
 import {
@@ -17,19 +17,18 @@ import {
   buildHtmlPreviewSrcDoc,
   buildJsRunnerSrcDoc,
   buildSvgPreviewSrcDoc,
+  createPreviewBridgeToken,
   detectCodePreviewKind,
+  downloadBlob,
+  exportSvgAsPng,
   extensionForLanguage,
-  isHtmlComplete,
   isSvgComplete,
-  normalizeSvgMarkup,
   parseCsvPreview,
   type AiPreviewArtifact,
+  type ConsoleEntry,
 } from './aiPreviewUtils'
 
-export interface ConsoleEntry {
-  level: 'log' | 'info' | 'warn' | 'error'
-  text: string
-}
+export type { ConsoleEntry }
 
 export interface AiCodeBlockProps {
   code: string
@@ -40,62 +39,22 @@ export interface AiCodeBlockProps {
   onOpenPreview?: (artifact: AiPreviewArtifact) => void
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  setTimeout(() => URL.revokeObjectURL(url), 2000)
-}
-
-export async function exportSvgAsPng(svgCode: string, filename = 'ai-graphic.png'): Promise<void> {
-  const svg = normalizeSvgMarkup(svgCode)
-  const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
-  const url = URL.createObjectURL(svgBlob)
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new window.Image()
-      el.onload = () => resolve(el)
-      el.onerror = () => reject(new Error('svg render failed'))
-      el.src = url
-    })
-    const width = Math.max(img.naturalWidth || 640, 320)
-    const height = Math.max(img.naturalHeight || 640, 320)
-    const scale = 2
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.min(width * scale, 4096)
-    canvas.height = Math.min(height * scale, 4096)
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('canvas unavailable')
-    ctx.scale(canvas.width / width, canvas.height / height)
-    ctx.drawImage(img, 0, 0, width, height)
-    const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-    if (!pngBlob) throw new Error('png export failed')
-    downloadBlob(pngBlob, filename)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
-
 const AiCodeBlock = memo(function AiCodeBlock({
   code,
   lang,
-  closed = true,
-  streaming = false,
   blockId,
   onOpenPreview,
 }: AiCodeBlockProps) {
   const { t } = useTranslation()
-  const bridgeToken = useId()
+  const [bridgeToken] = useState(createPreviewBridgeToken)
+  const inlineIframeRef = useRef<HTMLIFrameElement | null>(null)
+  const modalIframeRef = useRef<HTMLIFrameElement | null>(null)
   const previewKind = useMemo(() => detectCodePreviewKind(lang, code), [lang, code])
+  // Only zero-script SVG auto-previews on stream completion; untrusted HTML/JS require explicit click-to-preview.
   const canAutoPreview = useMemo(() => {
     if (previewKind === 'svg') return isSvgComplete(code)
-    if (previewKind === 'html') return !streaming && isHtmlComplete(code, closed)
     return false
-  }, [previewKind, code, closed, streaming])
+  }, [previewKind, code])
 
   const [userViewMode, setUserViewMode] = useState<'preview' | 'code' | null>(null)
   const [svgBg, setSvgBg] = useState<'checker' | 'light' | 'dark'>('checker')
@@ -111,6 +70,9 @@ const AiCodeBlock = memo(function AiCodeBlock({
     if (viewMode !== 'preview' && !modalOpen) return
     if (previewKind !== 'html' && previewKind !== 'js') return
     const onMsg = (ev: MessageEvent) => {
+      const inlineWin = inlineIframeRef.current?.contentWindow
+      const modalWin = modalIframeRef.current?.contentWindow
+      if (!ev.source || (ev.source !== inlineWin && ev.source !== modalWin)) return
       const payload = ev.data as { type?: string; token?: string; level?: string; text?: string } | null
       if (!payload || payload.type !== 'gf-preview-console' || payload.token !== bridgeToken) return
       const level = (['log', 'info', 'warn', 'error'].includes(payload.level || '')
@@ -225,9 +187,11 @@ const AiCodeBlock = memo(function AiCodeBlock({
       return (
         <div className="ai-preview-wrap">
           <iframe
+            ref={tall ? modalIframeRef : inlineIframeRef}
             key={`${previewKind}-${runSeq}`}
+            name={bridgeToken}
             title={previewKind === 'html' ? t('HTML 沙箱预览') : t('JS 沙箱运行')}
-            sandbox={previewKind === 'html' ? 'allow-scripts allow-forms allow-modals allow-popups' : 'allow-scripts'}
+            sandbox="allow-scripts"
             srcDoc={srcDoc}
             className={`ai-preview-iframe ${previewKind === 'js' ? 'ai-preview-iframe-js' : 'ai-preview-iframe-html'} ${tall ? 'ai-preview-iframe-tall' : ''}`}
           />

@@ -112,7 +112,7 @@ export default function ApiDocsPage() {
   const tagOptions = useMemo(() => {
     const names = Object.keys(tagCounts).filter((k) => k !== 'all').sort()
     return [
-      { value: 'all', label: `${t('apiDocs.allModules', '全部模块')} (${tagCounts.all || 0})` },
+      { value: 'all', label: `${t('全部模块')} (${tagCounts.all || 0})` },
       ...names.map((name) => ({ value: name, label: `${name} (${tagCounts[name]})` })),
     ]
   }, [tagCounts, t])
@@ -149,9 +149,9 @@ export default function ApiDocsPage() {
   const handleCopyCurl = async (row: OperationRow) => {
     try {
       await navigator.clipboard.writeText(buildCurl(row))
-      message.success(t('apiDocs.curlCopied', '已复制 cURL 命令'))
+      message.success(t('已复制 cURL 命令'))
     } catch {
-      message.error(t('apiDocs.copyFailed', '复制失败'))
+      message.error(t('复制失败'))
     }
   }
 
@@ -209,7 +209,7 @@ export default function ApiDocsPage() {
         title={
           <Space>
             <ApiOutlined />
-            <span>{spec?.info?.title || t('apiDocs.title', '全平台 OpenAPI 文档')}</span>
+            <span>{spec?.info?.title || t('全平台 OpenAPI 文档')}</span>
             {spec?.openapi && <Tag color="blue">OpenAPI {spec.openapi}</Tag>}
             {spec?.info?.version && <Tag>v{spec.info.version}</Tag>}
           </Space>
@@ -217,13 +217,13 @@ export default function ApiDocsPage() {
         extra={
           <Space wrap>
             <Button icon={<ReloadOutlined />} onClick={() => void fetchSpec()} loading={loading}>
-              {t('common.refresh', '刷新')}
+              {t('刷新')}
             </Button>
             <Button icon={<DownloadOutlined />} href="/api/v1/openapi.json" target="_blank">
               openapi.json
             </Button>
             <Button type="primary" icon={<ExportOutlined />} href="/api/v1/docs" target="_blank">
-              {t('apiDocs.standaloneDocs', '独立文档页')}
+              {t('独立文档页')}
             </Button>
           </Space>
         }
@@ -232,7 +232,7 @@ export default function ApiDocsPage() {
           <Input
             allowClear
             prefix={<SearchOutlined />}
-            placeholder={t('apiDocs.searchPlaceholder', '搜索路径 / OperationId / 模块...')}
+            placeholder={t('搜索路径 / OperationId / 模块...')}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             style={{ width: 320 }}
@@ -243,7 +243,7 @@ export default function ApiDocsPage() {
             onChange={setSelectedMethod}
             style={{ width: 140 }}
             options={[
-              { value: 'all', label: t('apiDocs.allMethods', '全部方法') },
+              { value: 'all', label: t('全部方法') },
               { value: 'get', label: 'GET' },
               { value: 'post', label: 'POST' },
               { value: 'put', label: 'PUT' },
@@ -252,7 +252,7 @@ export default function ApiDocsPage() {
             ]}
           />
           <Typography.Text type="secondary">
-            {t('apiDocs.matchCount', '共 {{count}} / {{total}} 条接口', {
+            {t('共 {{count}} / {{total}} 条接口', {
               count: filtered.length,
               total: operations.length,
             })}
@@ -264,9 +264,9 @@ export default function ApiDocsPage() {
             <Spin />
           </div>
         ) : error ? (
-          <Empty description={`${t('apiDocs.loadFailed', '加载 OpenAPI 失败')}: ${error}`} />
+          <Empty description={`${t('加载 OpenAPI 失败')}: ${error}`} />
         ) : filtered.length === 0 ? (
-          <Empty description={t('common.noData', '暂无匹配接口')} />
+          <Empty description={t('暂无匹配接口')} />
         ) : (
           <Collapse
             accordion
@@ -284,7 +284,7 @@ export default function ApiDocsPage() {
                       {row.path}
                     </Typography.Text>
                     <Tag>{row.tag}</Tag>
-                    {row.isPublic && <Tag color="cyan">{t('apiDocs.public', '公开')}</Tag>}
+                    {row.isPublic && <Tag color="cyan">{t('公开')}</Tag>}
                     {row.isWebSocket && <Tag color="purple">WebSocket</Tag>}
                   </Space>
                 ),
@@ -292,11 +292,11 @@ export default function ApiDocsPage() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <Descriptions size="small" column={2} bordered>
                       <Descriptions.Item label="OperationId">{row.op.operationId || '-'}</Descriptions.Item>
-                      <Descriptions.Item label={t('apiDocs.auth', '认证方式')}>
-                        {row.isPublic ? t('apiDocs.noAuth', '免鉴权') : 'Bearer JWT'}
+                      <Descriptions.Item label={t('认证方式')}>
+                        {row.isPublic ? t('免鉴权') : 'Bearer JWT'}
                       </Descriptions.Item>
                       {row.op.parameters && row.op.parameters.length > 0 && (
-                        <Descriptions.Item label={t('apiDocs.params', '参数')} span={2}>
+                        <Descriptions.Item label={t('参数')} span={2}>
                           <Space wrap>
                             {row.op.parameters.map((p) => (
                               <Tag key={`${p.in}:${p.name}`}>
@@ -324,7 +324,7 @@ export default function ApiDocsPage() {
                           loading={tryingKey === row.key}
                           onClick={() => void handleTry(row)}
                         >
-                          {t('apiDocs.tryIt', '在线调试')}
+                          {t('在线调试')}
                         </Button>
                       )}
                     </Space.Compact>

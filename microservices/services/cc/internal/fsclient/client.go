@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 type Client struct {
@@ -41,9 +43,9 @@ func New(base, token string) *Client {
 	return &Client{
 		base:  strings.TrimRight(base, "/"),
 		token: token,
-		http:  &http.Client{Timeout: 8 * time.Second, Transport: transport},
+		http:  &http.Client{Timeout: 8 * time.Second, Transport: observability.WrapHTTPTransport(transport)},
 		// 流式拉录音/上传不设客户端硬总超时，由调用方 request ctx 截止时间控制（如 5 分钟转写流）。
-		streamHTTP: &http.Client{Transport: streamTransport},
+		streamHTTP: &http.Client{Transport: observability.WrapHTTPTransport(streamTransport)},
 	}
 }
 
@@ -134,7 +136,7 @@ func (c *Client) streamClient() *http.Client {
 	if c.streamHTTP != nil {
 		return c.streamHTTP
 	}
-	return &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 15 * time.Second}}
+	return &http.Client{Transport: observability.WrapHTTPTransport(&http.Transport{ResponseHeaderTimeout: 15 * time.Second})}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any) (map[string]any, error) {

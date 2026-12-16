@@ -38,14 +38,16 @@ services:
       APP_ENV: ${APP_ENV:-production}
       APP_PORT: "8080"
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: go-admin-kit-postgres
-      DB_PORT: "5432"
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      DB_PORT: "${GAK_DB_PORT:-5432}"
+      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
       DB_NAME: ${POSTGRES_DB:-go_admin_kit}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
-      DB_MAX_OPEN_CONNS: "40"
-      DB_MAX_IDLE_CONNS: "16"
+      DB_MAX_OPEN_CONNS: "25"
+      DB_MAX_IDLE_CONNS: "12"
       REDIS_HOST: go-admin-kit-redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -157,8 +159,8 @@ services:
         target: webhook_encryption_key
     stop_grace_period: 25s
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health/live > /dev/null 2>&1"]
-      interval: 15s
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/internal/startup-health > /dev/null 2>&1"]
+      interval: 5s
       timeout: 3s
       retries: 4
       start_period: 15s
@@ -176,13 +178,13 @@ services:
       replicas: 2
       update_config:
         order: start-first
-        parallelism: 2
+        parallelism: 1
         delay: 3s
         failure_action: rollback
-        monitor: 5s
+        monitor: 45s
       rollback_config:
         order: start-first
-        parallelism: 2
+        parallelism: 1
       restart_policy:
         condition: any
         delay: 3s

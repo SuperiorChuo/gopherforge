@@ -76,6 +76,7 @@ jobs:
       namespace: ${{ steps.tag.outputs.namespace }}
       services: ${{ steps.matrix.outputs.services }}
       modules: ${{ steps.matrix.outputs.modules }}
+      go_shards: ${{ steps.matrix.outputs.go_shards }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -266,19 +267,57 @@ jobs:
               sys.exit("未从 docker-compose.yml 解析出任何可构建服务")
 
           # 不按目录猜模块：当前所有服务与 shared 已归入 services 统一模块。
-          modules = json.loads(subprocess.run(
+          modules = sorted(json.loads(subprocess.run(
               [sys.executable, "scripts/release-workspace.py"],
               check=True, capture_output=True, text=True,
-          ).stdout)
+          ).stdout))
+
+          # services 统一模块含 230+ Go 包；按领域拆成 4 路并行矩阵分片，
+          # 其余 workspace 模块整包执行，未知顶层 Go 目录自动归入末片防漏测。
+          services_shards = [
+              ("services/core", ["shared", "migrator", "monitor", "auth", "identity", "cmd"]),
+              ("services/platform", ["system", "audit", "file", "notify", "api", "internal"]),
+              ("services/ai-im", ["ai", "im"]),
+              ("services/biz", ["bpm", "ticket", "cc"]),
+          ]
+          go_shards = []
+          for mod in modules:
+              if mod != "services":
+                  go_shards.append({"name": mod, "module": mod, "packages": "./..."})
+                  continue
+              services_root = os.path.join(root, "microservices", "services")
+              assigned = {d for _, dirs in services_shards for d in dirs}
+              extra = sorted(
+                  entry.name
+                  for entry in os.scandir(services_root)
+                  if entry.is_dir()
+                  and not entry.name.startswith(".")
+                  and entry.name not in assigned
+                  and any(
+                      any(fn.endswith(".go") for fn in files)
+                      for _, _, files in os.walk(entry.path)
+                  )
+              )
+              for idx, (shard_name, dirs) in enumerate(services_shards):
+                  shard_dirs = list(dirs) + (extra if idx == len(services_shards) - 1 else [])
+                  pkgs = [f"./{d}/..." for d in shard_dirs if os.path.isdir(os.path.join(services_root, d))]
+                  if pkgs:
+                      go_shards.append({
+                          "name": shard_name,
+                          "module": "services",
+                          "packages": " ".join(pkgs),
+                      })
 
           print("services=" + json.dumps({"include": include}, ensure_ascii=False))
-          print("modules=" + json.dumps(sorted(modules)))
+          print("modules=" + json.dumps(modules))
+          print("go_shards=" + json.dumps({"include": go_shards}, ensure_ascii=False))
           PY
 
       - name: 打印矩阵
         env:
           SERVICES: ${{ steps.matrix.outputs.services }}
           MODULES: ${{ steps.matrix.outputs.modules }}
+          GO_SHARDS: ${{ steps.matrix.outputs.go_shards }}
         run: |
           set -euo pipefail
           {
@@ -286,20 +325,19 @@ jobs:
             echo ""
             printf '%s' "$SERVICES" | python3 -c 'import json,sys; [print("- " + e["service"]) for e in json.load(sys.stdin)["include"]]'
             echo ""
-            echo "### 门禁 Go 模块"
+            echo "### 门禁 Go 模块与分片"
             echo ""
-            printf '%s' "$MODULES" | python3 -c 'import json,sys; [print("- " + m) for m in json.load(sys.stdin)]'
+            printf '%s' "$GO_SHARDS" | python3 -c 'import json,sys; [print(f"- {e[\"name\"]} (`{e[\"packages\"]}`)") for e in json.load(sys.stdin)["include"]]'
           } >> "$GITHUB_STEP_SUMMARY"
 
   gate-go:
-    name: 门禁 · ${{ matrix.module }}
+    name: 门禁 · ${{ matrix.name }}
     needs: meta
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
       max-parallel: 8
-      matrix:
-        module: ${{ fromJson(needs.meta.outputs.modules) }}
+      matrix: ${{ fromJson(needs.meta.outputs.go_shards) }}
     defaults:
       run:
         working-directory: microservices/${{ matrix.module }}
@@ -318,8 +356,14 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: microservices/${{ matrix.module }}/go.sum
       - run: go mod download
-      - run: go vet ./...
-      - run: go test ./...
+      - name: 静态检查与单元测试
+        env:
+          GO_PACKAGES: ${{ matrix.packages }}
+        run: |
+          set -euo pipefail
+          read -r -a pkgs <<< "$GO_PACKAGES"
+          go vet "${pkgs[@]}"
+          go test "${pkgs[@]}"
 
   gate-web:
     name: 门禁 · 前端
@@ -344,9 +388,16 @@ jobs:
           cache: npm
           cache-dependency-path: microservices/web/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run lint:i18n
       - run: npm run lint
       - run: npm run build
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('microservices/web/package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+      - run: GAK_ACCOUNT_PREVIEW=1 npm run test:account
 
   gate-contract:
     name: 门禁 · 契约与 compose

@@ -27,6 +27,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/mailer"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -527,39 +528,117 @@ func isUsableRedis(r goredis.Cmdable) bool {
 
 // ---------- Verification, Attempts & Dual Rate-Limit Storage ----------
 
+// otpVerifyConsumeScript atomically validates expiry, enforces the maximum attempt
+// lockout, verifies the HMAC digest in constant time, and deletes or increments
+// the OTP record in a single Redis round-trip so concurrent guesses cannot race.
+// Return values:
+//
+//	 1: verified and consumed (deleted)
+//	 0: missing, malformed, or expired
+//	-1: code mismatch, attempts incremented (still below lockout)
+//	-2: attempts >= maxAttempts (deleted and locked out)
+var otpVerifyConsumeScript = goredis.NewScript(`
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+	return 0
+end
+local ok, rec = pcall(cjson.decode, raw)
+if not ok or type(rec) ~= 'table' then
+	redis.call('DEL', KEYS[1])
+	return 0
+end
+local now = tonumber(ARGV[2]) or 0
+local maxAttempts = tonumber(ARGV[3]) or 5
+local exp = tonumber(rec.expires_at) or 0
+if exp > 0 and now > exp then
+	redis.call('DEL', KEYS[1])
+	return 0
+end
+local attempts = tonumber(rec.attempts) or 0
+if attempts >= maxAttempts then
+	redis.call('DEL', KEYS[1])
+	return -2
+end
+local stored = rec.code_hash
+local candidate = ARGV[1]
+local matched = false
+if type(stored) == 'string' and type(candidate) == 'string' and #stored == #candidate then
+	local diff = 0
+	for i = 1, #stored do
+		if string.byte(stored, i) ~= string.byte(candidate, i) then
+			diff = 1
+		end
+	end
+	matched = (diff == 0)
+end
+if matched then
+	redis.call('DEL', KEYS[1])
+	return 1
+end
+attempts = attempts + 1
+if attempts >= maxAttempts then
+	redis.call('DEL', KEYS[1])
+	return -2
+end
+rec.attempts = attempts
+local ttlMs = redis.call('PTTL', KEYS[1])
+if ttlMs <= 0 then
+	if exp > now then
+		ttlMs = (exp - now) * 1000
+	else
+		ttlMs = 1000
+	end
+end
+redis.call('SET', KEYS[1], cjson.encode(rec), 'PX', ttlMs)
+return -1
+`)
+
 func (s *OTPService) verifyAndConsumeOTP(ctx context.Context, tenantID uint, channel, purpose, target, code string) error {
 	key := otpRecordKey(tenantID, channel, purpose, target)
-	rec, ok := s.loadOTPRecord(ctx, key)
+	now := s.currentTime()
+	candidateHash := hmacOTPHash(tenantID, channel, purpose, target, code)
+
+	if isUsableRedis(s.redis) {
+		res, err := otpVerifyConsumeScript.Run(ctx, s.redis, []string{key}, candidateHash, now.Unix(), otpMaxVerifyAttempts).Int64()
+		if err == nil {
+			switch res {
+			case 1:
+				return nil
+			case -2:
+				return ErrOTPAttemptsExceeded
+			default:
+				return ErrOTPInvalid
+			}
+		}
+	}
+
+	// Atomic in-memory fallback (for tests and Redis-less local runs).
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	entry, ok := s.memCodes[key]
 	if !ok {
 		return ErrOTPInvalid
 	}
-	now := s.currentTime()
-	if rec.ExpiresAt > 0 && now.Unix() > rec.ExpiresAt {
-		s.deleteOTPRecord(ctx, key)
+	if now.After(entry.expiresAt) || (entry.rec.ExpiresAt > 0 && now.Unix() > entry.rec.ExpiresAt) {
+		delete(s.memCodes, key)
 		return ErrOTPInvalid
 	}
-	if rec.Attempts >= otpMaxVerifyAttempts {
-		s.deleteOTPRecord(ctx, key)
+	if entry.rec.Attempts >= otpMaxVerifyAttempts {
+		delete(s.memCodes, key)
 		return ErrOTPAttemptsExceeded
 	}
-
-	candidateHash := hmacOTPHash(tenantID, channel, purpose, target, code)
-	if subtle.ConstantTimeCompare([]byte(candidateHash), []byte(rec.CodeHash)) != 1 {
-		rec.Attempts++
-		if rec.Attempts >= otpMaxVerifyAttempts {
-			s.deleteOTPRecord(ctx, key)
+	if subtle.ConstantTimeCompare([]byte(candidateHash), []byte(entry.rec.CodeHash)) != 1 {
+		entry.rec.Attempts++
+		if entry.rec.Attempts >= otpMaxVerifyAttempts {
+			delete(s.memCodes, key)
 			return ErrOTPAttemptsExceeded
 		}
-		remaining := time.Until(time.Unix(rec.ExpiresAt, 0))
-		if remaining <= 0 {
-			remaining = time.Second
-		}
-		_ = s.storeOTPRecord(ctx, key, rec, remaining)
+		s.memCodes[key] = entry
 		return ErrOTPInvalid
 	}
 
 	// One-time consumption: delete immediately upon match.
-	s.deleteOTPRecord(ctx, key)
+	delete(s.memCodes, key)
 	return nil
 }
 
@@ -657,28 +736,6 @@ func (s *OTPService) storeOTPRecord(ctx context.Context, key string, rec otpStor
 	return nil
 }
 
-func (s *OTPService) loadOTPRecord(ctx context.Context, key string) (otpStoredRecord, bool) {
-	if isUsableRedis(s.redis) {
-		if val, err := s.redis.Get(ctx, key).Result(); err == nil && val != "" {
-			var rec otpStoredRecord
-			if json.Unmarshal([]byte(val), &rec) == nil {
-				return rec, true
-			}
-		}
-	}
-	s.memMu.Lock()
-	defer s.memMu.Unlock()
-	entry, ok := s.memCodes[key]
-	if !ok {
-		return otpStoredRecord{}, false
-	}
-	if s.currentTime().After(entry.expiresAt) {
-		delete(s.memCodes, key)
-		return otpStoredRecord{}, false
-	}
-	return entry.rec, true
-}
-
 func (s *OTPService) deleteOTPRecord(ctx context.Context, key string) {
 	if isUsableRedis(s.redis) {
 		_ = s.redis.Del(ctx, key).Err()
@@ -698,7 +755,7 @@ type defaultOTPSender struct {
 func newDefaultOTPSender(emailReader runtimeconfig.EmailNotificationReader) *defaultOTPSender {
 	return &defaultOTPSender{
 		emailReader: emailReader,
-		httpClient:  &http.Client{Timeout: 8 * time.Second},
+		httpClient:  &http.Client{Timeout: 8 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 	}
 }
 

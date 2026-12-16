@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -60,7 +61,11 @@ func NewOnlineUserServiceWithClient(client OnlineUserRedisClient) *OnlineUserSer
 }
 
 const (
-	onlineUserPrefix          = "online_user:"
+	onlineUserPrefix = "online_user:"
+	// Legacy global index key retained only for best-effort ZREM cleanup of
+	// pre-upgrade sessions. New writes never populate this key because all
+	// readers use tenant-scoped or user-scoped indexes and an unpruned global
+	// ZSet leaks unboundedly under Redis noeviction.
 	onlineUserIndexKey        = "online_users"
 	onlineUserUserIndexPrefix = "online_users:user:"
 	// Per-tenant index consumed by system-service's console. auth-service is the
@@ -76,33 +81,35 @@ func (s *OnlineUserService) SetOnlineUserContext(ctx context.Context, user Onlin
 	}
 
 	score := onlineUserExpiryScore(expiration, user.AccessTokenExpiresAt)
+	indexTTL := onlineUserIndexTTL(expiration, user.AccessTokenExpiresAt)
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	userIndexKey := onlineUserUserIndexKey(user.UserID)
+	tenantIndexKey := onlineUserTenantIndexKey(tenant.Normalize(user.TenantID))
+
 	pipe := s.redisClient().TxPipeline()
 	pipe.Set(ctx, onlineUserKey(user.TokenID), data, expiration)
-	pipe.ZAdd(ctx, onlineUserIndexKey, goredis.Z{
+	// Prune already-expired members on write so continuously active users or
+	// tenants cannot accumulate stale tokens even if nobody reads the console,
+	// and apply a sliding TTL (NX then GT) so idle index keys expire cleanly
+	// under Redis noeviction without ever cutting a longer-lived member short.
+	pipe.ZRemRangeByScore(ctx, userIndexKey, "-inf", now)
+	pipe.ZAdd(ctx, userIndexKey, goredis.Z{
 		Score:  score,
 		Member: user.TokenID,
 	})
-	pipe.ZAdd(ctx, onlineUserUserIndexKey(user.UserID), goredis.Z{
+	if indexTTL > 0 {
+		pipe.ExpireNX(ctx, userIndexKey, indexTTL)
+		pipe.ExpireGT(ctx, userIndexKey, indexTTL)
+	}
+	pipe.ZRemRangeByScore(ctx, tenantIndexKey, "-inf", now)
+	pipe.ZAdd(ctx, tenantIndexKey, goredis.Z{
 		Score:  score,
 		Member: user.TokenID,
 	})
-	// The index keys carry no TTL of their own, and members are only pruned by
-	// score on paths that may never run for a given user — a session that simply
-	// expires leaves its member behind forever. Redis runs volatile-lru here, and
-	// that policy never evicts a key without a TTL, so the leak is unbounded.
-	//
-	// NX then GT, not GT alone: Redis treats a key with no TTL as having infinite
-	// TTL when evaluating GT, so GT can never place the first expiry. NX sets it,
-	// GT afterwards only ever extends, so an index outliving a longer-lived member
-	// is never cut short.
-	pipe.ExpireNX(ctx, onlineUserUserIndexKey(user.UserID), expiration)
-	pipe.ExpireGT(ctx, onlineUserUserIndexKey(user.UserID), expiration)
-	pipe.ZAdd(ctx, onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID)), goredis.Z{
-		Score:  score,
-		Member: user.TokenID,
-	})
-	pipe.ExpireNX(ctx, onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID)), expiration)
-	pipe.ExpireGT(ctx, onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID)), expiration)
+	if indexTTL > 0 {
+		pipe.ExpireNX(ctx, tenantIndexKey, indexTTL)
+		pipe.ExpireGT(ctx, tenantIndexKey, indexTTL)
+	}
 	_, err = pipe.Exec(ctx)
 	return err
 }
@@ -110,11 +117,14 @@ func (s *OnlineUserService) SetOnlineUserContext(ctx context.Context, user Onlin
 func (s *OnlineUserService) RemoveOnlineUserContext(ctx context.Context, tokenID string) error {
 	var userIndexKey, tenantIndexKey string
 	client := s.redisClient()
+	if client == nil {
+		return nil
+	}
 	if data, err := client.Get(ctx, onlineUserKey(tokenID)).Result(); err == nil {
 		var user OnlineUser
 		if json.Unmarshal([]byte(data), &user) == nil {
 			userIndexKey = onlineUserUserIndexKey(user.UserID)
-			tenantIndexKey = onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID))
+			tenantIndexKey = onlineUserTenantIndexKey(tenant.Normalize(user.TenantID))
 		}
 	} else if err != goredis.Nil {
 		return err
@@ -134,14 +144,15 @@ func (s *OnlineUserService) RemoveOnlineUserContext(ctx context.Context, tokenID
 }
 
 func (s *OnlineUserService) GetOnlineUsersContext(ctx context.Context) ([]OnlineUser, error) {
-	return s.getIndexedOnlineUsers(ctx)
+	return s.getIndexedOnlineUsers(ctx, onlineUserTenantIndexKey(tenant.FromContextOrDefault(ctx)))
 }
 
 func (s *OnlineUserService) GetOnlineUserCountContext(ctx context.Context) (int64, error) {
-	if err := s.pruneExpiredOnlineUsers(ctx); err != nil {
+	tenantIndexKey := onlineUserTenantIndexKey(tenant.FromContextOrDefault(ctx))
+	if err := s.pruneExpiredIndex(ctx, tenantIndexKey); err != nil {
 		return 0, err
 	}
-	return s.countIndexedOnlineUsersContext(ctx)
+	return s.redisClient().ZCard(ctx, tenantIndexKey).Result()
 }
 
 func (s *OnlineUserService) ForceLogoutContext(ctx context.Context, tokenID string) error {
@@ -254,7 +265,7 @@ func (s *OnlineUserService) revokeUserOnlineTokensContext(ctx context.Context, u
 		pipe.Del(ctx, onlineUserKey(tokenID))
 		pipe.ZRem(ctx, onlineUserIndexKey, tokenID)
 		pipe.ZRem(ctx, userIndexKey, tokenID)
-		pipe.ZRem(ctx, onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID)), tokenID)
+		pipe.ZRem(ctx, onlineUserTenantIndexKey(tenant.Normalize(user.TenantID)), tokenID)
 	}
 	_, err = pipe.Exec(ctx)
 	return err
@@ -270,6 +281,9 @@ func (s *OnlineUserService) GetUserOnlineSessionsContext(ctx context.Context, us
 		return nil, nil
 	}
 	userIndexKey := onlineUserUserIndexKey(userID)
+	if err := s.pruneExpiredUserOnlineUsers(ctx, userID); err != nil {
+		return nil, err
+	}
 	tokenIDs, err := client.ZRange(ctx, userIndexKey, 0, -1).Result()
 	if err != nil {
 		return nil, err
@@ -347,7 +361,7 @@ func (s *OnlineUserService) RevokeUserTokenContext(ctx context.Context, userID u
 	pipe.Del(ctx, onlineUserKey(tokenID))
 	pipe.ZRem(ctx, onlineUserIndexKey, tokenID)
 	pipe.ZRem(ctx, onlineUserUserIndexKey(userID), tokenID)
-	pipe.ZRem(ctx, onlineUserTenantIndexKey(normalizeOnlineUserTenantID(user.TenantID)), tokenID)
+	pipe.ZRem(ctx, onlineUserTenantIndexKey(tenant.Normalize(user.TenantID)), tokenID)
 	_, err = pipe.Exec(ctx)
 	return err == nil, err
 }
@@ -376,13 +390,13 @@ func (s *OnlineUserService) IsUserOnlineContext(ctx context.Context, tokenID str
 	return false
 }
 
-func (s *OnlineUserService) getIndexedOnlineUsers(ctx context.Context) ([]OnlineUser, error) {
-	if err := s.pruneExpiredOnlineUsers(ctx); err != nil {
+func (s *OnlineUserService) getIndexedOnlineUsers(ctx context.Context, indexKey string) ([]OnlineUser, error) {
+	if err := s.pruneExpiredIndex(ctx, indexKey); err != nil {
 		return nil, err
 	}
 
 	client := s.redisClient()
-	tokenIDs, err := client.ZRange(ctx, onlineUserIndexKey, 0, -1).Result()
+	tokenIDs, err := client.ZRange(ctx, indexKey, 0, -1).Result()
 	if err != nil {
 		return nil, err
 	}
@@ -423,13 +437,9 @@ func (s *OnlineUserService) getIndexedOnlineUsers(ctx context.Context) ([]Online
 		users = append(users, user)
 	}
 	if len(staleTokenIDs) > 0 {
-		_ = client.ZRem(ctx, onlineUserIndexKey, staleTokenIDs...).Err()
+		_ = client.ZRem(ctx, indexKey, staleTokenIDs...).Err()
 	}
 	return users, nil
-}
-
-func (s *OnlineUserService) countIndexedOnlineUsersContext(ctx context.Context) (int64, error) {
-	return s.redisClient().ZCard(ctx, onlineUserIndexKey).Result()
 }
 
 func onlineUserKey(tokenID string) string {
@@ -438,16 +448,6 @@ func onlineUserKey(tokenID string) string {
 
 func onlineUserTenantIndexKey(tenantID uint) string {
 	return onlineUserTenantIndexPrefix + strconv.FormatUint(uint64(tenantID), 10)
-}
-
-// normalizeOnlineUserTenantID mirrors the tenant package's 0-means-default rule.
-// auth-service has no tenant package, so the rule is restated here; it must stay
-// in step with system-service's reader or sessions land in an unread shard.
-func normalizeOnlineUserTenantID(id uint) uint {
-	if id == 0 {
-		return 1
-	}
-	return id
 }
 
 func onlineUserUserIndexKey(userID uint) string {
@@ -464,14 +464,29 @@ func onlineUserExpiryScore(expiration time.Duration, expiresAt time.Time) float6
 	return float64(time.Now().Add(expiration).Unix())
 }
 
-func (s *OnlineUserService) pruneExpiredOnlineUsers(ctx context.Context) error {
+func onlineUserIndexTTL(expiration time.Duration, expiresAt time.Time) time.Duration {
+	ttl := expiration
+	if !expiresAt.IsZero() {
+		if remaining := time.Until(expiresAt); remaining > ttl {
+			ttl = remaining
+		}
+	}
+	if ttl <= 0 {
+		return 0
+	}
+	if ttl < time.Second {
+		return time.Second
+	}
+	return ttl
+}
+
+func (s *OnlineUserService) pruneExpiredIndex(ctx context.Context, indexKey string) error {
 	now := strconv.FormatInt(time.Now().Unix(), 10)
-	return s.redisClient().ZRemRangeByScore(ctx, onlineUserIndexKey, "-inf", now).Err()
+	return s.redisClient().ZRemRangeByScore(ctx, indexKey, "-inf", now).Err()
 }
 
 func (s *OnlineUserService) pruneExpiredUserOnlineUsers(ctx context.Context, userID uint) error {
-	now := strconv.FormatInt(time.Now().Unix(), 10)
-	return s.redisClient().ZRemRangeByScore(ctx, onlineUserUserIndexKey(userID), "-inf", now).Err()
+	return s.pruneExpiredIndex(ctx, onlineUserUserIndexKey(userID))
 }
 
 func (s *OnlineUserService) redisClient() OnlineUserRedisClient {

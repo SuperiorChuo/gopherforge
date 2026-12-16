@@ -192,8 +192,11 @@ export const reindexKbDocument = (
     { timeout: 120000 },
   )
 
-export const getKbDocuments = (params: KbDocumentListParams) =>
-  request.get<unknown, PageResponse<AiKbDocument>>('/api/v1/ai/kb/documents', { params })
+export const getKbDocuments = (
+  params: KbDocumentListParams,
+  config?: { silent?: boolean; signal?: AbortSignal },
+) =>
+  request.get<unknown, PageResponse<AiKbDocument>>('/api/v1/ai/kb/documents', { params, ...config })
 
 export const deleteKbDocument = (id: number) =>
   request.delete<unknown, void>(`/api/v1/ai/kb/documents/${id}`)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Card, Col, Row, Skeleton, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
@@ -13,19 +13,30 @@ export default function NotifyAnalyticsPanel() {
   const [data, setData] = useState<NotifyDeliveryAnalytics | null>(null)
   const [loading, setLoading] = useState(true)
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async (d: number) => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
-      setData(await getNotifyAnalytics(d))
+      const res = await getNotifyAnalytics(d)
+      if (reqId === reqIdRef.current) setData(res)
     } catch {
-      setData(null)
+      if (reqId === reqIdRef.current) setData(null)
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void load(days)
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load(days)
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [days, load])
 
   if (loading && !data) return <Skeleton active paragraph={{ rows: 6 }} />

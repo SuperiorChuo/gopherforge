@@ -80,3 +80,19 @@ func Has(channels []string, name string) bool {
 	}
 	return false
 }
+
+func ExternalChannels(chs []string) []string {
+	out := make([]string, 0, len(chs))
+	seen := make(map[string]bool)
+	for _, c := range chs {
+		name := strings.ToLower(strings.TrimSpace(c))
+		switch name {
+		case "email", "sms", "voice", "feishu", "wecom", "dingtalk", "slack", "webhook":
+			if !seen[name] {
+				out = append(out, name)
+				seen[name] = true
+			}
+		}
+	}
+	return out
+}

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"time"
 
 	"gorm.io/gorm"
@@ -64,7 +65,7 @@ func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callI
 		maxAttempts = 3
 	}
 	var job CCTranscribeJob
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&job).Error
 	switch {
 	case err == nil:
@@ -77,7 +78,7 @@ func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callI
 
 	if queueCap > 0 {
 		var pending int64
-		if err := s.db.WithContext(ctx).Model(&CCTranscribeJob{}).
+		if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCTranscribeJob{}).
 			Where("status IN ?", []string{TranscribeStatusPending, TranscribeStatusRunning}).
 			Count(&pending).Error; err != nil {
 			return nil, false, err
@@ -92,14 +93,14 @@ func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callI
 			TenantID: tenantID, CallID: callID, RecordingFile: recFile,
 			Status: TranscribeStatusPending, MaxAttempts: maxAttempts, RequestedBy: requestedBy,
 		}
-		if err := s.db.WithContext(ctx).Create(&job).Error; err != nil {
+		if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Create(&job).Error; err != nil {
 			return nil, false, err
 		}
 		return &job, true, nil
 	}
 	// 已完成/已失败 → 重置重跑（attempts 归零，清错误与结果）。
 	now := time.Now()
-	if err := s.db.WithContext(ctx).Model(&CCTranscribeJob{}).Where("id = ?", job.ID).
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCTranscribeJob{}).Where("id = ?", job.ID).
 		Updates(map[string]any{
 			"recording_file": recFile, "status": TranscribeStatusPending,
 			"attempts": 0, "max_attempts": maxAttempts, "error": "",
@@ -108,7 +109,7 @@ func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callI
 		}).Error; err != nil {
 		return nil, false, err
 	}
-	if err := s.db.WithContext(ctx).First(&job, job.ID).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).First(&job, job.ID).Error; err != nil {
 		return nil, false, err
 	}
 	return &job, true, nil
@@ -117,7 +118,7 @@ func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callI
 // GetTranscribeJob 按 ID 查任务，强制租户归属（跨租户查返回 ErrRecordNotFound）。
 func (s *Store) GetTranscribeJob(ctx context.Context, tenantID, id uint64) (*CCTranscribeJob, error) {
 	var job CCTranscribeJob
-	if err := s.db.WithContext(ctx).
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("id = ? AND tenant_id = ?", id, EnsureTenant(tenantID)).First(&job).Error; err != nil {
 		return nil, err
 	}
@@ -127,7 +128,7 @@ func (s *Store) GetTranscribeJob(ctx context.Context, tenantID, id uint64) (*CCT
 // GetTranscribeJobByCall 按通话查最近一次任务（前端轮询用）。
 func (s *Store) GetTranscribeJobByCall(ctx context.Context, tenantID uint64, callID string) (*CCTranscribeJob, error) {
 	var job CCTranscribeJob
-	if err := s.db.WithContext(ctx).
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND call_id = ?", EnsureTenant(tenantID), callID).First(&job).Error; err != nil {
 		return nil, err
 	}

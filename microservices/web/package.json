@@ -11,6 +11,7 @@
     "lint:i18n": "node scripts/i18n/check.mjs",
     "api:types": "node ../scripts/generate-openapi-types.mjs",
     "test": "node --test --experimental-strip-types scripts/*.test.mjs",
+    "test:account": "playwright test --config=playwright.password.config.ts",
     "cap:sync": "npx cap sync",
     "preview": "vite preview",
     "test:e2e": "playwright test",

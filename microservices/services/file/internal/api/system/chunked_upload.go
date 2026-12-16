@@ -1,6 +1,8 @@
 package system
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -8,6 +10,8 @@ import (
 	service "github.com/go-admin-kit/services/file/internal/service/system"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
+
+const maxChunkMultipartOverheadBytes = 1024 * 1024 // 1 MB for multipart framing overhead
 
 type initChunkedUploadRequest struct {
 	FileName string `json:"file_name" binding:"required"`
@@ -55,8 +59,14 @@ func (a *FileAPI) UploadChunk(c *gin.Context) {
 		response.BadRequest(c, "invalid part number")
 		return
 	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxChunkUploadBytes+maxChunkMultipartOverheadBytes)
 	file, err := c.FormFile("chunk")
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeSystemFileServiceError(c, "failed to store chunk", service.ErrChunkTooLarge)
+			return
+		}
 		response.BadRequest(c, "chunk part is required (multipart field 'chunk')")
 		return
 	}

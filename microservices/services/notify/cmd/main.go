@@ -26,6 +26,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
+	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
 	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -67,6 +68,20 @@ func startNotifyGRPC(ctx context.Context, cfg config.Config, st *store.Store, sr
 	if deregister != nil {
 		deregister()
 	}
+}
+
+func newRealtimeRedisClient() (*goredis.Client, bool, error) {
+	port := 6379
+	if raw := strings.TrimSpace(os.Getenv("REDIS_PORT")); raw != "" {
+		port, _ = strconv.Atoi(raw)
+	}
+	db, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("REDIS_DB")))
+	return redisstore.NewClient(redisstore.Config{
+		Host:     strings.TrimSpace(os.Getenv("REDIS_HOST")),
+		Port:     port,
+		Password: envsecret.Get("REDIS_PASSWORD", ""),
+		DB:       db,
+	})
 }
 
 func main() {
@@ -122,25 +137,24 @@ func main() {
 	}
 	log.Printf("notify channels: email=%v sms=%v voice=%v provider=%s", disp.Email.Enabled(), disp.SMS.Enabled(), disp.Voice.Enabled(), disp.SMS.Name())
 
-	var rdb *goredis.Client
-	if redisHost := strings.TrimSpace(os.Getenv("REDIS_HOST")); redisHost != "" {
-		redisPort := strings.TrimSpace(os.Getenv("REDIS_PORT"))
-		if redisPort == "" {
-			redisPort = "6379"
-		}
-		redisDB, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("REDIS_DB")))
-		rdb = goredis.NewClient(&goredis.Options{
-			Addr:     net.JoinHostPort(redisHost, redisPort),
-			Password: envsecret.Get("REDIS_PASSWORD", ""),
-			DB:       redisDB,
-		})
+	rdb, sentinel, err := newRealtimeRedisClient()
+	if err != nil {
+		log.Fatalf("notify redis config: %v", err)
+	}
+	if rdb != nil {
 		pingCtx, pingCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if err := rdb.Ping(pingCtx).Err(); err != nil {
+		err = rdb.Ping(pingCtx).Err()
+		pingCancel()
+		if err != nil && !sentinel {
 			log.Printf("notify redis unavailable (WS realtime push disabled): %v", err)
 			_ = rdb.Close()
 			rdb = nil
+		} else {
+			defer rdb.Close()
+			if err != nil {
+				log.Printf("notify Redis Sentinel unavailable at startup (realtime push will retry): %v", err)
+			}
 		}
-		pingCancel()
 	}
 
 	// 外发队列：email/sms/voice/webhooks 的阻塞外呼从 internal/send 请求路径移出，异步跑。

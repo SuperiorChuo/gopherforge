@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
-	"gorm.io/driver/postgres"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"strings"
 )
@@ -16,7 +16,7 @@ type Store struct {
 }
 
 func Open(dsn string) (*Store, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{PrepareStmt: true})
+	db, err := dbscope.Open(dsn)
 	if err != nil {
 		return nil, err
 	}

@@ -17,8 +17,8 @@ func TestMySQLDAOGetServerStatsContext(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"uptime_seconds", "connections", "active_connections", "max_connections",
 			"commits", "rollbacks", "rows_returned", "rows_inserted", "rows_updated",
-			"rows_deleted", "blocks_read", "blocks_hit", "temp_bytes",
-		}).AddRow(120, 7, 2, 100, 200, 40, 900, 30, 20, 10, 55, 4500, 1024))
+			"rows_deleted", "blocks_read", "blocks_hit", "temp_bytes", "slow_queries",
+		}).AddRow(120, 7, 2, 100, 200, 40, 900, 30, 20, 10, 55, 4500, 1024, 1))
 
 	stats, err := NewMySQLDAO(db).GetServerStatsContext(context.Background())
 	if err != nil {
@@ -38,9 +38,41 @@ func TestMySQLDAOGetServerStatsContext(t *testing.T) {
 		BlocksRead:        55,
 		BlocksHit:         4500,
 		TempBytes:         1024,
+		SlowQueries:       1,
 	}
 	if stats != want {
 		t.Fatalf("stats = %#v, want %#v", stats, want)
+	}
+}
+
+func TestActivitySourceForDashboardAndSlowQueryAlert(t *testing.T) {
+	for _, tc := range []struct{ mode, source string }{
+		{"", "FROM pg_catalog.pg_stat_activity)"},
+		{"off", "FROM pg_catalog.pg_stat_activity)"},
+		{"mixed", "monitor_svc.gak_runtime_activity()"},
+		{"strict", "monitor_svc.gak_runtime_activity()"},
+	} {
+		t.Run("scope_"+tc.mode, func(t *testing.T) {
+			t.Setenv("GAK_DB_SCOPE", tc.mode)
+			db, mock := newMonitorDAOTestDB(t)
+			dao := NewMySQLDAO(db)
+			query := regexp.QuoteMeta(tc.source + " AS a")
+			mock.ExpectQuery(query).WillReturnRows(sqlmock.NewRows([]string{"slow_queries"}).AddRow(3))
+			stats, err := dao.GetServerStatsContext(context.Background())
+			if err != nil || stats.SlowQueries != 3 {
+				t.Fatalf("dashboard slow queries = %d, err = %v", stats.SlowQueries, err)
+			}
+			mock.ExpectQuery(query).WillReturnRows(sqlmock.NewRows([]string{"slow_queries"}).AddRow(3))
+			count, err := dao.GetSlowQueryCountContext(context.Background())
+			if err != nil || count != 3 {
+				t.Fatalf("alert slow queries = %d, err = %v", count, err)
+			}
+			missingAccess := errors.New("permission denied")
+			mock.ExpectQuery(query).WillReturnError(missingAccess)
+			if _, err := dao.GetSlowQueryCountContext(context.Background()); !errors.Is(err, missingAccess) {
+				t.Fatalf("collection failure = %v, want %v", err, missingAccess)
+			}
+		})
 	}
 }
 
@@ -58,7 +90,7 @@ func TestMySQLDAOGetVersionContextHonorsCanceledContext(t *testing.T) {
 
 func TestMySQLDAOGetTableStatsContext(t *testing.T) {
 	db, mock := newMonitorDAOTestDB(t)
-	mock.ExpectQuery(regexp.QuoteMeta("pg_database_size($2) AS database_size")).
+	mock.ExpectQuery(regexp.QuoteMeta("FROM pg_catalog.pg_class c")+".*"+regexp.QuoteMeta("pg_database_size($2) AS database_size")).
 		WithArgs("go_admin", "go_admin").
 		WillReturnRows(sqlmock.NewRows([]string{"table_count", "database_size"}).
 			AddRow(12, 4096))

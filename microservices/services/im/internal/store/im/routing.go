@@ -10,6 +10,7 @@ import (
 )
 
 func (s *Store) ListSkillGroups(tenantID uint64) ([]model.SkillGroup, error) {
+	s = s.withTenant(s.db, tenantID)
 	var list []model.SkillGroup
 	q := s.db.Order("id ASC")
 	if tenantID > 0 {
@@ -29,6 +30,7 @@ func (s *Store) GetSkillGroup(id uint64) (*model.SkillGroup, error) {
 
 // GetSkillGroupForTenant 仅在技能组属于 tenantID 时返回。
 func (s *Store) GetSkillGroupForTenant(id, tenantID uint64) (*model.SkillGroup, error) {
+	s = s.withTenant(s.db, tenantID)
 	var g model.SkillGroup
 	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&g).Error; err != nil {
 		return nil, err
@@ -37,6 +39,7 @@ func (s *Store) GetSkillGroupForTenant(id, tenantID uint64) (*model.SkillGroup, 
 }
 
 func (s *Store) GetSkillGroupByCode(tenantID uint64, code string) (*model.SkillGroup, error) {
+	s = s.withTenant(s.db, tenantID)
 	var g model.SkillGroup
 	if err := s.db.Where("tenant_id = ? AND code = ? AND status = 1", tenantID, code).First(&g).Error; err != nil {
 		return nil, err
@@ -65,9 +68,10 @@ func (s *Store) CreateSkillGroup(ctx context.Context, in SkillGroupInput) (*mode
 	if in.TenantID == 0 {
 		in.TenantID = 1
 	}
+	s = s.withTenant(s.db.WithContext(ctx), in.TenantID)
 	// 租户内 code 唯一
 	var n int64
-	if err := s.db.WithContext(ctx).Model(&model.SkillGroup{}).
+	if err := s.db.Model(&model.SkillGroup{}).
 		Where("tenant_id = ? AND code = ?", in.TenantID, in.Code).
 		Count(&n).Error; err != nil {
 		return nil, err
@@ -82,13 +86,14 @@ func (s *Store) CreateSkillGroup(ctx context.Context, in SkillGroupInput) (*mode
 		Strategy: in.Strategy,
 		Status:   in.Status,
 	}
-	if err := s.db.WithContext(ctx).Create(&g).Error; err != nil {
+	if err := s.db.Create(&g).Error; err != nil {
 		return nil, err
 	}
 	return &g, nil
 }
 
 func (s *Store) UpdateSkillGroup(ctx context.Context, id, tenantID uint64, in SkillGroupInput) (*model.SkillGroup, error) {
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
 	g, err := s.GetSkillGroupForTenant(id, tenantID)
 	if err != nil {
 		return nil, err
@@ -98,7 +103,7 @@ func (s *Store) UpdateSkillGroup(ctx context.Context, id, tenantID uint64, in Sk
 	}
 	if in.Code != "" && in.Code != g.Code {
 		var n int64
-		if err := s.db.WithContext(ctx).Model(&model.SkillGroup{}).
+		if err := s.db.Model(&model.SkillGroup{}).
 			Where("tenant_id = ? AND code = ? AND id <> ?", tenantID, in.Code, id).
 			Count(&n).Error; err != nil {
 			return nil, err
@@ -114,7 +119,7 @@ func (s *Store) UpdateSkillGroup(ctx context.Context, id, tenantID uint64, in Sk
 	if in.Status != 0 {
 		g.Status = in.Status
 	}
-	if err := s.db.WithContext(ctx).Save(g).Error; err != nil {
+	if err := s.db.Save(g).Error; err != nil {
 		return nil, err
 	}
 	return g, nil
@@ -171,14 +176,15 @@ func (s *Store) UpsertAgentSkill(ctx context.Context, agentUserID, skillGroupID 
 // DeleteAgentSkill 仅当技能绑定所属的技能组属于 tenantID 时才删除；
 // 跨租户的 id 会以 gorm.ErrRecordNotFound 的形式暴露。
 func (s *Store) DeleteAgentSkill(ctx context.Context, id, tenantID uint64) error {
+	s = s.withTenant(s.db.WithContext(ctx), tenantID)
 	var row model.AgentSkill
-	if err := s.db.WithContext(ctx).First(&row, id).Error; err != nil {
+	if err := s.db.First(&row, id).Error; err != nil {
 		return err
 	}
 	if _, err := s.GetSkillGroupForTenant(row.SkillGroupID, tenantID); err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Delete(&model.AgentSkill{}, row.ID).Error
+	return s.db.Delete(&model.AgentSkill{}, row.ID).Error
 }
 
 func (s *Store) UpsertPresence(agentUserID uint64, status, displayName string) (*model.AgentPresence, error) {
@@ -266,6 +272,7 @@ const presenceListLimit = 500
 // 内部全平台任务使用（调用方需自证无租户上下文）。无论如何都带上限，避免把
 // 全平台坐席一次性拉进内存。
 func (s *Store) ListPresence(tenantID uint64, statuses ...string) ([]model.AgentPresence, error) {
+	s = s.withTenant(s.db, tenantID)
 	q := s.db.Model(&model.AgentPresence{})
 	if len(statuses) > 0 {
 		q = q.Where("status IN ?", statuses)

@@ -89,8 +89,15 @@ export default function MobileTicketsPage() {
   }, [detailMode, ticketId])
 
   useEffect(() => {
-    if (detailMode) void loadDetail()
-    else void loadList(1, false)
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      if (detailMode) void loadDetail()
+      else void loadList(1, false)
+    })
+    return () => {
+      active = false
+    }
   }, [detailMode, loadDetail, loadList])
 
   const handleCreate = async () => {
@@ -195,22 +202,22 @@ export default function MobileTicketsPage() {
               </p>
               <Space wrap style={{ marginTop: 10 }}>
                 {currentUserId && ticket.assignee_user_id !== currentUserId && (
-                  <Button size="small" loading={acting} onClick={() => void handleClaim()}>
+                  <Button size="middle" className="m-touch-btn" loading={acting} onClick={() => void handleClaim()}>
                     {t('我来处理')}
                   </Button>
                 )}
                 {ticket.status === 'open' && (
-                  <Button size="small" type="primary" loading={acting} onClick={() => void handleStatus('in_progress')}>
+                  <Button size="middle" className="m-touch-btn" type="primary" loading={acting} onClick={() => void handleStatus('in_progress')}>
                     {t('开始处理')}
                   </Button>
                 )}
                 {ticket.status !== 'resolved' && ticket.status !== 'closed' && (
-                  <Button size="small" type="primary" loading={acting} onClick={() => void handleStatus('resolved')}>
+                  <Button size="middle" className="m-touch-btn" type="primary" loading={acting} onClick={() => void handleStatus('resolved')}>
                     {t('标记解决')}
                   </Button>
                 )}
                 {ticket.status !== 'closed' && (
-                  <Button size="small" loading={acting} onClick={() => void handleStatus('closed')}>
+                  <Button size="middle" className="m-touch-btn" loading={acting} onClick={() => void handleStatus('closed')}>
                     {t('关闭工单')}
                   </Button>
                 )}

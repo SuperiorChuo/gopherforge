@@ -2,6 +2,7 @@ package database
 
 import (
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"gorm.io/driver/postgres"
@@ -65,5 +66,26 @@ func TestApplyConnectionPoolConfigSetsMaxOpenConnections(t *testing.T) {
 
 	if got := sqlDB.Stats().MaxOpenConnections; got != 7 {
 		t.Fatalf("max open connections = %d, want 7", got)
+	}
+}
+
+func TestDefaultGORMConfigUsesBoundedPrepareStmtDefaultsAndEnvOverrides(t *testing.T) {
+	t.Setenv("DB_PREPARE_STMT_MAX_SIZE", "")
+	t.Setenv("DB_PREPARE_STMT_TTL", "")
+
+	cfg := DefaultGORMConfig()
+	if !cfg.PrepareStmt || cfg.PrepareStmtMaxSize != DefaultPrepareStmtMaxSize || cfg.PrepareStmtTTL != DefaultPrepareStmtTTL {
+		t.Fatalf("unexpected default config: %+v", cfg)
+	}
+	if DefaultPrepareStmtMaxSize != 256 || DefaultPrepareStmtTTL != 15*time.Minute {
+		t.Fatalf("unexpected defaults: maxSize=%d ttl=%v", DefaultPrepareStmtMaxSize, DefaultPrepareStmtTTL)
+	}
+
+	t.Setenv("DB_PREPARE_STMT_MAX_SIZE", "128")
+	t.Setenv("DB_PREPARE_STMT_TTL", "10m")
+
+	overridden := DefaultGORMConfig()
+	if overridden.PrepareStmtMaxSize != 128 || overridden.PrepareStmtTTL != 10*time.Minute {
+		t.Fatalf("unexpected overridden config: %+v", overridden)
 	}
 }

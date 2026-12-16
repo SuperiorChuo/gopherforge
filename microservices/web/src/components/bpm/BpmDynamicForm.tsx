@@ -298,7 +298,7 @@ export default function BpmDynamicForm({
             name={f.key}
             label={f.label}
             valuePropName={f.type === 'switch' ? 'checked' : 'value'}
-            rules={f.required && !disabled ? [{ required: true, message: i18n.t(`请填写${f.label}`) }] : undefined}
+            rules={f.required && !disabled ? [{ required: true, message: i18n.t('请填写{{label}}', { label: f.label }) }] : undefined}
           >
             {renderControl(f, disabled)}
           </Form.Item>

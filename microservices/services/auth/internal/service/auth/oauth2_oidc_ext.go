@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"math/big"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -46,23 +47,29 @@ type EndSessionRequest struct {
 	State                 string
 	ClientID              string
 	SessionAccessToken    string // optional Bearer or console session cookie JWT
+	SessionFromCookie     bool   // true when SessionAccessToken came from ambient console cookie
+	HTTPMethod            string // GET or POST (used to prevent unconfirmed GET cookie-logout CSRF)
 }
 
 // EndSessionResult reports the validated redirect target (if any) and affected actor.
 type EndSessionResult struct {
-	RedirectURL string `json:"redirect_url,omitempty"`
-	UserID      uint   `json:"user_id,omitempty"`
-	ClientID    string `json:"client_id,omitempty"`
+	RedirectURL    string `json:"redirect_url,omitempty"`
+	UserID         uint   `json:"user_id,omitempty"`
+	ClientID       string `json:"client_id,omitempty"`
+	SessionRevoked bool   `json:"session_revoked,omitempty"`
 }
 
-// EndSessionContext implements OIDC RP-Initiated Logout 1.0:
-//   - Validates id_token_hint using OIDCService (multi-kid, expired allowed)
+// EndSessionContext implements OIDC RP-Initiated Logout 1.0 with multi-device and CSRF hardening:
+//   - Validates id_token_hint signature/issuer via OIDCService (expired allowed only for redirect validation)
 //   - Strictly validates post_logout_redirect_uri against client.RedirectURIs (open-redirect guard)
-//   - Revokes user's OAuth2 tokens for that client AND active console/JWT sessions
+//   - Never mass-revokes all devices/sessions of a user; revokes only the active authenticated session
+//     (and matching client OAuth2 tokens) when an active session is presented, and refuses to revoke
+//     any console session from an expired or unauthenticated id_token_hint alone.
 func (s *OAuth2ServerService) EndSessionContext(ctx context.Context, req EndSessionRequest) (*EndSessionResult, *OAuth2Error) {
 	var (
 		resolvedClientID string
-		resolvedUserID   uint
+		hintUserID       uint
+		hintUnexpired    bool
 	)
 
 	hint := strings.TrimSpace(req.IDTokenHint)
@@ -74,9 +81,12 @@ func (s *OAuth2ServerService) EndSessionContext(ctx context.Context, req EndSess
 		if err != nil {
 			return nil, oauth2Err(400, "invalid_request", "id_token_hint is invalid")
 		}
+		if _, activeErr := s.oidc.VerifyIDToken(ctx, hint, false); activeErr == nil {
+			hintUnexpired = true
+		}
 		resolvedClientID = verified.Audience
 		if uid, parseErr := strconv.ParseUint(verified.Subject, 10, 64); parseErr == nil && uid > 0 {
-			resolvedUserID = uint(uid)
+			hintUserID = uint(uid)
 		}
 	}
 
@@ -115,38 +125,57 @@ func (s *OAuth2ServerService) EndSessionContext(ctx context.Context, req EndSess
 		}
 	}
 
-	// Revoke bearer/cookie session if provided.
-	if rawSession := strings.TrimSpace(req.SessionAccessToken); rawSession != "" {
-		if claims, err := jwt.ParseTokenContext(ctx, rawSession); err == nil && claims != nil {
-			if resolvedUserID == 0 && claims.UserID > 0 {
-				resolvedUserID = claims.UserID
+	var (
+		resolvedUserID uint
+		sessionRevoked bool
+	)
+
+	// Guard against cross-site GET logout CSRF using an ambient console cookie with no id_token_hint.
+	rawSession := strings.TrimSpace(req.SessionAccessToken)
+	if rawSession != "" && req.SessionFromCookie && strings.EqualFold(strings.TrimSpace(req.HTTPMethod), http.MethodGet) && hint == "" {
+		return nil, oauth2Err(400, "invalid_request", "POST or id_token_hint is required to end a cookie session")
+	}
+
+	// Authenticated single-session logout: revoke ONLY the active session (JWT + its family +
+	// its specific ConsoleSession row) and the resolved RP client's OAuth2 tokens.
+	if rawSession != "" {
+		if claims, err := jwt.ParseTokenContext(ctx, rawSession); err == nil && claims != nil && claims.UserID > 0 {
+			if hintUserID > 0 && hintUserID != claims.UserID {
+				return nil, oauth2Err(400, "invalid_request", "id_token_hint subject does not match active session")
 			}
+			resolvedUserID = claims.UserID
 			_ = jwt.RevokeTokenContext(ctx, rawSession, claims)
 			if claims.FamilyID != "" {
 				_ = jwt.RevokeFamilyContext(ctx, claims.FamilyID, 7*24*time.Hour)
 			}
-			if claims.ID != "" && s.onlineUsers != nil {
-				_ = s.onlineUsers.RemoveOnlineUserContext(ctx, claims.ID)
+			if claims.ID != "" {
+				if s.onlineUsers != nil {
+					_ = s.onlineUsers.RemoveOnlineUserContext(ctx, claims.ID)
+				}
+				_, _ = s.consoleSession.RevokeBySessionIDContext(ctx, claims.ID)
 			}
+			if client != nil {
+				uid := claims.UserID
+				_ = s.tokens.RevokeAllByClientUserContext(tenantCtx(ctx, client.TenantID), client.ClientID, &uid)
+			}
+			sessionRevoked = true
 		}
 	}
 
-	// Revoke OAuth2 tokens for (client, user) + console/JWT sessions for user.
-	if resolvedUserID > 0 {
-		if client != nil {
-			uid := resolvedUserID
-			_ = s.tokens.RevokeAllByClientUserContext(tenantCtx(ctx, client.TenantID), client.ClientID, &uid)
-		}
-		if s.onlineUsers != nil {
-			_ = s.onlineUsers.RevokeUserTokensContext(ctx, resolvedUserID)
-		}
-		_ = s.consoleSession.RevokeAllByUserIDContext(ctx, resolvedUserID, "")
+	// Unauthenticated RP-initiated logout (no active OP session):
+	// Never revoke console sessions or other devices' JWTs. Only revoke OAuth2 tokens
+	// scoped to the specific RP client when id_token_hint is verified AND unexpired.
+	if !sessionRevoked && hintUnexpired && hintUserID > 0 && client != nil {
+		resolvedUserID = hintUserID
+		uid := hintUserID
+		_ = s.tokens.RevokeAllByClientUserContext(tenantCtx(ctx, client.TenantID), client.ClientID, &uid)
 	}
 
 	return &EndSessionResult{
-		RedirectURL: redirectURL,
-		UserID:      resolvedUserID,
-		ClientID:    resolvedClientID,
+		RedirectURL:    redirectURL,
+		UserID:         resolvedUserID,
+		ClientID:       resolvedClientID,
+		SessionRevoked: sessionRevoked,
 	}, nil
 }
 
@@ -242,9 +271,15 @@ func (s *OAuth2ServerService) InspectDeviceCode(ctx context.Context, rawUserCode
 	if rec.Status != localmodel.DeviceCodeStatusPending {
 		return nil, oauth2Err(400, "invalid_grant", "device code has already been processed")
 	}
+	if terr := s.checkClientTenantAccess(ctx, rec.TenantID, actorTenantFromContext(ctx), 0); terr != nil {
+		return nil, terr
+	}
 	client, oerr := s.loadActiveClient(ctx, rec.ClientID)
 	if oerr != nil {
 		return nil, oerr
+	}
+	if terr := s.checkClientTenantAccess(ctx, client.TenantID, actorTenantFromContext(ctx), 0); terr != nil {
+		return nil, terr
 	}
 	return &DeviceCodeView{
 		UserCode:    rec.UserCode,
@@ -288,6 +323,16 @@ func (s *OAuth2ServerService) DecideDeviceCode(ctx context.Context, userID, tena
 	if rec.Status != localmodel.DeviceCodeStatusPending {
 		return "", oauth2Err(400, "invalid_grant", "device code has already been processed")
 	}
+	if terr := s.checkClientTenantAccess(ctx, rec.TenantID, tenantID, userID); terr != nil {
+		return "", terr
+	}
+	client, oerr := s.loadActiveClient(ctx, rec.ClientID)
+	if oerr != nil {
+		return "", oerr
+	}
+	if terr := s.checkClientTenantAccess(ctx, client.TenantID, tenantID, userID); terr != nil {
+		return "", terr
+	}
 
 	rows, err := s.deviceCodes.UpdateDecisionContext(ctx, rec.ID, targetStatus, userID, now)
 	if err != nil {
@@ -326,6 +371,9 @@ func (s *OAuth2ServerService) ExchangeDeviceCode(ctx context.Context, client *lo
 	if rec.ClientID != client.ClientID {
 		return nil, oauth2Err(400, "invalid_grant", "device_code was issued to another client")
 	}
+	if client.TenantID != 0 && rec.TenantID != 0 && client.TenantID != rec.TenantID {
+		return nil, oauth2Err(403, "invalid_grant", "device_code tenant mismatch")
+	}
 
 	now := s.currentTime()
 	if now.After(rec.ExpiresAt) || rec.Status == localmodel.DeviceCodeStatusExpired {
@@ -363,6 +411,9 @@ func (s *OAuth2ServerService) ExchangeDeviceCode(ctx context.Context, client *lo
 		user, uErr := s.users.GetUserWithRolesContext(tenantCtx(ctx, rec.TenantID), *rec.UserID)
 		if uErr != nil || user == nil || user.Status != 1 {
 			return nil, oauth2Err(400, "invalid_grant", "authorizing user is unavailable")
+		}
+		if client.TenantID != 0 && !user.IsPlatformAdmin && user.TenantID != 0 && user.TenantID != client.TenantID {
+			return nil, oauth2Err(403, "invalid_grant", "authorizing user tenant mismatch")
 		}
 		uid := user.ID
 		effTenant := user.TenantID

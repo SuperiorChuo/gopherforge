@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
@@ -43,7 +44,7 @@ func (s *Store) ListContacts(ctx context.Context, tenantID uint64, q string, pag
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 20
 	}
-	db := s.db.WithContext(ctx).Model(&Contact{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&Contact{}).Where("tenant_id = ?", EnsureTenant(tenantID))
 	if q != "" {
 		like := "%" + q + "%"
 		db = db.Where("number LIKE ? OR name LIKE ?", like, like)
@@ -66,19 +67,19 @@ func (s *Store) UpsertContact(ctx context.Context, in *Contact) (*Contact, error
 		return nil, errors.New("number and name required")
 	}
 	var existing Contact
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), in.TenantID).
 		Where("tenant_id = ? AND number = ?", in.TenantID, in.Number).
 		First(&existing).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		if err := s.db.WithContext(ctx).Create(in).Error; err != nil {
+		if err := dbscope.Tenant(s.db.WithContext(ctx), in.TenantID).Create(in).Error; err != nil {
 			return nil, err
 		}
 		return in, nil
 	case err != nil:
 		return nil, err
 	}
-	if err := s.db.WithContext(ctx).Model(&Contact{}).Where("id = ?", existing.ID).Updates(map[string]any{
+	if err := dbscope.Tenant(s.db.WithContext(ctx), in.TenantID).Model(&Contact{}).Where("id = ?", existing.ID).Updates(map[string]any{
 		"name":       in.Name,
 		"remark":     in.Remark,
 		"updated_at": time.Now(),
@@ -86,7 +87,7 @@ func (s *Store) UpsertContact(ctx context.Context, in *Contact) (*Contact, error
 		return nil, err
 	}
 	var out Contact
-	if err := s.db.WithContext(ctx).First(&out, existing.ID).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), in.TenantID).First(&out, existing.ID).Error; err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -95,7 +96,7 @@ func (s *Store) UpsertContact(ctx context.Context, in *Contact) (*Contact, error
 func (s *Store) DeleteContact(ctx context.Context, tenantID uint64, number string) (bool, error) {
 	// 先查主键再按 id 删——audittrail 插件要求删除谓词含主键。
 	var existing Contact
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND number = ?", EnsureTenant(tenantID), normalizeNumber(number)).
 		First(&existing).Error
 	if err != nil {
@@ -104,7 +105,7 @@ func (s *Store) DeleteContact(ctx context.Context, tenantID uint64, number strin
 		}
 		return false, err
 	}
-	res := s.db.WithContext(ctx).
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("id = ?", existing.ID).
 		Delete(&Contact{})
 	return res.RowsAffected > 0, res.Error
@@ -117,7 +118,7 @@ func (s *Store) LookupContact(ctx context.Context, tenantID uint64, number strin
 		return nil, nil
 	}
 	var c Contact
-	err := s.db.WithContext(ctx).
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND number = ?", EnsureTenant(tenantID), num).
 		First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -24,10 +24,10 @@ func TestNormalize(t *testing.T) {
 
 func TestDisableScope(t *testing.T) {
 	ctx := DisableScope(context.Background())
-	if !scopeDisabled(ctx) {
+	if !ScopeDisabled(ctx) {
 		t.Fatal("expected disabled")
 	}
-	if scopeDisabled(context.Background()) {
+	if ScopeDisabled(context.Background()) {
 		t.Fatal("expected enabled")
 	}
 }

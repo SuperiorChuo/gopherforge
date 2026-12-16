@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
@@ -38,7 +39,7 @@ func RegisterMonitorServicesHealth(registry *agentcore.ToolRegistry, endpoints [
 			{Name: "cc-service", URL: "http://cc-service:8091/health"},
 		}
 	}
-	httpClient := &http.Client{Timeout: 2500 * time.Millisecond}
+	httpClient := &http.Client{Timeout: 2500 * time.Millisecond, Transport: observability.WrapHTTPTransport(nil)}
 
 	return registry.Register(agentcore.ToolDefinition{
 		Schema:      agentcore.ToolSpecSchema,
@@ -132,7 +133,7 @@ func RegisterNotifySendInbox(registry *agentcore.ToolRegistry, baseURL, internal
 	if baseURL == "" {
 		baseURL = "http://notify-service:8086"
 	}
-	httpClient := &http.Client{Timeout: 8 * time.Second}
+	httpClient := &http.Client{Timeout: 8 * time.Second, Transport: observability.WrapHTTPTransport(nil)}
 
 	return registry.Register(agentcore.ToolDefinition{
 		Schema:           agentcore.ToolSpecSchema,
@@ -216,7 +217,7 @@ func RegisterBPMStartProcess(registry *agentcore.ToolRegistry, baseURL, internal
 	if baseURL == "" {
 		baseURL = "http://bpm-service:8090"
 	}
-	httpClient := &http.Client{Timeout: 10 * time.Second}
+	httpClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.WrapHTTPTransport(nil)}
 
 	return registry.Register(agentcore.ToolDefinition{
 		Schema:           agentcore.ToolSpecSchema,

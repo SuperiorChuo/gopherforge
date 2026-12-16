@@ -41,14 +41,64 @@ func CleanKey(key string) (string, error) {
 	return clean, nil
 }
 
-func contentTypeFor(key, fallback string) string {
-	if fallback != "" {
-		return fallback
-	}
-	if ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(key))); ct != "" {
+var allowedExtContentTypes = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".pdf":  "application/pdf",
+	".txt":  "text/plain; charset=utf-8",
+	".csv":  "text/csv; charset=utf-8",
+	".zip":  "application/zip",
+	".doc":  "application/msword",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xls":  "application/vnd.ms-excel",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".mp4":  "video/mp4",
+	".mp3":  "audio/mpeg",
+}
+
+// SafeContentType 仅按白名单扩展名映射安全的 MIME 类型，绝不信任客户端上传头或
+// 对象存储里遗留的不可信 Content-Type；非白名单扩展名一律退回 application/octet-stream。
+func SafeContentType(key string) string {
+	ext := strings.ToLower(filepath.Ext(key))
+	if ct, ok := allowedExtContentTypes[ext]; ok {
 		return ct
 	}
 	return "application/octet-stream"
+}
+
+// IsUnsafeContentType 判断 MIME 是否属于可在浏览器执行脚本的活跃类型（HTML/SVG/XML/JS）。
+func IsUnsafeContentType(raw string) bool {
+	mt, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		mt = strings.Split(raw, ";")[0]
+	}
+	mt = strings.ToLower(strings.TrimSpace(mt))
+	switch mt {
+	case "text/html",
+		"application/xhtml+xml",
+		"image/svg+xml",
+		"text/xml",
+		"application/xml",
+		"text/javascript",
+		"application/javascript",
+		"application/x-javascript",
+		"text/ecmascript",
+		"application/ecmascript":
+		return true
+	}
+	return strings.HasSuffix(mt, "+xml") ||
+		strings.Contains(mt, "html") ||
+		strings.Contains(mt, "svg") ||
+		strings.Contains(mt, "javascript")
+}
+
+func contentTypeFor(key, _ string) string {
+	return SafeContentType(key)
 }
 
 // ---------- 本地磁盘（dev / 兜底） ----------

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import {
   Button, Card, Checkbox, Drawer, Form, Input, Popconfirm, Select, Space, Switch, Table, Tag,
   Tooltip, Typography, Alert,
@@ -70,6 +71,7 @@ const CODE_LABEL: Record<string, string> = {
 
 export default function NotifyTemplatesPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const isPlatform = !!useAppSelector((s) => s.auth.userInfo)?.is_platform_admin
   const [channels, setChannels] = useState<NotifyChannelStatus | null>(null)
   const editModal = useCrudModal<NotifyTemplate>()
@@ -259,7 +261,7 @@ export default function NotifyTemplatesPage() {
         <Switch
           checked={en}
           size="small"
-          aria-label={t(en ? '停用{{name}}通知模板' : '启用{{name}}通知模板', { name: CODE_LABEL[row.code] || row.code })}
+          aria-label={t(en ? '停用{{name}}通知模板' : '启用{{name}}通知模板', { name: CODE_LABEL[row.code] ? t(CODE_LABEL[row.code]) : row.code })}
           onChange={async (checked) => {
             try {
               await updateNotifyTemplate(row.id, { enabled: checked })
@@ -284,7 +286,7 @@ export default function NotifyTemplatesPage() {
               type="text"
               size="small"
               className="notify-template-edit-button"
-              aria-label={t('编辑通知模板 {{name}}', { name: CODE_LABEL[row.code] || row.code })}
+              aria-label={t('编辑通知模板 {{name}}', { name: CODE_LABEL[row.code] ? t(CODE_LABEL[row.code]) : row.code })}
               icon={<EditOutlined />}
               onClick={() => openEdit(row)}
             />
@@ -295,7 +297,7 @@ export default function NotifyTemplatesPage() {
                 type="text"
                 size="small"
                 danger
-                aria-label={t('删除通知模板 {{name}}', { name: CODE_LABEL[row.code] || row.code })}
+                aria-label={t('删除通知模板 {{name}}', { name: CODE_LABEL[row.code] ? t(CODE_LABEL[row.code]) : row.code })}
                 icon={<DeleteOutlined />}
               />
             </Tooltip>
@@ -332,7 +334,7 @@ export default function NotifyTemplatesPage() {
                 <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
                   {t('新建模板')}
                 </Button>
-                <Button type="link" href="/system/inbox">
+                <Button type="link" onClick={() => navigate('/system/inbox')}>
                   {t('站内信收件箱')}
                 </Button>
                 <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>
@@ -396,7 +398,7 @@ export default function NotifyTemplatesPage() {
         ]}
       />
       <Drawer
-        title={editModal.record ? t('编辑 · {{name}}', { name: CODE_LABEL[editModal.record.code] || editModal.record.code }) : t('新建模板')}
+        title={editModal.record ? t('编辑 · {{name}}', { name: CODE_LABEL[editModal.record.code] ? t(CODE_LABEL[editModal.record.code]) : editModal.record.code }) : t('新建模板')}
         width={560}
         open={editModal.open}
         onClose={editModal.close}

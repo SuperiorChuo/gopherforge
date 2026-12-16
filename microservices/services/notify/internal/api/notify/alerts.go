@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/store/notify"
 )
 
@@ -90,48 +88,20 @@ func (s *Server) processAlerts(ctx context.Context, payload amWebhook, userID ui
 			"summary":     a.Annotations["summary"],
 			"description": a.Annotations["description"],
 		}
-		result, err := s.Store.Send(ctx, store.SendInput{
-			TenantID:     1,
-			UserID:       userID,
-			TemplateCode: "ops_alert",
-			Vars:         vars,
-			Type:         "ops_alert",
-			RefType:      "prom_alert",
-			RefID:        fmt.Sprintf("%s-%s-%s", a.Fingerprint, a.Status, a.StartsAt),
-			Title:        title,
-			Content:      content,
-			Link:         "/monitor/grafana",
+		result, err := s.acceptBatch(ctx, store.BatchSendInput{
+			TenantID: 1, UserIDs: []uint64{userID}, TemplateCode: "ops_alert",
+			Vars: vars, Type: "ops_alert", RefType: "prom_alert",
+			RefID: fmt.Sprintf("%s-%s-%s", a.Fingerprint, a.Status, a.StartsAt),
+			Title: title, Content: content, Link: "/monitor/grafana",
 		})
 		if err != nil {
-			if errors.Is(err, store.ErrUserNotInTenant) {
-				// AlertUserID 配错到别的租户：跳过并记日志，不产生跨租户投递也不 500。
-				log.Printf("notify alerts: alert user %d not in tenant 1, skipped", userID)
-				skipped++
-				continue
-			}
-			if strings.Contains(err.Error(), "duplicate") {
-				skipped++
-				continue
-			}
 			return created, skipped, err
 		}
-		if external := filterExternalChannels(result.Channels); s.Outbox != nil && len(external) > 0 {
-			messageID := uint64(0)
-			if result.Message != nil {
-				messageID = uint64(result.Message.ID)
-			}
-			s.Outbox.Enqueue(outboxJob{
-				tenantID: 1, userID: userID, messageID: messageID,
-				code: result.Code, refType: "prom_alert",
-				refID:    fmt.Sprintf("%s-%s-%s", a.Fingerprint, a.Status, a.StartsAt),
-				channels: external, contact: s.Store.GetUserContact(ctx, 1, userID),
-				payload: channel.Payload{
-					TenantID: 1, TemplateCode: result.Code, Params: vars,
-					Title: result.Title, Content: result.Content, Link: result.Link,
-				},
-			})
+		if result.Rejected > 0 {
+			log.Printf("notify alerts: alert user %d not in tenant 1, skipped", userID)
 		}
-		created++
+		created += result.Created
+		skipped += result.Skipped + result.Rejected
 	}
 	return created, skipped, nil
 }

@@ -1,13 +1,13 @@
 # Build standalone goose migrator binary with Go 1.27.
-# fast-deploy 快路径：--build-arg MAIN_SRC=prebuilt 时产物直接取本机交叉编译的 .bin/migrate。
+# Fast-deploy path: --build-arg MAIN_SRC=prebuilt uses the locally cross-compiled .bin/migrate binary.
 ARG MAIN_SRC=builder
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
+ARG GOPROXY=https://proxy.golang.org,direct
+ARG GOSUMDB=sum.golang.org
 WORKDIR /app
-ENV GOPROXY=https://goproxy.cn,direct
-ENV GOSUMDB=sum.golang.google.cn
 
 # Single-module: go.mod at services/ root.
 COPY go.mod go.sum ./
@@ -38,7 +38,7 @@ RUN apk add --no-cache tzdata \
 
 COPY --from=main-src --chown=app:app /app/migrate .
 COPY --chown=app:app migrator/configs ./configs
-# 迁移真源仍统一存放在 monitor/migrations（所有发布门禁与 codegen 共用同一真源）。
+# Migrations stay unified under monitor/migrations as the single source of truth for release gates and codegen.
 COPY --chown=app:app monitor/migrations ./migrations
 RUN if [ ! -f ./configs/config.yaml ]; then cp ./configs/config.example.yaml ./configs/config.yaml; fi \
     && chown app:app ./configs/config.yaml

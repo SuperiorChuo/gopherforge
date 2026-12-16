@@ -15,6 +15,7 @@ import (
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
 	"github.com/go-admin-kit/services/monitor/internal/pkg/runtimeconfig"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	"github.com/go-admin-kit/services/shared/pkg/resilience"
 )
 
@@ -114,7 +115,7 @@ func NewStationNotifier() *StationNotifier {
 	return &StationNotifier{
 		baseURL:  strings.TrimRight(config.Cfg.Notification.Alert.StationBaseURL, "/"),
 		token:    config.Cfg.Notification.Alert.StationToken,
-		client:   &http.Client{Timeout: 10 * time.Second},
+		client:   &http.Client{Timeout: 10 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 		resolver: resolver,
 		pool:     grpcx.NewConnPool(resolver, "notify-service"),
 		breaker:  resilience.NewBreaker(5, 10*time.Second),
@@ -267,7 +268,7 @@ type WeComNotifier struct {
 func NewWeComNotifier() *WeComNotifier {
 	return &WeComNotifier{
 		webhook: config.Cfg.Notification.Alert.WeComWebhook,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  &http.Client{Timeout: 10 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 		now:     time.Now,
 	}
 }
@@ -326,7 +327,7 @@ type WebhookNotifier struct {
 func NewWebhookNotifier() *WebhookNotifier {
 	return &WebhookNotifier{
 		webhook: config.Cfg.Notification.Alert.WebhookURL,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  &http.Client{Timeout: 10 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 		now:     time.Now,
 	}
 }

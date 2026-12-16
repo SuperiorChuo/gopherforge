@@ -66,16 +66,19 @@ type Event struct {
 
 func (Event) TableName() string { return TableName }
 
+// MessageID stays the same when a leased row is published again after a crash.
+func (e Event) MessageID() string { return fmt.Sprintf("gak.outbox.%d", e.ID) }
+
 // Publisher 投递抽象（NATS JetStream / 测试 mock）。
 type Publisher interface {
-	Publish(ctx context.Context, subject string, payload []byte) error
+	Publish(ctx context.Context, event Event) error
 }
 
 // PublisherFunc 函数适配。
-type PublisherFunc func(ctx context.Context, subject string, payload []byte) error
+type PublisherFunc func(ctx context.Context, event Event) error
 
-func (f PublisherFunc) Publish(ctx context.Context, subject string, payload []byte) error {
-	return f(ctx, subject, payload)
+func (f PublisherFunc) Publish(ctx context.Context, event Event) error {
+	return f(ctx, event)
 }
 
 var (
@@ -139,7 +142,7 @@ func TableReady(db *gorm.DB) bool {
 		return false
 	}
 	// 零行探测：表不存在则报错
-	if err := db.Table(tableRef(db)).Limit(0).Find(&[]Event{}).Error; err != nil {
+	if err := db.Table(tableRef(db)).Select("id").Limit(0).Find(&[]Event{}).Error; err != nil {
 		return false
 	}
 	return true
@@ -257,7 +260,7 @@ func processOnceCount(ctx context.Context, db *gorm.DB, pub Publisher, opt Optio
 	}
 	errs := make([]error, len(events))
 	if len(events) == 1 {
-		errs[0] = pub.Publish(ctx, events[0].Subject, events[0].Payload)
+		errs[0] = pub.Publish(ctx, events[0])
 	} else {
 		// Bounded parallel publish (up to 16 workers) eliminates N-serial RTT stalls.
 		sem := make(chan struct{}, 16)
@@ -272,7 +275,7 @@ func processOnceCount(ctx context.Context, db *gorm.DB, pub Publisher, opt Optio
 			go func(idx int) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				errs[idx] = pub.Publish(ctx, events[idx].Subject, events[idx].Payload)
+				errs[idx] = pub.Publish(ctx, events[idx])
 			}(i)
 		}
 		wg.Wait()

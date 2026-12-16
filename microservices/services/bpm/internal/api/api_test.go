@@ -80,6 +80,14 @@ func asUser(id string) map[string]string {
 	return map[string]string{"X-Auth-User-ID": id, "X-Auth-Tenant-ID": "1"}
 }
 
+func asUserWithPerms(id, perms string) map[string]string {
+	return map[string]string{
+		"X-Auth-User-ID":     id,
+		"X-Auth-Tenant-ID":   "1",
+		"X-Auth-Permissions": perms,
+	}
+}
+
 func internalHdr() map[string]string {
 	return map[string]string{"X-Internal-Token": "itok", "X-Tenant-ID": "1"}
 }
@@ -103,7 +111,7 @@ func TestHTTPFlowEndToEnd(t *testing.T) {
 	w, env := call(t, r, "POST", "/api/v1/bpm/definitions", map[string]any{
 		"key": "crm_contract_approval", "name": "合同审批", "biz_type": "crm_contract",
 		"node_tree": tree,
-	}, asUser("1"))
+	}, adminHdr("1"))
 	if w.Code != 200 {
 		t.Fatalf("create def: %d %s", w.Code, w.Body.String())
 	}
@@ -111,11 +119,11 @@ func TestHTTPFlowEndToEnd(t *testing.T) {
 		ID uint64 `json:"id"`
 	}
 	_ = json.Unmarshal(env.Data, &def)
-	if w, _ := call(t, r, "POST", fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", def.ID), nil, asUser("1")); w.Code != 200 {
+	if w, _ := call(t, r, "POST", fmt.Sprintf("/api/v1/bpm/definitions/%d/publish", def.ID), nil, adminHdr("1")); w.Code != 200 {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}
 	// 按 key 取 active
-	if w, _ := call(t, r, "GET", "/api/v1/bpm/definitions/keys/crm_contract_approval/active", nil, asUser("1")); w.Code != 200 {
+	if w, _ := call(t, r, "GET", "/api/v1/bpm/definitions/keys/crm_contract_approval/active", nil, adminHdr("1")); w.Code != 200 {
 		t.Fatalf("active by key: %d %s", w.Code, w.Body.String())
 	}
 

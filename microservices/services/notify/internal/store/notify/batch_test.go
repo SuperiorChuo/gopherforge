@@ -333,3 +333,38 @@ func TestSaveDeliveryLogsBatch(t *testing.T) {
 		t.Fatalf("delivery logs = %d, want 4", n)
 	}
 }
+
+func TestDurableBatchRollsBackEarlierChunks(t *testing.T) {
+	const recipients = createBatchSize + 1
+	st, _ := newCountingStore(t, recipients)
+	in := BatchSendInput{
+		TenantID: 1, UserIDs: userIDs(recipients), Title: "Announcement", Channels: []string{"inbox", "email"},
+		RefType: "announcement", RefID: "once", ExternalAttempts: 3,
+	}
+	trigger := fmt.Sprintf("CREATE TRIGGER reject_last BEFORE INSERT ON notify_outbox_jobs WHEN NEW.user_id = %d BEGIN SELECT RAISE(ABORT,'queue unavailable'); END", recipients)
+	if err := st.db.Exec(trigger).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if res, err := st.SendBatch(ctx, in); res != nil || !errors.Is(err, ErrStoreUnavailable) {
+		t.Fatalf("injected failure: %+v, %v", res, err)
+	}
+	for _, m := range []any{&model.Message{}, &model.OutboxJob{}} {
+		var count int64
+		if err := st.db.Model(m).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("partial commit of %T: %d, %v", m, count, err)
+		}
+	}
+	if err := st.db.Exec("DROP TRIGGER reject_last").Error; err != nil {
+		t.Fatal(err)
+	}
+	if res, err := st.SendBatch(ctx, in); err != nil || res.Created != recipients || res.Queued != recipients {
+		t.Fatalf("retry: %+v, %v", res, err)
+	}
+}
+
+func TestDeliveryDetailHandlesRawProviderBytes(t *testing.T) {
+	if got := deliveryDetail("短\x00信\xff故障", 5); got != "短�信�故" {
+		t.Fatalf("deliveryDetail = %q", got)
+	}
+}

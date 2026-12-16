@@ -116,3 +116,35 @@ func TestReportsOverviewAggregates(t *testing.T) {
 		t.Fatalf("queue leaderboard wrong: %+v", d.QueueLeaderboard)
 	}
 }
+
+func TestReportsOverviewDateRangeClamp(t *testing.T) {
+	_, r := newTestServer(t, "")
+
+	cases := []struct {
+		name   string
+		query  string
+		status int
+	}{
+		{"multi-decade rejected", "?from=2000-01-01&to=2099-12-31", http.StatusBadRequest},
+		{"91 days rejected", "?from=2026-07-01&to=2026-09-29", http.StatusBadRequest},
+		{"exact 90 days allowed", "?from=2026-07-01&to=2026-09-28", http.StatusOK},
+		{"inverted range rejected", "?from=2026-07-20&to=2026-07-17", http.StatusBadRequest},
+		{"invalid from rejected", "?from=not-a-date", http.StatusBadRequest},
+		{"invalid to rejected", "?to=not-a-date", http.StatusBadRequest},
+		{"single from day allowed", "?from=2026-07-17", http.StatusOK},
+		{"single to day allowed", "?to=2026-07-17", http.StatusOK},
+		{"default today allowed", "", http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/cc/reports/overview"+tc.query, nil)
+			req.Header.Set("X-Auth-User-ID", "1")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("GET /reports/overview%s: status=%d want=%d body=%s", tc.query, w.Code, tc.status, w.Body.String())
+			}
+		})
+	}
+}

@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 var ErrTargetNotRegistered = errors.New("callback target not registered")
@@ -45,7 +47,7 @@ func New(targets map[string]string, token string) *Dispatcher {
 	return &Dispatcher{
 		targets: targets,
 		token:   strings.TrimSpace(token),
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  &http.Client{Timeout: 10 * time.Second, Transport: observability.WrapHTTPTransport(nil)},
 	}
 }
 

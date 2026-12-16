@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Segmented, Space, Tooltip } from 'antd'
 import {
@@ -15,14 +15,16 @@ import {
 } from '@ant-design/icons'
 import { message } from '@/utils/feedback'
 import AiImageCard from './AiImageCard'
-import { exportSvgAsPng, type ConsoleEntry } from './AiCodeBlock'
 import {
   buildHtmlPreviewSrcDoc,
   buildJsRunnerSrcDoc,
   buildSvgPreviewSrcDoc,
+  createPreviewBridgeToken,
+  exportSvgAsPng,
   extensionForLanguage,
   parseCsvPreview,
   type AiPreviewArtifact,
+  type ConsoleEntry,
 } from './aiPreviewUtils'
 
 export interface AiPreviewWorkbenchProps {
@@ -35,7 +37,8 @@ const AiPreviewWorkbench = memo(function AiPreviewWorkbench({
   onClose,
 }: AiPreviewWorkbenchProps) {
   const { t } = useTranslation()
-  const bridgeToken = useId()
+  const [bridgeToken] = useState(createPreviewBridgeToken)
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const [tab, setTab] = useState<'preview' | 'code'>('preview')
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop')
   const [svgBg, setSvgBg] = useState<'checker' | 'light' | 'dark'>('checker')
@@ -43,15 +46,20 @@ const AiPreviewWorkbench = memo(function AiPreviewWorkbench({
   const [copied, setCopied] = useState(false)
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([])
 
-  useEffect(() => {
+  const artifactKey = `${artifact.id}\0${artifact.code}\0${artifact.imageUrl ?? ''}`
+  const [prevArtifactKey, setPrevArtifactKey] = useState(artifactKey)
+  if (prevArtifactKey !== artifactKey) {
+    setPrevArtifactKey(artifactKey)
     setTab('preview')
     setConsoleLogs([])
     setRunSeq((n) => n + 1)
-  }, [artifact.id, artifact.code, artifact.imageUrl])
+  }
 
   useEffect(() => {
     if (artifact.kind !== 'html' && artifact.kind !== 'js') return
     const onMsg = (ev: MessageEvent) => {
+      const frameWin = iframeRef.current?.contentWindow
+      if (!frameWin || ev.source !== frameWin) return
       const payload = ev.data as { type?: string; token?: string; level?: string; text?: string } | null
       if (!payload || payload.type !== 'gf-preview-console' || payload.token !== bridgeToken) return
       const level = (['log', 'info', 'warn', 'error'].includes(payload.level || '')
@@ -219,15 +227,11 @@ const AiPreviewWorkbench = memo(function AiPreviewWorkbench({
         ) : (
           <div className={`ai-workbench-frame-stage ${viewport === 'mobile' ? 'ai-workbench-frame-mobile' : ''}`}>
             <iframe
+              ref={iframeRef}
               key={`${artifact.id}-${runSeq}-${svgBg}`}
+              name={bridgeToken}
               title={artifact.title}
-              sandbox={
-                artifact.kind === 'svg'
-                  ? ''
-                  : artifact.kind === 'html'
-                    ? 'allow-scripts allow-forms allow-modals allow-popups'
-                    : 'allow-scripts'
-              }
+              sandbox={artifact.kind === 'svg' ? '' : 'allow-scripts'}
               srcDoc={srcDoc}
               className="ai-workbench-iframe"
             />

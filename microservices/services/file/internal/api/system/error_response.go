@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/file/internal/pkg/upload"
@@ -27,6 +28,8 @@ func writeSystemFileServiceError(c *gin.Context, operation string, err error) {
 		response.Forbidden(c, err.Error())
 	case errors.Is(err, systemsvc.ErrChunkSessionNotFound):
 		response.NotFound(c, systemsvc.ErrChunkSessionNotFound.Error())
+	case errors.Is(err, systemsvc.ErrChunkTooLarge):
+		response.ErrorWithCode(c, http.StatusRequestEntityTooLarge, response.ErrorCodeFileTooLarge, systemsvc.ErrChunkTooLarge.Error())
 	case errors.Is(err, systemsvc.ErrChunkSessionDone),
 		errors.Is(err, systemsvc.ErrChunkPartInvalid),
 		errors.Is(err, systemsvc.ErrChunkIncomplete),

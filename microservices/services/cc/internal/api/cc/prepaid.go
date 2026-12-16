@@ -2,65 +2,21 @@ package api
 
 import (
 	"context"
+	"errors"
+	"log"
 	"net/http"
-	"sync"
 	"time"
 
-	"github.com/go-admin-kit/services/cc/internal/store/cc"
+	store "github.com/go-admin-kit/services/cc/internal/store/cc"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
-	maxPrepaidCallSec  int64 = 4 * 3600
-	defaultReserveTTL        = 3 * time.Minute
+	maxPrepaidCallSec int64 = 4 * 3600
+	prepaidRingGrace        = 3 * time.Minute
 )
-
-type prepaidReservation struct {
-	id        uint64
-	amountFen int64
-	expiresAt time.Time
-}
-
-// prepaidLedger tracks inflight outbound call budget reservations per tenant
-// so concurrent originations cannot overdraw a tenant's available balance.
-type prepaidLedger struct {
-	mu      sync.Mutex
-	nextID  uint64
-	entries map[uint64][]prepaidReservation
-	ttl     time.Duration
-}
-
-func (s *Server) prepaid() *prepaidLedger {
-	s.prepaidOnce.Do(func() {
-		if s.prepaidState == nil {
-			s.prepaidState = &prepaidLedger{
-				entries: make(map[uint64][]prepaidReservation),
-				ttl:     defaultReserveTTL,
-			}
-		}
-	})
-	return s.prepaidState
-}
-
-func (l *prepaidLedger) pruneLocked(tenantID uint64, now time.Time) int64 {
-	list := l.entries[tenantID]
-	if len(list) == 0 {
-		return 0
-	}
-	kept := list[:0]
-	var total int64
-	for _, r := range list {
-		if now.Before(r.expiresAt) {
-			kept = append(kept, r)
-			total += r.amountFen
-		}
-	}
-	if len(kept) == 0 {
-		delete(l.entries, tenantID)
-	} else {
-		l.entries[tenantID] = kept
-	}
-	return total
-}
 
 // computePrepaidQuota calculates whether a call is billable, its minimum 1-step +
 // connect-fee cost (fen), and the maximum affordable duration in seconds.
@@ -68,7 +24,7 @@ func computePrepaidQuota(availFen int64, rate *store.CCRate) (paid bool, minCost
 	if rate == nil || (rate.RatePerMin <= 0 && rate.ConnectFee <= 0) {
 		return false, 0, 0
 	}
-	minCost = billAmount(1, rate)
+	minCost = store.BillAmount(1, rate)
 	if minCost <= 0 {
 		return false, 0, 0
 	}
@@ -88,10 +44,10 @@ func computePrepaidQuota(availFen int64, rate *store.CCRate) (paid bool, minCost
 	if maxSteps < 1 {
 		maxSteps = 1
 	}
-	for maxSteps > 1 && billAmount(maxSteps*stepSec, rate) > availFen {
+	for maxSteps > 1 && store.BillAmount(maxSteps*stepSec, rate) > availFen {
 		maxSteps--
 	}
-	for (maxSteps+1)*stepSec <= maxPrepaidCallSec && billAmount((maxSteps+1)*stepSec, rate) <= availFen {
+	for (maxSteps+1)*stepSec <= maxPrepaidCallSec && store.BillAmount((maxSteps+1)*stepSec, rate) <= availFen {
 		maxSteps++
 	}
 	maxSec = maxSteps * stepSec
@@ -104,105 +60,107 @@ func computePrepaidQuota(availFen int64, rate *store.CCRate) (paid bool, minCost
 	return true, minCost, maxSec
 }
 
-// checkPrepaidAffordable verifies account status and available balance (including
-// active concurrent reservations) without creating a new reservation (used at queue time).
-func (s *Server) checkPrepaidAffordable(ctx context.Context, tenantID uint64, rate *store.CCRate) (int64, int, string) {
-	l := s.prepaid()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	acc, err := s.Store.GetOrCreateAccount(ctx, tenantID)
-	if err != nil {
-		return 0, http.StatusInternalServerError, "load billing account failed"
-	}
-	if acc.Status == "frozen" {
-		return 0, http.StatusForbidden, "账户已冻结"
-	}
-	reserved := l.pruneLocked(tenantID, time.Now())
-	avail := acc.Balance + acc.CreditLimit - reserved
-	paid, _, maxSec := computePrepaidQuota(avail, rate)
-	if paid && maxSec <= 0 {
-		return 0, http.StatusPaymentRequired, "余额不足"
-	}
-	return maxSec, 0, ""
+func (s *Server) checkPrepaidAffordable(ctx context.Context, tenant uint64, rate *store.CCRate) (int64, int, string) {
+	_, maxSec, status, msg := s.prepaidQuota(ctx, tenant, rate, "", nil)
+	return maxSec, status, msg
 }
 
-// reservePrepaid atomically checks account status, effective available balance
-// (minus active reservations), and reserves the minimum 1-step + connect-fee cost
-// for an inflight outbound call.
-func (s *Server) reservePrepaid(ctx context.Context, tenantID uint64, rate *store.CCRate) (resID uint64, maxSec int64, status int, msg string) {
-	l := s.prepaid()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	acc, err := s.Store.GetOrCreateAccount(ctx, tenantID)
-	if err != nil {
-		return 0, 0, http.StatusInternalServerError, "load billing account failed"
+// All cc-service replicas serialize reservations on the tenant account row.
+// A blank call ID only quotes the queue; subsequent dispatch reserves the call.
+func (s *Server) prepaidQuota(ctx context.Context, tenant uint64, rate *store.CCRate, callID string, softphone *internalRiskReq) (string, int64, int, string) {
+	if _, err := s.Store.GetOrCreateAccount(ctx, tenant); err != nil {
+		return "", 0, http.StatusInternalServerError, "load billing account failed"
 	}
-	if acc.Status == "frozen" {
-		return 0, 0, http.StatusForbidden, "账户已冻结"
-	}
-	now := time.Now()
-	reserved := l.pruneLocked(tenantID, now)
-	avail := acc.Balance + acc.CreditLimit - reserved
-	paid, minCost, maxSec := computePrepaidQuota(avail, rate)
-	if paid && maxSec <= 0 {
-		return 0, 0, http.StatusPaymentRequired, "余额不足"
-	}
-	if paid && minCost > 0 {
-		l.nextID++
-		resID = l.nextID
-		ttl := l.ttl
-		if ttl <= 0 {
-			ttl = defaultReserveTTL
+	var maxSec int64
+	var status int
+	var msg string
+	err := s.Store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var acc store.CCBillingAccount
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ?", tenant).Take(&acc).Error; err != nil {
+			return err
 		}
-		l.entries[tenantID] = append(l.entries[tenantID], prepaidReservation{
-			id:        resID,
-			amountFen: minCost,
-			expiresAt: now.Add(ttl),
-		})
-	}
-	return resID, maxSec, 0, ""
-}
-
-// releasePrepaidReservation releases a specific reservation (e.g. when FS originate or risk check fails).
-func (s *Server) releasePrepaidReservation(tenantID, resID uint64) {
-	if resID == 0 {
-		return
-	}
-	l := s.prepaid()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	list := l.entries[tenantID]
-	for i, r := range list {
-		if r.id == resID {
-			list = append(list[:i], list[i+1:]...)
-			if len(list) == 0 {
-				delete(l.entries, tenantID)
-			} else {
-				l.entries[tenantID] = list
+		if acc.Status == "frozen" {
+			status, msg = http.StatusForbidden, "账户已冻结"
+			return nil
+		}
+		now := time.Now()
+		if callID != "" {
+			var old store.CCPrepaidHold
+			err := tx.Where("tenant_id = ? AND call_id = ?", tenant, callID).Take(&old).Error
+			if err == nil {
+				if !old.Active || old.Ended || old.Pending || !old.ExpiresAt.After(now) {
+					status, msg = http.StatusConflict, "通话预占已结束"
+					return nil
+				}
+				maxSec = old.MaxDuration
+				return nil
 			}
-			return
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
 		}
+		var reserved int64
+		if err := tx.Model(&store.CCPrepaidHold{}).Where("tenant_id = ? AND active = ? AND (pending = ? OR expires_at > ?)", tenant, true, true, now).
+			Select("COALESCE(SUM(amount_fen),0)").Scan(&reserved).Error; err != nil {
+			return err
+		}
+		paid, minCost, limit := computePrepaidQuota(acc.Balance+acc.CreditLimit-reserved, rate)
+		maxSec = limit
+		if paid && maxSec <= 0 {
+			status, msg = http.StatusPaymentRequired, "余额不足"
+			return nil
+		}
+		if callID == "" {
+			return nil
+		}
+		lifetime := maxSec
+		if softphone != nil {
+			// Approve and record a CHANNEL_CREATE once even if another replica
+			// receives the same request while the first is in progress.
+			var perMin int64
+			if rate != nil {
+				perMin = rate.RatePerMin
+			}
+			from := firstNonEmpty(softphone.FromExt, "softphone")
+			scoped := Server{Store: store.NewWithDB(tx)}
+			decision, err := scoped.evaluateOutboundRisk(ctx, tenant, from, softphone.To, perMin, true)
+			if err != nil {
+				return err
+			}
+			if !decision.Allow {
+				status, msg = decision.Status, decision.Reason
+				return nil
+			}
+			if !paid {
+				lifetime = maxPrepaidCallSec
+			}
+		} else if !paid {
+			return nil
+		}
+		if softphone != nil && softphone.CallID == "" {
+			lifetime = 0
+		} // Old control-api cannot echo its generated UUID.
+		return tx.Create(&store.CCPrepaidHold{TenantID: tenant, CallID: callID, Active: true, AmountFen: minCost, MaxDuration: maxSec, ExpiresAt: now.Add(time.Duration(lifetime)*time.Second + prepaidRingGrace)}).Error
+	})
+	if err != nil {
+		log.Printf("cc prepaid quota: %v", err)
+		return "", 0, http.StatusInternalServerError, "check prepaid reservation failed"
 	}
+	return callID, maxSec, status, msg
 }
 
-// consumePrepaidReservation pops the oldest active reservation for a tenant when
-// an outbound call settles (CDR charged or call hung up).
-func (s *Server) consumePrepaidReservation(tenantID uint64) {
-	l := s.prepaid()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (s *Server) reservePrepaid(ctx context.Context, tenant uint64, rate *store.CCRate, callID string) (string, int64, int, string) {
+	if callID == "" {
+		callID = uuid.NewString()
+	}
+	return s.prepaidQuota(ctx, tenant, rate, callID, nil)
+}
 
-	_ = l.pruneLocked(tenantID, time.Now())
-	list := l.entries[tenantID]
-	if len(list) == 0 {
-		return
+// Roll back an originate that failed even when its HTTP client has disconnected.
+func (s *Server) releasePrepaidReservation(tenant uint64, callID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Store.ReleaseCallHold(ctx, tenant, callID); err != nil {
+		log.Printf("cc prepaid release call=%s: %v", callID, err)
 	}
-	if len(list) == 1 {
-		delete(l.entries, tenantID)
-		return
-	}
-	l.entries[tenantID] = list[1:]
 }

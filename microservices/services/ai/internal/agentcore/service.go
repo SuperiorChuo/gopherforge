@@ -271,6 +271,10 @@ func (s *Service) GetSessionDetails(ctx context.Context, id uint64) (*SessionDet
 	return s.repository.GetSessionDetails(ctx, id)
 }
 
+func (s *Service) GetRun(ctx context.Context, id uint64) (*AgentRun, error) {
+	return s.repository.GetRun(ctx, id)
+}
+
 func (s *Service) GetRunDetails(ctx context.Context, id uint64) (*RunDetails, error) {
 	return s.repository.GetRunDetails(ctx, id)
 }
@@ -283,7 +287,11 @@ func (s *Service) GetRunDetailsAfter(ctx context.Context, id, afterID uint64) (*
 func (s *Service) CancelRun(ctx context.Context, id uint64) (*AgentRun, error) {
 	run, err := s.repository.RequestCancel(ctx, id)
 	if err == nil && run != nil && s.streamHub != nil {
-		s.streamHub.Notify(run.TenantID, run.ID)
+		if run.Status == RunCancelled {
+			s.streamHub.NotifyEvent(run.TenantID, run.ID, EventRunCancelled)
+		} else {
+			s.streamHub.Notify(run.TenantID, run.ID)
+		}
 	}
 	return run, err
 }

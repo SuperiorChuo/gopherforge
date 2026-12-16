@@ -96,6 +96,8 @@ type Schema struct {
 	AdditionalProperties any               `json:"additionalProperties,omitempty"`
 }
 
+const DefaultSpecVersion = "2.3.0"
+
 func BuildSpec(routes []gin.RouteInfo, opts Options) Spec {
 	title := strings.TrimSpace(opts.Title)
 	if title == "" {
@@ -103,7 +105,7 @@ func BuildSpec(routes []gin.RouteInfo, opts Options) Spec {
 	}
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {
-		version = "dev"
+		version = DefaultSpecVersion
 	}
 
 	spec := Spec{
@@ -258,7 +260,11 @@ func buildOperation(method, path string) Operation {
 		op.Parameters = append(op.Parameters, contract.QueryParams...)
 	}
 	if hasContract && contract.RequestSchema != "" {
-		op.RequestBody = jsonRequestBody(refSchema(contract.RequestSchema), !contract.OptionalRequestBody)
+		reqContentType := contract.RequestContentType
+		if reqContentType == "" {
+			reqContentType = "application/json"
+		}
+		op.RequestBody = mediaRequestBody(reqContentType, refSchema(contract.RequestSchema), !contract.OptionalRequestBody)
 	} else if hasJSONRequestBody(method, path) && (!hasContract || !contract.NoRequestBody) {
 		op.RequestBody = &RequestBody{
 			Required: true,
@@ -268,7 +274,15 @@ func buildOperation(method, path string) Operation {
 		}
 	}
 	if hasContract && contract.ResponseSchema != "" {
-		op.Responses["200"] = jsonResponse("Request succeeded", refSchema(contract.ResponseSchema))
+		respDesc := contract.ResponseDescription
+		if respDesc == "" {
+			respDesc = "Request succeeded"
+		}
+		respContentType := contract.ResponseContentType
+		if respContentType == "" {
+			respContentType = "application/json"
+		}
+		op.Responses["200"] = mediaResponse(respContentType, respDesc, refSchema(contract.ResponseSchema))
 	}
 	if hasContract && contract.UnavailableResponse {
 		op.Responses["503"] = jsonResponse("Monitor dependency unavailable", refSchema("ApiResponse"))
@@ -305,22 +319,26 @@ func isWebSocketRoute(path string) bool {
 		strings.HasSuffix(path, "/ws")
 }
 
-func jsonRequestBody(schema Schema, required bool) *RequestBody {
+func mediaRequestBody(contentType string, schema Schema, required bool) *RequestBody {
 	return &RequestBody{
 		Required: required,
 		Content: map[string]MediaType{
-			"application/json": {Schema: schema},
+			contentType: {Schema: schema},
+		},
+	}
+}
+
+func mediaResponse(contentType, description string, schema Schema) Response {
+	return Response{
+		Description: description,
+		Content: map[string]MediaType{
+			contentType: {Schema: schema},
 		},
 	}
 }
 
 func jsonResponse(description string, schema Schema) Response {
-	return Response{
-		Description: description,
-		Content: map[string]MediaType{
-			"application/json": {Schema: schema},
-		},
-	}
+	return mediaResponse("application/json", description, schema)
 }
 
 func hasJSONRequestBody(method, path string) bool {
@@ -333,25 +351,63 @@ func hasJSONRequestBody(method, path string) bool {
 }
 
 func isPublicRoute(method, path string) bool {
+	publicExact := map[string]struct{}{
+		"/api/v1/health":                                  {},
+		"/api/v1/metrics":                                 {},
+		"/api/v1/openapi.json":                            {},
+		"/api/v1/docs":                                    {},
+		"/api/v1/login":                                   {},
+		"/api/v1/register":                                {},
+		"/api/v1/refresh":                                 {},
+		"/api/v1/captcha":                                 {},
+		"/api/v1/password/forgot":                         {},
+		"/api/v1/password/reset":                          {},
+		"/api/v1/auth/login":                              {},
+		"/api/v1/auth/register":                           {},
+		"/api/v1/auth/captcha":                            {},
+		"/api/v1/auth/refresh":                            {},
+		"/api/v1/auth/forgot-password":                    {},
+		"/api/v1/auth/reset-password":                     {},
+		"/api/v1/auth/passkeys/status":                    {},
+		"/api/v1/auth/sso/providers":                      {},
+		"/api/v1/oauth/providers":                         {},
+		"/api/v1/oauth/token":                             {},
+		"/api/v1/oauth/jwks":                              {},
+		"/api/v1/oauth2/.well-known/openid-configuration": {},
+		"/api/v1/oauth2/jwks":                             {},
+		"/api/v1/oauth2/token":                            {},
+		"/api/v1/oauth2/introspect":                       {},
+		"/api/v1/oauth2/revoke":                           {},
+		"/api/v1/oauth2/logout":                           {},
+		"/api/v1/oauth2/device_authorization":             {},
+		"/api/v1/cc/webhook":                              {},
+		"/api/v1/cc/cdr":                                  {},
+		"/api/v1/cc/cid":                                  {},
+	}
+	if _, ok := publicExact[path]; ok {
+		return true
+	}
+
+	if strings.HasPrefix(path, "/api/v1/auth/sso/") &&
+		!strings.HasPrefix(path, "/api/v1/auth/sso/admin/") &&
+		(strings.HasSuffix(path, "/authorize") || strings.HasSuffix(path, "/callback")) {
+		return true
+	}
+
 	publicPrefixes := []string{
-		"/api/v1/health",
-		"/api/v1/metrics",
+		"/api/v1/health/",
+		"/api/v1/metrics/",
 		"/api/v1/ip/",
-		"/api/v1/openapi.json",
-		"/api/v1/docs",
-		"/api/v1/auth/login",
-		"/api/v1/login",
-		"/api/v1/auth/register",
-		"/api/v1/auth/captcha",
-		"/api/v1/captcha",
-		"/api/v1/auth/refresh",
-		"/api/v1/auth/forgot-password",
-		"/api/v1/auth/reset-password",
+		"/api/v1/login/",
+		"/api/v1/captcha/",
+		"/api/v1/auth/login/",
 		"/api/v1/auth/oauth/",
+		"/api/v1/auth/otp/",
+		"/api/v1/auth/passkeys/login/",
+		"/api/v1/auth/passkeys/2fa/",
 		"/api/v1/oauth/github/",
 		"/api/v1/oauth/wechat/",
-		"/api/v1/oauth/token",
-		"/api/v1/oauth/jwks",
+		"/api/v1/oauth2/.well-known/",
 		"/api/v1/im/widget/",
 		"/api/v1/im/visitor/",
 		"/api/v1/im/health/",
@@ -359,9 +415,6 @@ func isPublicRoute(method, path string) bool {
 		"/api/v1/notify/health/",
 		"/api/v1/ticket/health/",
 		"/api/v1/cc/health/",
-		"/api/v1/cc/webhook",
-		"/api/v1/cc/cdr",
-		"/api/v1/cc/cid",
 		"/.well-known/",
 	}
 	for _, prefix := range publicPrefixes {
@@ -369,6 +422,7 @@ func isPublicRoute(method, path string) bool {
 			return true
 		}
 	}
+	_ = method
 	return false
 }
 

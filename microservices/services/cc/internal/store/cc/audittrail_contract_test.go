@@ -26,7 +26,7 @@ func TestCoreCCTablesMatchAuditTrailTargets(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
-	if err := db.AutoMigrate(&store.Agent{}, &store.Contact{}, &store.CCRate{}, &store.CCBillingAccount{}, &store.CCQcKeyword{}, &store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &auditLog{}); err != nil {
+	if err := db.AutoMigrate(&store.Agent{}, &store.Contact{}, &store.CCRate{}, &store.CCRateVersion{}, &store.CCBillingAccount{}, &store.CCQcKeyword{}, &store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &auditLog{}); err != nil {
 		t.Fatalf("AutoMigrate() error = %v", err)
 	}
 	if err := tenant.Register(db); err != nil {

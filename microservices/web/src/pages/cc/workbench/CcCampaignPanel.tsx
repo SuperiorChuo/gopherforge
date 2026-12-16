@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
@@ -102,20 +102,30 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
   const [outcomeRemark, setOutcomeRemark] = useState('')
   const [savingOutcome, setSavingOutcome] = useState(false)
 
+  const campaignsReqIdRef = useRef(0)
+
   const loadCampaigns = useCallback(async () => {
+    const reqId = ++campaignsReqIdRef.current
     setLoading(true)
     try {
       const res = await listCcCampaigns({ page: 1, page_size: 50 })
-      setCampaigns(res.list ?? [])
+      if (reqId === campaignsReqIdRef.current) setCampaigns(res.list ?? [])
     } catch {
-      message.error(t('获取外呼任务批次失败'))
+      if (reqId === campaignsReqIdRef.current) message.error(t('获取外呼任务批次失败'))
     } finally {
-      setLoading(false)
+      if (reqId === campaignsReqIdRef.current) setLoading(false)
     }
   }, [t])
 
   useEffect(() => {
-    void loadCampaigns()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadCampaigns()
+    })
+    return () => {
+      alive = false
+      campaignsReqIdRef.current += 1
+    }
   }, [loadCampaigns])
 
   const loadLeads = useCallback(async (campId: number) => {
@@ -495,7 +505,7 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
           </Text>
           <Input.TextArea
             rows={8}
-            placeholder={'13800138001,张先生,VIP 客户\n13900139002,李女士,即将到期'}
+            placeholder={t('13800138001,张先生,VIP 客户\n13900139002,李女士,即将到期')}
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
           />

@@ -31,9 +31,11 @@ updates:
           - minor
           - patch
 
-  # ---------- 前端 npm（唯一有 lockfile 的前端工程）----------
+  # ---------- 前端与文档站 npm（所有含 package-lock.json 的 Node 工程）----------
   - package-ecosystem: npm
-    directory: /microservices/web
+    directories:
+      - /microservices/web
+      - /website
     schedule:
       interval: weekly
       day: monday
@@ -72,19 +74,14 @@ updates:
   # 嫌吵就整条删掉，不影响其它三个生态。
   - package-ecosystem: docker
     directories:
-      - /microservices/services/ai
-      - /microservices/services/audit
-      - /microservices/services/auth
-      - /microservices/services/bpm
-      - /microservices/services/cc
-      - /microservices/services/file
-      - /microservices/services/identity
+      - /microservices/services
       - /microservices/services/im
+      - /microservices/services/migrator
       - /microservices/services/monitor
-      - /microservices/services/notify
       - /microservices/services/system
-      - /microservices/services/ticket
       - /microservices/web
+      - /microservices/infra/minio
+      - /freeswitch-cc/control-api
     schedule:
       interval: weekly
       day: tuesday

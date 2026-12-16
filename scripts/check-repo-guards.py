@@ -44,6 +44,13 @@ STALE_RETIRED_PATTERNS = (
 )
 
 
+def is_http_service(path: Path) -> bool:
+    # The file service creates this ignored runtime directory during local tests.
+    if path.name == "uploads" and not (path / "cmd").exists():
+        return False
+    return path.is_dir() and not path.name.startswith(".") and path.name not in NON_HTTP_SERVICE_DIRS
+
+
 def check_traefik_service_parity(root: Path) -> list[str]:
     errors: list[str] = []
     services_dir = root / "microservices/services"
@@ -56,7 +63,7 @@ def check_traefik_service_parity(root: Path) -> list[str]:
     traefik_routers = set(re.findall(r"traefik\.http\.routers\.([a-zA-Z0-9_-]+)\.rule", stack_text))
 
     for entry in sorted(services_dir.iterdir()):
-        if not entry.is_dir() or entry.name.startswith(".") or entry.name in NON_HTTP_SERVICE_DIRS:
+        if not is_http_service(entry):
             continue
         svc = entry.name
         if f"{svc}-service" not in stack_services:
@@ -76,7 +83,7 @@ def check_compose_fallback_profiles(root: Path) -> list[str]:
     expected_gated = {
         f"{p.name}-service"
         for p in services_dir.iterdir()
-        if p.is_dir() and not p.name.startswith(".") and p.name not in NON_HTTP_SERVICE_DIRS
+        if is_http_service(p)
     }
     expected_gated.add("frontend")
 

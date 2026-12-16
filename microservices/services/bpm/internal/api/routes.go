@@ -1,6 +1,9 @@
 package api
 
-import "github.com/gin-gonic/gin"
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
+)
 
 // RegisterRoutes 挂载全部 bpm 路由。
 // 网关 auth-verify 在 Traefik 层拦截；requireUser 兜底裸连场景。
@@ -13,16 +16,26 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/v1/bpm/health/live", s.HealthLive)
 	r.GET("/api/v1/bpm/health/ready", s.HealthReady)
 
-	// ---- 管理端：流程定义 ----
-	r.GET("/api/v1/bpm/definitions", s.ListDefinitions)
-	r.POST("/api/v1/bpm/definitions", s.CreateDefinition)
-	r.GET("/api/v1/bpm/definitions/keys/:key/active", s.ActiveDefinitionByKey)
-	r.GET("/api/v1/bpm/definitions/:id", s.GetDefinition)
-	r.PUT("/api/v1/bpm/definitions/:id", s.UpdateDefinition)
-	r.DELETE("/api/v1/bpm/definitions/:id", s.DeleteDefinition)
-	r.POST("/api/v1/bpm/definitions/:id/publish", s.PublishDefinition)
-	r.POST("/api/v1/bpm/definitions/:id/new-version", s.NewDefinitionVersion)
-	r.POST("/api/v1/bpm/definitions/:id/suspend", s.SuspendDefinition)
+	// ---- 管理端：流程定义（动作级 RBAC 由网关注入 X-Auth-Permissions 头）----
+	defRead := gatewayauth.RequireAnyPermission(
+		"bpm:definition:list",
+		"bpm:definition:create",
+		"bpm:definition:update",
+		"bpm:definition:publish",
+	)
+	defCreate := gatewayauth.RequireAnyPermission("bpm:definition:create")
+	defUpdate := gatewayauth.RequireAnyPermission("bpm:definition:update")
+	defPublish := gatewayauth.RequireAnyPermission("bpm:definition:publish")
+
+	r.GET("/api/v1/bpm/definitions", defRead, s.ListDefinitions)
+	r.POST("/api/v1/bpm/definitions", defCreate, s.CreateDefinition)
+	r.GET("/api/v1/bpm/definitions/keys/:key/active", defRead, s.ActiveDefinitionByKey)
+	r.GET("/api/v1/bpm/definitions/:id", defRead, s.GetDefinition)
+	r.PUT("/api/v1/bpm/definitions/:id", defUpdate, s.UpdateDefinition)
+	r.DELETE("/api/v1/bpm/definitions/:id", defUpdate, s.DeleteDefinition)
+	r.POST("/api/v1/bpm/definitions/:id/publish", defPublish, s.PublishDefinition)
+	r.POST("/api/v1/bpm/definitions/:id/new-version", defUpdate, s.NewDefinitionVersion)
+	r.POST("/api/v1/bpm/definitions/:id/suspend", defUpdate, s.SuspendDefinition)
 
 	// ---- 发起端 / 实例端 ----
 	r.GET("/api/v1/bpm/startable", s.ListStartable) // 通用发起页（表单构建器 M1）

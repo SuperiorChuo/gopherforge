@@ -7,23 +7,30 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ON_SERVER=0
 if [ "${1:-}" = --on-server ]; then ON_SERVER=1; shift; fi
-REMOTE="${REMOTE:-deploy-user@deploy-host.example}"
+REMOTE="${REMOTE:-deploy@deploy-host.example}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 REMOTE_SRC="${REMOTE_SRC:-${REMOTE_DIR:-/opt/go-admin-kit/src}}"
 GATEWAY_URL="${GATEWAY_URL:-http://127.0.0.1:18100}"
 COMPOSE_SVCS=" gateway prometheus grafana "
 VERIFY=1
+REPAIR_GATEWAY=0
 ARGS=()
 for a in "$@"; do
   case "$a" in
     --no-verify) VERIFY=0 ;;
-    -h|--help) printf '%s\n' '用法：scripts/deploy.sh [--no-verify] [service...]'; exit 0 ;;
+    --repair-gateway) REPAIR_GATEWAY=1 ;;
+    -h|--help) printf '%s\n' '用法：scripts/deploy.sh [--no-verify|--repair-gateway] [service...]'; exit 0 ;;
     *)
       [[ "$a" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "[deploy] 无效服务名：$a" >&2; exit 2; }
       ARGS+=("$a") ;;
   esac
 done
 
+if [ "$REPAIR_GATEWAY" = 1 ] && [ "$VERIFY" = 0 ]; then
+  echo '[deploy] --repair-gateway 需要发布后的入口验证，请移除 --no-verify' >&2
+  exit 2
+fi
+export GAK_GATEWAY_REPAIR="$REPAIR_GATEWAY"
 if [ "$ON_SERVER" = 0 ]; then
   echo "[deploy] 同步、部署和验证 → $REMOTE:$REMOTE_SRC"
   REMOTE="$REMOTE" REMOTE_DIR="$REMOTE_SRC" SSH_KEY="$SSH_KEY" \
@@ -49,6 +56,22 @@ for raw in "${ARGS[@]:-}"; do
     SWARM_SVCS+=("$svc")
   fi
 done
+probe_gateway() {
+  python3 "$ROOT/scripts/ops/ha/swarm-ha.py" probe --gateway-url "$GATEWAY_URL" \
+    --attempts "${GAK_GATEWAY_PROBE_ATTEMPTS:-8}" "$@"
+}
+if [ "$VERIFY" = 1 ] && [[ " ${COMPOSE_TARGETS[*]:-} " == *" gateway "* ]]; then
+  prior_gateway=$(docker container ls -a --filter 'name=^/go-admin-kit-gateway$' --format '{{.Names}}')
+  if [ "$prior_gateway" = go-admin-kit-gateway ]; then
+    if ! probe_gateway oauth; then
+      if [ "$REPAIR_GATEWAY" != 1 ]; then
+        echo '[deploy] 已有网关入口异常，停止更新。修复该故障时请显式加 --repair-gateway。' >&2
+        exit 1
+      fi
+      echo '[deploy] 正在修复已有网关，更新后将重新验证入口。' >&2
+    fi
+  fi
+fi
 if [ ${#ARGS[@]} -eq 0 ]; then
   MS="$ROOT/microservices" bash "$ROOT/scripts/swarm-redeploy.sh"
 elif [ ${#SWARM_SVCS[@]} -gt 0 ]; then
@@ -67,8 +90,7 @@ if [ "$VERIFY" = 1 ]; then
     printf '[deploy] 服务副本未就绪：\n%s\n' "$NOT_READY" >&2
     exit 1
   fi
-  code=$(curl -fsS --max-time 8 -o /dev/null -w '%{http_code}' "$GATEWAY_URL/api/v1/captcha")
-  [ "$code" = 200 ] || { echo "[deploy] 网关 captcha 返回 $code" >&2; exit 1; }
+  probe_gateway oauth
   echo "[deploy] 副本与网关验证通过。"
 else
   echo "[deploy] 按 --no-verify 跳过额外验证。"

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/go-admin-kit/services/ai/internal/middleware"
@@ -39,12 +40,17 @@ func (g *AiGRPC) InternalKBSearch(ctx context.Context, req *aiv1.InternalKBSearc
 		tenantID = 1
 	}
 	searchCtx := context.WithValue(ctx, middleware.TenantIDContextKey, uint(tenantID))
-	matches, err := g.knowledge.Search(searchCtx, req.Query, int(req.TopK))
+	mode := "hybrid"
+	// IM requests vector-only before applying its score threshold and asking for keyword fallback.
+	if values := metadata.ValueFromIncomingContext(ctx, "x-kb-search-mode"); len(values) > 0 && values[0] == "vector" {
+		mode = "vector"
+	}
+	res, err := g.knowledge.SearchWithOptions(searchCtx, aisvc.HybridSearchRequest{Mode: mode, Query: req.Query, TopK: int(req.TopK)})
 	if err != nil {
 		return nil, err
 	}
-	list := make([]*aiv1.KBSearchMatch, 0, len(matches))
-	for _, m := range matches {
+	list := make([]*aiv1.KBSearchMatch, 0, len(res.Matches))
+	for _, m := range res.Matches {
 		list = append(list, &aiv1.KBSearchMatch{
 			DocumentId: uint64(m.DocumentID),
 			Title:      m.Title,

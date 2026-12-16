@@ -1,20 +1,66 @@
 #!/usr/bin/env bash
-# build-info.sh — 生成构建指纹（部署可观测性）：
-#   仓根 BUILD_INFO.json                  —— swarm-redeploy 开头打印，标识"这次构建用的是哪份源码"
-#   microservices/web/public/version.json —— 随 vite 拷进 dist 根，部署后 curl :13100/version.json 即知线上版本
-# 调用方：dev-sync-core.sh（连续同步时指纹变化才重写）、fast-deploy.sh（本机 npm build 前）。
-# 两个产物均 gitignored；dirty>0 表示构建自脏树（先部署验证后 commit 的常规流程），非异常。
-# 部署后可读取 version.json 并与 BUILD_INFO.json 比对，确认运行中的构建版本。
-# 用法：bash scripts/build-info.sh [-q]   # -q 静默（守护循环用）
+# Source identity for local builds. --check rejects edits during precompilation.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+python3 - "$@" <<'PY'
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 
-sha="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-branch="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-# wc -l 空输入稳定出 0 且退出码恒 0（grep -c 空输入退出码 1，set -e 下会炸）
-dirty="$(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
-info="{\"sha\":\"$sha\",\"branch\":\"$branch\",\"dirty\":$dirty,\"generated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
 
-printf '%s\n' "$info" > "$ROOT/BUILD_INFO.json"
-printf '%s\n' "$info" > "$ROOT/microservices/web/public/version.json"
-[ "${1:-}" = "-q" ] || echo "[build-info] $info"
+def git(*args):
+    return subprocess.check_output(['git', *args])
+
+
+def source_digest():
+    # Hash bytes from the working tree, including new non-ignored files. Never
+    # hash .env overrides, generated release metadata or prebuilt binaries.
+    paths = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
+                'microservices', 'platform', 'scripts', 'freeswitch-cc', 'deploy')
+    digest = hashlib.sha256()
+    for name in sorted(set(paths.split(b'\0')) - {b''}):
+        path = Path(os.fsdecode(name))
+        if path.name.startswith('.env') or '.bin' in path.parts or name == b'microservices/web/public/version.json':
+            continue
+        if path.is_symlink():
+            data = b'L' + os.fsencode(os.readlink(path))
+        elif path.is_file():
+            data = (b'X' if path.stat().st_mode & 0o111 else b'F') + path.read_bytes()
+        else:
+            continue  # deleted files do not belong to the build
+        digest.update(name + b'\0' + hashlib.sha256(data).digest())
+    return digest.hexdigest()
+
+
+files = (Path('BUILD_INFO.json'), Path('microservices/web/public/version.json'))
+info = dict(sha=git('rev-parse', '--short=12', 'HEAD').decode().strip(),
+            branch=git('rev-parse', '--abbrev-ref', 'HEAD').decode().strip(),
+            dirty=len(git('status', '--porcelain').splitlines()), source_sha256=source_digest())
+try:
+    prior = json.loads(files[0].read_bytes())
+    unchanged = (isinstance(prior, dict) and all(prior.get(k) == v for k, v in info.items())
+                 and prior.get('generated_at') and files[0].read_bytes() == files[1].read_bytes())
+except (OSError, ValueError):
+    unchanged = False
+if '--check' in sys.argv:
+    if not unchanged:
+        sys.exit('[build-info] 编译期间源码或版本文件发生变化，请重新构建')
+    sys.exit(0)
+if os.getenv('GAK_SYNC_CONTINUOUS') == '1' and unchanged:
+    sys.exit(0)
+info['generated_at'] = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+body = json.dumps(info, separators=(',', ':')) + '\n'
+for path in files:
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as tmp:
+        tmp.write(body)
+    os.chmod(tmp.name, 0o644)
+    os.replace(tmp.name, path)
+if '-q' not in sys.argv:
+    print('[build-info]', body.strip())
+PY

@@ -141,7 +141,8 @@ func TestKeywordSearchChunksContextPostgresSQLUsesTSVectorAndTenantFilter(t *tes
 
 	rows := sqlmock.NewRows([]string{"chunk_id", "document_id", "title", "chunk_index", "content", "score"}).
 		AddRow(10, 5, "Agent Runbook", 2, "handle ERR_TIMEOUT by retrying with backoff", 0.5)
-	mock.ExpectQuery(`WHERE d\.tenant_id = \$2 AND \(c\.tsv @@ plainto_tsquery\('simple', \$1\)`).
+	mock.ExpectQuery(`WHERE d\.tenant_id = \$2 AND \(c\.tsv @@ plainto_tsquery\('simple', \$1\)\)`).
+		WithArgs("err_timeout", uint(3), 20).
 		WillReturnRows(rows)
 
 	ctx := tenant.WithContext(context.Background(), 3)
@@ -151,6 +152,111 @@ func TestKeywordSearchChunksContextPostgresSQLUsesTSVectorAndTenantFilter(t *tes
 	}
 	if len(matches) != 1 || matches[0].DocumentID != 5 || matches[0].MatchType != MatchTypeKeyword {
 		t.Fatalf("unexpected postgres matches: %+v", matches)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sqlmock expectations: %v", err)
+	}
+}
+
+func TestKeywordSearchChunksContextPostgresPrimaryFTSUsesStoredTSVWithoutILIKE(t *testing.T) {
+	var capturedSQL []string
+	matcher := sqlmock.QueryMatcherFunc(func(expectedSQL, actualSQL string) error {
+		capturedSQL = append(capturedSQL, actualSQL)
+		return nil
+	})
+	sqlDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(matcher))
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("gorm.Open postgres: %v", err)
+	}
+
+	colID := uint(12)
+	rows := sqlmock.NewRows([]string{"chunk_id", "document_id", "title", "chunk_index", "content", "score"}).
+		AddRow(10, 5, "Agent Runbook", 2, "handle ERR_TIMEOUT by retrying with backoff", 0.5)
+	mock.ExpectQuery("primary fts").
+		WithArgs("err_timeout", uint(3), colID, 20).
+		WillReturnRows(rows)
+
+	ctx := tenant.WithContext(context.Background(), 3)
+	matches, err := NewDocumentDAO(db).KeywordSearchChunksFilteredContext(ctx, "ERR_TIMEOUT", 4, &colID)
+	if err != nil {
+		t.Fatalf("KeywordSearchChunksFilteredContext postgres error = %v", err)
+	}
+	if len(matches) != 1 || matches[0].DocumentID != 5 {
+		t.Fatalf("unexpected postgres matches: %+v", matches)
+	}
+	if len(capturedSQL) != 1 {
+		t.Fatalf("expected exactly 1 primary FTS query when hits found, got %d: %v", len(capturedSQL), capturedSQL)
+	}
+	q := capturedSQL[0]
+	if !strings.Contains(q, "ts_rank_cd(c.tsv, plainto_tsquery('simple', $1))") {
+		t.Fatalf("primary FTS query must rank against stored c.tsv, got: %s", q)
+	}
+	if !strings.Contains(q, "WHERE d.tenant_id = $2 AND d.collection_id = $3 AND (c.tsv @@ plainto_tsquery('simple', $1))") {
+		t.Fatalf("primary FTS query missing clean GIN predicate, got: %s", q)
+	}
+	if strings.Contains(strings.ToUpper(q), "ILIKE") {
+		t.Fatalf("primary FTS query must not OR ILIKE predicates into GIN plan: %s", q)
+	}
+	if strings.Contains(strings.ToLower(q), "to_tsvector") {
+		t.Fatalf("primary FTS query must not recompute to_tsvector per row: %s", q)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sqlmock expectations: %v", err)
+	}
+}
+
+func TestKeywordSearchChunksContextPostgresFallbackRunsOnlyOnZeroFTSHits(t *testing.T) {
+	var capturedSQL []string
+	matcher := sqlmock.QueryMatcherFunc(func(expectedSQL, actualSQL string) error {
+		capturedSQL = append(capturedSQL, actualSQL)
+		return nil
+	})
+	sqlDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(matcher))
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("gorm.Open postgres: %v", err)
+	}
+
+	// 1st query: clean FTS returns 0 rows (e.g. unspaced CJK query).
+	mock.ExpectQuery("primary fts").
+		WithArgs("退款流程 退款 款流 流程", uint(7), 20).
+		WillReturnRows(sqlmock.NewRows([]string{"chunk_id", "document_id", "title", "chunk_index", "content", "score"}))
+	// 2nd query: bounded ILIKE fallback returns the CJK hit.
+	mock.ExpectQuery("fallback ilike").
+		WithArgs(uint(7), "%退款流程%", "%退款流程%", "%退款%", "%退款%", "%款流%", "%款流%", "%流程%", "%流程%", 20).
+		WillReturnRows(sqlmock.NewRows([]string{"chunk_id", "document_id", "title", "chunk_index", "content", "score"}).
+			AddRow(22, 8, "售后服务规范", 0, "客户申请退款流程说明", 0))
+
+	ctx := tenant.WithContext(context.Background(), 7)
+	matches, err := NewDocumentDAO(db).KeywordSearchChunksContext(ctx, "退款流程", 5)
+	if err != nil {
+		t.Fatalf("KeywordSearchChunksContext fallback error = %v", err)
+	}
+	if len(matches) != 1 || matches[0].DocumentID != 8 {
+		t.Fatalf("expected fallback match doc#8, got %+v", matches)
+	}
+	if len(capturedSQL) != 2 {
+		t.Fatalf("expected 2 queries (primary FTS + fallback), got %d", len(capturedSQL))
+	}
+	if strings.Contains(strings.ToUpper(capturedSQL[0]), "ILIKE") {
+		t.Fatalf("primary query unexpectedly contained ILIKE: %s", capturedSQL[0])
+	}
+	if strings.Contains(strings.ToLower(capturedSQL[1]), "to_tsvector") {
+		t.Fatalf("fallback query must not compute to_tsvector: %s", capturedSQL[1])
+	}
+	if !strings.Contains(capturedSQL[1], "LIMIT $") {
+		t.Fatalf("fallback query must be bounded with LIMIT: %s", capturedSQL[1])
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sqlmock expectations: %v", err)

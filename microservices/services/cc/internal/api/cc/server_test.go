@@ -24,7 +24,7 @@ func newTestServer(t *testing.T, secret string) (*Server, *gin.Engine) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&store.Call{}, &store.WebhookLog{}, &store.Agent{}, &store.Contact{}, &store.CCVoiceNotify{}); err != nil {
+	if err := db.AutoMigrate(&store.CCPrepaidHold{}, &store.CCSettlement{}, &store.CCRate{}, &store.CCRateVersion{}, &store.Call{}, &store.WebhookLog{}, &store.Agent{}, &store.Contact{}, &store.CCVoiceNotify{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	srv := &Server{Store: store.NewWithDB(db), WebhookSecret: secret, Secret: "test-jwt-secret"}

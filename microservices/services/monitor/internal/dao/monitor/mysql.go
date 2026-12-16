@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 
 	"gorm.io/gorm"
 )
@@ -75,14 +76,30 @@ func (d *MySQLDAO) GetCurrentDatabaseContext(ctx context.Context) (string, error
 	return currentDatabase, err
 }
 
+func activityStatsSource() string {
+	switch os.Getenv("GAK_DB_SCOPE") {
+	case "strict", "mixed":
+		return "monitor_svc.gak_runtime_activity()"
+	default:
+		return `(SELECT count(*) AS connections,
+			count(*) FILTER (WHERE state = 'active') AS active_connections,
+			count(*) FILTER (WHERE state = 'active' AND query_start < now() - interval '10 seconds') AS slow_queries
+			FROM pg_catalog.pg_stat_activity)`
+	}
+}
+
+func (d *MySQLDAO) GetSlowQueryCountContext(ctx context.Context) (int64, error) {
+	var count int64
+	err := d.dbWithContext(ctx).Raw("SELECT a.slow_queries FROM " + activityStatsSource() + " AS a").Scan(&count).Error
+	return count, err
+}
+
 func (d *MySQLDAO) GetServerStatsContext(ctx context.Context) (MySQLServerStats, error) {
 	var stats MySQLServerStats
 	err := d.dbWithContext(ctx).Raw(
 		`SELECT
 		   EXTRACT(EPOCH FROM (now() - pg_postmaster_start_time()))::bigint AS uptime_seconds,
-		   (SELECT COUNT(*) FROM pg_stat_activity) AS connections,
-		   (SELECT COUNT(*) FROM pg_stat_activity WHERE state = 'active') AS active_connections,
-		   (SELECT COUNT(*) FROM pg_stat_activity WHERE state = 'active' AND query_start < NOW() - INTERVAL '10 seconds') AS slow_queries,
+		   a.connections, a.active_connections, a.slow_queries,
 		   current_setting('max_connections')::bigint AS max_connections,
 		   s.xact_commit AS commits,
 		   s.xact_rollback AS rollbacks,
@@ -94,6 +111,7 @@ func (d *MySQLDAO) GetServerStatsContext(ctx context.Context) (MySQLServerStats,
 		   s.blks_hit AS blocks_hit,
 		   s.temp_bytes AS temp_bytes
 		 FROM pg_stat_database s
+		 CROSS JOIN ` + activityStatsSource() + ` AS a
 		 WHERE s.datname = current_database()`,
 	).Scan(&stats).Error
 	return stats, err
@@ -103,8 +121,9 @@ func (d *MySQLDAO) GetTableStatsContext(ctx context.Context, dbName string) (MyS
 	var stats MySQLTableStats
 	err := d.dbWithContext(ctx).Raw(
 		`SELECT
-		   (SELECT COUNT(*) FROM information_schema.tables
-		    WHERE table_catalog = ? AND table_schema NOT IN ('pg_catalog', 'information_schema')) AS table_count,
+		   (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		    WHERE current_database() = ? AND c.relkind IN ('r','p','v','f')
+		      AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND NOT pg_is_other_temp_schema(n.oid)) AS table_count,
 		   pg_database_size(?) AS database_size`,
 		dbName, dbName,
 	).Scan(&stats).Error

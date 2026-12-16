@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_release_requires_auth_regression_before_publishing(self):
+        source = (ROOT / ".github/workflows/release.yml").read_text()
+        web = source.split("  gate-web:\n", 1)[1].split("  gate-contract:\n", 1)[0]
+        self.assertIn("ref: ${{ needs.meta.outputs.source_sha }}", web)
+        self.assertIn("- run: npm test\n", web)
+        self.assertIn("- run: GAK_ACCOUNT_PREVIEW=1 npm run test:account", web)
+        self.assertNotIn("continue-on-error:", web)
+        self.assertIn("- gate-web", source.split("  build-push:\n", 1)[1].split("    runs-on:", 1)[0])
+
     def test_release_matrix_runs_real_workspace_parser(self):
         source = (ROOT / ".github/workflows/release.yml").read_text()
         block = source.split("python3 - <<'PY' >> \"$GITHUB_OUTPUT\"", 1)[1].split("\n          PY", 1)[0]
@@ -49,6 +58,37 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(json.loads(entries["modules"]), ["services", "tools/dbdoc"])
         images = json.loads(entries["services"])["include"]
         self.assertEqual({image["service"] for image in images}, {"monitor-service", "ai-service", "migrate", "allinone"})
+        go_shards = json.loads(entries["go_shards"])["include"]
+        service_shards = [row for row in go_shards if row["module"] == "services"]
+        self.assertEqual(
+            [row["name"] for row in service_shards],
+            ["services/core", "services/platform", "services/ai-im", "services/biz"],
+        )
+        self.assertIn({"name": "tools/dbdoc", "module": "tools/dbdoc", "packages": "./..."}, go_shards)
+
+        all_pkgs = set(
+            actual_run(
+                ["go", "list", "./..."],
+                cwd=ROOT / "microservices/services",
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.splitlines()
+        )
+        covered: list[str] = []
+        for shard in service_shards:
+            patterns = shard["packages"].split()
+            shard_pkgs = actual_run(
+                ["go", "list", *patterns],
+                cwd=ROOT / "microservices/services",
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.splitlines()
+            self.assertTrue(shard_pkgs, shard["name"])
+            covered.extend(shard_pkgs)
+        self.assertEqual(len(covered), len(set(covered)), "duplicate Go packages across release shards")
+        self.assertEqual(set(covered), all_pkgs)
 
     def test_security_matrix_runs_real_tracked_module_discovery(self):
         source = (ROOT / ".github/workflows/security-scan.yml").read_text()
@@ -132,6 +172,79 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(paths, expected)
         for path in paths:
             self.assertTrue((ROOT / path / "go.mod").is_file(), path)
+
+        npm_block = source.split("package-ecosystem: npm", 1)[1].split("schedule:", 1)[0]
+        npm_paths = set(re.findall(r"- /([^\n]+)", npm_block))
+        self.assertEqual(npm_paths, {"microservices/web", "website"})
+        for path in npm_paths:
+            self.assertTrue((ROOT / path / "package-lock.json").is_file(), path)
+
+        docker_block = source.split("package-ecosystem: docker", 1)[1].split("schedule:", 1)[0]
+        docker_paths = set(re.findall(r"- /([^\n]+)", docker_block))
+        self.assertIn("microservices/services", docker_paths)
+        self.assertIn("microservices/services/migrator", docker_paths)
+        self.assertIn("microservices/infra/minio", docker_paths)
+        self.assertIn("microservices/web", docker_paths)
+        for dead in ("microservices/services/auth", "microservices/services/ai", "microservices/services/ticket"):
+            self.assertNotIn(dead, docker_paths)
+        for path in docker_paths:
+            self.assertTrue((ROOT / path / "Dockerfile").is_file(), path)
+
+    def test_ci_workflow_concurrency_caching_and_migration_down_rehearsal(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("group: ${{ github.workflow }}-${{ github.ref }}", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", workflow)
+        for job in ("object-storage-integration", "go-integration"):
+            block = re.search(r"(?ms)^  " + job + r":.*?(?=^  [\w-]+:|\Z)", workflow).group()
+            self.assertIn("needs: go-mod-cache", block, job)
+        frontend = workflow.split("  micro-frontend:", 1)[1].split("  integration:", 1)[0]
+        self.assertIn("path: ~/.cache/ms-playwright", frontend)
+        integration = workflow.split("  integration:", 1)[1].split("  e2e:", 1)[0]
+        rehearsal = integration.split("name: Rehearse migrations in a separate disposable database", 1)[1].split(
+            "name: Run API smoke", 1
+        )[0]
+        self.assertIn("go run ./cmd/migration-rehearsal", rehearsal)
+        self.assertNotIn("-forward-only", rehearsal)
+
+    def test_release_preflight_runs_hygiene_directly_without_git_hooks(self):
+        script_src = (ROOT / "scripts/release-preflight.sh").read_text()
+        self.assertNotIn("scripts/git-hooks/pre-push", script_src)
+        self.assertIn("scripts/release-hygiene.py --revision HEAD", script_src)
+        self.assertNotIn(">/dev/null 2>&1", script_src)
+
+        with tempfile.TemporaryDirectory(prefix="preflight-public-") as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
+            (repo / "scripts").mkdir()
+            (repo / "scripts/release-preflight.sh").write_bytes((ROOT / "scripts/release-preflight.sh").read_bytes())
+            (repo / "scripts/release-hygiene.py").write_bytes((ROOT / "scripts/release-hygiene.py").read_bytes())
+            (repo / "CHANGELOG.md").write_text("## [Unreleased]\n\n## [2.3.0] - 2026-12-15\n- Release\n")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-qm", "clean release"], cwd=repo, check=True)
+
+            ok_res = subprocess.run(
+                ["bash", "scripts/release-preflight.sh", "v2.3.0"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
+            self.assertIn("卫生扫描干净", ok_res.stdout)
+
+            # Negative case: internal reference must fail preflight even without scripts/git-hooks/.
+            (repo / "README.md").write_text("See " + "AGENTS" + ".md for notes\n")
+            subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-qm", "leak internal ref"], cwd=repo, check=True)
+            bad_res = subprocess.run(
+                ["bash", "scripts/release-preflight.sh", "v2.3.0"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_res.returncode, 0)
+            self.assertIn("internal-reference", bad_res.stdout + bad_res.stderr)
 
     def test_frontend_functional_demo_uses_supported_reduced_motion(self):
         config = (ROOT / "microservices/web/playwright.demo.config.ts").read_text()

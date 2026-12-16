@@ -218,6 +218,56 @@ func TestDocumentDAOSearchChunksContextOrdersByCosineDistance(t *testing.T) {
 	}
 }
 
+func TestDocumentDAOSearchChunksContextUsesHNSW1536ExpressionIndex(t *testing.T) {
+	db, mock := setupAIDAOTestDB(t)
+	vec := make([]float32, hnswIndexedVectorDims)
+	vec[0] = 1
+	encoded := EncodeVector(vec)
+
+	mock.ExpectQuery(
+		regexp.QuoteMeta(`1 - ((c.embedding::vector(1536)) <=> $1::vector(1536)) AS score`) + `[\s\S]*` +
+			regexp.QuoteMeta(`WHERE c.embedding IS NOT NULL AND vector_dims(c.embedding) = 1536 AND d.tenant_id = $2`) + `[\s\S]*` +
+			regexp.QuoteMeta(`ORDER BY (c.embedding::vector(1536)) <=> $1::vector(1536)`) + `[\s\S]*` +
+			regexp.QuoteMeta(`LIMIT $3`),
+	).
+		WithArgs(encoded, uint(1), 6).
+		WillReturnRows(sqlmock.NewRows([]string{"document_id", "title", "chunk_index", "content", "score"}).
+			AddRow(uint(9), "HNSW Doc", 1, "indexed match", 0.95))
+
+	matches, err := NewDocumentDAO(db).SearchChunksContext(context.Background(), vec, 6)
+	if err != nil {
+		t.Fatalf("SearchChunksContext(1536) error = %v", err)
+	}
+	if len(matches) != 1 || matches[0].DocumentID != 9 || matches[0].Score != 0.95 {
+		t.Fatalf("SearchChunksContext(1536) matches = %+v", matches)
+	}
+}
+
+func TestDocumentDAOSearchChunksFilteredContextUsesHNSW1536ExpressionIndex(t *testing.T) {
+	db, mock := setupAIDAOTestDB(t)
+	vec := make([]float32, hnswIndexedVectorDims)
+	vec[0] = 0.5
+	encoded := EncodeVector(vec)
+	colID := uint(42)
+
+	mock.ExpectQuery(
+		regexp.QuoteMeta(`WHERE c.embedding IS NOT NULL AND vector_dims(c.embedding) = 1536 AND d.tenant_id = $2 AND d.collection_id = $3`) + `[\s\S]*` +
+			regexp.QuoteMeta(`ORDER BY (c.embedding::vector(1536)) <=> $1::vector(1536)`) + `[\s\S]*` +
+			regexp.QuoteMeta(`LIMIT $4`),
+	).
+		WithArgs(encoded, uint(1), colID, 4).
+		WillReturnRows(sqlmock.NewRows([]string{"document_id", "title", "chunk_index", "content", "score"}).
+			AddRow(uint(11), "Scoped Doc", 0, "scoped match", 0.88))
+
+	matches, err := NewDocumentDAO(db).SearchChunksFilteredContext(context.Background(), vec, 4, &colID)
+	if err != nil {
+		t.Fatalf("SearchChunksFilteredContext(1536) error = %v", err)
+	}
+	if len(matches) != 1 || matches[0].DocumentID != 11 {
+		t.Fatalf("SearchChunksFilteredContext(1536) matches = %+v", matches)
+	}
+}
+
 func TestDocumentDAODeleteContextReturnsNotFound(t *testing.T) {
 	db, mock := setupAIDAOTestDB(t)
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM "ai_documents" WHERE id = $1 AND tenant_id = $2`)).

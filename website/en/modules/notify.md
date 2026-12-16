@@ -2,6 +2,8 @@
 
 The **notify service** unifies in-console messages and multi-channel delivery: messages, templates, channels and delivery logs. Platform alerts and business reminders converge here.
 
+Inbox messages and external delivery jobs commit together. Retry with the same reference and template within 24 hours to enqueue only missing channels. Dead-letter jobs require explicit replay.
+
 ## Capabilities
 
 - **Inbox**: message lists / unread counts / read state, isolated per user and tenant.

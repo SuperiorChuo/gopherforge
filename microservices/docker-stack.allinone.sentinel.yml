@@ -1,0 +1,19 @@
+# Opt-in. The password file is mounted only for Redis consumers.
+x-sentinel: &sentinel
+  environment:
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?set the data node password}
+    REDIS_SENTINEL_ADDRS: ${REDIS_SENTINEL_ADDRS:?set the comma-separated Sentinel endpoints}
+    REDIS_SENTINEL_MASTER: ${REDIS_SENTINEL_MASTER:?set the monitored Redis name}
+    REDIS_SENTINEL_USERNAME: ${REDIS_SENTINEL_USERNAME:-}
+    REDIS_SENTINEL_PASSWORD_FILE: /run/secrets/redis_sentinel_password
+  secrets:
+    - source: redis_sentinel_password
+      target: redis_sentinel_password
+
+services:
+  allinone-core: *sentinel
+
+secrets:
+  redis_sentinel_password:
+    external: true
+    name: ${REDIS_SENTINEL_SECRET_NAME:?set an external Swarm secret name}

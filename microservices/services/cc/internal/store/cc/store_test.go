@@ -54,6 +54,8 @@ func TestEnsureIndexesCoversListQueries(t *testing.T) {
 		"cc_call_charges (tenant_id, id DESC)",
 		"cc_account_txns (tenant_id, id DESC)",
 		"cc_qc_results (tenant_id, id DESC)",
+		"cc_qc_results (tenant_id, created_at)",
+		"cc_agent_status_logs (tenant_id, started_at)",
 		"cc_transcribe_jobs (status, id)",
 		"cc_risk_list_entries (tenant_id, id DESC)",
 		"cc_risk_attempts (tenant_id, created_at)",

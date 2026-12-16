@@ -15,10 +15,11 @@ import (
 )
 
 type OnlineUser struct {
-	// TenantID 界定会话所属租户。本字段出现之前写入的会话会解码为 0，
-	// 依据本代码库"0 表示默认"的约定，归入默认租户而不是直接隐藏。在
-	// 多租户部署上，这会短暂地把升级前的会话展示给默认租户的运维人员；
-	// 随着那些令牌过期，这个窗口会关闭。
+	// TenantID scopes the session. Sessions written before this field existed
+	// decode as 0 and, per this codebase's 0-means-default convention, are
+	// attributed to the default tenant rather than hidden outright. On a
+	// multi-tenant deployment that briefly shows pre-upgrade sessions to the
+	// default tenant's operators; the window closes as those tokens expire.
 	TenantID             uint      `json:"tenant_id"`
 	UserID               uint      `json:"user_id"`
 	Username             string    `json:"username"`
@@ -32,7 +33,7 @@ type OnlineUser struct {
 	AccessTokenExpiresAt time.Time `json:"access_token_expires_at,omitempty"`
 }
 
-// OnlineUserRedisClient 是 OnlineUserService 使用的 Redis 命令子集。
+// OnlineUserRedisClient is the Redis command subset used by OnlineUserService.
 type OnlineUserRedisClient interface {
 	Get(ctx context.Context, key string) *goredis.StringCmd
 	ZRange(ctx context.Context, key string, start, stop int64) *goredis.StringSliceCmd
@@ -48,22 +49,26 @@ type OnlineUserService struct {
 	client OnlineUserRedisClient
 }
 
-// NewOnlineUserService 创建基于包级 Redis 客户端的服务。
+// NewOnlineUserService creates a service backed by the package Redis client.
 func NewOnlineUserService() *OnlineUserService {
 	return &OnlineUserService{}
 }
 
-// NewOnlineUserServiceWithClient 创建基于指定 Redis 客户端的服务。
+// NewOnlineUserServiceWithClient creates a service backed by the provided Redis client.
 func NewOnlineUserServiceWithClient(client OnlineUserRedisClient) *OnlineUserService {
 	return &OnlineUserService{client: client}
 }
 
 const (
-	onlineUserPrefix          = "online_user:"
+	onlineUserPrefix = "online_user:"
+	// Legacy global index key retained only for best-effort ZREM cleanup of
+	// pre-upgrade sessions. New writes never populate this key because all
+	// readers use tenant-scoped or user-scoped indexes and an unpruned global
+	// ZSet leaks unboundedly under Redis noeviction.
 	onlineUserIndexKey        = "online_users"
 	onlineUserUserIndexPrefix = "online_users:user:"
-	// 按租户的索引。控制台从此索引做列表与计数，从而租户运维人员
-	// 永远不会看到其他租户的会话，计数也只需一次 ZCARD 而无需解码每个负载。
+	// Per-tenant index. The console lists and counts from this index so tenant
+	// operators never see another tenant's sessions and counts stay O(1) via ZCARD.
 	onlineUserTenantIndexPrefix = "online_users:tenant:"
 )
 
@@ -74,31 +79,35 @@ func (s *OnlineUserService) SetOnlineUserContext(ctx context.Context, user Onlin
 	}
 
 	score := onlineUserExpiryScore(expiration, user.AccessTokenExpiresAt)
+	indexTTL := onlineUserIndexTTL(expiration, user.AccessTokenExpiresAt)
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	userIndexKey := onlineUserUserIndexKey(user.UserID)
+	tenantIndexKey := onlineUserTenantIndexKey(tenant.Normalize(user.TenantID))
+
 	pipe := s.redisClient().TxPipeline()
 	pipe.Set(ctx, onlineUserKey(user.TokenID), data, expiration)
-	pipe.ZAdd(ctx, onlineUserIndexKey, goredis.Z{
+	// Prune already-expired members on write so active users and tenants do not
+	// accumulate stale members when nobody queries the console, and set a sliding
+	// TTL (NX then GT) so idle index keys expire cleanly under Redis noeviction
+	// without shortening coverage for longer-lived members.
+	pipe.ZRemRangeByScore(ctx, userIndexKey, "-inf", now)
+	pipe.ZAdd(ctx, userIndexKey, goredis.Z{
 		Score:  score,
 		Member: user.TokenID,
 	})
-	pipe.ZAdd(ctx, onlineUserUserIndexKey(user.UserID), goredis.Z{
+	if indexTTL > 0 {
+		pipe.ExpireNX(ctx, userIndexKey, indexTTL)
+		pipe.ExpireGT(ctx, userIndexKey, indexTTL)
+	}
+	pipe.ZRemRangeByScore(ctx, tenantIndexKey, "-inf", now)
+	pipe.ZAdd(ctx, tenantIndexKey, goredis.Z{
 		Score:  score,
 		Member: user.TokenID,
 	})
-	// 索引键本身没有 TTL，成员只在某些可能对某用户永不执行的路径上按分数清理——
-	// 单纯过期的会话会永久留下它的成员。这里 Redis 运行 volatile-lru 策略，
-	// 而该策略从不淘汰没有 TTL 的键，因此泄漏是无界的。
-	//
-	// 使用 NX 再 GT，而非仅 GT：评估 GT 时 Redis 将没有 TTL 的键视为无限 TTL，
-	// 因此 GT 无法安置首次过期。NX 负责设置，之后的 GT 只会延长，
-	// 这样索引不会因为成员更长寿而被过早截断。
-	pipe.ExpireNX(ctx, onlineUserUserIndexKey(user.UserID), expiration)
-	pipe.ExpireGT(ctx, onlineUserUserIndexKey(user.UserID), expiration)
-	pipe.ZAdd(ctx, onlineUserTenantIndexKey(tenant.Normalize(user.TenantID)), goredis.Z{
-		Score:  score,
-		Member: user.TokenID,
-	})
-	pipe.ExpireNX(ctx, onlineUserTenantIndexKey(tenant.Normalize(user.TenantID)), expiration)
-	pipe.ExpireGT(ctx, onlineUserTenantIndexKey(tenant.Normalize(user.TenantID)), expiration)
+	if indexTTL > 0 {
+		pipe.ExpireNX(ctx, tenantIndexKey, indexTTL)
+		pipe.ExpireGT(ctx, tenantIndexKey, indexTTL)
+	}
 	_, err = pipe.Exec(ctx)
 	return err
 }
@@ -106,6 +115,9 @@ func (s *OnlineUserService) SetOnlineUserContext(ctx context.Context, user Onlin
 func (s *OnlineUserService) RemoveOnlineUserContext(ctx context.Context, tokenID string) error {
 	var userIndexKey, tenantIndexKey string
 	client := s.redisClient()
+	if client == nil {
+		return nil
+	}
 	if data, err := client.Get(ctx, onlineUserKey(tokenID)).Result(); err == nil {
 		var user OnlineUser
 		if json.Unmarshal([]byte(data), &user) == nil {
@@ -129,15 +141,11 @@ func (s *OnlineUserService) RemoveOnlineUserContext(ctx context.Context, tokenID
 	return err
 }
 
-// ErrOnlineUserForbidden 在会话属于其他租户时返回。
+// ErrOnlineUserForbidden is returned when a session belongs to another tenant.
 var ErrOnlineUserForbidden = errors.New("online user: session belongs to another tenant")
 
-// GetOnlineUsersContext 只列出调用方租户的会话。全局索引是平台级的，
-// 直接读取它会把所有租户的用户名、IP 与令牌 ID 展示给任何持有列表权限的
-// 运维人员。
-//
-// 在租户索引出现之前创建的会话不在索引中，会一直隐藏到其令牌过期；
-// 它们并未丢失，只是不展示。
+// GetOnlineUsersContext lists only the caller's tenant sessions so operators
+// cannot view another tenant's usernames, IPs, or token IDs.
 func (s *OnlineUserService) GetOnlineUsersContext(ctx context.Context) ([]OnlineUser, error) {
 	return s.getIndexedOnlineUsers(ctx, onlineUserTenantIndexKey(tenant.FromContextOrDefault(ctx)))
 }
@@ -150,7 +158,7 @@ func (s *OnlineUserService) GetOnlineUserCountContext(ctx context.Context) (int6
 	return s.redisClient().ZCard(ctx, tenantIndexKey).Result()
 }
 
-// ForceLogoutContext 强制下线一个会话，若它属于其他租户则拒绝。
+// ForceLogoutContext revokes a session, rejecting sessions from another tenant.
 func (s *OnlineUserService) ForceLogoutContext(ctx context.Context, tokenID string) error {
 	data, err := s.redisClient().Get(ctx, onlineUserKey(tokenID)).Result()
 	var targetUserID uint
@@ -327,14 +335,29 @@ func onlineUserExpiryScore(expiration time.Duration, expiresAt time.Time) float6
 	return float64(time.Now().Add(expiration).Unix())
 }
 
+func onlineUserIndexTTL(expiration time.Duration, expiresAt time.Time) time.Duration {
+	ttl := expiration
+	if !expiresAt.IsZero() {
+		if remaining := time.Until(expiresAt); remaining > ttl {
+			ttl = remaining
+		}
+	}
+	if ttl <= 0 {
+		return 0
+	}
+	if ttl < time.Second {
+		return time.Second
+	}
+	return ttl
+}
+
 func (s *OnlineUserService) pruneExpiredIndex(ctx context.Context, indexKey string) error {
 	now := strconv.FormatInt(time.Now().Unix(), 10)
 	return s.redisClient().ZRemRangeByScore(ctx, indexKey, "-inf", now).Err()
 }
 
 func (s *OnlineUserService) pruneExpiredUserOnlineUsers(ctx context.Context, userID uint) error {
-	now := strconv.FormatInt(time.Now().Unix(), 10)
-	return s.redisClient().ZRemRangeByScore(ctx, onlineUserUserIndexKey(userID), "-inf", now).Err()
+	return s.pruneExpiredIndex(ctx, onlineUserUserIndexKey(userID))
 }
 
 func (s *OnlineUserService) redisClient() OnlineUserRedisClient {

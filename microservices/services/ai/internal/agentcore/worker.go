@@ -55,9 +55,9 @@ func (w *Worker) currentTime() time.Time {
 	return time.Now().UTC()
 }
 
-func (w *Worker) notifyStream(run AgentRun) {
+func (w *Worker) notifyStreamEvent(run AgentRun, eventType string) {
 	if w.streamHub != nil {
-		w.streamHub.Notify(run.TenantID, run.ID)
+		w.streamHub.NotifyEvent(run.TenantID, run.ID, eventType)
 	}
 }
 
@@ -114,7 +114,7 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	if run == nil {
 		return false, nil
 	}
-	w.notifyStream(*run)
+	w.notifyStreamEvent(*run, EventRunStarted)
 	return true, w.processRun(ctx, *run)
 }
 
@@ -132,18 +132,18 @@ func (w *Worker) failOwnedRun(parent context.Context, run AgentRun, code, messag
 	}
 	if cancelRequested {
 		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
-		w.notifyStream(run)
+		w.notifyStreamEvent(run, EventRunCancelled)
 		return err
 	}
 	failureErr := w.repository.FailOwnedRun(parent, run, w.config.ID, code, message, step)
 	if !errors.Is(failureErr, ErrLeaseLost) {
-		w.notifyStream(run)
+		w.notifyStreamEvent(run, EventRunFailed)
 		return failureErr
 	}
 	owned, cancelRequested, checkErr := w.repository.RenewLease(parent, run, w.config.ID, w.config.LeaseDuration)
 	if checkErr == nil && owned && cancelRequested {
 		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
-		w.notifyStream(run)
+		w.notifyStreamEvent(run, EventRunCancelled)
 		return err
 	}
 	return failureErr
@@ -162,7 +162,7 @@ func (w *Worker) completeOwnedRun(parent context.Context, run AgentRun, monitor 
 	case monitor.cancelRequested.Load():
 		// 取消请求与最终完成并发：取消胜出，不把 run 标成 succeeded。
 		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
-		w.notifyStream(run)
+		w.notifyStreamEvent(run, EventRunCancelled)
 		return err
 	}
 	if err := w.repository.CompleteRun(parent, run, w.config.ID, output); err != nil {
@@ -174,13 +174,13 @@ func (w *Worker) completeOwnedRun(parent context.Context, run AgentRun, monitor 
 			// 后收敛为 cancelled，不把 run 留在中间态。
 			if ok, cancelRequested, checkErr := w.repository.RenewLease(parent, run, w.config.ID, w.config.LeaseDuration); checkErr == nil && ok && cancelRequested {
 				cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
-				w.notifyStream(run)
+				w.notifyStreamEvent(run, EventRunCancelled)
 				return cancelErr
 			}
 		}
 		return err
 	}
-	w.notifyStream(run)
+	w.notifyStreamEvent(run, EventRunSucceeded)
 	return nil
 }
 
@@ -256,7 +256,9 @@ func (w *Worker) startLeaseMonitor(parent context.Context, runCtx context.Contex
 
 func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	if run.CancelRequestedAt != nil {
-		return w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancelled before execution")
+		err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancelled before execution")
+		w.notifyStreamEvent(run, EventRunCancelled)
+		return err
 	}
 	version, err := w.repository.LoadVersionForRun(parent, run)
 	if err != nil {
@@ -315,7 +317,9 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			return monitorErr
 		}
 		if monitor.cancelRequested.Load() {
-			return w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+			err := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+			w.notifyStreamEvent(run, EventRunCancelled)
+			return err
 		}
 		if parent.Err() != nil {
 			return w.repository.ReleaseLease(parent, run, w.config.ID)
@@ -379,18 +383,18 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 						}
 						if monitor.cancelRequested.Load() {
 							cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
-							w.notifyStream(run)
+							w.notifyStreamEvent(run, EventRunCancelled)
 							return cancelErr
 						}
 						if _, pauseErr := w.repository.PauseForApproval(parent, run, w.config.ID, *step, *persistedCall); pauseErr != nil {
 							if errors.Is(pauseErr, ErrCancelled) {
 								cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
-								w.notifyStream(run)
+								w.notifyStreamEvent(run, EventRunCancelled)
 								return cancelErr
 							}
 							return fail("approval_pause_failed", "run could not pause for approval", step)
 						}
-						w.notifyStream(run)
+						w.notifyStreamEvent(run, EventRunWaitingApproval)
 						return nil
 					}
 					if approval.Status == ApprovalRejected {
@@ -462,7 +466,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			} else if err := w.repository.CompleteToolStep(runCtx, run, w.config.ID, *step, *persistedCall, result, checkpoint, cached); err != nil {
 				return fail("tool_commit_failed", "tool result could not be committed", step)
 			}
-			w.notifyStream(run)
+			w.notifyStreamEvent(run, EventStepCompleted)
 			continue
 		}
 
@@ -472,7 +476,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 		if startErr != nil {
 			return fail("step_start_failed", "model step could not start", nil)
 		}
-		w.notifyStream(run)
+		w.notifyStreamEvent(run, EventStepStarted)
 		var onDelta func(string)
 		if w.streamHub != nil {
 			stepOrdinal := step.Ordinal
@@ -506,7 +510,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 		if err := w.repository.CompleteModelStep(runCtx, run, w.config.ID, *step, response, checkpoint); err != nil {
 			return fail("model_commit_failed", "model response could not be committed", step)
 		}
-		w.notifyStream(run)
+		w.notifyStreamEvent(run, EventStepCompleted)
 		if len(response.ToolCalls) == 0 {
 			return w.completeOwnedRun(parent, run, monitor, response.Content)
 		}

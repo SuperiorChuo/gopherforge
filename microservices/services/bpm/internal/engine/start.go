@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"strings"
@@ -104,7 +105,7 @@ func (e *Engine) Start(in StartInput) (*Effects, error) {
 	}
 	in.IdempotencyKey = key
 	var def model.ProcessDefinition
-	err := e.db.Where("tenant_id = ? AND key = ? AND status = ?",
+	err := dbscope.Tenant(e.db, in.TenantID).Where("tenant_id = ? AND key = ? AND status = ?",
 		in.TenantID, strings.TrimSpace(in.DefinitionKey), model.DefActive).
 		First(&def).Error
 	if err != nil {
@@ -137,7 +138,7 @@ func (e *Engine) Start(in StartInput) (*Effects, error) {
 	requestHash := startRequestHash(in)
 
 	eff := &Effects{}
-	err = e.db.Transaction(func(tx *gorm.DB) error {
+	err = dbscope.Tenant(e.db, in.TenantID).Transaction(func(tx *gorm.DB) error {
 		if key != "" {
 			record, created, err := loadOrReserveIdempotency(tx, in.TenantID, key, requestHash)
 			if err != nil {
@@ -200,6 +201,9 @@ func (e *Engine) Start(in StartInput) (*Effects, error) {
 		return e.advanceFrom(tx, inst, sc, sc.Start, eff)
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := e.drainPendingAuto(eff); err != nil {
 		return nil, err
 	}
 	return eff, nil

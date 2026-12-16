@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
@@ -42,12 +43,12 @@ func (s *Store) CreateVoiceNotify(ctx context.Context, j *CCVoiceNotify) error {
 	j.To = strings.TrimSpace(j.To)
 	j.Text = strings.TrimSpace(j.Text)
 	j.Status = "pending"
-	return s.db.WithContext(ctx).Create(j).Error
+	return dbscope.Tenant(s.db.WithContext(ctx), j.TenantID).Create(j).Error
 }
 
 func (s *Store) GetVoiceNotify(ctx context.Context, tenantID, id uint64) (*CCVoiceNotify, error) {
 	var j CCVoiceNotify
-	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&j).Error
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&j).Error
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +62,7 @@ func (s *Store) ListVoiceNotifies(ctx context.Context, tenantID uint64, page, pa
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	db := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCVoiceNotify{}).Where("tenant_id = ?", EnsureTenant(tenantID))
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err

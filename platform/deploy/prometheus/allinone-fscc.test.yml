@@ -1,0 +1,70 @@
+rule_files:
+  - rules/profiles/allinone-fscc.yml
+evaluation_interval: 15s
+tests:
+  - name: partial and total DNS loss, ESL metric loss, recovery
+    interval: 15s
+    input_series:
+      - series: 'fscc_esl_up{job="fscc-control-api"}'
+        values: '1 stale _x28 1+0x30'
+      - series: 'up{job="go-admin-kit-backend",service="monitor",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-backend",service="monitor",instance="replica-1"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="auth",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="auth",instance="replica-1"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="identity",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="identity",instance="replica-1"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="system",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="system",instance="replica-1"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="audit",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="audit",instance="replica-1"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="file",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="file",instance="replica-1"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="ai",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="ai",instance="replica-1"}'
+        values: '1 stale _x28 1+0x30'
+      - series: 'up{job="go-admin-kit-services",service="im",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="cc",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="ticket",instance="replica-0"}'
+        values: '1 stale _x28 1+0x30'
+      - series: 'up{job="go-admin-kit-services",service="notify",instance="replica-0"}'
+        values: '1+0x60'
+      - series: 'up{job="go-admin-kit-services",service="bpm",instance="replica-0"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - { eval_time: 2m, alertname: ServiceReplicasMissing, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: ServiceReplicasMissing
+        exp_alerts:
+          - exp_labels: { service: ai, severity: critical }
+            exp_annotations:
+              summary: "ai 健康副本不足"
+              description: "已采集到 1 个健康副本，请核对 Swarm 任务和 DNS。"
+          - exp_labels: { service: ticket, severity: critical }
+            exp_annotations:
+              summary: "ticket 健康副本不足"
+              description: "已采集到 0 个健康副本，请核对 Swarm 任务和 DNS。"
+      - { eval_time: 4m, alertname: FsccEslMetricsMissing, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: FsccEslMetricsMissing
+        exp_alerts:
+          - exp_labels: { job: fscc-control-api, severity: critical }
+            exp_annotations:
+              summary: "呼叫中心 ESL 指标缺失"
+              description: "检查 control-api 的网络、服务发现和 /metrics 采集。"
+      - { eval_time: 9m, alertname: ServiceReplicasMissing, exp_alerts: [] }
+      - { eval_time: 9m, alertname: FsccEslMetricsMissing, exp_alerts: [] }

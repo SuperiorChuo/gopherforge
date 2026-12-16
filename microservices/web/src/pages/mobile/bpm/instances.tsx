@@ -52,7 +52,13 @@ export default function MobileBpmInstancesPage() {
   }, [status, t])
 
   useEffect(() => {
-    void load(1, false)
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load(1, false)
+    })
+    return () => {
+      active = false
+    }
   }, [load])
 
   useEffect(() => {
@@ -168,11 +174,11 @@ export default function MobileBpmInstancesPage() {
         extra={
           detail?.status === 'running' ? (
             <Space size={6}>
-              <Button size="small" icon={<BellOutlined />} onClick={() => void onRemind(detail)}>
+              <Button size="middle" className="m-touch-btn" icon={<BellOutlined />} onClick={() => void onRemind(detail)}>
                 {t('催办')}
               </Button>
               <Popconfirm title={t('确认撤销该申请？')} onConfirm={() => void onCancel(detail)}>
-                <Button size="small" danger icon={<RollbackOutlined />}>
+                <Button size="middle" className="m-touch-btn" danger icon={<RollbackOutlined />}>
                   {t('撤销')}
                 </Button>
               </Popconfirm>

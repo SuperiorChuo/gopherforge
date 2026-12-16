@@ -315,11 +315,12 @@ func (s *Server) FSOriginate(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "match rate failed")
 		return
 	}
-	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, agent.TenantID, rate)
+	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, agent.TenantID, rate, "")
 	if errStatus != 0 {
 		fail(c, errStatus, errMsg)
 		return
 	}
+	body["call_id"] = resID
 	var ratePerMin int64
 	if rate != nil {
 		ratePerMin = rate.RatePerMin

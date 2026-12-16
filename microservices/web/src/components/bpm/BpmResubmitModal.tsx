@@ -179,7 +179,7 @@ export default function BpmResubmitModal({ instanceId, open, onClose, onDone }: 
           {entries.map((e) => (
             <div key={e.key}>
               <Space size={6}>
-                <Text type="secondary">{BPM_FORM_FIELD_LABELS[e.key] ?? e.key}</Text>
+                <Text type="secondary">{BPM_FORM_FIELD_LABELS[e.key] ? t(BPM_FORM_FIELD_LABELS[e.key]) : e.key}</Text>
                 <Tag className="cell-mono" style={{ fontSize: 11 }}>
                   {e.key}
                 </Tag>

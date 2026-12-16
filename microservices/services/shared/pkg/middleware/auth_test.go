@@ -157,3 +157,131 @@ func TestSharedAuthMiddlewareIgnoresForwardAuthHeadersWhenUntrusted(t *testing.T
 		t.Fatalf("valid JWT status = %d, want 204", wJWT.Code)
 	}
 }
+
+func TestScopedPATCannotInheritPlatformAdminOrBypassRoleMiddleware(t *testing.T) {
+	setupSharedAuthTestEnv(t)
+
+	users := &stubAuthUsers{
+		user: &model.User{
+			Status:          1,
+			IsPlatformAdmin: true,
+			Roles:           []model.Role{{Code: "admin"}, {Code: "super_admin"}},
+		},
+	}
+	opts := AuthOptions{
+		TrustForwardAuth: true,
+		TenantContextKey: tenant.ContextKey,
+		PlatformAdminKey: tenant.PlatformAdminContextKey,
+		Deps:             func() AuthDependencies { return AuthDependencies{Users: users} },
+	}
+
+	r := gin.New()
+	r.GET("/whoami", NewAuthMiddleware(opts), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"platform_admin": c.GetBool("platform_admin"),
+			"tenant_id":      tenant.FromContext(c.Request.Context()),
+		})
+	})
+	r.GET("/platform", NewAuthMiddleware(opts), PlatformAdminMiddleware(), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	r.GET("/role-admin", NewAuthMiddleware(opts), NewRoleMiddleware(opts, "admin", "super_admin"), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	r.GET("/ticket-read", NewAuthMiddleware(opts), NewPermissionMiddleware(opts, "ticket:read"), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	attachScopedPAT := func(req *http.Request) {
+		req.Header.Set(gatewayauth.HeaderUserID, "1")
+		req.Header.Set(gatewayauth.HeaderUsername, "root")
+		req.Header.Set(gatewayauth.HeaderTenantID, "1")
+		req.Header.Set(gatewayauth.HeaderPlatformAdmin, "1")
+		req.Header.Set(gatewayauth.HeaderActTenantID, "9")
+		req.Header.Set(gatewayauth.HeaderTokenType, gatewayauth.TokenTypePAT)
+		req.Header.Set(gatewayauth.HeaderPermissions, "ticket:read")
+	}
+
+	// 1. Scoped PAT must not inherit platform_admin or X-Act-Tenant-ID switching.
+	wWho := httptest.NewRecorder()
+	reqWho := httptest.NewRequest(http.MethodGet, "/whoami", nil)
+	attachScopedPAT(reqWho)
+	r.ServeHTTP(wWho, reqWho)
+	if wWho.Code != http.StatusOK || wWho.Body.String() != `{"platform_admin":false,"tenant_id":1}` {
+		t.Fatalf("scoped PAT /whoami = %d %s, want platform_admin=false tenant_id=1", wWho.Code, wWho.Body.String())
+	}
+
+	// 2. Scoped PAT must be rejected by PlatformAdminMiddleware.
+	wPlat := httptest.NewRecorder()
+	reqPlat := httptest.NewRequest(http.MethodGet, "/platform", nil)
+	attachScopedPAT(reqPlat)
+	r.ServeHTTP(wPlat, reqPlat)
+	if wPlat.Code != http.StatusForbidden {
+		t.Fatalf("scoped PAT /platform = %d, want 403", wPlat.Code)
+	}
+
+	// 2b. PlatformAdminMiddleware independently blocks scoped PAT even if platform_admin was pre-populated in context.
+	rDirect := gin.New()
+	rDirect.GET("/platform-direct", func(c *gin.Context) {
+		c.Set("platform_admin", true)
+		c.Set(gatewayauth.ContextKeyTokenType, gatewayauth.TokenTypePAT)
+		c.Next()
+	}, PlatformAdminMiddleware(), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	wDirect := httptest.NewRecorder()
+	reqDirect := httptest.NewRequest(http.MethodGet, "/platform-direct", nil)
+	reqDirect.Header.Set(gatewayauth.HeaderPermissions, "ticket:read")
+	rDirect.ServeHTTP(wDirect, reqDirect)
+	if wDirect.Code != http.StatusForbidden {
+		t.Fatalf("direct PlatformAdminMiddleware scoped PAT = %d, want 403", wDirect.Code)
+	}
+
+	// 3. Scoped PAT must be rejected by NewRoleMiddleware without consulting DB roles.
+	wRole := httptest.NewRecorder()
+	reqRole := httptest.NewRequest(http.MethodGet, "/role-admin", nil)
+	attachScopedPAT(reqRole)
+	r.ServeHTTP(wRole, reqRole)
+	if wRole.Code != http.StatusForbidden {
+		t.Fatalf("scoped PAT /role-admin = %d, want 403", wRole.Code)
+	}
+	if users.calls != 0 {
+		t.Fatalf("scoped PAT hit DB user store %d times in RoleMiddleware, want 0", users.calls)
+	}
+
+	// 4. Scoped PAT still accesses its explicitly granted permission.
+	wPerm := httptest.NewRecorder()
+	reqPerm := httptest.NewRequest(http.MethodGet, "/ticket-read", nil)
+	attachScopedPAT(reqPerm)
+	r.ServeHTTP(wPerm, reqPerm)
+	if wPerm.Code != http.StatusOK {
+		t.Fatalf("scoped PAT /ticket-read = %d, want 200", wPerm.Code)
+	}
+
+	// 5. Wildcard PAT of a platform admin keeps platform_admin and super_admin role access.
+	wWild := httptest.NewRecorder()
+	reqWild := httptest.NewRequest(http.MethodGet, "/platform", nil)
+	reqWild.Header.Set(gatewayauth.HeaderUserID, "1")
+	reqWild.Header.Set(gatewayauth.HeaderUsername, "root")
+	reqWild.Header.Set(gatewayauth.HeaderTenantID, "1")
+	reqWild.Header.Set(gatewayauth.HeaderPlatformAdmin, "1")
+	reqWild.Header.Set(gatewayauth.HeaderTokenType, gatewayauth.TokenTypePAT)
+	reqWild.Header.Set(gatewayauth.HeaderPermissions, "*")
+	r.ServeHTTP(wWild, reqWild)
+	if wWild.Code != http.StatusOK {
+		t.Fatalf("wildcard PAT /platform = %d, want 200", wWild.Code)
+	}
+
+	// 6. Regular JWT user still passes NewRoleMiddleware via DB role lookup.
+	wJWTAdmin := httptest.NewRecorder()
+	reqJWTAdmin := httptest.NewRequest(http.MethodGet, "/role-admin", nil)
+	reqJWTAdmin.Header.Set(gatewayauth.HeaderUserID, "1")
+	reqJWTAdmin.Header.Set(gatewayauth.HeaderUsername, "root")
+	reqJWTAdmin.Header.Set(gatewayauth.HeaderTenantID, "1")
+	reqJWTAdmin.Header.Set(gatewayauth.HeaderTokenType, gatewayauth.TokenTypeJWT)
+	reqJWTAdmin.Header.Set(gatewayauth.HeaderPermissions, "ticket:read")
+	r.ServeHTTP(wJWTAdmin, reqJWTAdmin)
+	if wJWTAdmin.Code != http.StatusOK {
+		t.Fatalf("JWT /role-admin = %d, want 200", wJWTAdmin.Code)
+	}
+}

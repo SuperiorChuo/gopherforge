@@ -16,7 +16,7 @@ func newBillingStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&store.CCRate{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{}, &store.CCBill{}); err != nil {
+	if err := db.AutoMigrate(&store.CCRate{}, &store.CCRateVersion{}, &store.CCBillingAccount{}, &store.CCCallCharge{}, &store.CCAccountTxn{}, &store.CCBill{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return store.NewWithDB(db)
@@ -57,16 +57,16 @@ func TestMatchRateLongestPrefix(t *testing.T) {
 func TestBillAmountStepRounding(t *testing.T) {
 	rate := &store.CCRate{RatePerMin: 60, BillingStep: 60, ConnectFee: 10}
 	// billsec=1 → 进位 60 秒 → 60*60/60 = 60 分 + 接通费 10 = 70。
-	if got := billAmount(1, rate); got != 70 {
+	if got := store.BillAmount(1, rate); got != 70 {
 		t.Fatalf("billsec 1 = %d, want 70", got)
 	}
 	// billsec=61 → 进位 120 秒 → 120*60/60 = 120 + 10 = 130。
-	if got := billAmount(61, rate); got != 130 {
+	if got := store.BillAmount(61, rate); got != 130 {
 		t.Fatalf("billsec 61 = %d, want 130", got)
 	}
 	// 6 秒步长：billsec=7 → 进位 12 秒 → 12*60/60 = 12 + 10 = 22。
 	rate6 := &store.CCRate{RatePerMin: 60, BillingStep: 6, ConnectFee: 10}
-	if got := billAmount(7, rate6); got != 22 {
+	if got := store.BillAmount(7, rate6); got != 22 {
 		t.Fatalf("6s step billsec 7 = %d, want 22", got)
 	}
 }

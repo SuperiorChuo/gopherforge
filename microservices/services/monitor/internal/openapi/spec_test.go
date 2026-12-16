@@ -349,6 +349,94 @@ func TestBuildSpecDocumentsPrometheusMetricsAsText(t *testing.T) {
 	}
 }
 
+func TestBuildSpecDefaultsVersionAndAuthV2SecurityClassification(t *testing.T) {
+	publicRoutes := []gin.RouteInfo{
+		{Method: "POST", Path: "/api/v1/login"},
+		{Method: "POST", Path: "/api/v1/login/2fa/verify"},
+		{Method: "POST", Path: "/api/v1/refresh"},
+		{Method: "POST", Path: "/api/v1/register"},
+		{Method: "POST", Path: "/api/v1/password/forgot"},
+		{Method: "POST", Path: "/api/v1/password/reset"},
+		{Method: "POST", Path: "/api/v1/auth/otp/send"},
+		{Method: "POST", Path: "/api/v1/auth/otp/login"},
+		{Method: "POST", Path: "/api/v1/auth/otp/reset-password"},
+		{Method: "GET", Path: "/api/v1/auth/passkeys/status"},
+		{Method: "POST", Path: "/api/v1/auth/passkeys/login/begin"},
+		{Method: "POST", Path: "/api/v1/auth/passkeys/login/finish"},
+		{Method: "POST", Path: "/api/v1/auth/passkeys/2fa/begin"},
+		{Method: "POST", Path: "/api/v1/auth/passkeys/2fa/finish"},
+		{Method: "GET", Path: "/api/v1/auth/sso/providers"},
+		{Method: "GET", Path: "/api/v1/auth/sso/:slug/authorize"},
+		{Method: "GET", Path: "/api/v1/auth/sso/:slug/callback"},
+		{Method: "GET", Path: "/api/v1/oauth/providers"},
+		{Method: "GET", Path: "/api/v1/oauth2/.well-known/openid-configuration"},
+		{Method: "GET", Path: "/api/v1/oauth2/jwks"},
+		{Method: "POST", Path: "/api/v1/oauth2/token"},
+		{Method: "POST", Path: "/api/v1/oauth2/introspect"},
+		{Method: "POST", Path: "/api/v1/oauth2/revoke"},
+		{Method: "GET", Path: "/api/v1/oauth2/logout"},
+		{Method: "POST", Path: "/api/v1/oauth2/logout"},
+		{Method: "POST", Path: "/api/v1/oauth2/device_authorization"},
+	}
+	protectedRoutes := []gin.RouteInfo{
+		{Method: "GET", Path: "/api/v1/login-logs"},
+		{Method: "GET", Path: "/api/v1/login-risk-events"},
+		{Method: "GET", Path: "/api/v1/login-security/blocked-ips"},
+		{Method: "GET", Path: "/api/v1/auth/sso/admin/providers"},
+		{Method: "POST", Path: "/api/v1/auth/sso/admin/providers/discover"},
+		{Method: "GET", Path: "/api/v1/auth/passkeys"},
+		{Method: "POST", Path: "/api/v1/auth/passkeys/register/begin"},
+		{Method: "DELETE", Path: "/api/v1/auth/passkeys/:id"},
+		{Method: "POST", Path: "/api/v1/oauth2/jwks/rotate"},
+		{Method: "GET", Path: "/api/v1/oauth2/userinfo"},
+		{Method: "GET", Path: "/api/v1/oauth2/clients"},
+	}
+
+	routes := append(append([]gin.RouteInfo(nil), publicRoutes...), protectedRoutes...)
+	spec := BuildSpec(routes, Options{})
+
+	if DefaultSpecVersion != "2.3.0" {
+		t.Fatalf("DefaultSpecVersion = %q, want 2.3.0", DefaultSpecVersion)
+	}
+	if spec.Info.Version != DefaultSpecVersion {
+		t.Fatalf("default spec version = %q, want %q", spec.Info.Version, DefaultSpecVersion)
+	}
+
+	for _, r := range publicRoutes {
+		path := NormalizeGinPath(r.Path)
+		method := toLowerASCII(r.Method)
+		op, ok := spec.Paths[path][method]
+		if !ok {
+			t.Fatalf("missing public route %s %s", r.Method, path)
+		}
+		if len(op.Security) != 0 {
+			t.Fatalf("public route %s %s security = %#v, want empty", r.Method, path, op.Security)
+		}
+	}
+
+	for _, r := range protectedRoutes {
+		path := NormalizeGinPath(r.Path)
+		method := toLowerASCII(r.Method)
+		op, ok := spec.Paths[path][method]
+		if !ok {
+			t.Fatalf("missing protected route %s %s", r.Method, path)
+		}
+		if len(op.Security) == 0 {
+			t.Fatalf("protected route %s %s should require BearerAuth", r.Method, path)
+		}
+	}
+}
+
+func toLowerASCII(s string) string {
+	b := []byte(s)
+	for i := range b {
+		if b[i] >= 'A' && b[i] <= 'Z' {
+			b[i] += 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 func assertRequired(t *testing.T, got []string, want ...string) {
 	t.Helper()
 	values := make(map[string]struct{}, len(got))

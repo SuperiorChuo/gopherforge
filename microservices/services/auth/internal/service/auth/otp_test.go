@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -289,5 +291,115 @@ func TestOTPResetPasswordArgon2idAndRevokesSessions(t *testing.T) {
 	db.Where("session_id = ?", activeSess.SessionID).First(&sessReloaded)
 	if sessReloaded.RevokedAt == nil {
 		t.Fatal("expected console session to be revoked after OTP password reset")
+	}
+}
+
+func TestOTPRedisLuaAtomicLockoutAndSingleUseUnderConcurrency(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+
+	db, _ := setupOTPTestDB(t)
+	sender := &mockOTPSender{emailReady: true, smsReady: true}
+	now := time.Now()
+	svc := NewOTPServiceWithDB(db, rdb).WithSender(sender).WithNow(func() time.Time { return now })
+
+	// 1. Concurrent brute-force wrong guesses must trigger exact 5-attempt lockout atomically.
+	if _, err := svc.SendOTPContext(context.Background(), "203.0.113.50", OTPSendRequest{
+		Channel: OTPChannelEmail,
+		Purpose: OTPPurposeLogin,
+		Target:  "otp@example.com",
+	}); err != nil {
+		t.Fatalf("SendOTPContext: %v", err)
+	}
+	validCode := sender.lastEmailOTP
+	wrongCode := "111111"
+	if validCode == wrongCode {
+		wrongCode = "222222"
+	}
+
+	const workers = 20
+	var (
+		wg            sync.WaitGroup
+		mu            sync.Mutex
+		lockoutCount  int
+		invalidCount  int
+		unexpectedErr error
+	)
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			err := svc.verifyAndConsumeOTP(context.Background(), 1, OTPChannelEmail, OTPPurposeLogin, "otp@example.com", wrongCode)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case errors.Is(err, ErrOTPAttemptsExceeded):
+				lockoutCount++
+			case errors.Is(err, ErrOTPInvalid):
+				invalidCount++
+			default:
+				unexpectedErr = err
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if unexpectedErr != nil {
+		t.Fatalf("unexpected error during concurrent wrong guesses: %v", unexpectedErr)
+	}
+	if lockoutCount != 1 {
+		t.Fatalf("expected exactly 1 atomic ErrOTPAttemptsExceeded, got %d (invalid=%d)", lockoutCount, invalidCount)
+	}
+	// After lockout, the valid code MUST be burned in Redis.
+	if err := svc.verifyAndConsumeOTP(context.Background(), 1, OTPChannelEmail, OTPPurposeLogin, "otp@example.com", validCode); !errors.Is(err, ErrOTPInvalid) {
+		t.Fatalf("expected burned code after atomic lockout, got %v", err)
+	}
+
+	// 2. Concurrent valid submissions must allow EXACTLY one consumption (no double-consume race).
+	mr.FlushAll()
+	now = now.Add(2 * time.Minute)
+	if _, err := svc.SendOTPContext(context.Background(), "203.0.113.51", OTPSendRequest{
+		Channel: OTPChannelEmail,
+		Purpose: OTPPurposeLogin,
+		Target:  "otp@example.com",
+	}); err != nil {
+		t.Fatalf("second SendOTPContext: %v", err)
+	}
+	freshCode := sender.lastEmailOTP
+
+	var successCount int
+	invalidCount = 0
+	unexpectedErr = nil
+	start2 := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start2
+			err := svc.verifyAndConsumeOTP(context.Background(), 1, OTPChannelEmail, OTPPurposeLogin, "otp@example.com", freshCode)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				successCount++
+			case errors.Is(err, ErrOTPInvalid):
+				invalidCount++
+			default:
+				unexpectedErr = err
+			}
+		}()
+	}
+	close(start2)
+	wg.Wait()
+
+	if unexpectedErr != nil {
+		t.Fatalf("unexpected error during concurrent valid verify: %v", unexpectedErr)
+	}
+	if successCount != 1 || invalidCount != workers-1 {
+		t.Fatalf("expected exactly 1 success and %d invalid, got success=%d invalid=%d", workers-1, successCount, invalidCount)
 	}
 }

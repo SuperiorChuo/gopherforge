@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 )
 
@@ -89,7 +90,7 @@ func PublishOperationLog(service string, opLog any) {
 		return
 	}
 	subject := "operation.log." + service
-	if _, err := j.PublishAsync(subject, data); err != nil {
+	if _, err := j.PublishAsync(subject, data, nats.MsgId(uuid.NewString())); err != nil {
 		auditLogf("auditevents: publish %s failed: %v", subject, err)
 	}
 }
@@ -101,7 +102,7 @@ func PublishRaw(subject string, data []byte) error {
 	if j == nil {
 		return nil
 	}
-	if _, err := j.PublishAsync(subject, data); err != nil {
+	if _, err := j.PublishAsync(subject, data, nats.MsgId(uuid.NewString())); err != nil {
 		return err
 	}
 	return nil
@@ -124,7 +125,7 @@ func Publish(ev *AuditEvent) {
 		return
 	}
 	subject := "audit.log." + ev.Action
-	if _, err := j.PublishAsync(subject, data); err != nil {
+	if _, err := j.PublishAsync(subject, data, nats.MsgId(uuid.NewString())); err != nil {
 		auditLogf("auditevents: publish %s failed: %v", subject, err)
 	}
 }

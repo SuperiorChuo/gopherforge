@@ -11,8 +11,8 @@ export interface IdentitySummary {
   permissions: number
 }
 
-export const getUserList = (params: UserListParams) =>
-  request.get<unknown, PageResponse<SystemUser>>('/api/v1/users', { params })
+export const getUserList = (params: UserListParams, config?: { silent?: boolean }) =>
+  request.get<unknown, PageResponse<SystemUser>>('/api/v1/users', { params, ...config })
 
 export const getIdentitySummary = () =>
   request.get<unknown, IdentitySummary>('/api/v1/users/summary', { silent: true })

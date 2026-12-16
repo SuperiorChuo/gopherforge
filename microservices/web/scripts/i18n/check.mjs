@@ -1,300 +1,246 @@
 #!/usr/bin/env node
-// i18n 兜底检查（message-as-key 策略）。TS7 原生编译器无经典 AST API，故用
-// 词法级启发式（注释已剔除）。核心判定：**漏网 = 展示位 CJK 串但不在 en.json 词典里**。
-// 词典即 key 真源——被 t() 消费的 key 必然进词典（extract.mjs 保证），所以：
-//   - `title="审计日志"`（TableToolbar 内部 t() 消费）→ '审计日志' 在词典 → 非漏网 ✓
-//   - `>查询<` 或 `placeholder="新词"` 未包 t() 且不在词典 → 漏网 ✓
-// 已知局限：未包 t() 但碰巧在用 key（别处 t() 过）的串会被漏过——概率低，接受。
+// 全量前端 i18n 兜底检查（message-as-key 策略 + 按域分片 en/*.json）。
+// 无 MIGRATED 白名单：扫描 src/ 下全部 UI .tsx 文件（仅排除 src/demo、src/i18n、src/api/generated 与测试文件）。
+// 检查项（任一失败即 exit 1）：
+//   1. 全量 UI .tsx 零展示位中文泄露（裸 JSX 文本、展示属性、message/notification、动态 label/title/description）
+//   2. 零 t(`...${...}...`) 模板插值误用
+//   3. 零缺失 t() 字面 key & 零缺失后端 menu_seed.go 菜单标题
+//   4. 零孤儿 key（词典中不再被任何前端源码或 menu_seed.go 引用的死词条）
+//   5. 零跨分片重复 key、零空值、零英文译文含中文字符
+//   6. 分片归属正确（core / 跨域共享 key 必须在 core.json，单域 key 必须在对应域分片或 core.json）
 //
-// 渐进机制：MIGRATED 清单限定「已迁移文件」才判展示位（每批追加；全量后=全部）。
 // 用法：node scripts/i18n/check.mjs [-v]
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import {
+  CJK_RE,
+  SHARDS,
+  loadEnShards,
+  readBackendMenuTitles,
+  resolveTargetShard,
+  scanWorkspace,
+} from './shared.mjs'
 
-const WEB = dirname(dirname(dirname(fileURLToPath(import.meta.url)))) // .../microservices/web
-const SRC = join(WEB, 'src')
-const EN = join(SRC, 'i18n/locales/en.json')
 const VERBOSE = process.argv.includes('-v')
 
-const MIGRATED = [
-  // B0
-  'src/pages/system/audit-log/index.tsx',
-  'src/components/common/TableToolbar.tsx',
-  'src/components/common/GlassEmpty.tsx',
-  'src/utils/format.ts',
-  // B1 共享组件
-  'src/components/common/StatusPill.tsx',
-  'src/components/common/ErrorBoundary.tsx',
-  'src/components/common/TrendChart.tsx',
-  'src/components/common/NotificationBell.tsx',
-  'src/components/common/ExcelImportModal.tsx',
-  'src/components/common/CommandPalette.tsx',
-  // B2 壳层
-  'src/layouts/MainLayout.tsx',
-  'src/layouts/menu-defs.tsx',
-  'src/layouts/menu-build.tsx',
-  // B3 pages/system
-  'src/pages/system/login-log/index.tsx',
-  'src/pages/system/online-user/index.tsx',
-  'src/pages/system/permission/index.tsx',
-  'src/pages/system/permission-diagnostics/index.tsx',
-  'src/pages/system/ai-usage/index.tsx',
-  'src/pages/system/posts/index.tsx',
-  'src/pages/system/codegen/index.tsx',
-  'src/pages/system/codegen/TablePicker.tsx',
-  'src/pages/system/security-events/index.tsx',
-  'src/pages/system/department/index.tsx',
-  'src/pages/system/errcodes/index.tsx',
-  'src/pages/system/dict/index.tsx',
-  'src/pages/system/file/index.tsx',
-  'src/pages/system/inbox/index.tsx',
-  'src/pages/system/menu/index.tsx',
-  'src/pages/system/role/index.tsx',
-  'src/pages/system/oauth2/index.tsx',
-  'src/pages/system/notice/index.tsx',
-  'src/pages/system/ai-models/index.tsx',
-  'src/pages/system/ai-quotas/index.tsx',
-  'src/pages/system/notify-templates/index.tsx',
-  'src/pages/system/operation-log/index.tsx',
-  'src/pages/system/setting/index.tsx',
-  'src/pages/system/tenant/index.tsx',
-  'src/pages/system/tenant-packages/index.tsx',
-  'src/pages/system/user/index.tsx',
-  'src/pages/system/sms/index.tsx',
-  // B4 独立页
-  'src/pages/login/index.tsx',
-  'src/pages/register/index.tsx',
-  'src/pages/forgot-password/index.tsx',
-  'src/pages/reset-password/index.tsx',
-  'src/pages/profile/index.tsx',
-  // B5 业务域页面
-  'src/pages/monitor/redis/index.tsx',
-  'src/pages/monitor/grafana/index.tsx',
-  'src/pages/monitor/server/index.tsx',
-  'src/pages/monitor/mysql/index.tsx',
-  'src/pages/monitor/alerts/index.tsx',
-  'src/pages/monitor/job/index.tsx',
-  'src/pages/bpm/tasks/index.tsx',
-  'src/pages/bpm/start/index.tsx',
-  'src/pages/bpm/designer/index.tsx',
-  'src/pages/bpm/instances/index.tsx',
-  'src/pages/bpm/definitions/index.tsx',
-  'src/pages/im/desk/index.tsx',
-  'src/pages/im/sites/index.tsx',
-  'src/pages/im/sensitive/index.tsx',
-  'src/pages/im/kb-misses/index.tsx',
-  'src/pages/im/skills/index.tsx',
-  'src/pages/im/stats/index.tsx',
-  'src/pages/im/low-ratings/index.tsx',
-  'src/pages/ai/assistant/index.tsx',
-  'src/pages/ai/knowledge/index.tsx',
-  'src/pages/dashboard/index.tsx',
-  'src/pages/ticket/index.tsx',
-  // B6 CC 呼叫中心
-  'src/pages/cc/trunks/index.tsx',
-  'src/pages/cc/billing/index.tsx',
-  'src/pages/cc/queues/index.tsx',
-  'src/pages/cc/console/index.tsx',
-  'src/pages/cc/console/WebPhone.tsx',
-  'src/pages/cc/monitor/index.tsx',
-  'src/pages/cc/calls/index.tsx',
-  'src/pages/cc/conference/index.tsx',
-  'src/pages/cc/ivr/index.tsx',
-  'src/pages/cc/extensions/index.tsx',
-  'src/pages/cc/workbench/index.tsx',
-  'src/pages/cc/qc/index.tsx',
-  'src/pages/cc/ringgroups/index.tsx',
-  'src/pages/cc/timeroutes/index.tsx',
-  'src/pages/cc/prompts/index.tsx',
-  'src/pages/cc/reports/index.tsx',
-  'src/pages/cc/blacklist/index.tsx',
-  'src/pages/cc/moh/index.tsx',
-  'src/pages/cc/voicemail/index.tsx',
-  'src/pages/cc/recordings/index.tsx',
-  // B8 页面 + 业务组件 + API 字段类型字典
-  'src/pages/oauth/authorize/index.tsx',
-  'src/pages/system/codegen/FieldConfigTable.tsx',
-  'src/pages/system/codegen/RelationConfig.tsx',
-  'src/pages/system/codegen/PlanPreview.tsx',
-  'src/components/bpm/BpmTaskActions.tsx',
-  'src/components/bpm/BpmStatsPanel.tsx',
-  'src/components/cc/CcCallNotifier.tsx',
-  'src/components/ticket/TicketDetailDrawer.tsx',
-  'src/api/bpm.ts',
-  // B9 结果页 + BPM/地图组件漏迁补扫
-  'src/pages/result/403/index.tsx',
-  'src/pages/result/404/index.tsx',
-  'src/pages/result/500/index.tsx',
-  'src/components/bpm/BpmResubmitModal.tsx',
-  'src/components/bpm/BpmInstanceTimeline.tsx',
-  'src/components/bpm/BpmDynamicForm.tsx',
-  'src/components/common/GeoMap.tsx',
-  // 管理员移动端第一批
-  'src/pages/mobile/MobileLayout.tsx',
-  'src/pages/mobile/home/index.tsx',
-  'src/pages/mobile/inbox/index.tsx',
-  'src/pages/mobile/tasks/index.tsx',
-  'src/pages/mobile/workbench/index.tsx',
-  'src/pages/mobile/me/index.tsx',
-  'src/pages/mobile/nav.ts',
-  'src/pages/mobile/ops/health.tsx',
-  'src/pages/mobile/ops/alerts.tsx',
-  'src/pages/mobile/ops/jobs.tsx',
-  'src/pages/mobile/ops/online.tsx',
-  'src/pages/mobile/security/LogListPage.tsx',
-  'src/pages/mobile/security/login-log.tsx',
-  'src/pages/mobile/security/security-events.tsx',
-  'src/pages/mobile/security/operation-log.tsx',
-  'src/pages/mobile/security/audit-log.tsx',
-  'src/pages/mobile/directory/users.tsx',
-  'src/pages/mobile/directory/roles.tsx',
-  'src/pages/mobile/directory/depts.tsx',
-  'src/pages/mobile/directory/tenants.tsx',
-  'src/pages/mobile/catalog/files.tsx',
-  'src/pages/mobile/catalog/dicts.tsx',
-  'src/pages/mobile/catalog/templates.tsx',
-  'src/pages/mobile/notices/index.tsx',
-  'src/pages/mobile/me/password.tsx',
-  'src/pages/mobile/me/totp.tsx',
-  'src/pages/mobile/me/logins.tsx',
-  'src/pages/mobile/pwa.ts',
-  'src/pages/mobile/native.ts',
-  // Wave 1 全量收口：边缘证书 + API 文档 + 安全中心
-  'src/pages/system/edge-certs/index.tsx',
-  'src/pages/system/edge-certs/CertList.tsx',
-  'src/pages/system/edge-certs/CertFormModal.tsx',
-  'src/pages/system/edge-certs/CertActionMenu.tsx',
-  'src/pages/system/edge-certs/CertStatusTags.tsx',
-  'src/pages/system/edge-certs/ExportKeyModal.tsx',
-  'src/pages/system/edge-certs/TaskHistoryDrawer.tsx',
-  'src/pages/system/edge-certs/helpers.ts',
-  'src/pages/system/edge-certs/useEdgeCerts.ts',
-  'src/pages/system/api-docs/index.tsx',
-  'src/pages/profile/SecurityCenterCards.tsx',
-  // Wave 2 AI Agent Infra
-  'src/pages/system/ai-models/AIGatewayKeysPanel.tsx',
-  'src/pages/ai/agents/index.tsx',
-  'src/pages/ai/agents/run-drawer.tsx',
-  'src/pages/ai/agents/approvals-panel.tsx',
-  'src/pages/ai/agents/sessions-panel.tsx',
-  'src/pages/ai/agents/tools-panel.tsx',
-  // Wave 3 横向引擎闭环与桌面/移动端体验
-  'src/pages/ticket/TicketGovernanceModal.tsx',
-  'src/components/cc/GlobalWebPhoneBar.tsx',
-  'src/components/common/RouteTabsBar.tsx',
-  'src/pages/mobile/tickets/index.tsx',
-  'src/pages/mobile/bpm/start.tsx',
-  'src/pages/mobile/bpm/instances.tsx',
-  // HR 组织架构图与全站可视化画布
-  'src/components/canvas/GraphCanvas.tsx',
-  'src/pages/cc/ivr/IvrFlowGraph.tsx',
-  'src/pages/monitor/gateway/GatewayTopology.tsx',
-  'src/pages/system/department/org-chart/OrgChartView.tsx',
-  'src/pages/system/department/org-chart/OrgDetailDrawer.tsx',
-  'src/pages/system/department/org-chart/OrgNodes.tsx',
-  'src/pages/system/department/org-chart/OrgSubModals.tsx',
-  'src/pages/system/menu/MenuSiteMapGraph.tsx',
-  'src/pages/system/permission-diagnostics/PermissionTraceGraph.tsx',
-  // Phase 2 Auth Modernization (SSO / Device Flow / Consents)
-  'src/pages/system/sso/index.tsx',
-  'src/pages/oauth/device/index.tsx',
-  'src/pages/oauth/sso-callback/index.tsx',
-  // Phase 3 Auth Modernization (Passkey / WebAuthn & Generalized Step-Up)
-  'src/components/auth/StepUpModal.tsx',
+// 展示类 JSX 属性（TableToolbar/GlassEmpty/StatusPill 等内部会 t(prop)，故在词典中视为合法；不在词典即漏网）
+const DISPLAY_JSX_ATTRS = [
+  'title',
+  'placeholder',
+  'label',
+  'aria-label',
+  'text',
+  'description',
+  'content',
+  'extra',
+  'okText',
+  'cancelText',
 ]
+const ATTR_STR_RE = new RegExp(
+  `\\b(?:${DISPLAY_JSX_ATTRS.join('|')})="([^"]*[\\u4e00-\\u9fff][^"]*)"`,
+  'g',
+)
+const ATTR_EXPR_RE = new RegExp(
+  `\\b(?:${DISPLAY_JSX_ATTRS.join('|')})=\\{([^}]*[\\u4e00-\\u9fff][^}]*)\\}`,
+  'g',
+)
+const EXPR_STR_RE = /['"]([^'"]*[\u4e00-\u9fff][^'"]*)['"]/g
+const MSG_CALL_RE =
+  /(?:message|notification)\.[a-z]+\(\s*['"`]([^'"`]*[\u4e00-\u9fff][^'"`]*)['"`]/g
+const UI_PROP_RE =
+  /\b(?:title|label|description|text):\s*(['"])((?:\\.|(?!\1)[^\\\n])*[\u4e00-\u9fff](?:\\.|(?!\1)[^\\\n])*)\1/g
 
-const files = []
-const walk = (d) => {
-  for (const name of readdirSync(d)) {
-    if (name === 'i18n' || name === 'node_modules' || name === '.vite') continue
-    const f = join(d, name)
-    if (statSync(f).isDirectory()) walk(f)
-    else if (/\.(ts|tsx)$/.test(name)) files.push(f)
-  }
-}
-walk(SRC)
+// 极窄技术白名单（非用户界面未译串：外语自称 / JSON Schema 示例值）
+const INTENTIONAL_TECHNICAL_LITERALS = new Set([
+  'src/pages/im/desk/ComposerBar.tsx::日本語 (JA)',
+  'src/pages/ai/agents/tools-panel.tsx::查询参数',
+])
 
-const en = existsSync(EN) ? JSON.parse(readFileSync(EN, 'utf8')) : {}
-const DISPLAY_JSX_ATTRS = new Set(['title', 'placeholder', 'label', 'aria-label', 'text', 'description', 'content', 'extra'])
-const USED_KEYS_RE = /(?:^|[^\w.])(?:i18n\.)?t\(\s*['"`]([^'"`]*[一-鿿][^'"`]*)['"`]/g
+// 含有动态 UI 展示标签（由页面 t(meta.label) 消费）的非 .tsx 元数据文件
+const UI_METADATA_TS_FILES = new Set([
+  'src/api/bpm/metadata.ts',
+  'src/api/cc/calls.ts',
+  'src/api/ticket/index.ts',
+  'src/pages/ai/agents/_shared.ts',
+  'src/pages/mobile/nav.ts',
+  'src/pages/system/department/org-chart/orgChartMeta.ts',
+])
 
-// 候选 = 展示位 CJK；漏网 = 候选且不在词典（key 真源）。
-const leaks = [] // { rel, ln, text, soft }
-const isLeak = (text) => !(text.trim() in en)
+const { shards, merged: en, seenIn, duplicates } = loadEnShards()
+const { tKeys, allReferencedStrings, keyDomains, templateTCalls, scannedFiles } = scanWorkspace()
 
-for (const f of files) {
-  // rel 带 src/ 前缀以匹配 MIGRATED 清单（清单写法 src/xxx）；曾因前缀不齐致清单永不命中、检查假绿
-  const rel = 'src/' + f.replace(SRC + '/', '')
-  if (!MIGRATED.includes(rel)) continue
-  const src = readFileSync(f, 'utf8')
-  const noComments = src
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/(^|[^:"'`])?\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '))
-  const lines = noComments.split('\n')
+const isAllowedTechnical = (rel, text) =>
+  INTENTIONAL_TECHNICAL_LITERALS.has(`${rel}::${text}`)
 
-  lines.forEach((line, i) => {
-    const ln = i + 1
-    // a. JSX 文本裸中文
-    const jsxText = line.match(/>([^<>{}]*[一-鿿][^<>{}]*)</)
-    if (jsxText) leaks.push({ rel, ln, text: jsxText[1].trim() })
-    // b. JSX 展示属性字符串值
-    const attrRe = new RegExp(`(${[...DISPLAY_JSX_ATTRS].join('|')})="([^"]*[\\u4e00-\\u9fff][^"]*)"`, 'g')
-    let am
-    while ((am = attrRe.exec(line))) leaks.push({ rel, ln, text: am[2].trim() })
-    // c. message.*/notification.* 字符串参数
-    const msgRe = /(?:message|notification)\.[a-z]+\(\s*['"`]([^'"`]*[一-鿿][^'"`]*)['"`]/g
-    let mm
-    while ((mm = msgRe.exec(line))) leaks.push({ rel, ln, text: mm[1].trim() })
-    // d. 软：title:/label: 属性值（可能是动态 key 数据）
-    const propRe = /(title|label):\s*['"`]([^'"`]*[一-鿿][^'"`]*)['"`]/g
+const inDict = (text) => text in en || text.trim() in en
+
+const leaks = [] // { rel, ln, kind, text }
+let tsxCount = 0
+
+for (const { rel, lex } of scannedFiles) {
+  const isTsx = rel.endsWith('.tsx')
+  const isMetaTs = UI_METADATA_TS_FILES.has(rel)
+  if (!isTsx && !isMetaTs) continue
+  if (isTsx) tsxCount++
+
+  const lines = lex.codeNoComments.split('\n')
+  lines.forEach((line, idx) => {
+    const ln = idx + 1
+
+    if (isTsx) {
+      // a. 裸 JSX 文本中文（即便在词典里也不应裸写，必须包 t()）
+      const jsxText = line.match(/>([^<>{}]*[\u4e00-\u9fff][^<>{}]*)</)
+      if (jsxText) {
+        const text = jsxText[1].trim()
+        if (!isAllowedTechnical(rel, text)) {
+          leaks.push({ rel, ln, kind: 'jsx-text', text })
+        }
+      }
+
+      // b. JSX 展示属性字符串值（attr="中文"）
+      ATTR_STR_RE.lastIndex = 0
+      let am
+      while ((am = ATTR_STR_RE.exec(line))) {
+        const text = am[1].trim()
+        if (!inDict(text) && !isAllowedTechnical(rel, text)) {
+          leaks.push({ rel, ln, kind: 'jsx-attr', text })
+        }
+      }
+
+      // c. JSX 展示属性表达式中的裸中文串（attr={cond ? '中文A' : '中文B'}）
+      ATTR_EXPR_RE.lastIndex = 0
+      let em
+      while ((em = ATTR_EXPR_RE.exec(line))) {
+        const expr = em[1]
+        EXPR_STR_RE.lastIndex = 0
+        let sm
+        while ((sm = EXPR_STR_RE.exec(expr))) {
+          const before = expr.slice(0, sm.index)
+          if (/(?:^|[^\w.])(?:i18n\.)?t\(\s*$/.test(before)) continue
+          const text = sm[1].replace(/\\n/g, '\n')
+          if (!inDict(text) && !isAllowedTechnical(rel, text)) {
+            leaks.push({ rel, ln, kind: 'jsx-expr', text })
+          }
+        }
+      }
+
+      // d. message.*/notification.* 未包 t() 的字符串参数
+      MSG_CALL_RE.lastIndex = 0
+      let mm
+      while ((mm = MSG_CALL_RE.exec(line))) {
+        const text = mm[1].trim()
+        leaks.push({ rel, ln, kind: 'feedback', text })
+      }
+    }
+
+    // e. 动态展示对象属性（title:/label:/description:/text:）不在词典中
+    UI_PROP_RE.lastIndex = 0
     let pm
-    while ((pm = propRe.exec(line))) leaks.push({ rel, ln, text: pm[2].trim(), soft: true })
+    while ((pm = UI_PROP_RE.exec(line))) {
+      const text = pm[2].replace(/\\n/g, '\n').replace(/\\(['"])/g, '$1')
+      if (!inDict(text) && !isAllowedTechnical(rel, text)) {
+        leaks.push({ rel, ln, kind: 'prop', text })
+      }
+    }
   })
 }
 
-// t() 字面 key（全 src）
-const usedKeys = new Set()
-for (const f of files) {
-  const src = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
-  let m
-  while ((m = USED_KEYS_RE.exec(src))) usedKeys.add(m[1].trim())
-}
-
-// CJK 对象属性键（动态 t(var) 候选）——全 src 软扫
-const propKeys = []
-for (const f of files) {
-  const src = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
-  const pk = src.match(/['"]([^'"]*[一-鿿][^'"]*)['"]\s*:/g) || []
-  for (const p of pk) propKeys.push(p.replace(/['":]/g, '').trim())
-}
-
 let fail = 0
-const err = (m) => { console.error('❌ ' + m); fail = 1 }
-const warn = (m) => console.warn('  ⚠️  ' + m)
-
-const hard = leaks.filter((l) => !l.soft && isLeak(l.text))
-const soft = leaks.filter((l) => l.soft && isLeak(l.text))
-if (hard.length) {
-  err(`MIGRATED 文件漏网硬编码 ${hard.length} 处（展示位中文不在 en.json 词典）:`)
-  const shown = VERBOSE ? hard : hard.slice(0, 8)
-  for (const l of shown) console.error(`    ${l.rel}:${l.ln}  「${l.text.slice(0, 30)}」`)
-  if (!VERBOSE && hard.length > 8) console.error(`    … 其余 ${hard.length - 8} 处（-v 看全量）`)
-} else {
-  console.log(`✅ MIGRATED ${MIGRATED.length} 文件无展示位漏网（词典外中文 ${leaks.filter((l) => !l.soft).length - hard.length} 处为已译 key）`)
+const err = (msg) => {
+  console.error('❌ ' + msg)
+  fail = 1
 }
-if (soft.length) warn(`软：${soft.length} 处 title:/label: 值不在词典（可能是未入词典的动态 key 数据）`)
 
-const missing = [...usedKeys].filter((k) => !(k in en))
+const showList = (items, fmt) => {
+  const shown = VERBOSE ? items : items.slice(0, 12)
+  for (const item of shown) console.error('    ' + fmt(item))
+  if (!VERBOSE && items.length > 12) {
+    console.error(`    … 其余 ${items.length - 12} 项（加 -v 查看全量）`)
+  }
+}
+
+// 1. UI CJK leaks
+if (leaks.length) {
+  err(`全量 UI 扫描发现 ${leaks.length} 处中文泄露（覆盖 ${tsxCount} 个 .tsx + ${UI_METADATA_TS_FILES.size} 个元数据文件）:`)
+  showList(leaks, (l) => `[${l.kind}] ${l.rel}:${l.ln}  ${JSON.stringify(l.text.slice(0, 50))}`)
+} else {
+  console.log(`✅ 全量 UI 扫描（${tsxCount} 个 .tsx + ${UI_METADATA_TS_FILES.size} 个元数据文件）零中文泄露`)
+}
+
+// 2. Buggy t(`...${...}...`) template interpolations
+if (templateTCalls.length) {
+  err(`发现 ${templateTCalls.length} 处 t(\`...\${...}...\`) 模板插值误用（请改为 {{var}} 插值参数）:`)
+  showList(templateTCalls, (c) => `${c.rel}:${c.line}  ${c.raw}`)
+}
+
+// 3. Missing t() keys
+const missing = [...tKeys].filter((k) => !(k in en)).sort()
 if (missing.length) {
-  err(`en.json 缺 ${missing.length} 个已用 key（跑 node scripts/i18n/extract.mjs --write 补骨架）: ${missing.slice(0, 5).join(' / ')}…`)
+  err(`en/*.json 缺失 ${missing.length} 个已用 t() key（可跑 node scripts/i18n/extract.mjs --write 补骨架）:`)
+  showList(missing, (k) => JSON.stringify(k))
 } else {
-  console.log(`✅ en.json 覆盖全部 ${usedKeys.size} 个 t() key`)
+  console.log(`✅ en/*.json 覆盖全部 ${tKeys.size} 个 t() 字面 key`)
 }
-const empty = Object.values(en).filter((v) => typeof v === 'string' && v === '').length
-if (empty) warn(`en.json ${empty} 个空值条目（en 回落中文,渐进翻译中）`)
-const pkMiss = [...new Set(propKeys)].filter((k) => !(k in en))
-if (pkMiss.length) warn(`CJK 属性键 ${pkMiss.length} 个未入 en.json（动态 t(var) 回落中文）: ${pkMiss.slice(0, 5).join(' / ')}…`)
+
+// 4. Missing backend menu_seed.go titles
+const menuTitles = readBackendMenuTitles()
+const missingMenus = menuTitles.filter((k) => !(k in shards.core))
+if (missingMenus.length) {
+  err(`en/core.json 缺失 ${missingMenus.length} 个后端 menu_seed.go 菜单标题:`)
+  showList(missingMenus, (k) => JSON.stringify(k))
+} else if (menuTitles.length) {
+  console.log(`✅ en/core.json 覆盖全部 ${menuTitles.length} 个后端 menu_seed.go 菜单标题`)
+}
+
+// 5. Orphan keys
+const orphans = Object.keys(en).filter((k) => !allReferencedStrings.has(k)).sort()
+if (orphans.length) {
+  err(`en/*.json 存在 ${orphans.length} 个孤儿 key（可跑 node scripts/i18n/extract.mjs --prune 清理）:`)
+  showList(orphans, (k) => `[${seenIn.get(k)}] ${JSON.stringify(k)}`)
+} else {
+  console.log(`✅ en/*.json 零孤儿 key（共 ${Object.keys(en).length} 条有效词条，分布于 ${SHARDS.length} 个分片）`)
+}
+
+// 6. Duplicate keys across shards
+if (duplicates.length) {
+  err(`发现 ${duplicates.length} 个跨分片重复 key:`)
+  showList(duplicates, (d) => `${JSON.stringify(d.key)} in [${d.shards.join(', ')}]`)
+}
+
+// 7. Empty or CJK-containing English values
+const emptyVals = Object.entries(en)
+  .filter(([, v]) => typeof v !== 'string' || v.trim() === '')
+  .map(([k]) => k)
+if (emptyVals.length) {
+  err(`en/*.json 存在 ${emptyVals.length} 个空译文条目:`)
+  showList(emptyVals, (k) => `[${seenIn.get(k)}] ${JSON.stringify(k)}`)
+}
+const cjkVals = Object.entries(en)
+  .filter(([, v]) => typeof v === 'string' && CJK_RE.test(v))
+  .map(([k, v]) => ({ key: k, val: v, shard: seenIn.get(k) }))
+if (cjkVals.length) {
+  err(`en/*.json 存在 ${cjkVals.length} 个英文译文包含中文字符:`)
+  showList(cjkVals, (x) => `[${x.shard}] ${JSON.stringify(x.key)} => ${JSON.stringify(x.val)}`)
+}
+
+// 8. Shard placement coverage check
+const misplaced = []
+for (const [key, shard] of seenIn.entries()) {
+  const domains = keyDomains.get(key)
+  if (!domains || domains.size === 0) continue
+  const required = resolveTargetShard(domains)
+  // Allowed: exact canonical shard, or core (always loaded).
+  if (shard !== required && shard !== 'core') {
+    misplaced.push({ key, actual: shard, required, domains: [...domains].sort() })
+  }
+}
+if (misplaced.length) {
+  err(`发现 ${misplaced.length} 个分片归属错位 key（可能导致英文模式路由切页缺失译文，跑 --rebalance 修复）:`)
+  showList(
+    misplaced,
+    (m) => `${JSON.stringify(m.key)} in ${m.actual}.json, expected ${m.required}.json (used by ${m.domains.join(', ')})`,
+  )
+} else {
+  console.log(`✅ 全部分片归属校验通过（${SHARDS.map((s) => `${s}:${Object.keys(shards[s]).length}`).join(' / ')}）`)
+}
 
 console.log(fail ? '❌ i18n 检查未通过' : '✅ i18n 检查通过')
 process.exit(fail)

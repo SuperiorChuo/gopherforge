@@ -1,8 +1,9 @@
-import { createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit'
+import { createAction, createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit'
 import {
   login as loginAPI, getCurrentUser, getUserMenus, logout as logoutAPI,
   enableTotp, disableTotp, type TotpVerification,
 } from '@/api/auth'
+import { isAxiosError } from 'axios'
 import type { AppDispatch, RootState } from '@/store'
 import { getRefreshToken, getToken, setTokens, clearTokens, clearActTenantId } from '@/utils/request'
 import type { LoginRequest, LoginResponse, UserInfo, MenuItem } from '@/types'
@@ -15,6 +16,7 @@ interface AuthState {
   permissions: string[]
   loading: boolean
   userRevision: number
+  menuRequestId: string | null
 }
 
 const initialState: AuthState = {
@@ -25,6 +27,7 @@ const initialState: AuthState = {
   permissions: [],
   loading: false,
   userRevision: 0,
+  menuRequestId: null,
 }
 
 export const login = createAsyncThunk('auth/login', async (data: LoginRequest) => {
@@ -35,22 +38,36 @@ export const login = createAsyncThunk('auth/login', async (data: LoginRequest) =
   return res
 })
 
-export const fetchUserMenus = createAsyncThunk('auth/fetchUserMenus', async (_, { getState }) => {
-  const { userRevision } = (getState() as { auth: AuthState }).auth
-  const menus = await getUserMenus().catch((): MenuItem[] => [])
-  return { menus, userRevision }
-})
+export const fetchUserMenus = createAsyncThunk('auth/fetchUserMenus', () => getUserMenus())
 
-export const fetchCurrentUser = createAsyncThunk('auth/fetchCurrentUser', async (_, { getState }) => {
-  const { userRevision } = (getState() as { auth: AuthState }).auth
-  // 并行拉取 /user/me 与 /user/menus（消除 1 跳冷启动串行瀑布），
-  // 菜单请求自带 .catch 降级空数组，保证网关/system 瞬时异常仍不阻断身份恢复。
-  const [user, menus] = await Promise.all([
-    getCurrentUser(),
-    getUserMenus().catch((): MenuItem[] => []),
-  ])
-  return { user, menus, userRevision }
-})
+const profileReceived = createAction<{ user: UserInfo; userRevision: number }>('auth/profileReceived')
+
+export const fetchCurrentUser = createAsyncThunk(
+  'auth/fetchCurrentUser',
+  async (options: { silent?: boolean } | undefined, { getState, dispatch, signal, rejectWithValue }) => {
+    const revision = () => (getState() as { auth: AuthState }).auth.userRevision
+    const userRevision = revision()
+    try {
+      const user = await getCurrentUser({ signal, silent: options?.silent })
+      if (!signal.aborted && revision() === userRevision) {
+        // 身份和权限先就绪；菜单延迟、超时或临时失败不会阻塞工作区。
+        dispatch(profileReceived({ user, userRevision }))
+        void dispatch(fetchUserMenus())
+      }
+      return { user, userRevision }
+    } catch (error) {
+      if (options?.silent && isAxiosError(error)) {
+        return rejectWithValue({ status: error.response?.status ?? 0 })
+      }
+      throw error
+    }
+  },
+)
+
+function clearAccountMenus(state: AuthState) {
+  state.menus = []
+  state.menuRequestId = null
+}
 
 export const logout = createAsyncThunk('auth/logout', async (_, { getState }) => {
   const state = getState() as { auth: AuthState }
@@ -75,6 +92,9 @@ const authSlice = createSlice({
     applyLoginResult(state, action: PayloadAction<LoginResponse>) {
       if (action.payload.access_token) {
         state.userRevision++
+        clearAccountMenus(state)
+        state.userInfo = null
+        state.permissions = []
         state.token = action.payload.access_token
       }
       if (action.payload.refresh_token) {
@@ -88,13 +108,13 @@ const authSlice = createSlice({
     requiredPasswordChanged(state, action: PayloadAction<number>) {
       if (state.userRevision !== action.payload || !state.userInfo) return
       state.userInfo.must_change_password = false
-      // 改密前的资料请求可能仍在等待菜单，不能让旧快照恢复强制改密标记。
+      // 改密前发出的资料请求不能恢复强制改密标记。
       state.userRevision++
     },
     totpStatusChanged(state, action: PayloadAction<boolean>) {
       if (!state.userInfo) return
       state.userInfo.totp_enabled = action.payload
-      // 切换前读取的资料可能还在等待菜单，不能让它覆盖刚确认的状态。
+      // 切换前发出的资料请求不能覆盖刚确认的状态。
       state.userRevision++
     },
     clearAuth(state) {
@@ -103,7 +123,7 @@ const authSlice = createSlice({
       state.token = null
       state.refreshToken = null
       state.userInfo = null
-      state.menus = []
+      clearAccountMenus(state)
       state.permissions = []
     },
   },
@@ -114,6 +134,9 @@ const authSlice = createSlice({
         state.loading = false
         if (action.payload.access_token) {
           state.userRevision++
+          clearAccountMenus(state)
+          state.userInfo = null
+          state.permissions = []
           state.token = action.payload.access_token
         }
         if (action.payload.refresh_token) state.refreshToken = action.payload.refresh_token
@@ -125,11 +148,18 @@ const authSlice = createSlice({
         }
       })
       .addCase(login.rejected, (state) => { state.loading = false })
-      .addCase(fetchUserMenus.fulfilled, (state, action) => {
-        if (action.payload.userRevision !== state.userRevision) return
-        state.menus = action.payload.menus || []
+      .addCase(fetchUserMenus.pending, (state, action) => {
+        state.menuRequestId = action.meta.requestId
       })
-      .addCase(fetchCurrentUser.fulfilled, (state, action) => {
+      .addCase(fetchUserMenus.fulfilled, (state, action) => {
+        if (state.menuRequestId !== action.meta.requestId) return
+        state.menus = action.payload || []
+        state.menuRequestId = null
+      })
+      .addCase(fetchUserMenus.rejected, (state, action) => {
+        if (state.menuRequestId === action.meta.requestId) state.menuRequestId = null
+      })
+      .addCase(profileReceived, (state, action) => {
         if (action.payload.userRevision !== state.userRevision) return
         const previous = state.userInfo
         const { user } = action.payload
@@ -137,9 +167,9 @@ const authSlice = createSlice({
           previous.id !== user.id || previous.tenant_id !== user.tenant_id || previous.username !== user.username
         )) {
           state.userRevision++
+          clearAccountMenus(state)
         }
         state.userInfo = user
-        state.menus = action.payload.menus || []
         state.permissions = user.permissions || []
       })
       .addCase(logout.fulfilled, (state) => {
@@ -147,7 +177,7 @@ const authSlice = createSlice({
         state.token = null
         state.refreshToken = null
         state.userInfo = null
-        state.menus = []
+        clearAccountMenus(state)
         state.permissions = []
       })
   },

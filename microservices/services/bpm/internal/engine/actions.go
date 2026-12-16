@@ -3,6 +3,7 @@ package engine
 import (
 	"github.com/go-admin-kit/services/bpm/internal/flow"
 	"github.com/go-admin-kit/services/bpm/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"strings"
 )
@@ -20,7 +21,7 @@ func (e *Engine) Reject(tenantID, taskID, userID uint64, comment string) (*Effec
 		return nil, ErrCommentRequired
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err
@@ -59,7 +60,7 @@ func (e *Engine) Transfer(tenantID, taskID, userID, targetUserID uint64, comment
 		return nil, ErrTransferSelf
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err
@@ -108,7 +109,7 @@ func (e *Engine) AddSign(tenantID, taskID, userID uint64, targetUserIDs []uint64
 		return nil, ErrAddSignTarget
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err
@@ -182,7 +183,7 @@ func (e *Engine) Delegate(tenantID, taskID, userID, targetUserID uint64, comment
 		return nil, ErrDelegateSelf
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err
@@ -228,7 +229,7 @@ func (e *Engine) ResolveDelegate(tenantID, taskID, userID uint64, comment string
 		return nil, ErrDelegateComment
 	}
 	eff := &Effects{}
-	err := e.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(e.db, tenantID).Transaction(func(tx *gorm.DB) error {
 		task, inst, err := e.lockTaskAndInstance(tx, tenantID, taskID, userID)
 		if err != nil {
 			return err

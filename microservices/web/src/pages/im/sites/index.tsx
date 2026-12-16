@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import {
   Button,
   Card,
@@ -187,6 +188,7 @@ function toOriginsJSON(text: string): string[] {
 
 export default function ImSitesPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
   // editing=行 → 编辑；creating → 新增；二者共用同一张表单卡
@@ -378,8 +380,8 @@ export default function ImSitesPage() {
                 <Button href="/im/widget/demo.html" target="_blank">
                   {t('打开埋码演示页')}
                 </Button>
-                <Button href="/im/desk">{t('坐席工作台')}</Button>
-                <Button href="/im/skills">{t('技能组')}</Button>
+                <Button onClick={() => navigate('/im/desk')}>{t('坐席工作台')}</Button>
+                <Button onClick={() => navigate('/im/skills')}>{t('技能组')}</Button>
                 <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
               </Space>
             }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Card,
@@ -30,6 +30,7 @@ import {
 } from '@/api/ai/usage'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import TableToolbar from '@/components/common/TableToolbar'
+import { useTableQuery } from '@/hooks/useTableQuery'
 
 // 轻量趋势图：纯 SVG 折线，避免引入图表库（仓库未装 echarts）。
 // 三条线各自归一化到 [0,1]，右侧图例标注真实峰值。
@@ -115,55 +116,60 @@ export default function AIUsageReport() {
     total_cost: 0,
   })
   const [topUsers, setTopUsers] = useState<UserStats[]>([])
-  const [logs, setLogs] = useState<AIUsageLog[]>([])
-  const [logsTotal, setLogsTotal] = useState(0)
   const [logsPage, setLogsPage] = useState(1)
   const [logsPageSize, setLogsPageSize] = useState(10)
+  const statsReqIdRef = useRef(0)
 
-  const loadStats = async () => {
-    setLoading(true)
-    try {
-      const end = new Date()
-      const start = new Date(Date.now() - days * 86400000)
-      const fmt = (d: Date) => d.toISOString().slice(0, 10)
-      const [dailyRes, topUsersRes, summaryRes] = await Promise.all([
-        getDailyStats({ days }),
-        getTopUsers({ days: 30, limit: 10 }),
-        getUsageSummary({ start_time: fmt(start), end_time: fmt(end) }),
-      ])
-      setDaily(dailyRes || [])
-      setTopUsers(topUsersRes || [])
-      setSummary(
-        summaryRes || { total_requests: 0, success_requests: 0, total_tokens: 0, total_cost: 0 },
-      )
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : t('加载失败'))
-    } finally {
-      setLoading(false)
-    }
-  }
+  const logParams = useMemo(
+    () => ({ page: logsPage, page_size: logsPageSize }),
+    [logsPage, logsPageSize],
+  )
+  const fetchLogs = useCallback(async (p: { page: number; page_size: number }) => {
+    const res = await getAIUsageLogs(p)
+    return { list: res.list || [], total: res.total || 0 }
+  }, [])
+  const onLogsError = useCallback(() => {
+    message.error(t('加载调用记录失败'))
+  }, [t])
+  const { list: logs, total: logsTotal } = useTableQuery({
+    params: logParams,
+    fetcher: fetchLogs,
+    onError: onLogsError,
+  })
 
-  const loadLogs = async () => {
-    try {
-      const res = await getAIUsageLogs({ page: logsPage, page_size: logsPageSize })
-      setLogs(res.list || [])
-      setLogsTotal(res.total || 0)
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : t('加载调用记录失败'))
-    }
-  }
-
-  // 列表页惯用式：按参数键重拉，load 函数身份刻意排除。
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    void loadStats()
-  }, [days])
-
-  // 同上：按分页参数重拉。
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    void loadLogs()
-  }, [logsPage, logsPageSize])
+    const reqId = ++statsReqIdRef.current
+    let cancelled = false
+    const isCurrent = () => !cancelled && statsReqIdRef.current === reqId
+    void Promise.resolve().then(async () => {
+      if (!isCurrent()) return
+      setLoading(true)
+      try {
+        const end = new Date()
+        const start = new Date(Date.now() - days * 86400000)
+        const fmt = (d: Date) => d.toISOString().slice(0, 10)
+        const [dailyRes, topUsersRes, summaryRes] = await Promise.all([
+          getDailyStats({ days }),
+          getTopUsers({ days: 30, limit: 10 }),
+          getUsageSummary({ start_time: fmt(start), end_time: fmt(end) }),
+        ])
+        if (!isCurrent()) return
+        setDaily(dailyRes || [])
+        setTopUsers(topUsersRes || [])
+        setSummary(
+          summaryRes || { total_requests: 0, success_requests: 0, total_tokens: 0, total_cost: 0 },
+        )
+      } catch (e) {
+        if (!isCurrent()) return
+        message.error(e instanceof Error ? e.message : t('加载失败'))
+      } finally {
+        if (isCurrent()) setLoading(false)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [days, t])
 
   const topUsersColumns: ColumnsType<UserStats> = [
     { title: t('排名'), width: 60, render: (_, __, i) => i + 1 },

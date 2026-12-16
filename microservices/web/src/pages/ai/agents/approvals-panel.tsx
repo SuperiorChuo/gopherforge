@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
 import { CheckOutlined, CloseOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -46,7 +46,10 @@ export default function AgentApprovalsPanel({
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  const reqIdRef = useRef(0)
+
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const res = await listAgentApprovals({
@@ -54,6 +57,7 @@ export default function AgentApprovalsPanel({
         page,
         page_size: pageSize,
       })
+      if (reqId !== reqIdRef.current) return
       setItems(res.list ?? [])
       setTotal(res.total ?? 0)
       if (statusFilter === 'pending') {
@@ -62,12 +66,19 @@ export default function AgentApprovalsPanel({
     } catch {
       // handled
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) setLoading(false)
     }
   }, [statusFilter, page, pageSize, onPendingCountChange])
 
   useEffect(() => {
-    void load()
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void load()
+    })
+    return () => {
+      alive = false
+      reqIdRef.current += 1
+    }
   }, [load])
 
   const submitDecision = async () => {

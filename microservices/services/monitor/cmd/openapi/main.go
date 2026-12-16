@@ -38,7 +38,7 @@ func main() {
 	output := flag.String("output", "./docs/openapi.json", "OpenAPI JSON output path")
 	yamlOutput := flag.String("yaml-output", "", "Optional OpenAPI YAML output path")
 	title := flag.String("title", "GopherForge Platform API", "OpenAPI document title")
-	version := flag.String("version", "1.1.0", "OpenAPI document version")
+	version := flag.String("version", openapi.DefaultSpecVersion, "OpenAPI document version")
 	server := flag.String("server", "http://localhost:18100", "OpenAPI server URL")
 	flag.Parse()
 

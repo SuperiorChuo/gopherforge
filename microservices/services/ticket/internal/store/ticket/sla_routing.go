@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"github.com/go-admin-kit/services/ticket/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -84,7 +86,7 @@ func (s *Store) EffectiveSLAPolicy(tenantID uint64, priority string) model.Ticke
 		p = model.PriorityNormal
 	}
 	var row model.TicketSLAPolicy
-	if err := tenantQ(s.db, tenantID).Where("priority = ?", p).First(&row).Error; err == nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("priority = ?", p).First(&row).Error; err == nil {
 		return row
 	}
 	return model.TicketSLAPolicy{
@@ -100,7 +102,7 @@ func (s *Store) EffectiveSLAPolicy(tenantID uint64, priority string) model.Ticke
 // ListSLAPolicies returns policies for all four priorities (DB overrides merged over defaults).
 func (s *Store) ListSLAPolicies(tenantID uint64) ([]model.TicketSLAPolicy, error) {
 	var rows []model.TicketSLAPolicy
-	if err := tenantQ(s.db, tenantID).Limit(20).Find(&rows).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Limit(20).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	byPriority := make(map[string]model.TicketSLAPolicy, len(rows))
@@ -137,7 +139,7 @@ func (s *Store) UpsertSLAPolicy(tenantID uint64, in model.TicketSLAPolicy) (*mod
 	}
 	now := time.Now()
 	var existing model.TicketSLAPolicy
-	findErr := tenantQ(s.db, tenantID).Where("priority = ?", p).First(&existing).Error
+	findErr := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("priority = ?", p).First(&existing).Error
 	if errors.Is(findErr, gorm.ErrRecordNotFound) {
 		row := &model.TicketSLAPolicy{
 			TenantID:          tenantID,
@@ -149,7 +151,7 @@ func (s *Store) UpsertSLAPolicy(tenantID uint64, in model.TicketSLAPolicy) (*mod
 			Enabled:           in.Enabled,
 			UpdatedAt:         now,
 		}
-		if err := s.db.Create(row).Error; err != nil {
+		if err := dbscope.Tenant(s.db, tenantID).Create(row).Error; err != nil {
 			return nil, err
 		}
 		return row, nil
@@ -163,7 +165,7 @@ func (s *Store) UpsertSLAPolicy(tenantID uint64, in model.TicketSLAPolicy) (*mod
 	existing.EscalateToUserID = in.EscalateToUserID
 	existing.Enabled = in.Enabled
 	existing.UpdatedAt = now
-	if err := s.db.Save(&existing).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Save(&existing).Error; err != nil {
 		return nil, err
 	}
 	return &existing, nil
@@ -173,7 +175,7 @@ func (s *Store) UpsertSLAPolicy(tenantID uint64, in model.TicketSLAPolicy) (*mod
 
 func (s *Store) ListRoutingRules(tenantID uint64) ([]model.TicketRoutingRule, error) {
 	var rows []model.TicketRoutingRule
-	err := tenantQ(s.db, tenantID).Order("sort ASC, id ASC").Limit(200).Find(&rows).Error
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Order("sort ASC, id ASC").Limit(200).Find(&rows).Error
 	return rows, err
 }
 
@@ -210,7 +212,7 @@ func (s *Store) CreateRoutingRule(tenantID uint64, in model.TicketRoutingRule) (
 		Sort:            sortVal,
 		Enabled:         in.Enabled,
 	}
-	if err := s.db.Create(row).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Create(row).Error; err != nil {
 		return nil, err
 	}
 	return row, nil
@@ -218,7 +220,7 @@ func (s *Store) CreateRoutingRule(tenantID uint64, in model.TicketRoutingRule) (
 
 func (s *Store) UpdateRoutingRule(tenantID, id uint64, in model.TicketRoutingRule) (*model.TicketRoutingRule, error) {
 	var existing model.TicketRoutingRule
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&existing).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&existing).Error; err != nil {
 		return nil, err
 	}
 	if name := strings.TrimSpace(in.Name); name != "" {
@@ -246,14 +248,14 @@ func (s *Store) UpdateRoutingRule(tenantID, id uint64, in model.TicketRoutingRul
 	}
 	existing.Enabled = in.Enabled
 	existing.UpdatedAt = time.Now()
-	if err := s.db.Save(&existing).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Save(&existing).Error; err != nil {
 		return nil, err
 	}
 	return &existing, nil
 }
 
 func (s *Store) DeleteRoutingRule(tenantID, id uint64) error {
-	res := tenantQ(s.db, tenantID).Where("id = ?", id).Delete(&model.TicketRoutingRule{})
+	res := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).Delete(&model.TicketRoutingRule{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -291,6 +293,11 @@ func matchRoutingRuleTx(tx *gorm.DB, tenantID uint64, t *model.Ticket) *model.Ti
 	return nil
 }
 
+type slaPolicyKey struct {
+	tenantID uint64
+	priority string
+}
+
 // EscalateOverdueTickets inspects open/in_progress tickets past due_at that
 // have not yet been escalated, and escalates them to the EscalateToUserID
 // configured on their tenant SLA policy.
@@ -298,27 +305,49 @@ func (s *Store) EscalateOverdueTickets(ctx context.Context, limit int) (int, err
 	if limit <= 0 {
 		limit = 50
 	}
+	// Prefetch all enabled escalation policies once per cron tick to avoid N+1
+	// per-ticket lookups inside the escalation loop.
+	policies, err := fullread.All[model.TicketSLAPolicy](
+		dbscope.Worker(s.db.WithContext(ctx)).
+			Model(&model.TicketSLAPolicy{}).
+			Where("enabled = ? AND escalate_to_user_id > 0", true),
+	)
+	if err != nil {
+		return 0, err
+	}
+	if len(policies) == 0 {
+		return 0, nil
+	}
+	policyByKey := make(map[slaPolicyKey]model.TicketSLAPolicy, len(policies))
+	for _, p := range policies {
+		policyByKey[slaPolicyKey{tenantID: p.TenantID, priority: p.Priority}] = p
+	}
+
 	now := time.Now()
+	// Filter by the tenant's escalation policy before applying the global batch limit.
 	var overdue []model.Ticket
-	if err := s.db.WithContext(ctx).Where(
-		"due_at IS NOT NULL AND due_at < ? AND escalated_at IS NULL AND status IN ?",
-		now, []string{model.StatusOpen, model.StatusInProgress},
-	).Order("due_at ASC").Limit(limit).Find(&overdue).Error; err != nil {
+	const eligible = "ticket_tickets.due_at < ? AND ticket_tickets.escalated_at IS NULL AND ticket_tickets.status IN ?"
+	active := []string{model.StatusOpen, model.StatusInProgress}
+	policyJoin := "JOIN ticket_sla_policies p ON p.tenant_id = ticket_tickets.tenant_id AND p.priority = ticket_tickets.priority"
+	if err := dbscope.Worker(s.db.WithContext(ctx)).Model(&model.Ticket{}).Select("ticket_tickets.id, ticket_tickets.tenant_id").
+		Joins(policyJoin).Where(eligible, now, active).
+		Where("p.enabled = ? AND p.escalate_to_user_id > 0", true).
+		Order("ticket_tickets.due_at ASC, ticket_tickets.id ASC").Limit(limit).Find(&overdue).Error; err != nil {
 		return 0, err
 	}
 	escalated := 0
+	var failures []error
 	for _, candidate := range overdue {
-		pol := s.EffectiveSLAPolicy(candidate.TenantID, candidate.Priority)
-		if !pol.Enabled || pol.EscalateToUserID == 0 {
-			continue
-		}
-		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := dbscope.Worker(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
+			// A different worker may have finished, postponed, or reassigned the ticket since selection.
 			var t model.Ticket
-			if err := tenantQ(tx, candidate.TenantID).
-				Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("id = ? AND escalated_at IS NULL", candidate.ID).
-				First(&t).Error; err != nil {
+			if err := tenantQ(tx, candidate.TenantID).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id = ?", candidate.ID).Where(eligible, now, active).First(&t).Error; err != nil {
 				return err
+			}
+			pol, ok := policyByKey[slaPolicyKey{tenantID: t.TenantID, priority: t.Priority}]
+			if !ok || !pol.Enabled || pol.EscalateToUserID == 0 {
+				return gorm.ErrRecordNotFound
 			}
 			ts := time.Now()
 			t.EscalatedAt = &ts
@@ -344,7 +373,9 @@ func (s *Store) EscalateOverdueTickets(ctx context.Context, limit int) (int, err
 		})
 		if err == nil {
 			escalated++
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			failures = append(failures, fmt.Errorf("escalate ticket %d: %w", candidate.ID, err))
 		}
 	}
-	return escalated, nil
+	return escalated, errors.Join(failures...)
 }

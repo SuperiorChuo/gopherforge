@@ -5,6 +5,8 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/file/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -34,8 +36,8 @@ func (d *UploadSessionDAO) GetByIDContext(ctx context.Context, id uint) (*localm
 	return &s, err
 }
 
-// GetPendingByHashContext returns an unfinished session for the same hash +
-// tenant + user (断点续传复用）。无则返回 gorm.ErrRecordNotFound。
+// GetPendingByHashContext returns an unfinished session for the same hash,
+// tenant, and user to support resumable uploads. Returns gorm.ErrRecordNotFound if absent.
 func (d *UploadSessionDAO) GetPendingByHashContext(ctx context.Context, hash string, tenantID, userID uint) (*localmodel.UploadSession, error) {
 	var s localmodel.UploadSession
 	err := d.dbWithContext(ctx).
@@ -138,20 +140,45 @@ func (d *UploadSessionDAO) ListExpiredIDsContext(ctx context.Context, before tim
 	return ids, err
 }
 
-// ListActiveIDsContext returns IDs of non-expired pending sessions (bounded by limit).
-func (d *UploadSessionDAO) ListActiveIDsContext(ctx context.Context, limit int) ([]uint, error) {
+// ListAllActiveIDsContext returns IDs of all pending sessions across all tenants
+// via a bounded cursor read so global orphan cleanup never deletes active uploads.
+func (d *UploadSessionDAO) ListAllActiveIDsContext(ctx context.Context) ([]uint, error) {
 	if d == nil || d.db == nil {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 5000 {
-		limit = 2000
+	unscopedCtx := tenant.DisableScope(ctx)
+	rows, err := fullread.All[localmodel.UploadSession](
+		d.dbWithContext(unscopedCtx).
+			Select("id").
+			Where("status = ?", "pending"),
+	)
+	if err != nil {
+		return nil, err
 	}
-	var ids []uint
-	err := d.dbWithContext(ctx).
-		Model(&localmodel.UploadSession{}).
-		Where("status = ?", "pending").
-		Order("id DESC").
-		Limit(limit).
-		Pluck("id", &ids).Error
-	return ids, err
+	ids := make([]uint, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids, nil
+}
+
+// ListActiveIDsByTenantContext returns IDs of all pending sessions for one tenant
+// via a bounded cursor read for tenant-scoped disk usage reporting.
+func (d *UploadSessionDAO) ListActiveIDsByTenantContext(ctx context.Context, tenantID uint) ([]uint, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	q := d.dbWithContext(ctx).Select("id").Where("status = ?", "pending")
+	if tenantID > 0 {
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	rows, err := fullread.All[localmodel.UploadSession](q)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uint, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids, nil
 }

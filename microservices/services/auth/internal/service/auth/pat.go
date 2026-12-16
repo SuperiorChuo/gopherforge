@@ -105,6 +105,49 @@ func hashPAT(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// NormalizePATScopes trims, splits comma-separated entries, deduplicates, and
+// collapses wildcard or empty/blank-only scope lists to []string{"*"}.
+func NormalizePATScopes(scopes []string) []string {
+	clean := make([]string, 0, len(scopes))
+	seen := make(map[string]struct{}, len(scopes))
+	for _, raw := range scopes {
+		for _, part := range strings.Split(raw, ",") {
+			sc := strings.TrimSpace(part)
+			if sc == "" {
+				continue
+			}
+			if sc == "*" || sc == "*:*" || sc == "*:*:*" {
+				return []string{"*"}
+			}
+			if _, dup := seen[sc]; !dup {
+				seen[sc] = struct{}{}
+				clean = append(clean, sc)
+			}
+		}
+	}
+	if len(clean) == 0 {
+		return []string{"*"}
+	}
+	return clean
+}
+
+// HasWildcardPATScope reports whether scopes explicitly grants wildcard access.
+// Returns false for empty slices (fail-closed).
+func HasWildcardPATScope(scopes []string) bool {
+	if len(scopes) == 0 {
+		return false
+	}
+	for _, raw := range scopes {
+		for _, part := range strings.Split(raw, ",") {
+			sc := strings.TrimSpace(part)
+			if sc == "*" || sc == "*:*" || sc == "*:*:*" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *PATService) CreateContext(ctx context.Context, tenantID, userID uint, req CreatePATRequest) (*CreatePATResponse, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("pat store unavailable")
@@ -130,28 +173,7 @@ func (s *PATService) CreateContext(ctx context.Context, tenantID, userID uint, r
 		prefix = prefix[:15] + "..."
 	}
 
-	scopesCSV := "*"
-	if len(req.Scopes) > 0 {
-		clean := make([]string, 0, len(req.Scopes))
-		seen := make(map[string]struct{}, len(req.Scopes))
-		for _, sc := range req.Scopes {
-			sc = strings.TrimSpace(sc)
-			if sc == "" {
-				continue
-			}
-			if sc == "*" {
-				clean = []string{"*"}
-				break
-			}
-			if _, dup := seen[sc]; !dup {
-				seen[sc] = struct{}{}
-				clean = append(clean, sc)
-			}
-		}
-		if len(clean) > 0 {
-			scopesCSV = strings.Join(clean, ",")
-		}
-	}
+	scopesCSV := strings.Join(NormalizePATScopes(req.Scopes), ",")
 
 	var expiresAt *time.Time
 	if req.ExpiresInDays > 0 {
@@ -290,15 +312,7 @@ func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP
 		s.scheduleTouchLastUsed(pat.ID, clientIP, now)
 	}
 
-	var scopes []string
-	for _, sc := range strings.Split(pat.Scopes, ",") {
-		if sc = strings.TrimSpace(sc); sc != "" {
-			scopes = append(scopes, sc)
-		}
-	}
-	if len(scopes) == 0 {
-		scopes = []string{"*"}
-	}
+	scopes := NormalizePATScopes([]string{pat.Scopes})
 
 	res := &PATAuthResult{
 		UserID:        user.ID,
@@ -387,20 +401,17 @@ func (s *PATService) persistTouch(evt patTouchEvent) {
 
 // RestrictPermissionsHeader intersects a user's granted permission header with PAT scopes.
 func RestrictPermissionsHeader(userPermHeader string, scopes []string) string {
-	if len(scopes) == 0 {
+	normalized := NormalizePATScopes(scopes)
+	if HasWildcardPATScope(normalized) {
 		return userPermHeader
 	}
-	for _, sc := range scopes {
-		if sc == "*" {
-			return userPermHeader
-		}
-	}
-	scopeSet := make(map[string]struct{}, len(scopes))
-	for _, sc := range scopes {
+	scopeSet := make(map[string]struct{}, len(normalized))
+	for _, sc := range normalized {
 		scopeSet[sc] = struct{}{}
 	}
-	if strings.TrimSpace(userPermHeader) == "*" {
-		return strings.Join(scopes, ",")
+	trimmedUserPerm := strings.TrimSpace(userPermHeader)
+	if trimmedUserPerm == "*" || trimmedUserPerm == "*:*:*" {
+		return strings.Join(normalized, ",")
 	}
 	var allowed []string
 	for _, perm := range strings.Split(userPermHeader, ",") {

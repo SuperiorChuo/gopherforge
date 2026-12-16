@@ -261,7 +261,7 @@ func (s *Server) processVoiceNotify(ctx context.Context, job *store.CCVoiceNotif
 		_ = s.Store.FinishVoiceNotify(ctx, job.ID, "failed", "", "", "match rate failed")
 		return
 	}
-	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, job.TenantID, rate)
+	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, job.TenantID, rate, "")
 	if errStatus != 0 {
 		status := "denied"
 		if errStatus >= 500 {
@@ -333,7 +333,7 @@ func (s *Server) processVoiceNotify(ctx context.Context, job *store.CCVoiceNotif
 		return
 	}
 	announceBody := gin.H{
-		"to": job.To, "file": name, "gateway": job.Gateway, "tenant_id": job.TenantID, "voice_id": job.ID,
+		"to": job.To, "file": name, "gateway": job.Gateway, "tenant_id": job.TenantID, "voice_id": job.ID, "call_id": resID,
 	}
 	if maxSec > 0 {
 		announceBody["execute_on_answer"] = fmt.Sprintf("sched_hangup +%d alloted_timeout", maxSec)

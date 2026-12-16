@@ -98,7 +98,7 @@ def main(args):
         rsh = shlex.join([sys.executable, str(Path(__file__).resolve()), "ssh"])
         excludes = [".git", ".DS_Store", ".claude", ".codex*", "node_modules",
                     ".pnpm-store", "dist", "tmp", ".cache", "logs", "uploads",
-                    ".env", ".env.local", "**/.env", "**/configs/config.yaml",
+                    ".env", ".env.local", "**/.env", ".env.roles.*", "**/configs/config.yaml",
                     "coverage.out", "tsconfig.tsbuildinfo", "bin", "*.exe",
                     "go.work.sum", "microservices/data",
                     "/.worktrees", "/.ui-evidence", "/.pi", "/.agents", "/.harness",

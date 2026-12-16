@@ -14,6 +14,7 @@ import (
 // Choices 为空的 chunk，若不显式识别就会被当成"正常结束 + 空内容"——调用方拿到静默空
 // 回答且 err=nil，用量还会记成功。本用例钉死这条路径必须报错。
 func TestOpenAICompatChatFailsOnStreamErrorFrame(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
@@ -42,6 +43,7 @@ func TestOpenAICompatChatFailsOnStreamErrorFrame(t *testing.T) {
 // 会静默记成 0。本用例同时钉住"请求必须带 stream_options.include_usage"与"独立 usage 帧
 // 必须被送到调用方"——只钉前者会让"带了但没解析"的实现蒙混过关。
 func TestOpenAICompatChatRequestsAndSurfacesStreamUsage(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	var gotBody openAIChatRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
@@ -77,6 +79,7 @@ func TestOpenAICompatChatRequestsAndSurfacesStreamUsage(t *testing.T) {
 // 上游忽略 stream=true 直接回一个普通 JSON 完成体（200 + application/json）时，
 // readSSE 一个数据帧都解析不到；若放行，调用方拿到的是"成功 + 空回答"。
 func TestOpenAICompatChatRejectsNonEventStreamResponse(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}]}`)
@@ -102,6 +105,7 @@ func TestOpenAICompatChatRejectsNonEventStreamResponse(t *testing.T) {
 // 内容被安全策略拦下（finish_reason=content_filter）且没有任何内容时，
 // 必须显式失败；"成功的空回答"会让调用方把被拦的请求记成成功。
 func TestOpenAICompatChatRejectsContentFilteredEmptyAnswer(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n")
@@ -122,6 +126,7 @@ func TestOpenAICompatChatRejectsContentFilteredEmptyAnswer(t *testing.T) {
 // 负控：已经有内容产出时，content_filter 收尾不得把整段回答判失败——
 // 否则会把"部分内容 + 被截断"的正常响应变成硬错误。
 func TestOpenAICompatChatKeepsContentWhenFilteredAfterOutput(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
@@ -147,6 +152,7 @@ func TestOpenAICompatChatKeepsContentWhenFilteredAfterOutput(t *testing.T) {
 
 // 错误消息必须加上界：上游异常输出不能把错误串撑成无界字符串。
 func TestOpenAICompatChatBoundsStreamErrorMessage(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	huge := strings.Repeat("e", 4096)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -167,6 +173,7 @@ func TestOpenAICompatChatBoundsStreamErrorMessage(t *testing.T) {
 // 只校验数量与下标范围不够：上游重复同一个 index 时两者都能通过，结果是有下标没被写入
 // （nil 向量）却 err=nil，nil 向量随后会被静默写进向量列。
 func TestOpenAICompatEmbedRejectsRepeatedIndex(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":[{"index":0,"embedding":[1,2]},{"index":0,"embedding":[3,4]}]}`)
 	}))
@@ -179,6 +186,7 @@ func TestOpenAICompatEmbedRejectsRepeatedIndex(t *testing.T) {
 }
 
 func TestOpenAICompatEmbedRejectsEmptyVector(t *testing.T) {
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":[{"index":0,"embedding":[1,2]},{"index":1,"embedding":[]}]}`)
 	}))

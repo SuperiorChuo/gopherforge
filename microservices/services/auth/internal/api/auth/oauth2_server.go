@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,10 +62,34 @@ func currentActor(c *gin.Context) (userID uint, username string, tenantID uint, 
 	return uid, username, tenantID, uid != 0
 }
 
+func withActorContext(c *gin.Context, tenantID uint) context.Context {
+	ctx := c.Request.Context()
+	if tenantID > 0 {
+		ctx = context.WithValue(ctx, middleware.TenantIDContextKey, tenantID)
+	}
+	if v, ok := c.Get("platform_admin"); ok {
+		if isAdmin, ok := v.(bool); ok {
+			ctx = context.WithValue(ctx, middleware.PlatformAdminContextKey, isAdmin)
+		}
+	}
+	return ctx
+}
+
+func respondOAuth2WrappedError(c *gin.Context, oerr *authsvc.OAuth2Error) {
+	switch oerr.Status {
+	case http.StatusNotFound:
+		response.NotFound(c, oerr.Description)
+	case http.StatusForbidden:
+		response.Forbidden(c, oerr.Description)
+	default:
+		response.BadRequest(c, oerr.Description)
+	}
+}
+
 // GetAuthorize validates the request and returns the consent view (wrapped).
 // Requires an authenticated console session (AuthMiddleware).
 func (a *OAuth2ServerAPI) GetAuthorize(c *gin.Context) {
-	userID, _, _, ok := currentActor(c)
+	userID, _, tenantID, ok := currentActor(c)
 	if !ok {
 		response.Unauthorized(c, "login required")
 		return
@@ -79,9 +104,9 @@ func (a *OAuth2ServerAPI) GetAuthorize(c *gin.Context) {
 		CodeChallengeMethod: c.Query("code_challenge_method"),
 		Nonce:               c.Query("nonce"),
 	}
-	view, oerr := a.server.ValidateAuthorizeRequest(c.Request.Context(), req, userID)
+	view, oerr := a.server.ValidateAuthorizeRequest(withActorContext(c, tenantID), req, userID)
 	if oerr != nil {
-		response.BadRequest(c, oerr.Description)
+		respondOAuth2WrappedError(c, oerr)
 		return
 	}
 	response.Success(c, view)
@@ -120,19 +145,20 @@ func (a *OAuth2ServerAPI) PostAuthorize(c *gin.Context) {
 		CodeChallengeMethod: body.CodeChallengeMethod,
 		Nonce:               body.Nonce,
 	}
+	ctx := withActorContext(c, tenantID)
 	if !body.Approved {
 		// User denied: hand back the standard access_denied redirect.
-		denyURL, oerr := a.server.DenyRedirect(c.Request.Context(), req)
+		denyURL, oerr := a.server.DenyRedirect(ctx, req)
 		if oerr != nil {
-			response.BadRequest(c, oerr.Description)
+			respondOAuth2WrappedError(c, oerr)
 			return
 		}
 		response.Success(c, gin.H{"redirect_url": denyURL})
 		return
 	}
-	redirect, oerr := a.server.Approve(c.Request.Context(), userID, username, tenantID, req)
+	redirect, oerr := a.server.Approve(ctx, userID, username, tenantID, req)
 	if oerr != nil {
-		response.BadRequest(c, oerr.Description)
+		respondOAuth2WrappedError(c, oerr)
 		return
 	}
 	response.Success(c, gin.H{"redirect_url": redirect})
@@ -319,21 +345,25 @@ func (a *OAuth2ServerAPI) EndSession(c *gin.Context) {
 		}
 	}
 
-	sessionToken, _ := consoleauth.TokenFromGinContextWithSource(c)
+	sessionToken, tokenSource := consoleauth.TokenFromGinContextWithSource(c)
 	res, oerr := a.server.EndSessionContext(c.Request.Context(), authsvc.EndSessionRequest{
 		IDTokenHint:           idTokenHint,
 		PostLogoutRedirectURI: postLogoutURI,
 		State:                 state,
 		ClientID:              clientID,
 		SessionAccessToken:    sessionToken,
+		SessionFromCookie:     tokenSource == consoleauth.TokenSourceCookie,
+		HTTPMethod:            c.Request.Method,
 	})
 	if oerr != nil {
 		rfcError(c, oerr)
 		return
 	}
 
-	// Clear console session cookie on logout as well.
-	clearConsoleSessionCookie(c)
+	// Clear console session cookie only when an authenticated session was actually revoked.
+	if res.SessionRevoked {
+		clearConsoleSessionCookie(c)
+	}
 
 	if a.auditService != nil && res != nil {
 		targetID := res.ClientID
@@ -385,18 +415,14 @@ func (a *OAuth2ServerAPI) PostDeviceAuthorization(c *gin.Context) {
 
 // GetDeviceCode inspects a pending user_code for an authenticated user (GET /api/v1/oauth2/device).
 func (a *OAuth2ServerAPI) GetDeviceCode(c *gin.Context) {
-	_, _, _, ok := currentActor(c)
+	_, _, tenantID, ok := currentActor(c)
 	if !ok {
 		response.Unauthorized(c, "login required")
 		return
 	}
-	view, oerr := a.server.InspectDeviceCode(c.Request.Context(), c.Query("user_code"))
+	view, oerr := a.server.InspectDeviceCode(withActorContext(c, tenantID), c.Query("user_code"))
 	if oerr != nil {
-		if oerr.Status == http.StatusNotFound {
-			response.NotFound(c, oerr.Description)
-			return
-		}
-		response.BadRequest(c, oerr.Description)
+		respondOAuth2WrappedError(c, oerr)
 		return
 	}
 	response.Success(c, view)
@@ -417,13 +443,9 @@ func (a *OAuth2ServerAPI) PostDeviceDecision(c *gin.Context) {
 		response.BadRequest(c, "user_code and decision are required")
 		return
 	}
-	clientID, oerr := a.server.DecideDeviceCode(c.Request.Context(), userID, tenantID, body.UserCode, body.Decision)
+	clientID, oerr := a.server.DecideDeviceCode(withActorContext(c, tenantID), userID, tenantID, body.UserCode, body.Decision)
 	if oerr != nil {
-		if oerr.Status == http.StatusNotFound {
-			response.NotFound(c, oerr.Description)
-			return
-		}
-		response.BadRequest(c, oerr.Description)
+		respondOAuth2WrappedError(c, oerr)
 		return
 	}
 	if a.auditService != nil {

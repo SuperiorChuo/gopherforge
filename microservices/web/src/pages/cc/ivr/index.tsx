@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Table, Button, Space, Tag, Input, InputNumber, Form, Modal, Select, Tree, Grid } from 'antd'
+  Table, Button, Space, Spin, Tag, Input, InputNumber, Form, Modal, Select, Tree, Grid } from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined, ForkOutlined,
@@ -21,7 +21,7 @@ import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { useTableQuery } from '@/hooks/useTableQuery'
-import IvrFlowGraph from './IvrFlowGraph'
+const IvrFlowGraph = lazy(() => import('./IvrFlowGraph'))
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'] as const
 
@@ -360,7 +360,9 @@ export default function CcIVRPage() {
           }
         />
         {overviewMode === 'graph' ? (
-          <IvrFlowGraph list={list} loading={loading} onSelectIvr={openEdit} />
+          <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', padding: 64 }}><Spin /></div>}>
+            <IvrFlowGraph list={list} loading={loading} onSelectIvr={openEdit} />
+          </Suspense>
         ) : list.length ? (
           <Tree treeData={treeData} defaultExpandAll selectable={false} showLine style={{ padding: '8px 4px' }} />
         ) : (

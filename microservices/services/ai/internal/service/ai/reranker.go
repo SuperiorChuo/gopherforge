@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
 	aidao "github.com/go-admin-kit/services/ai/internal/dao/ai"
 )
 
@@ -67,7 +68,7 @@ type rerankAPIResponse struct {
 	} `json:"results"`
 }
 
-var defaultRerankHTTPClient = &http.Client{Timeout: 8 * time.Second}
+const rerankHTTPTimeout = 8 * time.Second
 
 // RerankMatches invokes a standard /v1/rerank endpoint (Cohere, Jina,
 // SiliconFlow, BGE-Reranker/TEI) and reorders matches by relevance_score.
@@ -107,6 +108,10 @@ func RerankMatches(ctx context.Context, cfg RerankConfig, query string, matches 
 		return nil, err
 	}
 
+	if err := aiclient.ValidateEndpointURL(ctx, endpoint); err != nil {
+		return nil, fmt.Errorf("invalid rerank endpoint: %w", err)
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
@@ -116,7 +121,7 @@ func RerankMatches(ctx context.Context, cfg RerankConfig, query string, matches 
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
 
-	resp, err := defaultRerankHTTPClient.Do(req)
+	resp, err := aiclient.NewOutboundHTTPClient(rerankHTTPTimeout).Do(req)
 	if err != nil {
 		return nil, err
 	}

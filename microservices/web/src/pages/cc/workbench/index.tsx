@@ -2,26 +2,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  Button, Card, Col, Input, List, Row, Space, Statistic, Tag, Tooltip, Typography,
+  Button, Card, Col, Form, Input, List, Modal, Row, Select, Space, Statistic, Tag, Tooltip, Typography,
 } from 'antd'
 import {
   PhoneOutlined, LoginOutlined, PauseCircleOutlined, LogoutOutlined, ReloadOutlined,
-  UserOutlined, ContactsOutlined, DashboardOutlined,
+  UserOutlined, ContactsOutlined, DashboardOutlined, FileTextOutlined, MessageOutlined, PlusOutlined,
 } from '@ant-design/icons'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { message } from '@/utils/feedback'
 import { useAppSelector } from '@/hooks/store'
+import { usePermission } from '@/hooks/usePermission'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
+import request from '@/utils/request'
 import WebPhone from '../console/WebPhone'
 import CcCampaignPanel from './CcCampaignPanel'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
+import { notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import {
   listCcAgents, bindCcAgent, setCcAgentStatus, listCcQueues, fsOriginate, listFsChannels,
   lookupCcNumber, listCcCalls, getCcReportOverview,
   type CcAgent, type CcQueue, type CcLookup, type CcCall, type FsChannel,
 } from '@/api/cc'
+import {
+  createTicket, listTickets, PRIORITY_META, STATUS_META, TICKET_CATEGORIES, type Ticket,
+} from '@/api/ticket'
+import type { ImConversation } from '@/api/im'
 
 const { Text } = Typography
 
@@ -41,9 +48,17 @@ function dirTag(direction: string, t: TFunction) {
   return <Tag color={out ? 'blue' : 'green'} variant="filled">{out ? t('呼出') : t('呼入')}</Tag>
 }
 
+function normalizePhone(v?: string) {
+  return (v || '').replace(/[\s\-()]/g, '').trim()
+}
+
 export default function CcWorkbenchPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { hasPerm } = usePermission()
+  const canReadTickets = hasPerm('ticket:read')
+  const canAccessIm = hasPerm('im:agent:access')
   const userInfo = useAppSelector((s) => s.auth.userInfo)
   const userId = userInfo?.id ?? 0
 
@@ -58,6 +73,12 @@ export default function CcWorkbenchPage() {
   const [lookupNumber, setLookupNumber] = useState('')
   const [lookup, setLookup] = useState<CcLookup | null>(null)
   const [lookupLoading, setLookupLoading] = useState(false)
+  const [callerTickets, setCallerTickets] = useState<Ticket[]>([])
+  const [callerTicketsTotal, setCallerTicketsTotal] = useState(0)
+  const [callerConvs, setCallerConvs] = useState<ImConversation[]>([])
+  const [createTicketOpen, setCreateTicketOpen] = useState(false)
+  const [creatingTicket, setCreatingTicket] = useState(false)
+  const [createTicketForm] = Form.useForm()
   const [calling, setCalling] = useState(false)
 
   const [myAnswered, setMyAnswered] = useState<number | null>(null)
@@ -67,6 +88,16 @@ export default function CcWorkbenchPage() {
 
   const myExt = agent?.extension || ''
   const lastRingRef = useRef<string>('')
+  const lookupReqIdRef = useRef(0)
+  const lastHandledPopRef = useRef<string>('')
+  const unmountedRef = useRef(false)
+
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+    }
+  }, [])
 
   const loadAgent = useCallback(async () => {
     try {
@@ -93,8 +124,15 @@ export default function CcWorkbenchPage() {
   }, [])
 
   useEffect(() => {
-    void loadAgent()
-    void loadQueues()
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      void loadAgent()
+      void loadQueues()
+    })
+    return () => {
+      active = false
+    }
   }, [loadAgent, loadQueues])
 
   const loadMyStats = useCallback(async (ext: string) => {
@@ -114,39 +152,107 @@ export default function CcWorkbenchPage() {
   }, [])
 
   useEffect(() => {
-    void loadMyStats(myExt)
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadMyStats(myExt)
+    })
+    return () => {
+      active = false
+    }
   }, [myExt, loadMyStats])
 
-  const runLookup = useCallback(async (number: string) => {
+  const runLookup = useCallback(async (number: string, options?: { syncUrl?: boolean }) => {
     const n = number.trim()
     if (!n) return
+    const reqId = ++lookupReqIdRef.current
+    const isCurrent = () => !unmountedRef.current && lookupReqIdRef.current === reqId
+
     setLookupNumber(n)
     setDialNumber(n)
     setLookupLoading(true)
-    try {
-      setLookup(await lookupCcNumber(n))
-      // 同步 URL，便于弹屏深链
+
+    if (options?.syncUrl !== false) {
+      lastHandledPopRef.current = `${n}::::`
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev)
         next.set('phone', n)
+        next.delete('call_id')
+        next.delete('callId')
+        next.delete('ts')
+        next.delete('t')
         return next
       }, { replace: true })
+    }
+
+    const ticketsPromise = canReadTickets
+      ? listTickets({ keyword: n, page: 1, page_size: 5 }, { silent: true })
+          .then((res) => ({ list: res.list ?? [], total: res.total ?? 0 }))
+          .catch(() => ({ list: [] as Ticket[], total: 0 }))
+      : Promise.resolve({ list: [] as Ticket[], total: 0 })
+
+    const convsPromise = canAccessIm
+      ? (request.get('/api/v1/im/agent/conversations', {
+          params: { scope: 'all' },
+          silent: true,
+        }) as Promise<{ list?: ImConversation[] }>)
+          .then((res) => res.list ?? [])
+          .catch(() => [] as ImConversation[])
+      : Promise.resolve([] as ImConversation[])
+
+    try {
+      const [lookupRes, ticketRes, convList] = await Promise.all([
+        lookupCcNumber(n),
+        ticketsPromise,
+        convsPromise,
+      ])
+      if (!isCurrent()) return
+      setLookup(lookupRes)
+      setCallerTickets(ticketRes.list)
+      setCallerTicketsTotal(ticketRes.total)
+
+      const normTarget = normalizePhone(n)
+      const ticketConvIds = new Set(
+        ticketRes.list
+          .map((tk) => tk.conversation_public_id)
+          .filter((cid): cid is string => Boolean(cid)),
+      )
+      const matchedConvs = convList.filter((c) => {
+        if (ticketConvIds.has(c.public_id)) return true
+        const vp = normalizePhone(c.visitor_phone)
+        if (!vp || !normTarget) return false
+        return (
+          vp === normTarget
+          || (normTarget.length >= 7 && (vp.endsWith(normTarget) || normTarget.endsWith(vp)))
+        )
+      })
+      setCallerConvs(matchedConvs.slice(0, 5))
     } catch {
+      if (!isCurrent()) return
       message.error(t('识客失败'))
       setLookup(null)
+      setCallerTickets([])
+      setCallerTicketsTotal(0)
+      setCallerConvs([])
     } finally {
-      setLookupLoading(false)
+      if (isCurrent()) setLookupLoading(false)
     }
-  }, [setSearchParams, t])
+  }, [canAccessIm, canReadTickets, setSearchParams, t])
 
-  // 来自弹屏 / 深链 ?phone=
+  const urlPhone = (searchParams.get('phone') || '').trim()
+  const urlCallId = (searchParams.get('call_id') || searchParams.get('callId') || '').trim()
+  const urlPopTs = (searchParams.get('ts') || searchParams.get('t') || '').trim()
+  const screenPopKey = urlPhone ? `${urlPhone}::${urlCallId}::${urlPopTs}` : ''
+
+  // 来自弹屏 / 深链 ?phone=（支持重复弹屏及 call_id / ts 触发刷新）
   useEffect(() => {
-    const p = (searchParams.get('phone') || '').trim()
-    if (p && p !== lookupNumber) {
-      void runLookup(p)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (!urlPhone || screenPopKey === lastHandledPopRef.current) return
+    lastHandledPopRef.current = screenPopKey
+    void Promise.resolve().then(() => {
+      if (unmountedRef.current) return
+      setViewMode('desk')
+      void runLookup(urlPhone, { syncUrl: false })
+    })
+  }, [runLookup, screenPopKey, urlPhone])
 
   // 来电振铃探测轮询；后台标签页暂停，回前台立即补拉
   useVisibilityInterval(() => {
@@ -158,8 +264,10 @@ export default function CcWorkbenchPage() {
             && (ch.callstate === 'RINGING' || ch.callstate === 'EARLY')
             && ch.cid_num,
         )
-        if (inbound && inbound.cid_num !== lastRingRef.current) {
-          lastRingRef.current = inbound.cid_num
+        const ringKey = inbound ? `${inbound.uuid || ''}:${inbound.cid_num}` : ''
+        if (inbound && ringKey !== lastRingRef.current) {
+          lastRingRef.current = ringKey
+          setViewMode('desk')
           void runLookup(inbound.cid_num)
         }
       } catch {
@@ -167,6 +275,46 @@ export default function CcWorkbenchPage() {
       }
     })()
   }, 5000)
+
+  const openQuickTicketModal = () => {
+    createTicketForm.resetFields()
+    createTicketForm.setFieldsValue({
+      title: lookup?.contact?.name
+        ? `${t('来电')} · ${lookup.contact.name} (${lookupNumber})`
+        : `${t('来电')} · ${lookupNumber}`,
+      priority: 'normal',
+      contact_name: lookup?.contact?.name || '',
+      contact_phone: lookupNumber,
+    })
+    setCreateTicketOpen(true)
+  }
+
+  const handleQuickCreateTicket = async () => {
+    const values = await createTicketForm.validateFields()
+    setCreatingTicket(true)
+    try {
+      const tk = await createTicket({
+        title: values.title,
+        description: values.description,
+        priority: values.priority || 'normal',
+        category: values.category,
+        source: 'call',
+        contact_name: values.contact_name || undefined,
+        contact_phone: values.contact_phone || lookupNumber || undefined,
+        conversation_public_id: callerConvs[0]?.public_id || undefined,
+      })
+      message.success(t('已创建 {{n}}', { n: tk.ticket_no }))
+      setCreateTicketOpen(false)
+      createTicketForm.resetFields()
+      notifyTicketStatsRefresh()
+      setCallerTickets((prev) => [tk, ...prev.filter((item) => item.id !== tk.id)].slice(0, 5))
+      setCallerTicketsTotal((prev) => prev + 1)
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : t('创建工单失败'))
+    } finally {
+      setCreatingTicket(false)
+    }
+  }
 
   async function onBind() {
     const ext = extInput.trim()
@@ -403,12 +551,154 @@ export default function CcWorkbenchPage() {
               )}
               {lookup && (
                 <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-                  <Space wrap>
-                    <Text strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{lookupNumber}</Text>
-                    {lookup.contact && <Tag color="blue" variant="filled">{t('备注：{{name}}', { name: lookup.contact.name })}</Tag>}
-                    {lookup.contact?.remark && <Tag variant="filled">{lookup.contact.remark}</Tag>}
-                    {!lookup.contact && <Tag variant="filled">{t('陌生号码')}</Tag>}
+                  <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+                    <Space wrap>
+                      <Text strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{lookupNumber}</Text>
+                      {lookup.contact && <Tag color="blue" variant="filled">{t('备注：{{name}}', { name: lookup.contact.name })}</Tag>}
+                      {lookup.contact?.remark && <Tag variant="filled">{lookup.contact.remark}</Tag>}
+                      {!lookup.contact && <Tag variant="filled">{t('陌生号码')}</Tag>}
+                    </Space>
+                    <Space wrap size={6}>
+                      {canReadTickets && (
+                        <>
+                          <Button
+                            size="small"
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={openQuickTicketModal}
+                          >
+                            {t('创建工单')}
+                          </Button>
+                          <Button
+                            size="small"
+                            icon={<FileTextOutlined />}
+                            onClick={() => navigate(`/ticket?keyword=${encodeURIComponent(lookupNumber)}`)}
+                          >
+                            {t('工单中心')}
+                          </Button>
+                        </>
+                      )}
+                      {canAccessIm && (
+                        <Button
+                          size="small"
+                          icon={<MessageOutlined />}
+                          onClick={() =>
+                            navigate(
+                              callerConvs[0]
+                                ? `/im/desk?cid=${encodeURIComponent(callerConvs[0].public_id)}`
+                                : '/im/desk',
+                            )
+                          }
+                        >
+                          {callerConvs[0] ? t('IM 会话') : t('客服工作台')}
+                        </Button>
+                      )}
+                    </Space>
                   </Space>
+
+                  {canReadTickets && (
+                    <div className="cc-workbench-inset">
+                      <Space style={{ justifyContent: 'space-between', width: '100%' }}>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {t('关联工单（{{n}}）', { n: callerTicketsTotal })}
+                        </Text>
+                        <Button
+                          type="link"
+                          size="small"
+                          style={{ padding: 0, height: 'auto' }}
+                          onClick={() => navigate(`/ticket?keyword=${encodeURIComponent(lookupNumber)}`)}
+                        >
+                          {t('查看全部')}
+                        </Button>
+                      </Space>
+                      {callerTickets.length === 0 ? (
+                        <div style={{ marginTop: 4 }}>
+                          <Text type="secondary" style={{ fontSize: 12 }}>{t('暂无工单')}</Text>
+                        </div>
+                      ) : (
+                        <List
+                          size="small"
+                          style={{ marginTop: 4, maxHeight: 180, overflow: 'auto' }}
+                          dataSource={callerTickets}
+                          renderItem={(tk) => {
+                            const sm = STATUS_META[tk.status] ?? { label: tk.status, color: 'default' }
+                            const pm = PRIORITY_META[tk.priority] ?? { label: tk.priority, color: 'default' }
+                            return (
+                              <List.Item
+                                className="cc-workbench-call-row"
+                                style={{ padding: '4px 0', cursor: 'pointer' }}
+                                onClick={() => navigate(`/ticket?id=${tk.id}`)}
+                              >
+                                <Space size={6} style={{ minWidth: 0, flex: 1 }}>
+                                  <Tag color={sm.color} variant="filled" style={{ marginInlineEnd: 0 }}>
+                                    {t(sm.label)}
+                                  </Tag>
+                                  <Tag color={pm.color} variant="filled" style={{ marginInlineEnd: 0 }}>
+                                    {t(pm.label)}
+                                  </Tag>
+                                  <Text ellipsis style={{ maxWidth: 220, fontSize: 12 }}>
+                                    {tk.ticket_no ? `#${tk.ticket_no} ` : ''}
+                                    {tk.title}
+                                  </Text>
+                                </Space>
+                                {canAccessIm && tk.conversation_public_id && (
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    icon={<MessageOutlined />}
+                                    style={{ padding: 0, height: 'auto' }}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      navigate(`/im/desk?cid=${encodeURIComponent(tk.conversation_public_id!)}`)
+                                    }}
+                                  >
+                                    {t('IM 会话')}
+                                  </Button>
+                                )}
+                              </List.Item>
+                            )
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {canAccessIm && callerConvs.length > 0 && (
+                    <div className="cc-workbench-inset">
+                      <Space style={{ justifyContent: 'space-between', width: '100%' }}>
+                        <Text type="secondary" style={{ fontSize: 12 }}>{t('IM 会话')}</Text>
+                        <Button
+                          type="link"
+                          size="small"
+                          style={{ padding: 0, height: 'auto' }}
+                          onClick={() => navigate('/im/desk')}
+                        >
+                          {t('客服工作台')}
+                        </Button>
+                      </Space>
+                      <List
+                        size="small"
+                        style={{ marginTop: 4, maxHeight: 160, overflow: 'auto' }}
+                        dataSource={callerConvs}
+                        renderItem={(conv) => (
+                          <List.Item
+                            className="cc-workbench-call-row"
+                            style={{ padding: '4px 0', cursor: 'pointer' }}
+                            onClick={() => navigate(`/im/desk?cid=${encodeURIComponent(conv.public_id)}`)}
+                          >
+                            <Space size={6} style={{ minWidth: 0, flex: 1 }}>
+                              <Tag color="blue" variant="filled" style={{ marginInlineEnd: 0 }}>
+                                {conv.visitor_name || conv.visitor_phone || conv.public_id}
+                              </Tag>
+                              <Text type="secondary" ellipsis style={{ maxWidth: 220, fontSize: 12 }}>
+                                {conv.last_message_preview || conv.public_id}
+                              </Text>
+                            </Space>
+                          </List.Item>
+                        )}
+                      />
+                    </div>
+                  )}
 
                   {lookup.recent_calls && lookup.recent_calls.length > 0 && (
                     <div className="cc-workbench-inset">
@@ -458,6 +748,48 @@ export default function CcWorkbenchPage() {
         </Col>
       </Row>
       )}
+
+      <Modal
+        title={t('创建工单')}
+        open={createTicketOpen}
+        onCancel={() => setCreateTicketOpen(false)}
+        onOk={() => void handleQuickCreateTicket()}
+        confirmLoading={creatingTicket}
+        destroyOnHidden
+      >
+        <Form form={createTicketForm} layout="vertical" style={{ marginTop: 12 }}>
+          <Form.Item name="title" label={t('标题')} rules={[{ required: true, message: t('请填写标题') }]}>
+            <Input maxLength={200} placeholder={t('简要描述问题')} />
+          </Form.Item>
+          <Form.Item name="description" label={t('描述')}>
+            <Input.TextArea rows={3} placeholder={t('简要描述问题')} />
+          </Form.Item>
+          <Space wrap style={{ width: '100%' }} size="middle">
+            <Form.Item name="priority" label={t('优先级')} style={{ marginBottom: 0 }}>
+              <Select
+                style={{ width: 120 }}
+                options={Object.entries(PRIORITY_META).map(([value, m]) => ({ value, label: t(m.label) }))}
+              />
+            </Form.Item>
+            <Form.Item name="category" label={t('分类')} style={{ marginBottom: 0 }}>
+              <Select
+                allowClear
+                style={{ width: 150 }}
+                placeholder={t('选择分类')}
+                options={TICKET_CATEGORIES.map((c) => ({ value: c, label: t(c) }))}
+              />
+            </Form.Item>
+          </Space>
+          <Space wrap style={{ width: '100%', marginTop: 12 }} size="middle">
+            <Form.Item name="contact_name" label={t('联系人')} style={{ marginBottom: 0 }}>
+              <Input style={{ width: 180 }} />
+            </Form.Item>
+            <Form.Item name="contact_phone" label={t('电话')} style={{ marginBottom: 0 }}>
+              <Input style={{ width: 180 }} />
+            </Form.Item>
+          </Space>
+        </Form>
+      </Modal>
     </div>
   )
 }

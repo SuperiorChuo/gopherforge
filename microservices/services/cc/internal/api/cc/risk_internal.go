@@ -11,9 +11,11 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type internalRiskReq struct {
+	CallID  string `json:"call_id"`
 	FromExt string `json:"from_ext"`
 	To      string `json:"to"`
 }
@@ -47,6 +49,10 @@ func (s *Server) InternalRiskCheck(c *gin.Context) {
 	}
 	req.FromExt = strings.TrimSpace(req.FromExt)
 	req.To = strings.TrimSpace(req.To)
+	if req.CallID != "" && !fsUUIDRe.MatchString(req.CallID) {
+		fail(c, http.StatusBadRequest, "invalid call_id")
+		return
+	}
 	if !fsNumberRe.MatchString(req.To) {
 		fail(c, http.StatusBadRequest, "invalid to")
 		return
@@ -63,32 +69,13 @@ func (s *Server) InternalRiskCheck(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "match rate failed")
 		return
 	}
-	resID, maxSec, errStatus, errMsg := s.reservePrepaid(ctx, tenantID, rate)
-	if errStatus != 0 {
-		fail(c, errStatus, errMsg)
-		return
-	}
-	var ratePerMin int64
-	if rate != nil {
-		ratePerMin = rate.RatePerMin
-	}
-	fromExt := req.FromExt
-	if fromExt == "" {
-		fromExt = "softphone"
-	}
-	d, err := s.evaluateOutboundRisk(ctx, tenantID, fromExt, req.To, ratePerMin, true)
-	if err != nil {
-		s.releasePrepaidReservation(tenantID, resID)
-		fail(c, http.StatusInternalServerError, "risk check failed")
-		return
-	}
-	if !d.Allow {
-		s.releasePrepaidReservation(tenantID, resID)
-		status := d.Status
-		if status == 0 {
-			status = http.StatusForbidden
-		}
-		fail(c, status, d.Reason)
+	callID := req.CallID
+	if callID == "" {
+		callID = uuid.NewString()
+	} // Compatibility with pre-upgrade control-api.
+	_, maxSec, status, msg := s.prepaidQuota(ctx, tenantID, rate, callID, &req)
+	if status != 0 {
+		fail(c, status, msg)
 		return
 	}
 	resp := gin.H{

@@ -1,0 +1,20 @@
+# Short-lived psql client for a redirected PostgreSQL writer. No persistent DB.
+services:
+  role-client:
+    image: pgvector/pgvector:0.8.7-pg18
+    entrypoint: [psql]
+    command: [-XqAtw, -v, ON_ERROR_STOP=1]
+    user: postgres
+    read_only: true
+    environment:
+      PGHOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+      PGPORT: "${GAK_DB_PORT:-5432}"
+      PGDATABASE: ${POSTGRES_DB:-go_admin_kit}
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set the writer administrator password}
+      PGSSLMODE: ${DB_SSLMODE:-disable}
+      PGCONNECT_TIMEOUT: "8"
+    networks: [go-admin-kit-net]
+networks:
+  go-admin-kit-net:
+    external: true

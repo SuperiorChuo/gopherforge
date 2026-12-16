@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ var (
 // ListDelegationRules 查询审批代理人规则；allScope=true 仅限管理员查租户全量，
 // 否则仅返回与当前用户相关的规则（作为委托人或代理人）。
 func (s *Store) ListDelegationRules(tenantID, userID uint64, allScope bool) ([]model.DelegationRule, error) {
-	q := tenantQ(s.db.Model(&model.DelegationRule{}), tenantID)
+	q := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.DelegationRule{}), tenantID)
 	if !allScope {
 		q = q.Where("principal_user_id = ? OR proxy_user_id = ?", userID, userID)
 	}
@@ -30,7 +31,7 @@ func (s *Store) ListDelegationRules(tenantID, userID uint64, allScope bool) ([]m
 
 func (s *Store) GetDelegationRule(id, tenantID uint64) (*model.DelegationRule, error) {
 	var r model.DelegationRule
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&r).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&r).Error; err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -48,7 +49,7 @@ func (s *Store) CreateDelegationRule(r *model.DelegationRule) error {
 	}
 	r.DefinitionKey = strings.TrimSpace(r.DefinitionKey)
 	r.Reason = strings.TrimSpace(r.Reason)
-	return s.db.Create(r).Error
+	return dbscope.Tenant(s.db, r.TenantID).Create(r).Error
 }
 
 func (s *Store) UpdateDelegationRule(r *model.DelegationRule) error {
@@ -64,9 +65,9 @@ func (s *Store) UpdateDelegationRule(r *model.DelegationRule) error {
 	r.DefinitionKey = strings.TrimSpace(r.DefinitionKey)
 	r.Reason = strings.TrimSpace(r.Reason)
 	r.UpdatedAt = time.Now()
-	return s.db.Save(r).Error
+	return dbscope.Tenant(s.db, r.TenantID).Save(r).Error
 }
 
 func (s *Store) DeleteDelegationRule(id, tenantID uint64) error {
-	return tenantQ(s.db, tenantID).Where("id = ?", id).Delete(&model.DelegationRule{}).Error
+	return tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).Delete(&model.DelegationRule{}).Error
 }

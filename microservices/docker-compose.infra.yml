@@ -16,6 +16,13 @@ services:
     image: pgvector/pgvector:0.8.7-pg18
     container_name: go-admin-kit-postgres
     restart: unless-stopped
+    mem_limit: 4g
+    cpus: "2.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # 慢 SQL 测量：预载 pg_stat_statements（扩展本体由迁移 000031 创建）。
     # 预载库只在启动时读取，改此参数需重启 PG 容器才生效。
     #
@@ -58,12 +65,20 @@ services:
     image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
     container_name: go-admin-kit-postgres-exporter
     restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # 关闭按表全扫采集器：实测 pg_stat_user_tables 单次抓取耗时 919ms（占 PG 总执行时间 >80%），
     # 现有告警规则仅依赖 pg_up / pg_stat_database_* / pg_stat_statements_*。
     command:
       - --no-collector.stat_user_tables
       - --no-collector.statio_user_tables
       - --no-collector.statio_user_indexes
+      - --collector.stat_statements
     environment:
       DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@go-admin-kit-postgres:5432/${POSTGRES_DB:-go_admin_kit}?sslmode=${DB_SSLMODE:-disable}"
       PG_EXPORTER_AUTO_DISCOVER_DATABASES: "true"
@@ -77,6 +92,13 @@ services:
     image: hashicorp/consul:1.22.7
     container_name: go-admin-kit-consul
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # 单节点 server：bootstrap-expect=1 自举；服务发现用（8500 API / 8600 DNS）
     # bind/advertise 用 go-sockaddr 模板绑定 go-admin-kit-net(172.28/16)，多网卡容器不靠自动检测
     command: agent -server -bootstrap-expect=1 -ui -data-dir=/consul/data -client=0.0.0.0 -bind="{{ GetPrivateInterfaces | include \"network\" \"172.28.0.0/16\" | attr \"address\" }}"
@@ -95,6 +117,13 @@ services:
     image: redis:8-alpine
     container_name: go-admin-kit-redis
     restart: unless-stopped
+    mem_limit: 768m
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # maxmemory 护栏：无上限时 Redis 可一路吃满宿主内存把混跑邻居挤进 swap。
     # 驱逐策略必须用 noeviction（而非 volatile-lru）：JWT 黑名单、OAuth state、
     # 单次 WS 票据墓碑与登录限流计数全部带 TTL，volatile-lru 会在内存吃紧时淘汰
@@ -130,6 +159,13 @@ services:
     image: oliver006/redis_exporter:v1.99.0
     container_name: go-admin-kit-redis-exporter
     restart: unless-stopped
+    mem_limit: 64m
+    cpus: "0.25"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # 禁采 LATENCY HISTOGRAM（单次均值 15.8ms、峰值阻塞单线程 Redis 2.1s）与 CONFIG GET（峰值 2.0s），
     # 告警规则所需的 redis_up / redis_memory_* / redis_errors_total 全部来自轻量 INFO。
     command:
@@ -148,6 +184,13 @@ services:
     image: nats:2.15-alpine
     container_name: go-admin-kit-nats
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # JetStream 存储上限走配置文件：2.10 的 CLI 没有 max_file_store /
     # max_memory_store 开关，当 flag 传会直接启动失败（见 nats.conf 注释）。
     command:
@@ -173,6 +216,13 @@ services:
     build: ./infra/minio
     container_name: go-admin-kit-minio
     restart: unless-stopped
+    mem_limit: 1g
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     profiles:
       - storage
     command: server /data --console-address ":9001"

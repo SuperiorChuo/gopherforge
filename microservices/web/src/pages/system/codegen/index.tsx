@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import axios from 'axios'
 import { Alert, Button, Form, Input, Space, Steps, Switch, Typography } from 'antd'
@@ -79,27 +79,47 @@ export default function CodegenPage() {
   const [form] = Form.useForm<WizardValues>()
   const mode = (Form.useWatch('tpl_type', form) || 'crud') as CodegenTplType
 
-  async function loadTables() {
+  const tablesReqIdRef = useRef(0)
+
+  const loadTables = useCallback(async () => {
+    const reqId = ++tablesReqIdRef.current
     setLoading(true)
     try {
       const response = await listCodegenTables()
-      setTables(response.list || [])
+      if (reqId === tablesReqIdRef.current) setTables(response.list || [])
     } catch {
-      message.error(t('加载表列表失败'))
+      if (reqId === tablesReqIdRef.current) message.error(t('加载表列表失败'))
     } finally {
-      setLoading(false)
+      if (reqId === tablesReqIdRef.current) setLoading(false)
     }
-  }
+  }, [t])
 
   useEffect(() => {
-    void loadTables()
-    void getCodegenCapabilities().then(setCapabilities).catch(() => setCapabilities(null))
+    let alive = true
+    void Promise.resolve().then(() => {
+      if (alive) void loadTables()
+    })
+    void getCodegenCapabilities()
+      .then((res) => {
+        if (alive) setCapabilities(res)
+      })
+      .catch(() => {
+        if (alive) setCapabilities(null)
+      })
     void getDictTypeList({ page: 1, page_size: 500, status: 1 })
-      .then((response) => setDictTypes(response.list.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code }))))
-      .catch(() => setDictTypes([]))
-    // 初始自动加载属于页面既有行为，避免用户先点一次刷新。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+      .then((response) => {
+        if (alive) {
+          setDictTypes(response.list.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })))
+        }
+      })
+      .catch(() => {
+        if (alive) setDictTypes([])
+      })
+    return () => {
+      alive = false
+      tablesReqIdRef.current += 1
+    }
+  }, [loadTables])
 
   async function configureTable(table: CodegenTable) {
     setLoading(true)

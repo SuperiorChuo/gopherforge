@@ -251,7 +251,7 @@ func TestInternalRiskCheckPrepaidMaxDuration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&store.CCRate{}, &store.CCBillingAccount{}, &store.CCAccountTxn{}, &store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{}, &store.Agent{}); err != nil {
+	if err := db.AutoMigrate(&store.CCRate{}, &store.CCPrepaidHold{}, &store.CCBillingAccount{}, &store.CCAccountTxn{}, &store.CCRiskPolicy{}, &store.CCRiskListEntry{}, &store.CCRiskAttempt{}, &store.Agent{}); err != nil {
 		t.Fatal(err)
 	}
 	srv := &Server{Store: store.NewWithDB(db), WebhookSecret: "s3cret"}
@@ -285,6 +285,29 @@ func TestInternalRiskCheckPrepaidMaxDuration(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"max_duration":120`) || !strings.Contains(w.Body.String(), `"tenant_id":3`) {
 		t.Fatalf("expected max_duration:120 and tenant_id:3, got %s", w.Body.String())
 	}
+	var legacy store.CCPrepaidHold
+	if err := db.Where("tenant_id = ?", 3).Take(&legacy).Error; err != nil || legacy.ExpiresAt.After(time.Now().Add(prepaidRingGrace)) {
+		t.Fatalf("old client hold expiry: %+v %v", legacy, err)
+	}
+	if _, err := srv.Store.Recharge(ctx, 3, 1000, 1, "same-channel retry"); err != nil {
+		t.Fatal(err)
+	}
+	keyed := `{"from_ext":"3001","to":"13900139000","call_id":"550e8400-e29b-41d4-a716-446655440000"}`
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/cc/internal/risk-check", strings.NewReader(keyed))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CC-Signature", sign("s3cret", []byte(keyed)))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	var attempts int64
+	if err := db.Model(&store.CCRiskAttempt{}).Where("tenant_id = ?", 3).Count(&attempts).Error; err != nil || attempts != 2 {
+		t.Fatalf("risk attempts=%d want old and keyed once: %v", attempts, err)
+	}
+
 }
 
 func TestQCLLMEndToEndWithSystemSettingsAIProviderAndFailJobJSONB(t *testing.T) {

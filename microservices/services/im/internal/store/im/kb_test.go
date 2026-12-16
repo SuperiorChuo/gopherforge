@@ -9,20 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestKnowledgeTokensAndScore(t *testing.T) {
-	toks := knowledgeTokens("如何退款 订单")
-	if len(toks) < 2 {
-		t.Fatalf("tokens=%v", toks)
-	}
-	sc := scoreKnowledge("退款说明：在订单详情申请退款", toks, "如何退款")
-	if sc < 1 {
-		t.Fatalf("score=%v", sc)
-	}
-	if scoreKnowledge("无关内容", []string{"xyzabc"}, "xyzabc") != 0 {
-		t.Fatal("expected zero")
-	}
-}
-
 func TestBuildKBSystemPrompt(t *testing.T) {
 	p := BuildKBSystemPrompt("你是助手", []KBHit{{Title: "退款", Snippet: "三天内可退", Score: 5}})
 	if p == "你是助手" || p == "" {

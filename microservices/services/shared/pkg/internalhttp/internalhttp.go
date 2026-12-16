@@ -24,6 +24,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 )
 
 const (
@@ -52,6 +54,8 @@ var sharedTransport = &http.Transport{
 	TLSHandshakeTimeout:   5 * time.Second,
 	ExpectContinueTimeout: 1 * time.Second,
 }
+
+var sharedRoundTripper = observability.WrapHTTPTransport(sharedTransport)
 
 // Options 配置项，零值即为可用的默认配置。
 type Options struct {
@@ -109,7 +113,7 @@ func New(base, token string, opts Options) *Client {
 		tokenHeader: header,
 		maxRetries:  retries,
 		backoff:     backoff,
-		http:        &http.Client{Timeout: timeout, Transport: sharedTransport},
+		http:        &http.Client{Timeout: timeout, Transport: sharedRoundTripper},
 	}
 }
 

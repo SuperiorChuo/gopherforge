@@ -290,6 +290,10 @@ func (h *Handler) RunAgentEvalSuite(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
+		if errors.Is(err, aisvc.ErrEvalConcurrencyLimit) {
+			response.Error(c, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		writeAgentError(c, err)
 		return
 	}

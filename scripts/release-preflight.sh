@@ -36,8 +36,8 @@ for f in website/reference/deployment.md website/en/reference/deployment.md docs
 done
 [ "$tag_bad" = 0 ] && ok "IMAGE_TAG 示例口径一致"
 
-# 5. 卫生门禁（与 pre-push 同一套）
-if (cd "$ROOT" && bash scripts/git-hooks/pre-push) >/dev/null 2>&1; then ok "卫生扫描干净"; else fail "卫生扫描有命中（单独跑 scripts/git-hooks/pre-push 看详情）"; fi
+# 5. 卫生门禁（直接调用 release-hygiene.py，兼容主仓与不含 scripts/git-hooks/ 的公开仓，不吞 stderr）
+if (cd "$ROOT" && python3 -B scripts/release-hygiene.py --revision HEAD); then ok "卫生扫描干净"; else fail "卫生扫描有命中（见上方 release-hygiene.py 输出）"; fi
 
 # 6. 工作区干净（发版点必须是已提交状态）
 if [ -z "$(git status --porcelain)" ]; then ok "工作区干净"; else fail "工作区有未提交改动"; fi

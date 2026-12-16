@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/go-admin-kit/services/shared/pkg/webhookx"
 )
 
 const (
@@ -35,6 +37,7 @@ type AnthropicProvider struct {
 	apiKey      string
 	chatModel   string
 	defaultOpts ChatOptions
+	policy      webhookx.Policy
 	httpClient  *http.Client
 }
 
@@ -54,12 +57,25 @@ func NewAnthropicProvider(baseURL, apiKey, chatModel string) *AnthropicProvider 
 	if baseURL == "" {
 		baseURL = defaultAnthropicBaseURL
 	}
+	policy := OutboundPolicy()
 	return &AnthropicProvider{
 		baseURL:    baseURL,
 		apiKey:     apiKey,
 		chatModel:  chatModel,
-		httpClient: &http.Client{Timeout: 5 * time.Minute},
+		policy:     policy,
+		httpClient: newOutboundHTTPClientWithPolicy(policy, 5*time.Minute),
 	}
+}
+
+func (p *AnthropicProvider) doRequest(req *http.Request) (*http.Response, error) {
+	if _, err := webhookx.ValidateEndpoint(req.Context(), req.URL.String(), p.policy); err != nil {
+		return nil, err
+	}
+	client := p.httpClient
+	if client == nil {
+		client = newOutboundHTTPClientWithPolicy(p.policy, 5*time.Minute)
+	}
+	return client.Do(req)
 }
 
 // Name identifies the provider implementation.
@@ -191,7 +207,7 @@ func (p *AnthropicProvider) Chat(ctx context.Context, msgs []ChatMessage, onDelt
 	req.Header.Set("x-api-key", p.apiKey)
 	req.Header.Set("anthropic-version", anthropicVersion)
 
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return fmt.Errorf("anthropic chat request: %w", err)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-admin-kit/services/shared/pkg/consoleauth"
 	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
+	"github.com/go-admin-kit/services/shared/pkg/observability"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -71,7 +72,8 @@ func NewVerifier(base string, client *http.Client) *Verifier {
 	}
 	if client == nil {
 		client = &http.Client{
-			Timeout: 5 * time.Second,
+			Timeout:   5 * time.Second,
+			Transport: observability.WrapHTTPTransport(nil),
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

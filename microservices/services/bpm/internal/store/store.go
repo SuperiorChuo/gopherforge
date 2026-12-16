@@ -17,8 +17,8 @@ import (
 	"github.com/go-admin-kit/services/bpm/internal/form"
 	"github.com/go-admin-kit/services/bpm/internal/model"
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
-	"gorm.io/driver/postgres"
+	"github.com/go-admin-kit/services/shared/pkg/dbschema"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -38,7 +38,7 @@ type Store struct {
 }
 
 func Open(dsn string) (*Store, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{PrepareStmt: true})
+	db, err := dbscope.Open(dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +49,13 @@ func Open(dsn string) (*Store, error) {
 // NewWithDB 包装既有 gorm.DB（测试注入 sqlite 内存库）。
 func NewWithDB(db *gorm.DB) (*Store, error) {
 	s := &Store{db: db}
+	configure, err := dbschema.StartupDDL(db)
+	if err != nil {
+		return nil, err
+	}
+	if !configure {
+		return s, nil
+	}
 	if err := db.AutoMigrate(
 		&model.ProcessDefinition{}, &model.ProcessInstance{},
 		&model.Task{}, &model.CcRecord{}, &model.ProcessLog{}, &model.CallbackJob{},
@@ -72,12 +79,9 @@ func NewWithDB(db *gorm.DB) (*Store, error) {
 }
 
 // ensureIndexes 补建 gorm tag 表达不了的组合索引（列表都是 tenant_id 过滤
-// + id DESC 分页；统计按 tenant + definition_key / node_name 分组）。
-// IF NOT EXISTS 幂等；仅 PG 执行（测试注入 sqlite，DESC 索引对其无意义）。
+// + id DESC 分页；统计按 tenant + definition_key / node_name / status+acted_at 分组）。
+// 全部 IF NOT EXISTS 幂等，兼容 PostgreSQL 与 SQLite。
 func (s *Store) ensureIndexes() error {
-	if s.db.Name() != "postgres" {
-		return nil
-	}
 	for _, stmt := range indexStatements() {
 		if err := s.db.Exec(stmt).Error; err != nil {
 			return fmt.Errorf("ensure index (%s): %w", stmt, err)
@@ -97,10 +101,12 @@ func indexStatements() []string {
 		`CREATE INDEX IF NOT EXISTS idx_bpm_inst_tenant_finished ON bpm_process_instance (tenant_id, definition_key) WHERE finished_at IS NOT NULL`,
 		// 近 30 天发起趋势
 		`CREATE INDEX IF NOT EXISTS idx_bpm_inst_tenant_created ON bpm_process_instance (tenant_id, created_at DESC)`,
-		// 任务列表分页 + 节点瓶颈分组（已处理任务）
+		// 任务列表分页 + 节点瓶颈分组（已处理任务）+ 审批人效率/创建时间窗统计
 		`CREATE INDEX IF NOT EXISTS idx_bpm_task_tenant_id ON bpm_task (tenant_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bpm_task_tenant_status_id ON bpm_task (tenant_id, status, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bpm_task_tenant_node_acted ON bpm_task (tenant_id, node_name) WHERE acted_at IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_bpm_task_tenant_status_acted ON bpm_task (tenant_id, status, acted_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_bpm_task_tenant_created ON bpm_task (tenant_id, created_at)`,
 		// 定义列表 + 抄送/日志按实例回放
 		`CREATE INDEX IF NOT EXISTS idx_bpm_def_tenant_id ON bpm_process_definition (tenant_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bpm_cc_tenant_id ON bpm_cc_record (tenant_id, id DESC)`,
@@ -119,7 +125,7 @@ func (s *Store) ClaimCallbackJobs(limit int, lease time.Duration) ([]model.Callb
 	}
 	now := time.Now()
 	var jobs []model.CallbackJob
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Worker(s.db).Transaction(func(tx *gorm.DB) error {
 		q := tx.Where("status = ? AND next_at <= ?", "pending", now).Order("id").Limit(limit)
 		if tx.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
@@ -141,7 +147,7 @@ func (s *Store) ClaimCallbackJobs(limit int, lease time.Duration) ([]model.Callb
 }
 
 func (s *Store) FinishCallbackJob(id uint64) error {
-	return s.db.Delete(&model.CallbackJob{}, id).Error
+	return dbscope.Worker(s.db).Delete(&model.CallbackJob{}, id).Error
 }
 
 // RetryCallbackJob 记录一次失败；达到上限后进入 dead，不再自动领取。
@@ -162,7 +168,7 @@ func (s *Store) RetryCallbackJob(id uint64, attempts, maxAttempts int, lastErr s
 		}
 		updates["next_at"] = time.Now().Add(time.Duration(1<<uint(shift)) * time.Minute)
 	}
-	return s.db.Model(&model.CallbackJob{}).Where("id = ?", id).Updates(updates).Error
+	return dbscope.Worker(s.db).Model(&model.CallbackJob{}).Where("id = ?", id).Updates(updates).Error
 }
 
 func (s *Store) DB() *gorm.DB { return s.db }
@@ -213,7 +219,7 @@ func (s *Store) CreateDefinition(ctx context.Context, tenantID uint64, in Create
 		return nil, err
 	}
 	var cnt int64
-	if err := tenantQ(s.db.WithContext(ctx).Model(&model.ProcessDefinition{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&model.ProcessDefinition{}), tenantID).
 		Where("key = ?", key).Count(&cnt).Error; err != nil {
 		return nil, err
 	}
@@ -226,7 +232,7 @@ func (s *Store) CreateDefinition(ctx context.Context, tenantID uint64, in Create
 		FormSchema: model.JSONB(in.FormSchema), BizType: strings.TrimSpace(in.BizType),
 		Remark: strings.TrimSpace(in.Remark), CreatedBy: in.CreatedBy,
 	}
-	if err := s.db.WithContext(ctx).Create(d).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Create(d).Error; err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -234,7 +240,7 @@ func (s *Store) CreateDefinition(ctx context.Context, tenantID uint64, in Create
 
 func (s *Store) GetDefinition(ctx context.Context, id, tenantID uint64) (*model.ProcessDefinition, error) {
 	var d model.ProcessDefinition
-	if err := tenantQ(s.db.WithContext(ctx), tenantID).Where("id = ?", id).First(&d).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db.WithContext(ctx), tenantID), tenantID).Where("id = ?", id).First(&d).Error; err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -279,7 +285,7 @@ func (s *Store) UpdateDefinition(ctx context.Context, id, tenantID uint64, in Up
 	if len(in.FormSchema) > 0 {
 		d.FormSchema = model.JSONB(in.FormSchema)
 	}
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return tx.Save(d).Error }); err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error { return tx.Save(d).Error }); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -335,20 +341,11 @@ func (s *Store) Publish(ctx context.Context, id, tenantID uint64) (*model.Proces
 		}
 		d.NodeTree = model.JSONB(raw)
 	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Keep the complete matching set, but mutate one primary key at a time:
-		// the production audit target deliberately enforces MaxRows=1.
-		prior, err := fullread.All[model.ProcessDefinition](tenantQ(tx.Model(&model.ProcessDefinition{}), tenantID).
-			Select("id").Where("key = ? AND status = ? AND id <> ?", d.Key, model.DefActive, d.ID).Order("id"))
-		if err != nil {
+	err = dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
+		if err := tenantQ(tx.Model(&model.ProcessDefinition{}), tenantID).
+			Where("key = ? AND status = ? AND id <> ?", d.Key, model.DefActive, d.ID).
+			Update("status", model.DefArchived).Error; err != nil {
 			return err
-		}
-		for _, previous := range prior {
-			if err := tenantQ(tx.Model(&model.ProcessDefinition{}), tenantID).
-				Where("id = ? AND key = ? AND status = ?", previous.ID, d.Key, model.DefActive).
-				Update("status", model.DefArchived).Error; err != nil {
-				return err
-			}
 		}
 		d.Status = model.DefActive
 		return tx.Save(d).Error
@@ -366,7 +363,7 @@ func (s *Store) NewVersion(ctx context.Context, id, tenantID, byUserID uint64) (
 		return nil, err
 	}
 	var maxVer int
-	if err := tenantQ(s.db.Model(&model.ProcessDefinition{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessDefinition{}), tenantID).
 		Where("key = ?", src.Key).
 		Select("COALESCE(MAX(version),0)").Scan(&maxVer).Error; err != nil {
 		return nil, err
@@ -376,7 +373,7 @@ func (s *Store) NewVersion(ctx context.Context, id, tenantID, byUserID uint64) (
 		Status: model.DefDraft, NodeTree: src.NodeTree, FormSchema: src.FormSchema,
 		BizType: src.BizType, Remark: src.Remark, CreatedBy: byUserID,
 	}
-	if err := s.db.Create(d).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Create(d).Error; err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -392,7 +389,7 @@ func (s *Store) Suspend(ctx context.Context, id, tenantID uint64) (*model.Proces
 		return nil, ErrNotActive
 	}
 	d.Status = model.DefSuspended
-	if err := s.db.Save(d).Error; err != nil {
+	if err := dbscope.Tenant(s.db, tenantID).Save(d).Error; err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -407,7 +404,7 @@ func (s *Store) DeleteDraft(ctx context.Context, id, tenantID uint64) error {
 	if d.Status != model.DefDraft {
 		return ErrNotDraft
 	}
-	return tenantQ(s.db.WithContext(ctx), tenantID).Where("id = ?", d.ID).Delete(&model.ProcessDefinition{}).Error
+	return tenantQ(dbscope.Tenant(s.db.WithContext(ctx), tenantID), tenantID).Where("id = ?", d.ID).Delete(&model.ProcessDefinition{}).Error
 }
 
 // ReturnableNode 可退回的历史审批节点摘要。
@@ -426,7 +423,7 @@ func (s *Store) ListReturnableNodes(instanceID, tenantID uint64, currentNodeID s
 		exclude = append(exclude, sc.Start.ID)
 	}
 	var nodeIDs []string
-	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+	_ = tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Task{}), tenantID).
 		Where("instance_id = ? AND node_id NOT IN ?", instanceID, exclude).
 		Order("id DESC").Limit(100).Pluck("node_id", &nodeIDs).Error
 	seen := map[string]bool{}
@@ -447,7 +444,7 @@ func (s *Store) ListReturnableNodes(instanceID, tenantID uint64, currentNodeID s
 // 通用发起页用；登录即可访问，不设权限码——发起权是普适权）。
 func (s *Store) ListStartable(tenantID uint64) ([]model.ProcessDefinition, error) {
 	var list []model.ProcessDefinition
-	err := tenantQ(s.db, tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 		Where("status = ?", model.DefActive).
 		Order("id DESC").Limit(100).Find(&list).Error
 	if err != nil {
@@ -465,7 +462,7 @@ func (s *Store) ListStartable(tenantID uint64) ([]model.ProcessDefinition, error
 // ActiveByKey 按 key 取当前 active 版本。
 func (s *Store) ActiveByKey(key string, tenantID uint64) (*model.ProcessDefinition, error) {
 	var d model.ProcessDefinition
-	err := tenantQ(s.db, tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 		Where("key = ? AND status = ?", strings.TrimSpace(key), model.DefActive).
 		First(&d).Error
 	if err != nil {
@@ -492,7 +489,7 @@ type DefinitionFilter struct {
 
 // ListDefinitions 定义列表：每个 key 显示最新版本行，附 active 版本号。
 func (s *Store) ListDefinitions(tenantID uint64, f DefinitionFilter) ([]DefinitionRow, int64, error) {
-	base := tenantQ(s.db.Model(&model.ProcessDefinition{}), tenantID).
+	base := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessDefinition{}), tenantID).
 		Where(`version = (SELECT MAX(d2.version) FROM bpm_process_definition d2
 			WHERE d2.tenant_id = bpm_process_definition.tenant_id
 			  AND d2.key = bpm_process_definition.key)`)
@@ -520,7 +517,7 @@ func (s *Store) ListDefinitions(tenantID uint64, f DefinitionFilter) ([]Definiti
 	activeByKey := map[string]model.ProcessDefinition{}
 	if len(keys) > 0 {
 		var actives []model.ProcessDefinition
-		if err := tenantQ(s.db, tenantID).
+		if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 			Where("key IN ? AND status = ?", keys, model.DefActive).
 			Find(&actives).Error; err != nil {
 			return nil, 0, err
@@ -545,7 +542,7 @@ func (s *Store) ListDefinitions(tenantID uint64, f DefinitionFilter) ([]Definiti
 
 func (s *Store) GetInstance(id, tenantID uint64) (*model.ProcessInstance, error) {
 	var inst model.ProcessInstance
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&inst).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&inst).Error; err != nil {
 		return nil, err
 	}
 	return &inst, nil
@@ -553,7 +550,7 @@ func (s *Store) GetInstance(id, tenantID uint64) (*model.ProcessInstance, error)
 
 // ListMyInstances 我发起的实例。
 func (s *Store) ListMyInstances(ctx context.Context, tenantID, me uint64, status string, p Page) ([]model.ProcessInstance, int64, error) {
-	q := tenantQ(s.db.WithContext(ctx).Model(&model.ProcessInstance{}), tenantID).
+	q := tenantQ(dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&model.ProcessInstance{}), tenantID).
 		Where("initiator_id = ?", me)
 	if status != "" {
 		q = q.Where("status = ?", status)
@@ -570,7 +567,7 @@ func (s *Store) ListMyInstances(ctx context.Context, tenantID, me uint64, status
 
 // ListAllInstances 租户内全部实例（M3 管理视图，平台管理员用）。
 func (s *Store) ListAllInstances(tenantID uint64, status, keyword string, p Page) ([]model.ProcessInstance, int64, error) {
-	q := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID)
+	q := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessInstance{}), tenantID)
 	if status != "" {
 		q = q.Where("status = ?", status)
 	}
@@ -591,7 +588,7 @@ func (s *Store) ListAllInstances(tenantID uint64, status, keyword string, p Page
 // FindByBiz 按业务对象反查实例（在途 + 历史，按 id 倒序）。
 func (s *Store) FindByBiz(tenantID uint64, bizType, bizID string) ([]model.ProcessInstance, error) {
 	var list []model.ProcessInstance
-	err := tenantQ(s.db, tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 		Where("biz_type = ? AND biz_id = ?", bizType, bizID).
 		Order("id DESC").Limit(50).Find(&list).Error
 	return list, err
@@ -622,7 +619,7 @@ type TaskView struct {
 }
 
 func (s *Store) taskViewQ(tenantID uint64) *gorm.DB {
-	return s.db.Table("bpm_task").
+	return dbscope.Tenant(s.db, tenantID).Table("bpm_task").
 		Select(`bpm_task.id, bpm_task.instance_id, bpm_task.node_id, bpm_task.node_name,
 			bpm_task.round, bpm_task.assignee_id, bpm_task.origin_assignee, bpm_task.multi_mode, bpm_task.status,
 			bpm_task.comment, bpm_task.timeout_at, bpm_task.acted_at, bpm_task.created_at,
@@ -673,7 +670,7 @@ func (s *Store) ListDone(tenantID, me uint64, p Page) ([]TaskView, int64, error)
 
 func (s *Store) GetTask(id, tenantID uint64) (*model.Task, error) {
 	var t model.Task
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&t).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&t).Error; err != nil {
 		return nil, err
 	}
 	return &t, nil
@@ -688,7 +685,7 @@ const (
 // ListInstanceTasks 实例的全部任务（流转图标注用，按创建正序）。
 func (s *Store) ListInstanceTasks(instanceID, tenantID uint64) ([]model.Task, error) {
 	var list []model.Task
-	err := tenantQ(s.db, tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 		Where("instance_id = ?", instanceID).
 		Order("id ASC").Limit(maxInstanceTasks).Find(&list).Error
 	return list, err
@@ -697,7 +694,7 @@ func (s *Store) ListInstanceTasks(instanceID, tenantID uint64) ([]model.Task, er
 // ListInstanceLogs 实例时间线（按时间正序）。
 func (s *Store) ListInstanceLogs(instanceID, tenantID uint64) ([]model.ProcessLog, error) {
 	var list []model.ProcessLog
-	err := tenantQ(s.db, tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 		Where("instance_id = ?", instanceID).
 		Order("id ASC").Limit(maxInstanceLogs).Find(&list).Error
 	return list, err
@@ -706,7 +703,7 @@ func (s *Store) ListInstanceLogs(instanceID, tenantID uint64) ([]model.ProcessLo
 // ListInstanceCc 实例的抄送记录。
 func (s *Store) ListInstanceCc(instanceID, tenantID uint64) ([]model.CcRecord, error) {
 	var list []model.CcRecord
-	err := tenantQ(s.db, tenantID).
+	err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).
 		Where("instance_id = ?", instanceID).
 		Order("id ASC").Limit(maxInstanceCc).Find(&list).Error
 	return list, err
@@ -715,7 +712,7 @@ func (s *Store) ListInstanceCc(instanceID, tenantID uint64) ([]model.CcRecord, e
 // InstanceSchema 解析实例冻结版本的节点树（任务详情动作列表用）。
 func (s *Store) InstanceSchema(inst *model.ProcessInstance) (*flow.Schema, error) {
 	var def model.ProcessDefinition
-	if err := s.db.Where("id = ?", inst.DefinitionID).First(&def).Error; err != nil {
+	if err := dbscope.Tenant(s.db, inst.TenantID).Where("id = ?", inst.DefinitionID).First(&def).Error; err != nil {
 		return nil, err
 	}
 	return flow.Parse(def.NodeTree)
@@ -736,7 +733,7 @@ type CcRow struct {
 
 // ListMyCc 抄送我的列表（按抄送时间倒序；unreadOnly 只看未读）。
 func (s *Store) ListMyCc(tenantID, me uint64, unreadOnly bool, p Page) ([]CcRow, int64, error) {
-	q := s.db.Table("bpm_cc_record").
+	q := dbscope.Tenant(s.db, tenantID).Table("bpm_cc_record").
 		Select(`bpm_cc_record.id, bpm_cc_record.instance_id, bpm_cc_record.node_name,
 			bpm_cc_record.read_at, bpm_cc_record.created_at,
 			i.title AS instance_title, i.initiator_id`).
@@ -760,7 +757,7 @@ var ErrNotCcOwner = errors.New("仅本人可标记该抄送已读")
 // MarkCcRead 标记抄送已读（仅本人；幂等——已读重复调用直接成功）。
 func (s *Store) MarkCcRead(id, tenantID, me uint64) error {
 	var rec model.CcRecord
-	if err := tenantQ(s.db, tenantID).Where("id = ?", id).First(&rec).Error; err != nil {
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID), tenantID).Where("id = ?", id).First(&rec).Error; err != nil {
 		return err
 	}
 	if rec.UserID != me {
@@ -769,7 +766,7 @@ func (s *Store) MarkCcRead(id, tenantID, me uint64) error {
 	if rec.ReadAt != nil {
 		return nil // 幂等
 	}
-	return s.db.Model(&model.CcRecord{}).
+	return dbscope.Tenant(s.db, tenantID).Model(&model.CcRecord{}).
 		Where("id = ? AND read_at IS NULL", id).
 		Update("read_at", time.Now()).Error
 }
@@ -796,7 +793,7 @@ func (s *Store) ListTimeoutDue(limit int) ([]TimeoutDueRow, error) {
 		limit = 100
 	}
 	var list []TimeoutDueRow
-	err := s.db.Table("bpm_task").
+	err := dbscope.Worker(s.db).Table("bpm_task").
 		Select(`bpm_task.id, bpm_task.tenant_id, bpm_task.instance_id, bpm_task.node_id,
 			bpm_task.node_name, bpm_task.assignee_id, bpm_task.timeout_at, bpm_task.created_at,
 			i.title AS instance_title`).
@@ -812,7 +809,7 @@ func (s *Store) ListTimeoutDue(limit int) ([]TimeoutDueRow, error) {
 // 条件更新防重：并发/重复扫描下仅第一次返回 true，保证"只提醒一次"。
 func (s *Store) MarkTaskReminded(row TimeoutDueRow, hours int) (bool, error) {
 	reminded := false
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Tenant(s.db, row.TenantID).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.Task{}).
 			Where("id = ? AND status = ? AND reminded_at IS NULL", row.ID, model.TaskPending).
 			Update("reminded_at", time.Now())
@@ -841,7 +838,7 @@ func (s *Store) MarkTaskReminded(row TimeoutDueRow, hours int) (bool, error) {
 // 这些节点的 fieldPerms 并集过滤隐藏字段（表单构建器 M1）。
 func (s *Store) ListUserTaskNodeIDs(instanceID, tenantID, userID uint64) []string {
 	var ids []string
-	_ = s.db.Model(&model.Task{}).
+	_ = dbscope.Tenant(s.db, tenantID).Model(&model.Task{}).
 		Where(`instance_id = ? AND tenant_id = ? AND (assignee_id = ?
 			OR origin_assignee = ? OR delegated_by = ? OR delegate_resolved_by = ?)`,
 			instanceID, tenantID, userID, userID, userID, userID).
@@ -853,7 +850,7 @@ func (s *Store) ListUserTaskNodeIDs(instanceID, tenantID, userID uint64) []strin
 // 重提任务）；taskActions 的 return_prev 可用性探测（M3，执行路径口径）。
 func (s *Store) HasPrevApprovalTask(instanceID, tenantID uint64, currentNodeID, startNodeID string) bool {
 	var cnt int64
-	s.db.Model(&model.Task{}).
+	dbscope.Tenant(s.db, tenantID).Model(&model.Task{}).
 		Where("instance_id = ? AND tenant_id = ? AND node_id NOT IN ?",
 			instanceID, tenantID, []string{currentNodeID, startNodeID}).
 		Count(&cnt)
@@ -951,7 +948,7 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		Cnt    int64
 	}
 	var statusRows []statusRow
-	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessInstance{}), tenantID).
 		Select("status, COUNT(*) AS cnt").Group("status").Scan(&statusRows).Error; err != nil {
 		return nil, err
 	}
@@ -971,33 +968,42 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		Cnt      int64
 	}
 	var globalAvg avgRow
-	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessInstance{}), tenantID).
 		Where("finished_at IS NOT NULL").
-		Select(avgHoursExpr(s.db, "created_at", "finished_at") + " AS avg_hours, COUNT(*) AS cnt").
+		Select(avgHoursExpr(dbscope.Tenant(s.db, tenantID), "created_at", "finished_at") + " AS avg_hours, COUNT(*) AS cnt").
 		Scan(&globalAvg).Error; err == nil && globalAvg.Cnt > 0 {
 		out.Summary.AvgCompletionHours = round1(globalAvg.AvgHours)
 	}
 
 	// 当前超时待办数 + 当前生效代理规则数
-	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+	_ = tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Task{}), tenantID).
 		Where("status = ? AND timeout_at IS NOT NULL AND timeout_at < ?", model.TaskPending, now).
 		Count(&out.Summary.OverduePendingCount).Error
-	_ = tenantQ(s.db.Model(&model.DelegationRule{}), tenantID).
+	_ = tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.DelegationRule{}), tenantID).
 		Where("enabled = ? AND start_at <= ? AND end_at >= ?", true, now, now).
 		Count(&out.Summary.ActiveDelegationCount).Error
 
-	// 近 N 天发起趋势（Go 端按日分桶）
+	// 近 N 天发起趋势（SQL GROUP BY 按日聚合，无 5000 行截断）
 	since := now.AddDate(0, 0, -(days - 1))
 	dayStart := time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
-	var createdAts []time.Time
-	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
-		Where("created_at >= ?", dayStart).Limit(5000).
-		Pluck("created_at", &createdAts).Error; err != nil {
+	_, offsetSec := now.Zone()
+	trendDayExpr := bpmDayBucketExpr(s.db, "created_at", offsetSec)
+	type trendRow struct {
+		Day string `gorm:"column:day"`
+		Cnt int64  `gorm:"column:cnt"`
+	}
+	var trendRows []trendRow
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Table(model.ProcessInstance{}.TableName()), tenantID).
+		Where(bpmTSGTE(s.db, "created_at"), dayStart).
+		Select(trendDayExpr + " AS day, COUNT(*) AS cnt").
+		Group(trendDayExpr).
+		Order("day ASC").
+		Scan(&trendRows).Error; err != nil {
 		return nil, err
 	}
-	byDay := map[string]int64{}
-	for _, ts := range createdAts {
-		byDay[ts.Format("2006-01-02")]++
+	byDay := make(map[string]int64, len(trendRows))
+	for _, r := range trendRows {
+		byDay[r.Day] = r.Cnt
 	}
 	for d := 0; d < days; d++ {
 		day := dayStart.AddDate(0, 0, d).Format("2006-01-02")
@@ -1011,7 +1017,7 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		Cnt           int64
 	}
 	var defRows []defRow
-	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessInstance{}), tenantID).
 		Select("definition_key, status, COUNT(*) AS cnt").
 		Group("definition_key").Group("status").Scan(&defRows).Error; err != nil {
 		return nil, err
@@ -1039,9 +1045,9 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		Cnt           int64
 	}
 	var durRows []durRow
-	if err := tenantQ(s.db.Model(&model.ProcessInstance{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.ProcessInstance{}), tenantID).
 		Where("finished_at IS NOT NULL").
-		Select("definition_key, " + avgHoursExpr(s.db, "created_at", "finished_at") + " AS avg_hours, COUNT(*) AS cnt").
+		Select("definition_key, " + avgHoursExpr(dbscope.Tenant(s.db, tenantID), "created_at", "finished_at") + " AS avg_hours, COUNT(*) AS cnt").
 		Group("definition_key").Scan(&durRows).Error; err != nil {
 		return nil, err
 	}
@@ -1051,9 +1057,13 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		durAvg[r.DefinitionKey] = r.AvgHours
 		durCnt[r.DefinitionKey] = r.Cnt
 	}
-	var defs []model.ProcessDefinition
-	_ = tenantQ(s.db, tenantID).Order("id ASC").Limit(500).
-		Select("key, name").Find(&defs).Error
+	type defNameRow struct {
+		Key  string `gorm:"column:key"`
+		Name string `gorm:"column:name"`
+	}
+	var defs []defNameRow
+	_ = tenantQ(dbscope.Tenant(s.db, tenantID).Table(model.ProcessDefinition{}.TableName()), tenantID).
+		Select("key, name").Order("id ASC").Limit(500).Scan(&defs).Error
 	nameByKey := map[string]string{}
 	for _, d := range defs {
 		nameByKey[d.Key] = d.Name
@@ -1077,9 +1087,9 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		Cnt      int64
 	}
 	var taskRows []taskRow
-	if err := tenantQ(s.db.Model(&model.Task{}), tenantID).
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Task{}), tenantID).
 		Where("acted_at IS NOT NULL").
-		Select("node_name, " + avgHoursExpr(s.db, "created_at", "acted_at") + " AS avg_hours, " + maxHoursExpr(s.db, "created_at", "acted_at") + " AS max_hours, COUNT(*) AS cnt").
+		Select("node_name, " + avgHoursExpr(dbscope.Tenant(s.db, tenantID), "created_at", "acted_at") + " AS avg_hours, " + maxHoursExpr(dbscope.Tenant(s.db, tenantID), "created_at", "acted_at") + " AS max_hours, COUNT(*) AS cnt").
 		Group("node_name").Scan(&taskRows).Error; err != nil {
 		return nil, err
 	}
@@ -1097,7 +1107,7 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		Cnt      int64
 	}
 	var pendingNodeRows []nodeCntRow
-	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+	_ = tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Task{}), tenantID).
 		Where("status = ?", model.TaskPending).
 		Select("node_name, COUNT(*) AS cnt").
 		Group("node_name").Scan(&pendingNodeRows).Error
@@ -1110,7 +1120,7 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		item.PendingCount = r.Cnt
 	}
 	var timeoutNodeRows []nodeCntRow
-	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
+	_ = tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.Task{}), tenantID).
 		Where("timeout_at IS NOT NULL AND ((acted_at IS NOT NULL AND acted_at > timeout_at) OR (status = ? AND timeout_at < ?))", model.TaskPending, now).
 		Select("node_name, COUNT(*) AS cnt").
 		Group("node_name").Scan(&timeoutNodeRows).Error
@@ -1135,68 +1145,43 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 		out.NodeBottlenecks = out.NodeBottlenecks[:10]
 	}
 
-	// 审批人效率排行（最近窗口内已处理任务，有界查询）
-	var actedTasks []model.Task
-	_ = tenantQ(s.db.Model(&model.Task{}), tenantID).
-		Where("acted_at IS NOT NULL AND acted_at >= ? AND status IN ?", dayStart, []string{model.TaskApproved, model.TaskRejected}).
-		Select("assignee_id, status, created_at, acted_at, timeout_at").
-		Order("id DESC").Limit(5000).Find(&actedTasks).Error
-	type approverAcc struct {
-		Handled      int64
-		Approved     int64
-		Rejected     int64
-		TotalHours   float64
-		TimeoutCount int64
+	// 审批人效率排行（最近窗口内已处理任务，SQL GROUP BY 聚合，无 5000 行截断与整行加载）
+	type approverRow struct {
+		UserID       uint64  `gorm:"column:assignee_id"`
+		Handled      int64   `gorm:"column:handled"`
+		Approved     int64   `gorm:"column:approved"`
+		Rejected     int64   `gorm:"column:rejected"`
+		AvgHours     float64 `gorm:"column:avg_hours"`
+		TimeoutCount int64   `gorm:"column:timeout_count"`
 	}
-	accByUser := map[uint64]*approverAcc{}
-	for i := range actedTasks {
-		tk := &actedTasks[i]
-		if tk.AssigneeID == 0 || tk.ActedAt == nil {
-			continue
-		}
-		acc := accByUser[tk.AssigneeID]
-		if acc == nil {
-			acc = &approverAcc{}
-			accByUser[tk.AssigneeID] = acc
-		}
-		acc.Handled++
-		switch tk.Status {
-		case model.TaskApproved:
-			acc.Approved++
-		case model.TaskRejected:
-			acc.Rejected++
-		}
-		dur := tk.ActedAt.Sub(tk.CreatedAt).Hours()
-		if dur < 0 {
-			dur = 0
-		}
-		acc.TotalHours += dur
-		if tk.TimeoutAt != nil && tk.ActedAt.After(*tk.TimeoutAt) {
-			acc.TimeoutCount++
-		}
+	var approverRows []approverRow
+	rawHours := diffHoursExpr(s.db, "created_at", "acted_at")
+	nonNegAvgHours := fmt.Sprintf("COALESCE(AVG(CASE WHEN %s > 0 THEN %s ELSE 0 END), 0)", rawHours, rawHours)
+	actedAfterTimeout := bpmTSColGT(s.db, "acted_at", "timeout_at")
+	if err := tenantQ(dbscope.Tenant(s.db, tenantID).Table(model.Task{}.TableName()), tenantID).
+		Where("assignee_id > 0 AND acted_at IS NOT NULL AND "+bpmTSGTE(s.db, "acted_at")+" AND status IN ?",
+			dayStart, []string{model.TaskApproved, model.TaskRejected}).
+		Select("assignee_id, COUNT(*) AS handled, "+
+			"COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS approved, "+
+			"COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS rejected, "+
+			nonNegAvgHours+" AS avg_hours, "+
+			"COALESCE(SUM(CASE WHEN timeout_at IS NOT NULL AND "+actedAfterTimeout+" THEN 1 ELSE 0 END), 0) AS timeout_count",
+			model.TaskApproved, model.TaskRejected).
+		Group("assignee_id").
+		Order("handled DESC, avg_hours ASC, assignee_id ASC").
+		Limit(10).
+		Scan(&approverRows).Error; err != nil {
+		return nil, err
 	}
-	for uid, acc := range accByUser {
-		avg := 0.0
-		if acc.Handled > 0 {
-			avg = round1(acc.TotalHours / float64(acc.Handled))
-		}
+	for _, r := range approverRows {
 		out.Approvers = append(out.Approvers, ApproverStatsItem{
-			UserID:       uid,
-			Handled:      acc.Handled,
-			Approved:     acc.Approved,
-			Rejected:     acc.Rejected,
-			AvgHours:     avg,
-			TimeoutCount: acc.TimeoutCount,
+			UserID:       r.UserID,
+			Handled:      r.Handled,
+			Approved:     r.Approved,
+			Rejected:     r.Rejected,
+			AvgHours:     round1(r.AvgHours),
+			TimeoutCount: r.TimeoutCount,
 		})
-	}
-	sort.Slice(out.Approvers, func(i, j int) bool {
-		if out.Approvers[i].Handled != out.Approvers[j].Handled {
-			return out.Approvers[i].Handled > out.Approvers[j].Handled
-		}
-		return out.Approvers[i].AvgHours < out.Approvers[j].AvgHours
-	})
-	if len(out.Approvers) > 10 {
-		out.Approvers = out.Approvers[:10]
 	}
 
 	return out, nil
@@ -1204,21 +1189,43 @@ func (s *Store) StatsWithDays(tenantID uint64, days int) (*BpmStats, error) {
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
+func diffHoursExpr(db *gorm.DB, from, to string) string {
+	if db.Name() == "postgres" {
+		return fmt.Sprintf("(EXTRACT(EPOCH FROM (%s - %s)) / 3600.0)", to, from)
+	}
+	return fmt.Sprintf("((julianday(%s) - julianday(%s)) * 24.0)", to, from)
+}
+
+func bpmTSGTE(db *gorm.DB, col string) string {
+	if db.Name() == "postgres" {
+		return col + " >= ?"
+	}
+	return "julianday(" + col + ") >= julianday(?)"
+}
+
+func bpmTSColGT(db *gorm.DB, a, b string) string {
+	if db.Name() == "postgres" {
+		return a + " > " + b
+	}
+	return "julianday(" + a + ") > julianday(" + b + ")"
+}
+
+func bpmDayBucketExpr(db *gorm.DB, col string, offsetSec int) string {
+	if db.Name() == "postgres" {
+		return fmt.Sprintf("to_char((%s AT TIME ZONE 'UTC') + (%d * INTERVAL '1 second'), 'YYYY-MM-DD')", col, offsetSec)
+	}
+	return fmt.Sprintf("strftime('%%Y-%%m-%%d', %s, '%+d seconds')", col, offsetSec)
+}
+
 // avgHoursExpr 生成「两个时间列差值的平均小时数」表达式，跨方言：
 // PG 用 EXTRACT(EPOCH FROM b - a)，sqlite 用 julianday 天差 × 24
 // （测试注入 sqlite，值域与 PG 一致，只是精度受存储格式限制）。
 func avgHoursExpr(db *gorm.DB, from, to string) string {
-	if db.Name() == "postgres" {
-		return fmt.Sprintf("AVG(EXTRACT(EPOCH FROM (%s - %s)) / 3600.0)", to, from)
-	}
-	return fmt.Sprintf("AVG((julianday(%s) - julianday(%s)) * 24.0)", to, from)
+	return "AVG(" + diffHoursExpr(db, from, to) + ")"
 }
 
 func maxHoursExpr(db *gorm.DB, from, to string) string {
-	if db.Name() == "postgres" {
-		return fmt.Sprintf("MAX(EXTRACT(EPOCH FROM (%s - %s)) / 3600.0)", to, from)
-	}
-	return fmt.Sprintf("MAX((julianday(%s) - julianday(%s)) * 24.0)", to, from)
+	return "MAX(" + diffHoursExpr(db, from, to) + ")"
 }
 
 // CanView 实例可见性（M1 从简）：发起人 ∪ 任务参与者（含转办转出人 M2、
@@ -1229,14 +1236,14 @@ func (s *Store) CanView(inst *model.ProcessInstance, userID uint64) bool {
 		return true
 	}
 	var cnt int64
-	s.db.Model(&model.Task{}).
+	dbscope.Tenant(s.db, inst.TenantID).Model(&model.Task{}).
 		Where(`instance_id = ? AND (assignee_id = ? OR origin_assignee = ?
 			OR delegated_by = ? OR delegate_resolved_by = ?)`,
 			inst.ID, userID, userID, userID, userID).Count(&cnt)
 	if cnt > 0 {
 		return true
 	}
-	s.db.Model(&model.CcRecord{}).
+	dbscope.Tenant(s.db, inst.TenantID).Model(&model.CcRecord{}).
 		Where("instance_id = ? AND user_id = ?", inst.ID, userID).Count(&cnt)
 	return cnt > 0
 }

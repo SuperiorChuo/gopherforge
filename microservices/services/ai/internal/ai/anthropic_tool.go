@@ -163,7 +163,7 @@ func (p *AnthropicProvider) CompleteTools(ctx context.Context, request ToolChatR
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-api-key", p.apiKey)
 	req.Header.Set("anthropic-version", anthropicVersion)
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return ToolChatResponse{}, fmt.Errorf("anthropic tool request: %w", err)
 	}
@@ -221,7 +221,7 @@ func (p *AnthropicProvider) StreamTools(
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("x-api-key", p.apiKey)
 	req.Header.Set("anthropic-version", anthropicVersion)
-	resp, err := p.httpClient.Do(req)
+	resp, err := p.doRequest(req)
 	if err != nil {
 		return ToolChatResponse{}, fmt.Errorf("anthropic tool request: %w", err)
 	}
