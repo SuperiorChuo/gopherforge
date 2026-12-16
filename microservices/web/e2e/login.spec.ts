@@ -11,7 +11,7 @@ test.describe('登录页', () => {
     await expect(page.getByPlaceholder('用户名')).toBeVisible()
     await expect(page.getByPlaceholder('密码')).toBeVisible()
     // 登录按钮存在
-    await expect(page.getByRole('button', { name: /登\s*录|登录/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^登\s*录$/ })).toBeVisible()
   })
 
   test('未登录访问受保护页跳登录', async ({ page }) => {
