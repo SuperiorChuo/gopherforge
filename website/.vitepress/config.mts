@@ -25,11 +25,21 @@ const sourcePageExists = (relativePath: string) => existsSync(fileURLToPath(new 
 const zhSidebar = {
   '/guide/': [
     {
-      text: '指南',
+      text: '入门',
       items: [
         { text: '快速开始', link: '/guide/getting-started' },
         { text: '架构总览', link: '/guide/architecture' },
-        { text: '二次开发', link: '/guide/extend' },
+        { text: '本地开发与调试', link: '/guide/local-dev' },
+        { text: '二次开发实战', link: '/guide/extend' },
+      ],
+    },
+    {
+      text: '后端与全栈开发',
+      items: [
+        { text: '后端工程与公共库', link: '/guide/backend-dev' },
+        { text: '数据库、迁移与租户隔离', link: '/guide/database-tenancy' },
+        { text: '安全、鉴权与审计规范', link: '/guide/security-dev' },
+        { text: '测试、Lint 与 OpenAPI 契约', link: '/guide/testing-contracts' },
       ],
     },
   ],
@@ -43,6 +53,9 @@ const zhSidebar = {
         { text: '页面开发规范', link: '/frontend/page-dev' },
         { text: '状态管理', link: '/frontend/state' },
         { text: '主题与样式', link: '/frontend/theme' },
+        { text: '国际化与路由分包', link: '/frontend/i18n' },
+        { text: '移动端 /m 与 PWA', link: '/frontend/mobile-pwa' },
+        { text: '测试、Lint 与 React Compiler', link: '/frontend/testing' },
         { text: '演示模式', link: '/frontend/demo' },
       ],
     },
@@ -95,11 +108,21 @@ const zhSidebar = {
 const enSidebar = {
   '/en/guide/': [
     {
-      text: 'Guide',
+      text: 'Getting Started',
       items: [
         { text: 'Getting Started', link: '/en/guide/getting-started' },
         { text: 'Architecture', link: '/en/guide/architecture' },
-        { text: 'Extending the stack', link: '/en/guide/extend' },
+        { text: 'Local Development & Debugging', link: '/en/guide/local-dev' },
+        { text: 'Extending the Stack', link: '/en/guide/extend' },
+      ],
+    },
+    {
+      text: 'Backend & Full-Stack',
+      items: [
+        { text: 'Backend Engineering & Shared Packages', link: '/en/guide/backend-dev' },
+        { text: 'Database, Migrations & Multi-Tenancy', link: '/en/guide/database-tenancy' },
+        { text: 'Security, Auth & Audit Conventions', link: '/en/guide/security-dev' },
+        { text: 'Testing, Linting & OpenAPI Contracts', link: '/en/guide/testing-contracts' },
       ],
     },
   ],
@@ -113,6 +136,9 @@ const enSidebar = {
         { text: 'Page Development', link: '/en/frontend/page-dev' },
         { text: 'State Management', link: '/en/frontend/state' },
         { text: 'Theme & Styling', link: '/en/frontend/theme' },
+        { text: 'i18n & Route Shards', link: '/en/frontend/i18n' },
+        { text: 'Mobile /m & PWA', link: '/en/frontend/mobile-pwa' },
+        { text: 'Testing, Linting & React Compiler', link: '/en/frontend/testing' },
         { text: 'Demo Mode', link: '/en/frontend/demo' },
       ],
     },
@@ -151,7 +177,7 @@ const enSidebar = {
       text: 'Reference',
       items: [
         { text: 'API Reference', link: '/en/reference/api' },
-        { text: 'Production Deployment (Summary)', link: '/en/reference/deployment' },
+        { text: 'Production Deployment', link: '/en/reference/deployment' },
         { text: 'Upgrading', link: '/en/reference/upgrade' },
         { text: 'FAQ', link: '/en/reference/faq' },
         { text: 'Database Schema', link: '/en/reference/database' },
