@@ -44,7 +44,7 @@ func (s *Store) ListContacts(ctx context.Context, tenantID uint64, q string, pag
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 20
 	}
-	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&Contact{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&Contact{}).Where("tenant_id = ?", tenantID)
 	if q != "" {
 		like := "%" + q + "%"
 		db = db.Where("number LIKE ? OR name LIKE ?", like, like)
@@ -60,7 +60,9 @@ func (s *Store) ListContacts(ctx context.Context, tenantID uint64, q string, pag
 
 // UpsertContact 按 tenant+number 幂等：话单页"备注姓名"按钮反复点也只更新一行。
 func (s *Store) UpsertContact(ctx context.Context, in *Contact) (*Contact, error) {
-	in.TenantID = EnsureTenant(in.TenantID)
+	if in == nil || in.TenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	in.Number = normalizeNumber(in.Number)
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Number == "" || in.Name == "" {
@@ -97,7 +99,7 @@ func (s *Store) DeleteContact(ctx context.Context, tenantID uint64, number strin
 	// 先查主键再按 id 删——audittrail 插件要求删除谓词含主键。
 	var existing Contact
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND number = ?", EnsureTenant(tenantID), normalizeNumber(number)).
+		Where("tenant_id = ? AND number = ?", tenantID, normalizeNumber(number)).
 		First(&existing).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -113,13 +115,16 @@ func (s *Store) DeleteContact(ctx context.Context, tenantID uint64, number strin
 
 // LookupContact 按租户+归一号码查联系人（未命中返回 nil, nil）。
 func (s *Store) LookupContact(ctx context.Context, tenantID uint64, number string) (*Contact, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	num := normalizeNumber(number)
 	if num == "" {
 		return nil, nil
 	}
 	var c Contact
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND number = ?", EnsureTenant(tenantID), num).
+		Where("tenant_id = ? AND number = ?", tenantID, num).
 		First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil

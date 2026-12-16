@@ -37,6 +37,9 @@ type SensitiveWordFilter struct {
 
 func (s *Store) ListSensitiveWords(tenantID uint64, f SensitiveWordFilter) ([]model.SensitiveWord, int64, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, 0, s.db.Error
+	}
 	q := s.db.Model(&model.SensitiveWord{}).Where("tenant_id = ?", tenantID)
 	if f.Keyword != "" {
 		q = q.Where("word LIKE ?", "%"+f.Keyword+"%")
@@ -66,6 +69,9 @@ func (s *Store) ListSensitiveWords(tenantID uint64, f SensitiveWordFilter) ([]mo
 // CreateSensitiveWords 批量插入敏感词（去重去空）；已存在的词跳过。
 func (s *Store) CreateSensitiveWords(ctx context.Context, tenantID, createdBy uint64, words []string, action, tag string) (created int, skipped int, err error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return 0, 0, s.db.Error
+	}
 	if action != "block" {
 		action = "mask"
 	}
@@ -112,6 +118,9 @@ type SensitiveWordUpdate struct {
 
 func (s *Store) UpdateSensitiveWord(ctx context.Context, tenantID, id uint64, u SensitiveWordUpdate) (*model.SensitiveWord, error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var row model.SensitiveWord
 	if err := s.db.Where("tenant_id = ? AND id = ?", tenantID, id).First(&row).Error; err != nil {
 		return nil, err
@@ -155,6 +164,9 @@ func (s *Store) UpdateSensitiveWord(ctx context.Context, tenantID, id uint64, u 
 
 func (s *Store) DeleteSensitiveWord(ctx context.Context, tenantID, id uint64) error {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	res := s.db.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&model.SensitiveWord{})
 	if res.Error != nil {
 		return res.Error
@@ -168,6 +180,9 @@ func (s *Store) DeleteSensitiveWord(ctx context.Context, tenantID, id uint64) er
 // ListEnabledSensitiveWords 为匹配器缓存（sensitive.WordSource）提供数据。
 func (s *Store) ListEnabledSensitiveWords(tenantID uint64) ([]model.SensitiveWord, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	return fullread.All[model.SensitiveWord](s.db.Where("tenant_id = ? AND status = 1", tenantID))
 }
 

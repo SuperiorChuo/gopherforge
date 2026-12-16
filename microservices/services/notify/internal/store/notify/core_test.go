@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-admin-kit/services/notify/internal/channel"
 	"github.com/go-admin-kit/services/notify/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -44,7 +45,10 @@ func TestTemplateReadFallbackIsNotWritePermission(t *testing.T) {
 	if _, err := st.GetTemplate(other.ID, 2); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatal("foreign template readable:", err)
 	}
-	for _, tc := range []struct{ id, tenant uint64 }{{global.ID, 0}, {own.ID, 2}} {
+	if _, err := st.UpdateTemplate(context.Background(), global.ID, 0, TemplateUpdate{TitleTpl: &title}); !errors.Is(err, dbscope.ErrTenantRequired) {
+		t.Fatalf("zero-tenant update err=%v, want ErrTenantRequired", err)
+	}
+	for _, tc := range []struct{ id, tenant uint64 }{{global.ID, 1}, {own.ID, 2}} {
 		got, err := st.UpdateTemplate(context.Background(), tc.id, tc.tenant, TemplateUpdate{TitleTpl: &title})
 		if err != nil || got.TitleTpl != title {
 			t.Fatalf("owner update: %+v %v", got, err)

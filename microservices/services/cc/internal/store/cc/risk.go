@@ -61,7 +61,9 @@ type CCRiskAttempt struct {
 func (CCRiskAttempt) TableName() string { return "cc_risk_attempts" }
 
 func (s *Store) GetOrCreatePolicy(ctx context.Context, tenantID uint64) (*CCRiskPolicy, error) {
-	tenantID = EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	var p CCRiskPolicy
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ?", tenantID).First(&p).Error
 	switch {
@@ -83,6 +85,9 @@ func (s *Store) GetOrCreatePolicy(ctx context.Context, tenantID uint64) (*CCRisk
 func (s *Store) SavePolicy(ctx context.Context, p *CCRiskPolicy) (*CCRiskPolicy, error) {
 	if p == nil {
 		return nil, errors.New("policy required")
+	}
+	if p.TenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
 	}
 	existing, err := s.GetOrCreatePolicy(ctx, p.TenantID)
 	if err != nil {
@@ -113,7 +118,7 @@ const maxRiskListRows = 500
 func (s *Store) ListRiskLists(ctx context.Context, tenantID uint64) ([]CCRiskListEntry, error) {
 	var list []CCRiskListEntry
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ?", EnsureTenant(tenantID)).
+		Where("tenant_id = ?", tenantID).
 		Order("id DESC").
 		Limit(maxRiskListRows).
 		Find(&list).Error
@@ -124,7 +129,9 @@ func (s *Store) CreateRiskList(ctx context.Context, e *CCRiskListEntry) (*CCRisk
 	if e == nil {
 		return nil, errors.New("entry required")
 	}
-	e.TenantID = EnsureTenant(e.TenantID)
+	if e.TenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	e.Number = strings.TrimSpace(e.Number)
 	e.Match = strings.TrimSpace(e.Match)
 	e.ListType = strings.TrimSpace(e.ListType)
@@ -145,21 +152,27 @@ func (s *Store) CreateRiskList(ctx context.Context, e *CCRiskListEntry) (*CCRisk
 }
 
 func (s *Store) DeleteRiskList(ctx context.Context, tenantID, id uint64) (bool, error) {
+	if tenantID == 0 {
+		return false, dbscope.ErrTenantRequired
+	}
 	if id == 0 {
 		return false, nil
 	}
 	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).
+		Where("tenant_id = ? AND id = ?", tenantID, id).
 		Delete(&CCRiskListEntry{})
 	return res.RowsAffected > 0, res.Error
 }
 
 func (s *Store) RecordRiskAttempt(ctx context.Context, tenantID uint64, fromExt, callee string, at time.Time) error {
+	if tenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	if at.IsZero() {
 		at = time.Now()
 	}
 	return dbscope.Tenant(s.db.WithContext(ctx), tenantID).Create(&CCRiskAttempt{
-		TenantID:  EnsureTenant(tenantID),
+		TenantID:  tenantID,
 		FromExt:   strings.TrimSpace(fromExt),
 		Callee:    strings.TrimSpace(callee),
 		CreatedAt: at,
@@ -167,8 +180,10 @@ func (s *Store) RecordRiskAttempt(ctx context.Context, tenantID uint64, fromExt,
 }
 
 func (s *Store) CountOutboundAttempts(ctx context.Context, tenantID uint64, fromExt, callee string, now time.Time) (OutboundRiskCounts, error) {
-	tenantID = EnsureTenant(tenantID)
 	var out OutboundRiskCounts
+	if tenantID == 0 {
+		return out, dbscope.ErrTenantRequired
+	}
 	hourAgo := now.Add(-time.Hour)
 	minAgo := now.Add(-time.Minute)
 	count := func(conds ...any) (int, error) {
@@ -200,6 +215,6 @@ func (s *Store) CountOutboundAttempts(ctx context.Context, tenantID uint64, from
 }
 
 func (s *Store) PurgeRiskAttempts(ctx context.Context, before time.Time) (int64, error) {
-	res := s.db.WithContext(ctx).Where("created_at < ?", before).Delete(&CCRiskAttempt{})
+	res := dbscope.Worker(s.db.WithContext(ctx)).Where("created_at < ?", before).Delete(&CCRiskAttempt{})
 	return res.RowsAffected, res.Error
 }

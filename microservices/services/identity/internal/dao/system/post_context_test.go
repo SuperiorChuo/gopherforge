@@ -9,6 +9,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 func TestPostDAOGetListContextHonorsCanceledContext(t *testing.T) {
@@ -25,10 +26,11 @@ func TestPostDAOGetListContextHonorsCanceledContext(t *testing.T) {
 
 func TestPostDAOGetAllUsesInjectedDB(t *testing.T) {
 	db, mock := newInjectedDepartmentMenuDAOTestDB(t)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "sys_posts" ORDER BY sort ASC, created_at ASC`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "sys_posts" WHERE sys_posts.tenant_id = $1 ORDER BY sort ASC, created_at ASC`)).
+		WithArgs(uint(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}).AddRow(3, "dev", "Developer"))
 
-	posts, err := NewPostDAO(db).GetAllContext(context.Background(), nil)
+	posts, err := NewPostDAO(db).GetAllContext(tenant.WithContext(context.Background(), 1), nil)
 	if err != nil {
 		t.Fatalf("GetAllContext() error = %v", err)
 	}

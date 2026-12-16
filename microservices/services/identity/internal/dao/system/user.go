@@ -8,15 +8,14 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/go-admin-kit/services/shared/pkg/tenant"
-
 	sharedDAO "github.com/go-admin-kit/services/identity/internal/dao"
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
-	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/audittrail"
+	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
-
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 // UserDAO keeps system-management user queries while reusing shared user persistence methods.
@@ -41,14 +40,19 @@ func (d *UserDAO) dbWithContext(ctx context.Context) *gorm.DB {
 }
 
 func (d *UserDAO) GetUserListContext(ctx context.Context, req pagination.PageRequest, keyword string, status *int8, dataScope authz.UserDataScope) ([]localmodel.User, int64, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	var users []localmodel.User
 	var total int64
 
-	query := d.dbWithContext(authz.EnableDataScope(ctx, dataScope)).Model(&localmodel.User{})
-
-	// Multi-tenant isolation (explicit; GORM tenant plugin also applies when registered).
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("users.tenant_id = ?", tid)
+	scopedCtx := authz.EnableDataScope(ctx, dataScope)
+	var query *gorm.DB
+	if crossTenant {
+		query = dbscope.System(d.dbWithContext(scopedCtx)).Model(&localmodel.User{})
+	} else {
+		query = dbscope.Tenant(d.dbWithContext(scopedCtx), uint64(tid)).Model(&localmodel.User{}).Where("users.tenant_id = ?", tid)
 	}
 
 	if keyword != "" {
@@ -89,7 +93,10 @@ func (d *UserDAO) GetIdentitySummaryContext(
 	wantUsers, wantRoles, wantPermissions bool,
 ) (IdentitySummary, error) {
 	var summary IdentitySummary
-	tid := tenant.FromContext(ctx)
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return summary, err
+	}
 
 	if wantUsers && wantRoles && wantPermissions && dataScope.Scope == authz.DataScopeAll {
 		var row struct {
@@ -97,21 +104,20 @@ func (d *UserDAO) GetIdentitySummaryContext(
 			Roles       int64 `gorm:"column:roles"`
 			Permissions int64 `gorm:"column:permissions"`
 		}
-		var err error
-		if tid > 0 {
-			err = d.dbWithContext(ctx).Raw(
+		if crossTenant {
+			err = dbscope.System(d.dbWithContext(ctx)).Raw(
+				`SELECT
+					(SELECT COUNT(*) FROM users) AS users,
+					(SELECT COUNT(*) FROM roles) AS roles,
+					(SELECT COUNT(*) FROM permissions) AS permissions`,
+			).Scan(&row).Error
+		} else {
+			err = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Raw(
 				`SELECT
 					(SELECT COUNT(*) FROM users WHERE tenant_id = ?) AS users,
 					(SELECT COUNT(*) FROM roles WHERE tenant_id = ?) AS roles,
 					(SELECT COUNT(*) FROM permissions) AS permissions`,
 				tid, tid,
-			).Scan(&row).Error
-		} else {
-			err = d.dbWithContext(ctx).Raw(
-				`SELECT
-					(SELECT COUNT(*) FROM users) AS users,
-					(SELECT COUNT(*) FROM roles) AS roles,
-					(SELECT COUNT(*) FROM permissions) AS permissions`,
 			).Scan(&row).Error
 		}
 		if err != nil {
@@ -124,25 +130,36 @@ func (d *UserDAO) GetIdentitySummaryContext(
 	}
 
 	if wantUsers {
-		q := d.dbWithContext(authz.EnableDataScope(ctx, dataScope)).Model(&localmodel.User{})
-		if tid > 0 {
-			q = q.Where("users.tenant_id = ?", tid)
+		scopedCtx := authz.EnableDataScope(ctx, dataScope)
+		var q *gorm.DB
+		if crossTenant {
+			q = dbscope.System(d.dbWithContext(scopedCtx)).Model(&localmodel.User{})
+		} else {
+			q = dbscope.Tenant(d.dbWithContext(scopedCtx), uint64(tid)).Model(&localmodel.User{}).Where("users.tenant_id = ?", tid)
 		}
 		if err := q.Count(&summary.Users).Error; err != nil {
 			return summary, err
 		}
 	}
 	if wantRoles {
-		q := d.dbWithContext(ctx).Model(&model.Role{})
-		if tid > 0 {
-			q = q.Where("roles.tenant_id = ?", tid)
+		var q *gorm.DB
+		if crossTenant {
+			q = dbscope.System(d.dbWithContext(ctx)).Model(&model.Role{})
+		} else {
+			q = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&model.Role{}).Where("roles.tenant_id = ?", tid)
 		}
 		if err := q.Count(&summary.Roles).Error; err != nil {
 			return summary, err
 		}
 	}
 	if wantPermissions {
-		if err := d.dbWithContext(ctx).Model(&model.Permission{}).Count(&summary.Permissions).Error; err != nil {
+		var q *gorm.DB
+		if crossTenant {
+			q = dbscope.System(d.dbWithContext(ctx)).Model(&model.Permission{})
+		} else {
+			q = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&model.Permission{})
+		}
+		if err := q.Count(&summary.Permissions).Error; err != nil {
 			return summary, err
 		}
 	}
@@ -296,7 +313,7 @@ func (d *UserDAO) AssertRolesInTenantContext(ctx context.Context, roleIDs []uint
 		return nil
 	}
 	if tenantID == 0 {
-		tenantID = 1
+		return dbscope.ErrTenantRequired
 	}
 	seen := make(map[uint]struct{}, len(roleIDs))
 	uniq := make([]uint, 0, len(roleIDs))
@@ -314,7 +331,7 @@ func (d *UserDAO) AssertRolesInTenantContext(ctx context.Context, roleIDs []uint
 		return nil
 	}
 	var count int64
-	if err := d.dbWithContext(ctx).Model(&model.Role{}).
+	if err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).Model(&model.Role{}).
 		Where("tenant_id = ? AND id IN ?", tenantID, uniq).
 		Count(&count).Error; err != nil {
 		return err
@@ -367,7 +384,7 @@ func (d *UserDAO) AssertPostsInTenantContext(ctx context.Context, postIDs []uint
 		return nil
 	}
 	if tenantID == 0 {
-		tenantID = 1
+		return dbscope.ErrTenantRequired
 	}
 	seen := make(map[uint]struct{}, len(postIDs))
 	uniq := make([]uint, 0, len(postIDs))
@@ -385,7 +402,7 @@ func (d *UserDAO) AssertPostsInTenantContext(ctx context.Context, postIDs []uint
 		return nil
 	}
 	var count int64
-	if err := d.dbWithContext(ctx).Model(&localmodel.Post{}).
+	if err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).Model(&localmodel.Post{}).
 		Where("tenant_id = ? AND id IN ?", tenantID, uniq).
 		Count(&count).Error; err != nil {
 		return err
@@ -402,10 +419,10 @@ func (d *UserDAO) AssertDepartmentInTenantContext(ctx context.Context, departmen
 		return nil
 	}
 	if tenantID == 0 {
-		tenantID = 1
+		return dbscope.ErrTenantRequired
 	}
 	var count int64
-	if err := d.dbWithContext(ctx).Model(&localmodel.Department{}).
+	if err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).Model(&localmodel.Department{}).
 		Where("id = ? AND tenant_id = ?", departmentID, tenantID).
 		Count(&count).Error; err != nil {
 		return err

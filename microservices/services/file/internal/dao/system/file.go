@@ -6,6 +6,7 @@ import (
 
 	localmodel "github.com/go-admin-kit/services/file/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
@@ -48,7 +49,7 @@ func (d *FileDAO) GetByIDInScopeContext(ctx context.Context, id uint, dataScope 
 
 func (d *FileDAO) GetAvatarByPublicTokenContext(ctx context.Context, token string) (*localmodel.File, error) {
 	var file localmodel.File
-	result := d.dbWithContext(tenant.DisableScope(authz.DisableDataScope(ctx))).
+	result := dbscope.System(d.dbWithContext(authz.DisableDataScope(ctx))).
 		Where("public_token = ? AND purpose = ?", token, "avatar").
 		First(&file)
 	return &file, result.Error
@@ -149,6 +150,7 @@ func (d *FileDAO) ListOtherAvatarsContext(ctx context.Context, userID uint, keep
 	if len(keepTokens) > 0 {
 		query = query.Where("public_token NOT IN ?", keepTokens)
 	}
+	//nolint:unbounded-find -- scoped to one user's historical avatars in the current tenant.
 	if err := query.Find(&files).Error; err != nil {
 		return nil, err
 	}
@@ -156,11 +158,11 @@ func (d *FileDAO) ListOtherAvatarsContext(ctx context.Context, userID uint, keep
 }
 
 // CountByFilePathExcludingIDContext counts storage references without tenant filter so
-// physical cleanup remains correct if paths are ever shared (tenant.DisableScope
-// 显式绕过 GORM 租户兜底插件，保持跨租户引用计数语义).
+// physical cleanup remains correct if paths are ever shared (dbscope.System
+// explicitly bypasses GORM tenant fallback plugin to keep cross-tenant ref-count semantics).
 func (d *FileDAO) CountByFilePathExcludingIDContext(ctx context.Context, storageType, filePath string, excludedID uint) (int64, error) {
 	var count int64
-	err := d.dbWithContext(tenant.DisableScope(authz.DisableDataScope(ctx))).
+	err := dbscope.System(d.dbWithContext(authz.DisableDataScope(ctx))).
 		Model(&localmodel.File{}).
 		Where("storage_type = ? AND file_path = ? AND id <> ?", storageType, filePath, excludedID).
 		Count(&count).Error
@@ -169,7 +171,7 @@ func (d *FileDAO) CountByFilePathExcludingIDContext(ctx context.Context, storage
 
 func (d *FileDAO) CountByThumbnailPathExcludingIDContext(ctx context.Context, storageType, thumbnailPath string, excludedID uint) (int64, error) {
 	var count int64
-	err := d.dbWithContext(tenant.DisableScope(authz.DisableDataScope(ctx))).
+	err := dbscope.System(d.dbWithContext(authz.DisableDataScope(ctx))).
 		Model(&localmodel.File{}).
 		Where("storage_type = ? AND thumbnail_path = ? AND id <> ?", storageType, thumbnailPath, excludedID).
 		Count(&count).Error
@@ -254,15 +256,16 @@ func (d *FileDAO) GetTenantStorageQuotaContext(ctx context.Context, tenantID uin
 	if d == nil || d.db == nil {
 		return StorageQuota{}, nil
 	}
+	scoped := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID))
 	var quotaMB int64
-	err := d.dbWithContext(ctx).Raw(
+	err := scoped.Raw(
 		"SELECT COALESCE(storage_quota_mb, 0) FROM tenant_packages WHERE id = ?", tenantID,
 	).Scan(&quotaMB).Error
 	if err != nil {
 		return StorageQuota{}, err
 	}
 	var used int64
-	err = d.dbWithContext(ctx).Model(&localmodel.File{}).
+	err = scoped.Model(&localmodel.File{}).
 		Where("tenant_id = ?", tenantID).
 		Select("COALESCE(SUM(file_size), 0)").Scan(&used).Error
 	if err != nil {

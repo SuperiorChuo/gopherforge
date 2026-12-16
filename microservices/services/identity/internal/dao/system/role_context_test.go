@@ -8,6 +8,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -72,7 +73,7 @@ func TestRoleDAOGetRoleListDoesNotPreloadPermissions(t *testing.T) {
 	mock.ExpectQuery(`SELECT \* FROM "role_data_scope_departments"`).
 		WillReturnRows(sqlmock.NewRows([]string{"role_id", "department_id"}))
 
-	roles, total, err := NewRoleDAO(db).GetRoleListContext(context.Background(), pagination.PageRequest{Page: 1, PageSize: 10}, "")
+	roles, total, err := NewRoleDAO(db).GetRoleListContext(tenant.WithContext(context.Background(), 1), pagination.PageRequest{Page: 1, PageSize: 10}, "")
 	if err != nil {
 		t.Fatalf("GetRoleListContext() error = %v", err)
 	}

@@ -12,21 +12,22 @@ import (
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestUserDAOGetUserListAppliesDepartmentScope(t *testing.T) {
 	db, mock := setupSystemDAOTestDB(t)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "users" WHERE department_id IN ($1,$2)`)).
-		WithArgs(uint(10), uint(11)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "users" WHERE users.tenant_id = $1 AND department_id IN ($2,$3)`)).
+		WithArgs(uint(1), uint(10), uint(11)).
 		WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(0))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "users" WHERE department_id IN ($1,$2) ORDER BY created_at DESC LIMIT $3`)).
-		WithArgs(uint(10), uint(11), 10).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "users" WHERE users.tenant_id = $1 AND department_id IN ($2,$3) ORDER BY created_at DESC LIMIT $4`)).
+		WithArgs(uint(1), uint(10), uint(11), 10).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	users, total, err := NewUserDAO(db).GetUserListContext(
-		context.Background(),
+		tenant.WithContext(context.Background(), 1),
 		pagination.PageRequest{Page: 1, PageSize: 10},
 		"",
 		nil,

@@ -133,10 +133,10 @@ func TestGetUserContactTenantScoped(t *testing.T) {
 		t.Fatalf("cross-tenant contact leaked: %+v", c)
 	}
 
-	// tenantID=0 回退租户 1（与 Send 同口径）。
+	// tenantID=0 必须 fail-closed，绝不回落租户 1 泄露联系方式。
 	c = st.GetUserContact(context.Background(), 0, 10)
-	if c.Email != "alice@t1.example.com" {
-		t.Fatalf("default tenant contact = %+v", c)
+	if c.Email != "" || c.Phone != "" {
+		t.Fatalf("zero-tenant contact leaked: %+v", c)
 	}
 }
 

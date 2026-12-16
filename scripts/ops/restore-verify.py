@@ -20,6 +20,7 @@ FSCC_IMAGE = "postgres:16-alpine"
 LABEL = "gak.restore-drill"
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 STAMP = re.compile(r"[0-9]{8}-[0-9]{4}")
+TAGGED_STAMP = re.compile(r"(?:[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*-)?[0-9]{8}-[0-9]{4}")
 HEADER = b"-- PostgreSQL database cluster dump"
 FOOTER = b"-- PostgreSQL database cluster dump complete"
 MAIN_SCHEMAS = ("public", "audit_svc", "monitor_svc", "ai_svc", "bpm_svc",
@@ -56,15 +57,20 @@ def identifier(text):
 
 def archives(directory, stamp, require_fscc):
     names = {f.name for f in directory.iterdir()}
-    generations = sorted(name[5:-7] for name in names if name.startswith("main-")
-                         and name.endswith(".sql.gz") and STAMP.fullmatch(name[5:-7]))
-    if not generations:
+    scheduled = sorted(name[5:-7] for name in names if name.startswith("main-")
+                       and name.endswith(".sql.gz") and STAMP.fullmatch(name[5:-7]))
+    all_generations = {name[5:-7] for name in names if name.startswith("main-")
+                       and name.endswith(".sql.gz") and len(name[5:-7]) <= 80
+                       and TAGGED_STAMP.fullmatch(name[5:-7])}
+    if not all_generations:
         raise DrillError("no main pg_dumpall archive found")
-    stamp = stamp or generations[-1]
-    if not STAMP.fullmatch(stamp) or stamp not in generations:
+    if not stamp:
+        stamp = scheduled[-1] if scheduled else max(all_generations, key=lambda s: (s[-13:], s))
+    if len(stamp) > 80 or not TAGGED_STAMP.fullmatch(stamp) or stamp not in all_generations:
         raise DrillError("requested main archive generation is missing or invalid")
     fscc = "fscc-" + stamp + ".sql.gz"
-    has_fscc = any(re.fullmatch(r"fscc-[0-9]{8}-[0-9]{4}\.sql\.gz", n) for n in names)
+    has_fscc = any(n.startswith("fscc-") and n.endswith(".sql.gz")
+                   and len(n[5:-7]) <= 80 and TAGGED_STAMP.fullmatch(n[5:-7]) for n in names)
     if (has_fscc or require_fscc) and fscc not in names:
         raise DrillError(f"generation {stamp} is missing its FSCC archive")
     selected = [("main", directory / ("main-" + stamp + ".sql.gz"))]
@@ -347,7 +353,7 @@ def report(ok):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backup-dir", type=Path, default=Path(os.getenv("BACKUP_DIR", "/var/backups/pgsql")))
-    parser.add_argument("--stamp", default=os.getenv("BACKUP_STAMP"), help="select YYYYMMDD-HHMM; defaults to latest main")
+    parser.add_argument("--stamp", default=os.getenv("BACKUP_STAMP"), help="select YYYYMMDD-HHMM or <tag>-YYYYMMDD-HHMM; defaults to latest scheduled main")
     args = parser.parse_args()
     def interrupt(signum, _frame):
         raise DrillError(f"interrupted by signal {signum}")

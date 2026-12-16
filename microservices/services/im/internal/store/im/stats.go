@@ -19,10 +19,10 @@ type LowRatedFilter struct {
 
 // ListLowRatedConversations 返回已关闭且已评分、分数 ≤ max 的会话。
 func (s *Store) ListLowRatedConversations(tenantID uint64, f LowRatedFilter) ([]model.Conversation, int64, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, 0, s.db.Error
+	}
 	maxScore := f.MaxScore
 	if maxScore <= 0 || maxScore > 5 {
 		maxScore = 3
@@ -101,10 +101,10 @@ type StatsOverview struct {
 // Stats 汇总租户在 [since, now] 区间内的工作量、SLA（FRT/AHT/排队）、机器人独立解决率、
 // 访客点赞率、AI 质检与按日趋势。统计口径兼容 SQLite 与 PostgreSQL。
 func (s *Store) Stats(tenantID uint64, since time.Time) (*StatsOverview, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	out := &StatsOverview{ScoreDist: map[int]int{}}
 
 	// 单次条件聚合统计活跃会话与排队数（命中 idx_im_conversations_wb_list）
@@ -446,10 +446,10 @@ type SupervisorOverviewData struct {
 
 // SupervisorOverview 聚合技能组实时负载与当前 SLA 预警会话。
 func (s *Store) SupervisorOverview(tenantID uint64) (*SupervisorOverviewData, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	groups, err := s.ListSkillGroups(tenantID)
 	if err != nil {
 		return nil, err
@@ -591,7 +591,7 @@ func (s *Store) SupervisorOverview(tenantID uint64) (*SupervisorOverviewData, er
 // （同租户；按 queued_at 再按 id 的 FIFO）。
 func (s *Store) QueuePosition(conv *model.Conversation) int64 {
 	s = s.withTenant(s.db, conv.TenantID)
-	if conv.Status != "queued" {
+	if s.db.Error != nil || conv.Status != "queued" {
 		return 0
 	}
 	var ahead int64
@@ -608,16 +608,17 @@ func (s *Store) QueuePosition(conv *model.Conversation) int64 {
 	return ahead + 1
 }
 
-// OnlineAgentCount 报告指定租户下 online/busy 且活跃的坐席数，用于离线通知决策。
+// OnlineAgentCount 报告指定租户下 online/busy 且活跃的坐席数，用于离线通知决策（tenantID==0 fail-closed）。
 func (s *Store) OnlineAgentCount(tenantID uint64) (int64, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return 0, s.db.Error
+	}
 	var n int64
-	q := s.db.Model(&model.AgentPresence{}).Where("status IN ?", []string{"online", "busy"})
-	if tenantID > 0 {
-		q = q.Where(`EXISTS (SELECT 1 FROM im_agent_skills sk
+	q := s.db.Model(&model.AgentPresence{}).Where("status IN ?", []string{"online", "busy"}).
+		Where(`EXISTS (SELECT 1 FROM im_agent_skills sk
 			JOIN im_skill_groups sg ON sg.id = sk.skill_group_id
 			WHERE sk.agent_user_id = im_agent_presence.agent_user_id AND sg.tenant_id = ?)`, tenantID)
-	}
 	err := q.Count(&n).Error
 	return n, err
 }
@@ -632,7 +633,7 @@ func (s *Store) CloseIdleConversations(idle time.Duration, limit int) ([]model.C
 	var list []model.Conversation
 	// bot_serving 不超时：无人工占用成本；last_message_at 为空按 created_at 算
 	//nolint:unbounded-find -- 查询由后台任务传入的 limit 显式约束。
-	if err := s.db.Where("status IN ?", []string{"queued", "assigned"}).
+	if err := s.withWorker(s.db).db.Where("status IN ?", []string{"queued", "assigned"}).
 		Where("COALESCE(last_message_at, created_at) < ?", cutoff).
 		Limit(limit).Find(&list).Error; err != nil {
 		return nil, err
@@ -640,10 +641,11 @@ func (s *Store) CloseIdleConversations(idle time.Duration, limit int) ([]model.C
 	closed := make([]model.Conversation, 0, len(list))
 	for i := range list {
 		c := &list[i]
-		if err := s.CloseConversation(c, CloseOpts{Reason: "timeout"}); err != nil {
+		ts := s.withTenant(s.db, c.TenantID)
+		if err := ts.CloseConversation(c, CloseOpts{Reason: "timeout"}); err != nil {
 			continue
 		}
-		_ = s.AppendSystemEvent(c.ID, "closed", map[string]any{"reason": "timeout", "auto": true})
+		_ = ts.AppendSystemEvent(c.ID, "closed", map[string]any{"reason": "timeout", "auto": true})
 		closed = append(closed, *c)
 	}
 	return closed, nil

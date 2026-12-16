@@ -38,7 +38,9 @@ func (s *Store) ListAgents(ctx context.Context, tenantID uint64) ([]Agent, error
 // BindAgent 为 user_id 建立或更新分机绑定（按 tenant+user 幂等 upsert）。
 // 分机已被任意租户的其他用户占用时返回 ErrExtensionTaken（全局唯一）。
 func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
-	a.TenantID = EnsureTenant(a.TenantID)
+	if a == nil || a.TenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	a.Extension = strings.TrimSpace(a.Extension)
 
 	err := dbscope.Tenant(s.db.WithContext(ctx), a.TenantID).Transaction(func(tx *gorm.DB) error {
@@ -95,7 +97,7 @@ func (s *Store) BindAgent(ctx context.Context, a *Agent) (*Agent, error) {
 func (s *Store) UnbindAgent(ctx context.Context, tenantID, userID uint64) (bool, error) {
 	var existing Agent
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND user_id = ?", EnsureTenant(tenantID), userID).
+		Where("tenant_id = ? AND user_id = ?", tenantID, userID).
 		First(&existing).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -113,7 +115,7 @@ func (s *Store) UnbindAgent(ctx context.Context, tenantID, userID uint64) (bool,
 func (s *Store) GetAgentByExtension(ctx context.Context, tenantID uint64, ext string) (*Agent, error) {
 	var a Agent
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND extension = ?", EnsureTenant(tenantID), strings.TrimSpace(ext)).
+		Where("tenant_id = ? AND extension = ?", tenantID, strings.TrimSpace(ext)).
 		First(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -128,7 +130,7 @@ func (s *Store) GetAgentByExtension(ctx context.Context, tenantID uint64, ext st
 func (s *Store) GetAgentByUser(ctx context.Context, tenantID, userID uint64) (*Agent, error) {
 	var a Agent
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND user_id = ?", EnsureTenant(tenantID), userID).
+		Where("tenant_id = ? AND user_id = ?", tenantID, userID).
 		First(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -143,7 +145,7 @@ func (s *Store) GetAgentByUser(ctx context.Context, tenantID, userID uint64) (*A
 // 分机号在全局唯一时返回唯一行；未命中返回 (nil, nil)。
 func (s *Store) GetAgentByExtensionAny(ctx context.Context, ext string) (*Agent, error) {
 	var a Agent
-	err := s.db.WithContext(ctx).
+	err := dbscope.System(s.db.WithContext(ctx)).
 		Where("extension = ?", strings.TrimSpace(ext)).
 		First(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

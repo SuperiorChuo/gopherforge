@@ -2,6 +2,7 @@ package dbscope
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -120,6 +121,123 @@ func TestDefaultGORMConfigEnforcesPreparedStmtLRUCap(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sqlmock expectations: %v", err)
+	}
+}
+
+func newMockGormDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
+	t.Helper()
+	sqlDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("sqlmock expectations: %v", err)
+		}
+		_ = sqlDB.Close()
+	})
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("gorm.Open: %v", err)
+	}
+	return db, mock
+}
+
+func TestTenantFailClosedOnZeroAndConflict(t *testing.T) {
+	db, mock := newMockGormDB(t)
+
+	if Tenant(nil, 1) != nil {
+		t.Fatal("Tenant(nil, 1) != nil")
+	}
+	if Worker(nil) != nil || System(nil) != nil {
+		t.Fatal("Worker(nil) or System(nil) != nil")
+	}
+
+	// Zero tenant must fail closed without issuing any SQL query or transaction.
+	zeroDB := Tenant(db, 0)
+	if !errors.Is(zeroDB.Error, ErrTenantRequired) {
+		t.Fatalf("Tenant(db, 0).Error = %v, want ErrTenantRequired", zeroDB.Error)
+	}
+	var out int
+	if err := zeroDB.Raw("SELECT 1").Scan(&out).Error; !errors.Is(err, ErrTenantRequired) {
+		t.Fatalf("zero-tenant Scan error = %v, want ErrTenantRequired", err)
+	}
+	if err := zeroDB.Session(&gorm.Session{}).Raw("SELECT 1").Scan(&out).Error; !errors.Is(err, ErrTenantRequired) {
+		t.Fatalf("zero-tenant cloned Session Scan error = %v, want ErrTenantRequired", err)
+	}
+	txCalled := false
+	if err := zeroDB.Transaction(func(*gorm.DB) error {
+		txCalled = true
+		return nil
+	}); !errors.Is(err, ErrTenantRequired) || txCalled {
+		t.Fatalf("zero-tenant Transaction err=%v called=%v, want ErrTenantRequired/false", err, txCalled)
+	}
+
+	// Conflicting authenticated tenant must fail closed with ErrTenantConflict.
+	conflictDB := Tenant(Tenant(db, 7), 8)
+	if !errors.Is(conflictDB.Error, ErrTenantConflict) {
+		t.Fatalf("conflicting Tenant error = %v, want ErrTenantConflict", conflictDB.Error)
+	}
+
+	// Matching positive tenant succeeds and binds context cleanly.
+	mock.ExpectQuery(`SELECT 1`).WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(42))
+	okDB := Tenant(db.WithContext(tenant.WithContext(context.Background(), 7)), 7)
+	if okDB.Error != nil {
+		t.Fatalf("matching Tenant error = %v", okDB.Error)
+	}
+	if got := tenant.FromContext(okDB.Statement.Context); got != 7 {
+		t.Fatalf("bound tenant = %d, want 7", got)
+	}
+	if err := okDB.Raw("SELECT 1").Scan(&out).Error; err != nil || out != 42 {
+		t.Fatalf("matching Tenant Scan = %d, err = %v", out, err)
+	}
+}
+
+func TestCrossTenantHelpersAndStrictScopeValue(t *testing.T) {
+	db, _ := newMockGormDB(t)
+
+	if _, err := RequireTenant(context.Background()); !errors.Is(err, ErrTenantRequired) {
+		t.Fatalf("RequireTenant(bg) err = %v, want ErrTenantRequired", err)
+	}
+	if id, err := RequireTenant(tenant.WithContext(context.Background(), 12)); err != nil || id != 12 {
+		t.Fatalf("RequireTenant(12) = (%d, %v), want (12, nil)", id, err)
+	}
+
+	if IsCrossTenant(context.Background()) {
+		t.Fatal("background context unexpectedly marked cross-tenant")
+	}
+	crossCtx := WithCrossTenant(context.Background())
+	if !IsCrossTenant(crossCtx) {
+		t.Fatal("WithCrossTenant context not detected")
+	}
+	if !IsCrossTenant(Worker(db).Statement.Context) {
+		t.Fatal("Worker(db) did not mark cross-tenant context")
+	}
+	if !IsCrossTenant(System(db).Statement.Context) {
+		t.Fatal("System(db) did not mark cross-tenant context")
+	}
+
+	// Verify PostgreSQL gak.scope binding values in strict vs mixed modes.
+	cases := []struct {
+		name   string
+		ctx    context.Context
+		strict bool
+		want   string
+	}{
+		{name: "strict-unscoped-denies", ctx: context.Background(), strict: true, want: "deny"},
+		{name: "strict-tenant-binds-id", ctx: tenant.WithContext(context.Background(), 9), strict: true, want: "9"},
+		{name: "strict-explicit-worker", ctx: WithCrossTenant(context.Background()), strict: true, want: "worker"},
+		{name: "strict-explicit-worker-overrides-tenant", ctx: WithCrossTenant(tenant.WithContext(context.Background(), 9)), strict: true, want: "worker"},
+		{name: "mixed-unscoped-compat", ctx: context.Background(), strict: false, want: "worker"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := scopeValue(tc.ctx, tc.strict); got != tc.want {
+				t.Fatalf("scopeValue = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

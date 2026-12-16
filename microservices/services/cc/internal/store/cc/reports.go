@@ -129,10 +129,13 @@ type QueueReportRow struct {
 // page, keeping heap usage O(1) with respect to total call volume. Any batch error
 // aborts the transaction and returns immediately so no partial report escapes.
 func (s *Store) streamReportCalls(ctx context.Context, tenantID uint64, from, to time.Time, onBatch func([]reportCallRow)) error {
-	if dbscope.Tenant(s.db, tenantID) == nil {
+	if s.db == nil {
 		return errors.New("cc reports: database is not initialized")
 	}
-	dialect := dbscope.Tenant(s.db, tenantID).Name()
+	if tenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	dialect := s.db.Name()
 	if dialect != "postgres" && dialect != "sqlite" {
 		return fmt.Errorf("cc reports: unsupported dialect %q", dialect)
 	}
@@ -199,7 +202,9 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 	if !to.After(from) || to.Sub(from) > MaxReportRange {
 		return nil, ErrInvalidReportRange
 	}
-	tid := EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	shanghai := AsiaShanghai()
 
 	out := &ReportOverview{
@@ -218,7 +223,7 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 	dispositions := map[string]int{}
 	dispositionTotal := 0
 
-	err := s.streamReportCalls(ctx, tid, from, to, func(batch []reportCallRow) {
+	err := s.streamReportCalls(ctx, tenantID, from, to, func(batch []reportCallRow) {
 		for i := range batch {
 			r := batch[i]
 			inbound := r.Direction != "outbound" // 缺省/inbound 都算呼入
@@ -378,7 +383,7 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 			COALESCE(SUM(CASE WHEN cc_qc_results.score < 60 THEN 1 ELSE 0 END), 0) AS fail_cnt,
 			COALESCE(SUM(CASE WHEN cc_qc_results.review_status = 'appealed' THEN 1 ELSE 0 END), 0) AS appeal_cnt`).
 		Joins("LEFT JOIN cc_calls ON cc_calls.call_id = cc_qc_results.call_id AND cc_calls.tenant_id = cc_qc_results.tenant_id").
-		Where("cc_qc_results.tenant_id = ? AND cc_qc_results.created_at >= ? AND cc_qc_results.created_at < ?", tid, from, to).
+		Where("cc_qc_results.tenant_id = ? AND cc_qc_results.created_at >= ? AND cc_qc_results.created_at < ?", tenantID, from, to).
 		Group("COALESCE(cc_calls.agent_ext, '')").
 		Limit(fullread.BatchSize).
 		Scan(&qcGroups).Error
@@ -436,7 +441,7 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 			Table("cc_agent_status_logs").
 			Select("id, agent_ext, status, started_at, ended_at").
 			Where("tenant_id = ? AND started_at < ? AND (ended_at IS NULL OR ended_at > ?) AND status IN ? AND id > ?",
-				tid, to, from, []string{"available", "on-break"}, lastStatusID).
+				tenantID, to, from, []string{"available", "on-break"}, lastStatusID).
 			Order("id ASC").
 			Limit(fullread.BatchSize).
 			Find(&statusLogs).Error

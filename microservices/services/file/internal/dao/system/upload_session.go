@@ -5,8 +5,8 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/file/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
-	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -40,7 +40,7 @@ func (d *UploadSessionDAO) GetByIDContext(ctx context.Context, id uint) (*localm
 // tenant, and user to support resumable uploads. Returns gorm.ErrRecordNotFound if absent.
 func (d *UploadSessionDAO) GetPendingByHashContext(ctx context.Context, hash string, tenantID, userID uint) (*localmodel.UploadSession, error) {
 	var s localmodel.UploadSession
-	err := d.dbWithContext(ctx).
+	err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).
 		Where("hash = ? AND tenant_id = ? AND user_id = ? AND status = ?", hash, tenantID, userID, "pending").
 		Order("id DESC").First(&s).Error
 	return &s, err
@@ -85,7 +85,7 @@ func (d *UploadSessionDAO) PruneExpiredContext(ctx context.Context, before time.
 	if d == nil || d.db == nil {
 		return 0, nil
 	}
-	result := d.dbWithContext(ctx).
+	result := dbscope.Worker(d.dbWithContext(ctx)).
 		Where("expires_at < ?", before).
 		Delete(&localmodel.UploadSession{})
 	return result.RowsAffected, result.Error
@@ -100,11 +100,12 @@ func (d *UploadSessionDAO) ListByTenantContext(ctx context.Context, tenantID uin
 		limit = 50
 	}
 	var rows []localmodel.UploadSession
-	q := d.dbWithContext(ctx).Model(&localmodel.UploadSession{})
-	if tenantID > 0 {
-		q = q.Where("tenant_id = ?", tenantID)
-	}
-	err := q.Order("id DESC").Limit(limit).Find(&rows).Error
+	err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).
+		Model(&localmodel.UploadSession{}).
+		Where("tenant_id = ?", tenantID).
+		Order("id DESC").
+		Limit(limit).
+		Find(&rows).Error
 	return rows, err
 }
 
@@ -114,11 +115,10 @@ func (d *UploadSessionDAO) CountPendingByTenantContext(ctx context.Context, tena
 		return 0, nil
 	}
 	var count int64
-	q := d.dbWithContext(ctx).Model(&localmodel.UploadSession{}).Where("status = ?", "pending")
-	if tenantID > 0 {
-		q = q.Where("tenant_id = ?", tenantID)
-	}
-	err := q.Count(&count).Error
+	err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).
+		Model(&localmodel.UploadSession{}).
+		Where("status = ? AND tenant_id = ?", "pending", tenantID).
+		Count(&count).Error
 	return count, err
 }
 
@@ -131,7 +131,7 @@ func (d *UploadSessionDAO) ListExpiredIDsContext(ctx context.Context, before tim
 		limit = 200
 	}
 	var ids []uint
-	err := d.dbWithContext(ctx).
+	err := dbscope.Worker(d.dbWithContext(ctx)).
 		Model(&localmodel.UploadSession{}).
 		Where("expires_at < ?", before).
 		Order("id ASC").
@@ -146,9 +146,8 @@ func (d *UploadSessionDAO) ListAllActiveIDsContext(ctx context.Context) ([]uint,
 	if d == nil || d.db == nil {
 		return nil, nil
 	}
-	unscopedCtx := tenant.DisableScope(ctx)
 	rows, err := fullread.All[localmodel.UploadSession](
-		d.dbWithContext(unscopedCtx).
+		dbscope.Worker(d.dbWithContext(ctx)).
 			Select("id").
 			Where("status = ?", "pending"),
 	)
@@ -168,10 +167,12 @@ func (d *UploadSessionDAO) ListActiveIDsByTenantContext(ctx context.Context, ten
 	if d == nil || d.db == nil {
 		return nil, nil
 	}
-	q := d.dbWithContext(ctx).Select("id").Where("status = ?", "pending")
-	if tenantID > 0 {
-		q = q.Where("tenant_id = ?", tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
 	}
+	q := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).
+		Select("id").
+		Where("status = ? AND tenant_id = ?", "pending", tenantID)
 	rows, err := fullread.All[localmodel.UploadSession](q)
 	if err != nil {
 		return nil, err

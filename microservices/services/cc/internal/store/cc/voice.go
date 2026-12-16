@@ -39,7 +39,9 @@ func (s *Store) CreateVoiceNotify(ctx context.Context, j *CCVoiceNotify) error {
 	if j == nil {
 		return errors.New("job required")
 	}
-	j.TenantID = EnsureTenant(j.TenantID)
+	if j.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	j.To = strings.TrimSpace(j.To)
 	j.Text = strings.TrimSpace(j.Text)
 	j.Status = "pending"
@@ -48,7 +50,7 @@ func (s *Store) CreateVoiceNotify(ctx context.Context, j *CCVoiceNotify) error {
 
 func (s *Store) GetVoiceNotify(ctx context.Context, tenantID, id uint64) (*CCVoiceNotify, error) {
 	var j CCVoiceNotify
-	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&j).Error
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", tenantID, id).First(&j).Error
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +64,7 @@ func (s *Store) ListVoiceNotifies(ctx context.Context, tenantID uint64, page, pa
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCVoiceNotify{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCVoiceNotify{}).Where("tenant_id = ?", tenantID)
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -73,8 +75,9 @@ func (s *Store) ListVoiceNotifies(ctx context.Context, tenantID uint64, page, pa
 }
 
 func (s *Store) ClaimNextVoiceNotify(ctx context.Context) (*CCVoiceNotify, error) {
+	wdb := dbscope.Worker(s.db.WithContext(ctx))
 	var j CCVoiceNotify
-	err := s.db.WithContext(ctx).Where("status = ?", "pending").Order("id ASC").First(&j).Error
+	err := wdb.Where("status = ?", "pending").Order("id ASC").First(&j).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -82,7 +85,7 @@ func (s *Store) ClaimNextVoiceNotify(ctx context.Context) (*CCVoiceNotify, error
 		return nil, err
 	}
 	now := time.Now()
-	res := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+	res := wdb.Model(&CCVoiceNotify{}).
 		Where("id = ? AND status = ?", j.ID, "pending").
 		Updates(map[string]any{"status": "running", "started_at": now, "updated_at": now})
 	if res.Error != nil {
@@ -98,7 +101,7 @@ func (s *Store) ClaimNextVoiceNotify(ctx context.Context) (*CCVoiceNotify, error
 
 func (s *Store) FinishVoiceNotify(ctx context.Context, id uint64, status, prompt, reply, errMsg string) error {
 	now := time.Now()
-	return s.db.WithContext(ctx).Model(&CCVoiceNotify{}).Where("id = ?", id).Updates(map[string]any{
+	return dbscope.Worker(s.db.WithContext(ctx)).Model(&CCVoiceNotify{}).Where("id = ?", id).Updates(map[string]any{
 		"status":      status,
 		"prompt_file": prompt,
 		"reply":       TruncateRunes(reply, 250),
@@ -115,8 +118,9 @@ var voiceTerminal = map[string]bool{
 // ApplyVoiceHangup 把挂机结果写回任务。已终态（含 denied/failed）不回退。
 // answered=true 或 durationSec>0 视为接通完成，否则未接通。
 func (s *Store) ApplyVoiceHangup(ctx context.Context, id uint64, callID, cause string, durationSec int, answered bool) (bool, error) {
+	sdb := dbscope.System(s.db.WithContext(ctx))
 	var j CCVoiceNotify
-	if err := s.db.WithContext(ctx).First(&j, id).Error; err != nil {
+	if err := sdb.First(&j, id).Error; err != nil {
 		return false, err
 	}
 	if voiceTerminal[j.Status] {
@@ -139,7 +143,7 @@ func (s *Store) ApplyVoiceHangup(ctx context.Context, id uint64, callID, cause s
 	if callID != "" {
 		updates["call_id"] = callID
 	}
-	res := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).Where("id = ? AND status = ?", id, j.Status).Updates(updates)
+	res := sdb.Model(&CCVoiceNotify{}).Where("id = ? AND status = ?", id, j.Status).Updates(updates)
 	return res.RowsAffected > 0, res.Error
 }
 
@@ -147,7 +151,7 @@ func (s *Store) SetVoiceNotifyHangupClass(ctx context.Context, id uint64, class 
 	if id == 0 || class == "" {
 		return nil
 	}
-	return s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+	return dbscope.System(s.db.WithContext(ctx)).Model(&CCVoiceNotify{}).
 		Where("id = ?", id).Update("hangup_class", class).Error
 }
 
@@ -156,7 +160,7 @@ func (s *Store) GetVoiceNotifyByCallID(ctx context.Context, callID string) (*CCV
 		return nil, gorm.ErrRecordNotFound
 	}
 	var j CCVoiceNotify
-	err := s.db.WithContext(ctx).Where("call_id = ?", callID).First(&j).Error
+	err := dbscope.System(s.db.WithContext(ctx)).Where("call_id = ?", callID).First(&j).Error
 	if err != nil {
 		return nil, err
 	}
@@ -164,8 +168,9 @@ func (s *Store) GetVoiceNotifyByCallID(ctx context.Context, callID string) (*CCV
 }
 
 func (s *Store) ApplyVoiceAnswered(ctx context.Context, id uint64, callID string) (bool, error) {
+	sdb := dbscope.System(s.db.WithContext(ctx))
 	var j CCVoiceNotify
-	if err := s.db.WithContext(ctx).First(&j, id).Error; err != nil {
+	if err := sdb.First(&j, id).Error; err != nil {
 		return false, err
 	}
 	if voiceTerminal[j.Status] || j.Status == "answered" {
@@ -176,13 +181,13 @@ func (s *Store) ApplyVoiceAnswered(ctx context.Context, id uint64, callID string
 	if callID != "" {
 		updates["call_id"] = callID
 	}
-	res := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).Where("id = ? AND status = ?", id, j.Status).Updates(updates)
+	res := sdb.Model(&CCVoiceNotify{}).Where("id = ? AND status = ?", id, j.Status).Updates(updates)
 	return res.RowsAffected > 0, res.Error
 }
 
 func (s *Store) RequeueStaleVoiceNotifies(ctx context.Context, staleAfter time.Duration) (int64, error) {
 	cut := time.Now().Add(-staleAfter)
-	res := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+	res := dbscope.Worker(s.db.WithContext(ctx)).Model(&CCVoiceNotify{}).
 		Where("status = ? AND started_at < ?", "running", cut).
 		Updates(map[string]any{"status": "pending", "updated_at": time.Now()})
 	return res.RowsAffected, res.Error
@@ -194,7 +199,7 @@ func (s *Store) ListTerminalVoiceNotifiesWithPrompt(ctx context.Context, limit i
 		limit = 100
 	}
 	var list []CCVoiceNotify
-	err := s.db.WithContext(ctx).
+	err := dbscope.Worker(s.db.WithContext(ctx)).
 		Where("status IN ? AND prompt_file <> ''", []string{"denied", "failed", "completed", "noanswer"}).
 		Order("id ASC").
 		Limit(limit).
@@ -204,7 +209,7 @@ func (s *Store) ListTerminalVoiceNotifiesWithPrompt(ctx context.Context, limit i
 
 // ClearVoiceNotifyPrompt 清空已删除临时提示音文件的记录字段。
 func (s *Store) ClearVoiceNotifyPrompt(ctx context.Context, id uint64) error {
-	return s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+	return dbscope.Worker(s.db.WithContext(ctx)).Model(&CCVoiceNotify{}).
 		Where("id = ?", id).
 		Updates(map[string]any{"prompt_file": "", "updated_at": time.Now()}).Error
 }
@@ -212,7 +217,7 @@ func (s *Store) ClearVoiceNotifyPrompt(ctx context.Context, id uint64) error {
 // HasActiveVoiceNotifyPrompt 判断指定临时提示音文件是否仍被活跃（非终态）语音通知占用。
 func (s *Store) HasActiveVoiceNotifyPrompt(ctx context.Context, promptFile string) (bool, error) {
 	var n int64
-	err := s.db.WithContext(ctx).Model(&CCVoiceNotify{}).
+	err := dbscope.Worker(s.db.WithContext(ctx)).Model(&CCVoiceNotify{}).
 		Where("prompt_file = ? AND status IN ?", promptFile, []string{"pending", "running", "queued", "answered"}).
 		Count(&n).Error
 	return n > 0, err

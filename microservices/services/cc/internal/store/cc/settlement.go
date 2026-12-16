@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -24,14 +25,27 @@ type CCPrepaidHold struct {
 
 func (CCPrepaidHold) TableName() string { return "cc_prepaid_holds" }
 
+// settlementDB preserves an active cross-tenant transaction scope (AcceptCDR /
+// SettleCall worker transactions) so nested helpers never trigger a mid-tx
+// scope change, while standalone calls strictly enforce single-tenant isolation.
+func (s *Store) settlementDB(ctx context.Context, tenant uint64) *gorm.DB {
+	if s.db != nil && s.db.Statement != nil && dbscope.IsCrossTenant(s.db.Statement.Context) {
+		return dbscope.System(s.db.WithContext(ctx))
+	}
+	return dbscope.Tenant(s.db.WithContext(ctx), tenant)
+}
+
 // Record terminal signaling without giving back money for an answered call.
 // If the CREATE/risk event arrives late, its UUID cannot acquire a new hold.
 func (s *Store) ObserveHangup(ctx context.Context, tenant uint64, id string, unbilled bool) error {
+	if tenant == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	if unbilled {
 		return s.ReleaseCallHold(ctx, tenant, id)
 	}
-	h := CCPrepaidHold{TenantID: EnsureTenant(tenant), CallID: id, Ended: true, ExpiresAt: time.Now().Add(24 * time.Hour)}
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "call_id"}}, DoUpdates: clause.Assignments(map[string]any{"ended": true})}).Create(&h).Error
+	h := CCPrepaidHold{TenantID: tenant, CallID: id, Ended: true, ExpiresAt: time.Now().Add(24 * time.Hour)}
+	return s.settlementDB(ctx, tenant).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "call_id"}}, DoUpdates: clause.Assignments(map[string]any{"ended": true})}).Create(&h).Error
 }
 
 func (s *Store) ReleaseCallHold(ctx context.Context, tenant uint64, callID string) error {
@@ -39,14 +53,17 @@ func (s *Store) ReleaseCallHold(ctx context.Context, tenant uint64, callID strin
 }
 
 func (s *Store) closeCallHold(ctx context.Context, tenant uint64, callID string, settled bool) error {
+	if tenant == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	// The tombstone also covers a CHANNEL_CREATE risk check arriving after hangup.
-	hold := CCPrepaidHold{TenantID: EnsureTenant(tenant), CallID: callID, ExpiresAt: time.Now().Add(24 * time.Hour)}
+	hold := CCPrepaidHold{TenantID: tenant, CallID: callID, ExpiresAt: time.Now().Add(24 * time.Hour)}
 	conflict := clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "call_id"}},
 		DoUpdates: clause.Assignments(map[string]any{"active": false, "pending": false, "expires_at": hold.ExpiresAt})}
 	if !settled {
 		conflict.Where = clause.Where{Exprs: []clause.Expression{clause.Eq{Column: clause.Column{Table: "cc_prepaid_holds", Name: "pending"}, Value: false}}}
 	}
-	return s.db.WithContext(ctx).Clauses(conflict).Create(&hold).Error
+	return s.settlementDB(ctx, tenant).Clauses(conflict).Create(&hold).Error
 }
 
 // The row is both the immutable pricing decision and the durable charge job.
@@ -80,7 +97,7 @@ func BillAmount(billSec int64, rate *CCRate) int64 {
 // Commit the raw CDR, merged call and durable settlement job before acknowledging delivery.
 func (s *Store) AcceptCDR(ctx context.Context, in *Call, raw string, billSec int) (*Call, error) {
 	var saved *Call
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.System(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		st := NewWithDB(tx)
 		input := *in
 		var err error
@@ -142,24 +159,29 @@ func (s *Store) AcceptCDR(ctx context.Context, in *Call, raw string, billSec int
 // A durable CDR takes ownership of its hold. Once priced, retain the complete
 // amount during retries. A missing CDR still expires on the original call limit.
 func (s *Store) keepCallHold(ctx context.Context, tenant uint64, id string, amount int64) error {
+	if tenant == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	hold := CCPrepaidHold{TenantID: tenant, CallID: id, AmountFen: amount, Pending: true, Active: true, ExpiresAt: time.Now().Add(24 * time.Hour)}
 	changes := map[string]any{"active": true, "pending": true}
 	if amount > 0 {
 		changes["amount_fen"] = amount
 	}
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "call_id"}}, DoUpdates: clause.Assignments(changes)}).Create(&hold).Error
+	return s.settlementDB(ctx, tenant).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "call_id"}}, DoUpdates: clause.Assignments(changes)}).Create(&hold).Error
 }
 
 func (s *Store) SettleCall(ctx context.Context, callID string) error {
 	var attempts int
 	var charge bool
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var settledTenant uint64
+	err := dbscope.Worker(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var job CCSettlement
 		got := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("call_id = ? AND status = ? AND next_attempt <= ?", callID, "pending", time.Now()).Limit(1).Find(&job)
 		if got.Error != nil || got.RowsAffected == 0 {
 			return got.Error
 		}
 		attempts = job.Attempts
+		settledTenant = job.TenantID
 		if job.Amount > 0 {
 			charge = true
 			return nil
@@ -170,6 +192,7 @@ func (s *Store) SettleCall(ctx context.Context, callID string) error {
 		if err != nil {
 			return err
 		}
+		settledTenant = job.TenantID
 		if originalTenant != job.TenantID {
 			if err := st.closeCallHold(ctx, originalTenant, callID, true); err != nil {
 				return err
@@ -187,7 +210,7 @@ func (s *Store) SettleCall(ctx context.Context, callID string) error {
 	if err == nil && charge {
 		// Debit, terminal job status and release commit together. Concurrent
 		// deliveries serialize here; ChargeCall also enforces the unique call_id.
-		err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err = dbscope.Tenant(s.db.WithContext(ctx), settledTenant).Transaction(func(tx *gorm.DB) error {
 			var job CCSettlement
 			got := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("call_id = ? AND status = ?", callID, "pending").Limit(1).Find(&job)
 			if got.Error != nil || got.RowsAffected == 0 {
@@ -208,7 +231,7 @@ func (s *Store) SettleCall(ctx context.Context, callID string) error {
 		return nil
 	}
 	delay := time.Second * (1 << min(attempts, 10))
-	marked := s.db.WithContext(ctx).Model(&CCSettlement{}).Where("call_id = ? AND status = ?", callID, "pending").
+	marked := dbscope.Worker(s.db.WithContext(ctx)).Model(&CCSettlement{}).Where("call_id = ? AND status = ?", callID, "pending").
 		Updates(map[string]any{"attempts": gorm.Expr("attempts + 1"), "last_error": err.Error(), "next_attempt": time.Now().Add(delay)})
 	return errors.Join(err, marked.Error)
 }
@@ -216,7 +239,7 @@ func (s *Store) SettleCall(ctx context.Context, callID string) error {
 func (s *Store) priceSettlement(ctx context.Context, job *CCSettlement) (string, error) {
 	if job.Direction == "" || job.Callee == "" {
 		var call Call
-		if err := s.db.WithContext(ctx).Select("tenant_id", "direction", "callee", "caller").Where("call_id = ?", job.CallID).Take(&call).Error; err != nil {
+		if err := dbscope.Worker(s.db.WithContext(ctx)).Select("tenant_id", "direction", "callee", "caller").Where("call_id = ?", job.CallID).Take(&call).Error; err != nil {
 			return "", err
 		}
 		if job.Direction == "" {
@@ -253,7 +276,7 @@ func (s *Store) priceSettlement(ctx context.Context, job *CCSettlement) (string,
 
 func (s *Store) ReconcileSettlements(ctx context.Context) error {
 	var ids []string
-	db := s.db.WithContext(ctx)
+	db := dbscope.Worker(s.db.WithContext(ctx))
 	if err := db.Model(&CCSettlement{}).Where("status = ? AND next_attempt <= ?", "pending", time.Now()).Order("next_attempt, call_id").Limit(100).Pluck("call_id", &ids).Error; err != nil {
 		return err
 	}
@@ -293,8 +316,11 @@ func archiveRate(tx *gorm.DB, rate *CCRate, until time.Time) error {
 }
 
 func (s *Store) rateAt(ctx context.Context, tenant uint64, number string, at time.Time) (*CCRate, error) {
+	if tenant == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	var rates []CCRate
-	err := s.db.WithContext(ctx).Raw(`
+	err := s.settlementDB(ctx, tenant).Raw(`
 		SELECT id, prefix, rate_per_min, billing_step, connect_fee FROM cc_rates
 		WHERE tenant_id = ? AND (updated_at IS NULL OR updated_at <= ?)
 		UNION ALL

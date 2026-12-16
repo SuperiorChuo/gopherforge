@@ -6,11 +6,23 @@ import (
 )
 
 // Keep the tenant binding on nested store calls, including queries without a context argument.
+// Zero tenantID fails closed with dbscope.ErrTenantRequired.
 func (s *Store) withTenant(db *gorm.DB, tenantID uint64) *Store {
-	if tenantID != 0 {
-		db = dbscope.Tenant(db, tenantID)
-	}
 	cloned := *s
-	cloned.db = db
+	cloned.db = dbscope.Tenant(db, tenantID)
+	return &cloned
+}
+
+// withSystem explicitly opts into cross-tenant system execution (platform-admin views, startup backfill).
+func (s *Store) withSystem(db *gorm.DB) *Store {
+	cloned := *s
+	cloned.db = dbscope.System(db)
+	return &cloned
+}
+
+// withWorker explicitly opts into cross-tenant background worker execution (outbox dispatch).
+func (s *Store) withWorker(db *gorm.DB) *Store {
+	cloned := *s
+	cloned.db = dbscope.Worker(db)
 	return &cloned
 }

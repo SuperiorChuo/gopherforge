@@ -11,7 +11,7 @@ SKIP_JOBBEAT=1 DRILL_REQUIRE_FSCC=1 bash scripts/ops/restore-drill.sh \
   --backup-dir /var/backups/pgsql --stamp 20261212-2226
 ```
 
-不传 `--stamp` 时按归档名取最新的 `main-YYYYMMDD-HHMM.sql.gz`。目录曾归档 FSCC，或设置了 `DRILL_REQUIRE_FSCC=1` 时，必须具有相同时间戳的 `fscc-YYYYMMDD-HHMM.sql.gz`。主库单独部署可保留默认设置。归档必须为普通文件。导出未完成的临时文件不参与选择。两份归档均先通过 gzip CRC、解压大小、集群头尾标记校验，才创建容器。
+不传 `--stamp` 时按归档名取最新的 `main-YYYYMMDD-HHMM.sql.gz`；显式指定 `--stamp`（或 `BACKUP_STAMP`）时也支持带前缀标签的发布快照（如 `pre-v2.3.0-20261216-1354`）。目录曾归档 FSCC，或设置了 `DRILL_REQUIRE_FSCC=1` 时，必须具有相同标识的 `fscc-<stamp>.sql.gz`。主库单独部署可保留默认设置。归档必须为普通文件。导出未完成的临时文件不参与选择。两份归档均先通过 gzip CRC、解压大小、集群头尾标记校验，才创建容器。
 
 | 配置 | 默认值 | 用途 |
 | --- | --- | --- |

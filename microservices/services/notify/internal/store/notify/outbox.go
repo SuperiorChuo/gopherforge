@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/go-admin-kit/services/notify/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -15,7 +16,23 @@ func (s *Store) CreateOutboxJobs(ctx context.Context, jobs []model.OutboxJob) er
 	if len(jobs) == 0 {
 		return nil
 	}
-	return s.db.WithContext(ctx).CreateInBatches(jobs, 100).Error
+	firstTenant := jobs[0].TenantID
+	sameTenant := firstTenant > 0
+	for i := range jobs {
+		if jobs[i].TenantID == 0 {
+			return dbscope.ErrTenantRequired
+		}
+		if jobs[i].TenantID != firstTenant {
+			sameTenant = false
+		}
+	}
+	db := s.db.WithContext(ctx)
+	if sameTenant {
+		db = dbscope.Tenant(db, firstTenant)
+	} else {
+		db = dbscope.Worker(db)
+	}
+	return db.CreateInBatches(jobs, 100).Error
 }
 
 // ClaimOutboxJobs 抢占到期外发任务（PG 下 SKIP LOCKED 多副本安全；抢到即悲观续租）。
@@ -27,7 +44,7 @@ func (s *Store) ClaimOutboxJobs(limit int, lease time.Duration) ([]model.OutboxJ
 		lease = time.Minute
 	}
 	var claimed []model.OutboxJob
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.withWorker(s.db).db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		q := tx.Where("status = ? AND next_at <= ?", "pending", now).Order("id").Limit(limit)
 		if tx.Name() == "postgres" {
@@ -53,11 +70,19 @@ func (s *Store) ClaimOutboxJobs(limit int, lease time.Duration) ([]model.OutboxJ
 
 // FinishOutboxJob 投递成功后清理已完成的 outbox 任务（投递明细已留档 notify_delivery_logs）。
 func (s *Store) FinishOutboxJob(id uint64) error {
-	return s.db.Delete(&model.OutboxJob{}, id).Error
+	return finishOutboxJobTx(s.withWorker(s.db).db, id)
+}
+
+func finishOutboxJobTx(db *gorm.DB, id uint64) error {
+	return db.Delete(&model.OutboxJob{}, id).Error
 }
 
 // RetryOutboxJob 投递失败时更新重试退避与仅剩失败渠道，达到上限转 dead。
 func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChannels []string, lastErr string) error {
+	return retryOutboxJobTx(s.withWorker(s.db).db, id, attempts, maxAttempts, failedChannels, lastErr)
+}
+
+func retryOutboxJobTx(db *gorm.DB, id uint64, attempts, maxAttempts int, failedChannels []string, lastErr string) error {
 	updates := map[string]any{
 		"attempts":   attempts,
 		"last_error": deliveryDetail(lastErr, 480),
@@ -70,7 +95,7 @@ func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChann
 	}
 	if attempts >= maxAttempts {
 		updates["status"] = "dead"
-		return s.db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
+		return db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
 	}
 	shift := attempts
 	if shift < 0 {
@@ -81,7 +106,7 @@ func (s *Store) RetryOutboxJob(id uint64, attempts, maxAttempts int, failedChann
 	}
 	backoff := time.Duration(1<<uint(shift)) * 30 * time.Second
 	updates["next_at"] = time.Now().Add(backoff)
-	return s.db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
+	return db.Model(&model.OutboxJob{}).Where("id = ?", id).Updates(updates).Error
 }
 
 // RecordOutboxAttempt commits receipts and remaining work together. The lease timestamp
@@ -98,22 +123,20 @@ func (s *Store) RecordOutboxAttempt(row model.OutboxJob, logs []model.DeliveryLo
 				return err
 			}
 		}
-		attempt := Store{db: tx}
 		if detail != "" {
-			return attempt.RetryOutboxJob(row.ID, attempts, maxAttempts, failed, detail)
+			return retryOutboxJobTx(tx, row.ID, attempts, maxAttempts, failed, detail)
 		}
-		return attempt.FinishOutboxJob(row.ID)
+		return finishOutboxJobTx(tx, row.ID)
 	})
 }
 
 // ListOutboxJobs lists pending/dead outbox jobs for ops inspection & DLQ management.
 func (s *Store) ListOutboxJobs(tenantID uint64, isPlatformAdmin bool, status string, page, pageSize int) ([]model.OutboxJob, int64, error) {
-	q := s.db.Model(&model.OutboxJob{})
-	if !isPlatformAdmin {
-		if tenantID == 0 {
-			tenantID = 1
-		}
-		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
+	var q *gorm.DB
+	if isPlatformAdmin {
+		q = s.withSystem(s.db).db.Model(&model.OutboxJob{})
+	} else {
+		q = s.withTenant(s.db, tenantID).db.Model(&model.OutboxJob{}).Where("tenant_id = ?", tenantID)
 	}
 	if st := strings.TrimSpace(status); st != "" && st != "all" {
 		q = q.Where("status = ?", st)
@@ -135,12 +158,11 @@ func (s *Store) ListOutboxJobs(tenantID uint64, isPlatformAdmin bool, status str
 
 // ReplayOutboxJob resets a single dead/pending outbox job so workers deliver it immediately.
 func (s *Store) ReplayOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error {
-	q := s.db.Model(&model.OutboxJob{}).Where("id = ?", id)
-	if !isPlatformAdmin {
-		if tenantID == 0 {
-			tenantID = 1
-		}
-		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
+	var q *gorm.DB
+	if isPlatformAdmin {
+		q = s.withSystem(s.db).db.Model(&model.OutboxJob{}).Where("id = ?", id)
+	} else {
+		q = s.withTenant(s.db, tenantID).db.Model(&model.OutboxJob{}).Where("id = ? AND tenant_id = ?", id, tenantID)
 	}
 	res := q.Updates(map[string]any{
 		"status":     "pending",
@@ -159,12 +181,11 @@ func (s *Store) ReplayOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error
 
 // ReplayAllDeadOutboxJobs resets all dead outbox jobs in scope back to pending.
 func (s *Store) ReplayAllDeadOutboxJobs(tenantID uint64, isPlatformAdmin bool) (int64, error) {
-	q := s.db.Model(&model.OutboxJob{}).Where("status = ?", "dead")
-	if !isPlatformAdmin {
-		if tenantID == 0 {
-			tenantID = 1
-		}
-		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
+	var q *gorm.DB
+	if isPlatformAdmin {
+		q = s.withSystem(s.db).db.Model(&model.OutboxJob{}).Where("status = ?", "dead")
+	} else {
+		q = s.withTenant(s.db, tenantID).db.Model(&model.OutboxJob{}).Where("status = ? AND tenant_id = ?", "dead", tenantID)
 	}
 	res := q.Updates(map[string]any{
 		"status":     "pending",
@@ -177,12 +198,11 @@ func (s *Store) ReplayAllDeadOutboxJobs(tenantID uint64, isPlatformAdmin bool) (
 
 // DeleteOutboxJob removes a dead/obsolete outbox job.
 func (s *Store) DeleteOutboxJob(id, tenantID uint64, isPlatformAdmin bool) error {
-	q := s.db.Where("id = ?", id)
-	if !isPlatformAdmin {
-		if tenantID == 0 {
-			tenantID = 1
-		}
-		q = s.withTenant(q, tenantID).db.Where("tenant_id = ?", tenantID)
+	var q *gorm.DB
+	if isPlatformAdmin {
+		q = s.withSystem(s.db).db.Where("id = ?", id)
+	} else {
+		q = s.withTenant(s.db, tenantID).db.Where("id = ? AND tenant_id = ?", id, tenantID)
 	}
 	res := q.Delete(&model.OutboxJob{})
 	if res.Error != nil {

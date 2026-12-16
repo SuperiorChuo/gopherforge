@@ -4,9 +4,8 @@ import (
 	"context"
 
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
-
-	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -33,22 +32,34 @@ func (d *PostDAO) GetByIDContext(ctx context.Context, id uint) (*localmodel.Post
 }
 
 func (d *PostDAO) GetByCodeContext(ctx context.Context, code string) (*localmodel.Post, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var post localmodel.Post
-	q := d.dbWithContext(ctx).Where("code = ?", code)
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		q = q.Where("tenant_id = ?", tid)
+	var q *gorm.DB
+	if crossTenant {
+		q = dbscope.System(d.dbWithContext(ctx)).Where("code = ?", code)
+	} else {
+		q = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Where("code = ? AND tenant_id = ?", code, tid)
 	}
 	result := q.First(&post)
 	return &post, result.Error
 }
 
 func (d *PostDAO) GetListContext(ctx context.Context, req pagination.PageRequest, keyword string, status *int8) ([]localmodel.Post, int64, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	var posts []localmodel.Post
 	var total int64
 
-	query := d.dbWithContext(ctx).Model(&localmodel.Post{})
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("sys_posts.tenant_id = ?", tid)
+	var query *gorm.DB
+	if crossTenant {
+		query = dbscope.System(d.dbWithContext(ctx)).Model(&localmodel.Post{})
+	} else {
+		query = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&localmodel.Post{}).Where("sys_posts.tenant_id = ?", tid)
 	}
 	if keyword != "" {
 		query = query.Where("name LIKE ? OR code LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
@@ -69,14 +80,21 @@ func (d *PostDAO) GetListContext(ctx context.Context, req pagination.PageRequest
 }
 
 func (d *PostDAO) GetAllContext(ctx context.Context, status *int8) ([]localmodel.Post, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var posts []localmodel.Post
-	query := d.dbWithContext(ctx).Model(&localmodel.Post{})
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("sys_posts.tenant_id = ?", tid)
+	var query *gorm.DB
+	if crossTenant {
+		query = dbscope.System(d.dbWithContext(ctx)).Model(&localmodel.Post{})
+	} else {
+		query = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&localmodel.Post{}).Where("sys_posts.tenant_id = ?", tid)
 	}
 	if status != nil {
 		query = query.Where("status = ?", *status)
 	}
+	//nolint:unbounded-find -- full tenant post catalog for dropdowns; callers expect single query.
 	result := query.Order("sort ASC, created_at ASC").Find(&posts)
 	return posts, result.Error
 }

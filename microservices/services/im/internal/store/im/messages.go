@@ -18,14 +18,14 @@ type MessageHit struct {
 // SearchMessages 对文本消息做租户范围内的子串检索。
 // content 是 JSON 串，LIKE 命中即返回；轻量场景够用，重检索再上 tsvector。
 func (s *Store) SearchMessages(tenantID uint64, keyword string, limit int) ([]MessageHit, error) {
+	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
 		return nil, errors.New("keyword is required")
 	}
-	if tenantID == 0 {
-		tenantID = 1
-	}
-	s = s.withTenant(s.db, tenantID)
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
@@ -120,13 +120,14 @@ func (s *Store) findReplayedMessage(m *model.Message) (*model.Message, error) {
 func (s *Store) bumpConversationSeq(conversationID uint64, preview string, updatePreview bool, now time.Time) (int64, error) {
 	var seqs []int64
 	var err error
+	db := preserveOrSystem(s.db)
 	if updatePreview {
-		err = s.db.Raw(`UPDATE im_conversations
+		err = db.Raw(`UPDATE im_conversations
 		SET last_seq = last_seq + 1, last_message_at = ?, last_message_preview = ?, updated_at = ?
 		WHERE id = ? RETURNING last_seq`, now, preview, now, conversationID).Scan(&seqs).Error
 	} else {
 		// 内部备注（Whisper）只占号推进 last_seq，不覆盖面向访客/会话列表的最后一条可见预览
-		err = s.db.Raw(`UPDATE im_conversations
+		err = db.Raw(`UPDATE im_conversations
 		SET last_seq = last_seq + 1, updated_at = ?
 		WHERE id = ? RETURNING last_seq`, now, conversationID).Scan(&seqs).Error
 	}
@@ -142,7 +143,7 @@ func (s *Store) bumpConversationSeq(conversationID uint64, preview string, updat
 // resyncConversationLastSeq 把单个会话的 last_seq 抬到实际 MAX(seq)，用于插入
 // 撞唯一索引后的自愈；幂等，落后才写。
 func (s *Store) resyncConversationLastSeq(conversationID uint64) error {
-	return s.db.Exec(`UPDATE im_conversations SET last_seq = (
+	return preserveOrSystem(s.db).Exec(`UPDATE im_conversations SET last_seq = (
 			SELECT COALESCE(MAX(seq), 0) FROM im_messages WHERE conversation_id = ?
 		) WHERE id = ? AND last_seq < (
 			SELECT COALESCE(MAX(seq), 0) FROM im_messages WHERE conversation_id = ?
@@ -227,6 +228,9 @@ func truncate(s string, n int) string {
 // 调用后的有效游标。
 func (s *Store) MarkRead(c *model.Conversation, reader string, seq int64) (int64, error) {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return 0, s.db.Error
+	}
 	var col string
 	var cur int64
 	switch reader {
@@ -277,7 +281,7 @@ func (s *Store) AgentUnreadCounts(conversationIDs []uint64) (map[uint64]int64, e
 		N              int64
 	}
 	var rows []row
-	err := s.db.Model(&model.Message{}).
+	err := preserveOrSystem(s.db).Model(&model.Message{}).
 		Select("im_messages.conversation_id AS conversation_id, COUNT(*) AS n").
 		Joins("JOIN im_conversations c ON c.id = im_messages.conversation_id").
 		Where("im_messages.conversation_id IN ?", conversationIDs).

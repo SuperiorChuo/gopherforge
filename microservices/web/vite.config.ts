@@ -1,8 +1,9 @@
 import fs from 'fs'
 import path from 'path'
 import zlib from 'zlib'
+import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
-import react from '@vitejs/plugin-react'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
 /**
@@ -45,7 +46,17 @@ function precompressStaticAssets(): Plugin {
 
 export default defineConfig({
   base: process.env.VITE_BASE || '/',
-  plugins: [tailwindcss(), react(), precompressStaticAssets()],
+  plugins: [
+    tailwindcss(),
+    react(),
+    // React Compiler 自动记忆化：并行 worker + 排除纯非 React 目录以控制构建耗时
+    babel({
+      parallel: true,
+      exclude: [/[\\/]node_modules[\\/]/, /[\\/]src[\\/](?:api|demo|types|store)[\\/]/],
+      presets: [reactCompilerPreset()],
+    }),
+    precompressStaticAssets(),
+  ],
   css: {
     lightningcss: {
       // 确保 LightningCSS 压缩时保留标准 backdrop-filter 并为 Safari 16-17 生成前缀

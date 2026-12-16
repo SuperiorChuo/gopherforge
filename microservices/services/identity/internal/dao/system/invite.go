@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"gorm.io/gorm"
 )
@@ -19,12 +20,15 @@ func NewInviteDAO(db *gorm.DB) *InviteDAO {
 }
 
 func (d *InviteDAO) CreateContext(ctx context.Context, inv *model.Invite) error {
-	return d.db.WithContext(ctx).Create(inv).Error
+	if inv == nil || inv.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	return dbscope.Tenant(d.db.WithContext(ctx), uint64(inv.TenantID)).Create(inv).Error
 }
 
 func (d *InviteDAO) ListByTenantContext(ctx context.Context, tenantID uint) ([]model.Invite, error) {
 	var list []model.Invite
-	err := d.db.WithContext(ctx).
+	err := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).
 		Where("tenant_id = ?", tenantID).
 		Order("id DESC").
 		Find(&list).Error
@@ -33,7 +37,7 @@ func (d *InviteDAO) ListByTenantContext(ctx context.Context, tenantID uint) ([]m
 
 // RevokeContext 撤销（置 revoked_at），仅未撤销时可撤销。
 func (d *InviteDAO) RevokeContext(ctx context.Context, tenantID, id uint) error {
-	result := d.db.WithContext(ctx).
+	result := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).
 		Model(&model.Invite{}).
 		Where("id = ? AND tenant_id = ? AND revoked_at IS NULL", id, tenantID).
 		Update("revoked_at", time.Now())
@@ -49,7 +53,7 @@ func (d *InviteDAO) RevokeContext(ctx context.Context, tenantID, id uint) error 
 // RoleInTenantContext 校验角色属于该租户（发邀请选角色时用）。
 func (d *InviteDAO) RoleInTenantContext(ctx context.Context, roleID, tenantID uint) (bool, error) {
 	var cnt int64
-	err := d.db.WithContext(ctx).Model(&model.Role{}).
+	err := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).Model(&model.Role{}).
 		Where("id = ? AND tenant_id = ?", roleID, tenantID).
 		Count(&cnt).Error
 	return cnt > 0, err

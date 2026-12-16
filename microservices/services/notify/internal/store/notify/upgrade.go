@@ -66,10 +66,10 @@ func toPrefDTO(p *model.UserPreference) UserPreferenceDTO {
 }
 
 func (s *Store) GetUserPreference(tenantID, userID uint64) (UserPreferenceDTO, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return UserPreferenceDTO{}, s.db.Error
+	}
 	var row model.UserPreference
 	err := s.db.Where("tenant_id = ? AND user_id = ?", tenantID, userID).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -83,13 +83,13 @@ func (s *Store) GetUserPreference(tenantID, userID uint64) (UserPreferenceDTO, e
 
 func (s *Store) GetUserPreferencesMap(tenantID uint64, userIDs []uint64) map[uint64]UserPreferenceDTO {
 	out := make(map[uint64]UserPreferenceDTO)
-	if len(userIDs) == 0 {
+	if len(userIDs) == 0 || tenantID == 0 {
 		return out
 	}
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return out
+	}
 	if len(userIDs) > 500 {
 		userIDs = userIDs[:500]
 	}
@@ -104,10 +104,10 @@ func (s *Store) GetUserPreferencesMap(tenantID uint64, userIDs []uint64) map[uin
 }
 
 func (s *Store) SaveUserPreference(tenantID, userID uint64, in UserPreferenceDTO) (UserPreferenceDTO, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return UserPreferenceDTO{}, s.db.Error
+	}
 	mutedJSON, _ := json.Marshal(dedupeLower(in.MutedTypes))
 	disabledJSON, _ := json.Marshal(dedupeLower(in.DisabledChannels))
 	dndStart := strings.TrimSpace(in.DndStart)
@@ -265,10 +265,10 @@ func deliveryDayBucketExpr(db *gorm.DB, col string, offsetSec int) string {
 }
 
 func (s *Store) DeliveryAnalytics(tenantID uint64, days int) (*DeliveryAnalyticsReport, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	if days < 1 {
 		days = 7
 	}

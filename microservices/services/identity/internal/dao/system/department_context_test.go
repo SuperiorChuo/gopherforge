@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -25,10 +26,11 @@ func TestDepartmentDAOGetTreeContextHonorsCanceledContext(t *testing.T) {
 
 func TestDepartmentDAOGetAllUsesInjectedDB(t *testing.T) {
 	db, mock := newInjectedDepartmentMenuDAOTestDB(t)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "departments" ORDER BY parent_id ASC, sort ASC, created_at ASC`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "departments" WHERE departments.tenant_id = $1 ORDER BY parent_id ASC, sort ASC, created_at ASC`)).
+		WithArgs(uint(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "code"}).AddRow(7, "Engineering", "eng"))
 
-	depts, err := NewDepartmentDAO(db).GetAllContext(context.Background(), nil)
+	depts, err := NewDepartmentDAO(db).GetAllContext(tenant.WithContext(context.Background(), 1), nil)
 	if err != nil {
 		t.Fatalf("GetAllContext() error = %v", err)
 	}

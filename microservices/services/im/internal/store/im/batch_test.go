@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/go-admin-kit/services/im/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 )
 
 // assignedConversation 造一条已分配给指定坐席的会话。
@@ -219,8 +221,11 @@ func TestListPresenceFiltersByTenant(t *testing.T) {
 	} else if len(got) != 0 {
 		t.Fatalf("offline agent leaked into online filter: %+v", got)
 	}
-	// tenantID == 0 是内部全平台口径，仍能看到全部（且带上限）
-	all, err := s.ListPresence(0)
+	// tenantID == 0 严格 fail-closed，绝不泄露跨租户坐席；显式跨租户查询须调用 ListAllPresence。
+	if leaked, err := s.ListPresence(0); !errors.Is(err, dbscope.ErrTenantRequired) || len(leaked) != 0 {
+		t.Fatalf("ListPresence(0) = (%d, %v), want ErrTenantRequired", len(leaked), err)
+	}
+	all, err := s.ListAllPresence()
 	if err != nil {
 		t.Fatal(err)
 	}

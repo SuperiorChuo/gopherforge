@@ -4,9 +4,8 @@ import (
 	"context"
 
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
-
-	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -32,22 +31,34 @@ func (d *DepartmentDAO) GetByIDContext(ctx context.Context, id uint) (*localmode
 }
 
 func (d *DepartmentDAO) GetByCodeContext(ctx context.Context, code string) (*localmodel.Department, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var dept localmodel.Department
-	q := d.dbWithContext(ctx).Where("code = ?", code)
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		q = q.Where("tenant_id = ?", tid)
+	var q *gorm.DB
+	if crossTenant {
+		q = dbscope.System(d.dbWithContext(ctx)).Where("code = ?", code)
+	} else {
+		q = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Where("code = ? AND tenant_id = ?", code, tid)
 	}
 	result := q.First(&dept)
 	return &dept, result.Error
 }
 
 func (d *DepartmentDAO) GetListContext(ctx context.Context, req pagination.PageRequest, keyword string, status *int8) ([]localmodel.Department, int64, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	var depts []localmodel.Department
 	var total int64
 
-	query := d.dbWithContext(ctx).Model(&localmodel.Department{})
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("departments.tenant_id = ?", tid)
+	var query *gorm.DB
+	if crossTenant {
+		query = dbscope.System(d.dbWithContext(ctx)).Model(&localmodel.Department{})
+	} else {
+		query = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&localmodel.Department{}).Where("departments.tenant_id = ?", tid)
 	}
 	if keyword != "" {
 		query = query.Where("name LIKE ? OR code LIKE ? OR leader LIKE ?",
@@ -69,14 +80,21 @@ func (d *DepartmentDAO) GetListContext(ctx context.Context, req pagination.PageR
 }
 
 func (d *DepartmentDAO) GetAllContext(ctx context.Context, status *int8) ([]localmodel.Department, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var depts []localmodel.Department
-	query := d.dbWithContext(ctx).Model(&localmodel.Department{})
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("departments.tenant_id = ?", tid)
+	var query *gorm.DB
+	if crossTenant {
+		query = dbscope.System(d.dbWithContext(ctx)).Model(&localmodel.Department{})
+	} else {
+		query = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&localmodel.Department{}).Where("departments.tenant_id = ?", tid)
 	}
 	if status != nil {
 		query = query.Where("status = ?", *status)
 	}
+	//nolint:unbounded-find -- full tenant department list for tree assembly; callers expect single query.
 	result := query.Order("parent_id ASC, sort ASC, created_at ASC").Find(&depts)
 	return depts, result.Error
 }

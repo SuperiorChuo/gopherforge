@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
-	"github.com/go-admin-kit/services/shared/pkg/tenant"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -44,13 +44,26 @@ func (d *OrgChartDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	return d.db.WithContext(ctx)
 }
 
+func (d *OrgChartDAO) scopedDB(ctx context.Context) (*gorm.DB, uint, bool, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if crossTenant {
+		return dbscope.System(d.dbWithContext(ctx)), 0, true, nil
+	}
+	return dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)), tid, false, nil
+}
+
 func (d *OrgChartDAO) LoadSnapshotContext(ctx context.Context, status *int8, includeDisabledUsers bool) (*OrgChartSnapshot, error) {
-	db := d.dbWithContext(ctx)
-	tid := tenant.FromContext(ctx)
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return nil, err
+	}
 	snap := &OrgChartSnapshot{}
 
 	deptQ := db.Model(&localmodel.Department{})
-	if tid > 0 {
+	if !crossTenant {
 		deptQ = deptQ.Where("tenant_id = ?", tid)
 	}
 	if status != nil {
@@ -65,7 +78,7 @@ func (d *OrgChartDAO) LoadSnapshotContext(ctx context.Context, status *int8, inc
 	}
 
 	userQ := db.Model(&localmodel.User{}).Preload("Posts")
-	if tid > 0 {
+	if !crossTenant {
 		userQ = userQ.Where("tenant_id = ?", tid)
 	}
 	if !includeDisabledUsers {
@@ -80,7 +93,7 @@ func (d *OrgChartDAO) LoadSnapshotContext(ctx context.Context, status *int8, inc
 	}
 
 	dottedQ := db.Model(&localmodel.UserDepartment{})
-	if tid > 0 {
+	if !crossTenant {
 		dottedQ = dottedQ.Where("tenant_id = ?", tid)
 	}
 	if err := dottedQ.Order("department_id ASC, sort ASC, id ASC").Limit(MaxOrgChartDottedMembers + 1).Find(&snap.DottedMembers).Error; err != nil {
@@ -92,7 +105,7 @@ func (d *OrgChartDAO) LoadSnapshotContext(ctx context.Context, status *int8, inc
 	}
 
 	hcQ := db.Model(&localmodel.DeptHeadcount{})
-	if tid > 0 {
+	if !crossTenant {
 		hcQ = hcQ.Where("tenant_id = ?", tid)
 	}
 	if err := hcQ.Order("department_id ASC, sort ASC, id ASC").Limit(MaxOrgChartHeadcounts + 1).Find(&snap.Headcounts).Error; err != nil {
@@ -104,7 +117,7 @@ func (d *OrgChartDAO) LoadSnapshotContext(ctx context.Context, status *int8, inc
 	}
 
 	postQ := db.Model(&localmodel.Post{})
-	if tid > 0 {
+	if !crossTenant {
 		postQ = postQ.Where("tenant_id = ?", tid)
 	}
 	if err := postQ.Order("sort ASC, id ASC").Limit(MaxOrgChartPosts).Find(&snap.Posts).Error; err != nil {
@@ -115,9 +128,13 @@ func (d *OrgChartDAO) LoadSnapshotContext(ctx context.Context, status *int8, inc
 }
 
 func (d *OrgChartDAO) GetUserInTenantContext(ctx context.Context, userID uint) (*localmodel.User, error) {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var user localmodel.User
-	q := d.dbWithContext(ctx).Where("id = ?", userID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	q := db.Where("id = ?", userID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
 	if err := q.First(&user).Error; err != nil {
@@ -127,9 +144,13 @@ func (d *OrgChartDAO) GetUserInTenantContext(ctx context.Context, userID uint) (
 }
 
 func (d *OrgChartDAO) GetPostInTenantContext(ctx context.Context, postID uint) (*localmodel.Post, error) {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var post localmodel.Post
-	q := d.dbWithContext(ctx).Where("id = ?", postID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	q := db.Where("id = ?", postID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
 	if err := q.First(&post).Error; err != nil {
@@ -139,15 +160,22 @@ func (d *OrgChartDAO) GetPostInTenantContext(ctx context.Context, postID uint) (
 }
 
 func (d *OrgChartDAO) UpsertDottedMemberContext(ctx context.Context, rec *localmodel.UserDepartment) error {
-	return d.dbWithContext(ctx).Clauses(clause.OnConflict{
+	if rec == nil || rec.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	return dbscope.Tenant(d.dbWithContext(ctx), uint64(rec.TenantID)).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "user_id"}, {Name: "department_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"relation_type", "role_title", "sort", "updated_at"}),
 	}).Create(rec).Error
 }
 
 func (d *OrgChartDAO) DeleteDottedMemberContext(ctx context.Context, deptID, userID uint) error {
-	q := d.dbWithContext(ctx).Where("department_id = ? AND user_id = ?", deptID, userID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return err
+	}
+	q := db.Where("department_id = ? AND user_id = ?", deptID, userID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
 	res := q.Delete(&localmodel.UserDepartment{})
@@ -161,19 +189,27 @@ func (d *OrgChartDAO) DeleteDottedMemberContext(ctx context.Context, deptID, use
 }
 
 func (d *OrgChartDAO) ListHeadcountsByDeptContext(ctx context.Context, deptID uint) ([]localmodel.DeptHeadcount, error) {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var list []localmodel.DeptHeadcount
-	q := d.dbWithContext(ctx).Where("department_id = ?", deptID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	q := db.Where("department_id = ?", deptID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
-	err := q.Order("sort ASC, id ASC").Limit(MaxOrgChartHeadcounts).Find(&list).Error
+	err = q.Order("sort ASC, id ASC").Limit(MaxOrgChartHeadcounts).Find(&list).Error
 	return list, err
 }
 
 func (d *OrgChartDAO) GetHeadcountByIDContext(ctx context.Context, hcID uint) (*localmodel.DeptHeadcount, error) {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var hc localmodel.DeptHeadcount
-	q := d.dbWithContext(ctx).Where("id = ?", hcID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	q := db.Where("id = ?", hcID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
 	if err := q.First(&hc).Error; err != nil {
@@ -183,16 +219,26 @@ func (d *OrgChartDAO) GetHeadcountByIDContext(ctx context.Context, hcID uint) (*
 }
 
 func (d *OrgChartDAO) CreateHeadcountContext(ctx context.Context, hc *localmodel.DeptHeadcount) error {
-	return d.dbWithContext(ctx).Create(hc).Error
+	if hc == nil || hc.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	return dbscope.Tenant(d.dbWithContext(ctx), uint64(hc.TenantID)).Create(hc).Error
 }
 
 func (d *OrgChartDAO) UpdateHeadcountContext(ctx context.Context, hc *localmodel.DeptHeadcount) error {
-	return d.dbWithContext(ctx).Save(hc).Error
+	if hc == nil || hc.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	return dbscope.Tenant(d.dbWithContext(ctx), uint64(hc.TenantID)).Save(hc).Error
 }
 
 func (d *OrgChartDAO) DeleteHeadcountContext(ctx context.Context, hcID uint) error {
-	q := d.dbWithContext(ctx).Where("id = ?", hcID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return err
+	}
+	q := db.Where("id = ?", hcID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
 	res := q.Delete(&localmodel.DeptHeadcount{})
@@ -206,11 +252,13 @@ func (d *OrgChartDAO) DeleteHeadcountContext(ctx context.Context, hcID uint) err
 }
 
 func (d *OrgChartDAO) CountActiveRefsForDeptDeleteContext(ctx context.Context, deptID uint) (dotted int64, openHC int64, err error) {
-	db := d.dbWithContext(ctx)
-	tid := tenant.FromContext(ctx)
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 
 	dq := db.Model(&localmodel.UserDepartment{}).Where("department_id = ?", deptID)
-	if tid > 0 {
+	if !crossTenant {
 		dq = dq.Where("tenant_id = ?", tid)
 	}
 	if err = dq.Count(&dotted).Error; err != nil {
@@ -221,7 +269,7 @@ func (d *OrgChartDAO) CountActiveRefsForDeptDeleteContext(ctx context.Context, d
 		localmodel.HeadcountStatusOpen,
 		localmodel.HeadcountStatusOffered,
 	})
-	if tid > 0 {
+	if !crossTenant {
 		hq = hq.Where("tenant_id = ?", tid)
 	}
 	if err = hq.Count(&openHC).Error; err != nil {
@@ -232,11 +280,15 @@ func (d *OrgChartDAO) CountActiveRefsForDeptDeleteContext(ctx context.Context, d
 
 // CleanupClosedHeadcountsForDeptContext deletes closed/filled historical HC records when a dept is deleted.
 func (d *OrgChartDAO) CleanupClosedHeadcountsForDeptContext(ctx context.Context, deptID uint) error {
-	q := d.dbWithContext(ctx).Where("department_id = ?", deptID)
-	if tid := tenant.FromContext(ctx); tid > 0 {
+	db, tid, crossTenant, err := d.scopedDB(ctx)
+	if err != nil {
+		return err
+	}
+	q := db.Where("department_id = ?", deptID)
+	if !crossTenant {
 		q = q.Where("tenant_id = ?", tid)
 	}
-	err := q.Delete(&localmodel.DeptHeadcount{}).Error
+	err = q.Delete(&localmodel.DeptHeadcount{}).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}

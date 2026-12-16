@@ -8,6 +8,7 @@ import (
 
 	localmodel "github.com/go-admin-kit/services/audit/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
@@ -85,8 +86,7 @@ func (d *OperationLogDAO) GetLogListContext(
 		return nil, 0, err
 	}
 
-	// 列表页不展示请求/响应正文（详情另走按 id 接口），这两个 text 列
-	// 单条上限各 4KB，page_size=100 时一页能背 ~800KB——列表裁掉。
+	// Omit large request/response text columns on list queries (fetched by ID on detail).
 	result := query.
 		Omit("request_body", "response_body").
 		Scopes(pagination.Paginate(req)).
@@ -142,13 +142,12 @@ func (d *OperationLogDAO) DeleteLogsBeforeContext(ctx context.Context, before ti
 	return result.RowsAffected, result.Error
 }
 
-// DeleteLogsAllTenantsBeforeContext 删除**所有租户**在 before 之前的操作日志。
-// 保留策略后台任务专用：后台协程没有租户上下文，走 ApplyFilter 会回落默认
-// 租户、漏删其余租户。请求链路一律用带租户过滤的 DeleteLogsBeforeContext。
-// tenant.DisableScope 显式声明跨租户语义，防 GORM 租户兜底插件在带租户
-// ctx 的调用方处静默降级为单租户删除。
+// DeleteLogsAllTenantsBeforeContext deletes operation logs before the cutoff across all tenants.
+// Reserved for the background retention worker: it explicitly opts into dbscope.Worker
+// so cross-tenant cleanup is auditable and never silently degrades to a single tenant.
+// Request paths must use tenant-scoped DeleteLogsBeforeContext instead.
 func (d *OperationLogDAO) DeleteLogsAllTenantsBeforeContext(ctx context.Context, before time.Time) (int64, error) {
-	result := d.dbWithContext(tenant.DisableScope(ctx)).Where("created_at < ?", before).Delete(&localmodel.OperationLog{})
+	result := dbscope.Worker(d.dbWithContext(ctx)).Where("created_at < ?", before).Delete(&localmodel.OperationLog{})
 	return result.RowsAffected, result.Error
 }
 

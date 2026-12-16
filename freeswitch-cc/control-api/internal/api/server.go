@@ -207,10 +207,7 @@ func (s *Server) ready(c *gin.Context) {
 		eslOK = false
 		eslErr = err.Error()
 	}
-	dbOK := true
-	if s.Store == nil {
-		dbOK = false
-	}
+	dbOK := s.Store != nil
 	code := http.StatusOK
 	if !eslOK || !dbOK {
 		code = http.StatusServiceUnavailable

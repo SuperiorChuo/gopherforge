@@ -6,6 +6,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/audit/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
@@ -296,7 +297,7 @@ func (d *AuditLogDAO) CountActorActionsWithinContext(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	q := d.dbWithContext(ctx).
+	q := dbscope.Worker(d.dbWithContext(ctx)).
 		Model(&localmodel.AuditLog{}).
 		Where("created_at >= ? AND created_at <= ?", from, to)
 	if actionPredicate != "" {

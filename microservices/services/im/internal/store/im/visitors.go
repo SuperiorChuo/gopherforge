@@ -160,7 +160,7 @@ func (s *Store) UpdateConversationContext(id uint64, contextJSON string) error {
 	if contextJSON == "" {
 		return nil
 	}
-	return s.db.Model(&model.Conversation{}).Where("id = ?", id).Update("context", contextJSON).Error
+	return preserveOrSystem(s.db).Model(&model.Conversation{}).Where("id = ?", id).Update("context", contextJSON).Error
 }
 
 // SetVisitorBanned 切换访客黑名单标记（M6）。
@@ -200,6 +200,6 @@ func (s *Store) UpdateVisitorTags(id uint64, rawTags []string) ([]string, error)
 // CountVisitorConversations 返回该访客已开启的会话总数。
 func (s *Store) CountVisitorConversations(visitorID uint64) (int64, error) {
 	var n int64
-	err := s.db.Model(&model.Conversation{}).Where("visitor_id = ?", visitorID).Count(&n).Error
+	err := preserveOrSystem(s.db).Model(&model.Conversation{}).Where("visitor_id = ?", visitorID).Count(&n).Error
 	return n, err
 }

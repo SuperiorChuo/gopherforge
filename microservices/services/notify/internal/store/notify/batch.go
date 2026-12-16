@@ -61,10 +61,10 @@ type BatchSendResult struct {
 //   - 按 ref 聚合 24 小时内已有的站内信、外发任务及渠道回执；
 //   - 同一批里重复出现的同一 user 只受理一次，多出的计入 Skipped。
 func (s *Store) SendBatch(ctx context.Context, in BatchSendInput) (*BatchSendResult, error) {
-	if in.TenantID == 0 {
-		in.TenantID = 1
-	}
 	s = s.withTenant(s.db.WithContext(ctx), in.TenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	ids := make([]uint64, 0, len(in.UserIDs))
 	seen := make(map[uint64]bool, len(in.UserIDs))
 	dupes := 0

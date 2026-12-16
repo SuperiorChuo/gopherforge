@@ -11,7 +11,7 @@ import (
 
 func (s *Store) GetSiteByAppKey(appKey string) (*model.Site, error) {
 	var site model.Site
-	err := s.db.Where("app_key = ? AND status = 1", appKey).First(&site).Error
+	err := s.withSystem(s.db).db.Where("app_key = ? AND status = 1", appKey).First(&site).Error
 	if err != nil {
 		return nil, err
 	}
@@ -20,18 +20,17 @@ func (s *Store) GetSiteByAppKey(appKey string) (*model.Site, error) {
 
 func (s *Store) ListSites(tenantID uint64) ([]model.Site, error) {
 	s = s.withTenant(s.db, tenantID)
-	var list []model.Site
-	q := s.db.Order("id ASC")
-	if tenantID > 0 {
-		q = q.Where("tenant_id = ?", tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
 	}
-	err := q.Limit(adminListLimit).Find(&list).Error
+	var list []model.Site
+	err := s.db.Where("tenant_id = ?", tenantID).Order("id ASC").Limit(adminListLimit).Find(&list).Error
 	return list, err
 }
 
 func (s *Store) GetSite(id uint64) (*model.Site, error) {
 	var site model.Site
-	if err := s.db.First(&site, id).Error; err != nil {
+	if err := preserveOrSystem(s.db).First(&site, id).Error; err != nil {
 		return nil, err
 	}
 	return &site, nil
@@ -40,6 +39,9 @@ func (s *Store) GetSite(id uint64) (*model.Site, error) {
 // GetSiteForTenant 仅在站点属于 tenantID 时返回。
 func (s *Store) GetSiteForTenant(id, tenantID uint64) (*model.Site, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var site model.Site
 	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&site).Error; err != nil {
 		return nil, err
@@ -70,6 +72,9 @@ type SiteCreate struct {
 // CreateSite 用生成的 app_key/app_secret 创建租户站点。
 func (s *Store) CreateSite(ctx context.Context, tenantID uint64, in SiteCreate) (*model.Site, error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return nil, errors.New("name is required")
@@ -190,6 +195,9 @@ type SiteUpdate struct {
 
 func (s *Store) UpdateSite(ctx context.Context, id, tenantID uint64, u SiteUpdate) (*model.Site, error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	site, err := s.GetSiteForTenant(id, tenantID)
 	if err != nil {
 		return nil, err
@@ -318,7 +326,7 @@ func (s *Store) UpdateSite(ctx context.Context, id, tenantID uint64, u SiteUpdat
 // IsOriginAllowedAcrossSites 校验 WS 握手 Origin 是否命中任意启用站点的白名单。
 func (s *Store) IsOriginAllowedAcrossSites(origin string) bool {
 	var sites []model.Site
-	if err := s.db.Select("id, allowed_origins").Where("status = 1").Limit(adminListLimit).Find(&sites).Error; err != nil {
+	if err := s.withSystem(s.db).db.Select("id, allowed_origins").Where("status = 1").Limit(adminListLimit).Find(&sites).Error; err != nil {
 		return false
 	}
 	for _, st := range sites {
@@ -331,6 +339,9 @@ func (s *Store) IsOriginAllowedAcrossSites(origin string) bool {
 
 func (s *Store) ListQuickReplies(tenantID uint64) ([]model.QuickReply, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var list []model.QuickReply
 	err := s.db.Where("tenant_id = ?", tenantID).Order("sort ASC, id ASC").Limit(adminListLimit).Find(&list).Error
 	return list, err
@@ -339,6 +350,9 @@ func (s *Store) ListQuickReplies(tenantID uint64) ([]model.QuickReply, error) {
 // ListQuickRepliesForAgent 返回租户共享（team）及当前坐席个人（personal）话术。
 func (s *Store) ListQuickRepliesForAgent(tenantID, agentUserID uint64) ([]model.QuickReply, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var list []model.QuickReply
 	q := s.db.Where("tenant_id = ?", tenantID)
 	if agentUserID > 0 {
@@ -354,6 +368,9 @@ func (s *Store) CreateQuickReply(ctx context.Context, tenantID, createdBy uint64
 
 func (s *Store) CreateQuickReplyWithMeta(ctx context.Context, tenantID, createdBy uint64, title, content, category, scope string) (*model.QuickReply, error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	title = strings.TrimSpace(title)
 	content = strings.TrimSpace(content)
 	category = strings.TrimSpace(category)
@@ -384,6 +401,9 @@ func (s *Store) UpdateQuickReply(ctx context.Context, id, tenantID uint64, title
 
 func (s *Store) UpdateQuickReplyWithMeta(ctx context.Context, id, tenantID uint64, title, content *string, sort *int, category, scope *string) (*model.QuickReply, error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var qr model.QuickReply
 	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&qr).Error; err != nil {
 		return nil, err
@@ -430,6 +450,9 @@ func normalizeQuickReplyScope(scope string) string {
 
 func (s *Store) DeleteQuickReply(ctx context.Context, id, tenantID uint64) error {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	res := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&model.QuickReply{})
 	if res.Error != nil {
 		return res.Error

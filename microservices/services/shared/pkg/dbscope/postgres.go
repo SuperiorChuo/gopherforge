@@ -19,21 +19,101 @@ import (
 	"gorm.io/gorm"
 )
 
-// Tenant preserves cancellation, and fails on disagreement with the authenticated tenant.
-// Legacy stores carry tenant IDs as separate method arguments.
+var (
+	// ErrTenantRequired is attached to the GORM session when a tenant-scoped
+	// operation is invoked without a positive tenant ID.
+	ErrTenantRequired = errors.New("dbscope: positive tenant_id required")
+	// ErrTenantConflict is attached to the GORM session when a tenant argument
+	// disagrees with the authenticated tenant already bound on the context.
+	ErrTenantConflict = errors.New("tenant argument conflicts with request")
+)
+
+type errConnPool struct {
+	err error
+}
+
+func (p errConnPool) PrepareContext(context.Context, string) (*sql.Stmt, error) {
+	return nil, p.err
+}
+
+func (p errConnPool) ExecContext(context.Context, string, ...any) (sql.Result, error) {
+	return nil, p.err
+}
+
+func (p errConnPool) QueryContext(context.Context, string, ...any) (*sql.Rows, error) {
+	return nil, p.err
+}
+
+func (p errConnPool) QueryRowContext(context.Context, string, ...any) *sql.Row {
+	return nil
+}
+
+func (p errConnPool) BeginTx(context.Context, *sql.TxOptions) (gorm.ConnPool, error) {
+	return nil, p.err
+}
+
+func failSession(db *gorm.DB, ctx context.Context, err error) *gorm.DB {
+	failed := db.Session(&gorm.Session{Context: ctx})
+	failed.Statement.ConnPool = errConnPool{err: err}
+	_ = failed.AddError(err)
+	return failed
+}
+
+// Tenant binds a positive tenant ID to db's context while preserving cancellation.
+// It fails closed with ErrTenantRequired when id == 0, and fails with
+// ErrTenantConflict when id disagrees with an authenticated tenant already on ctx.
 func Tenant(db *gorm.DB, id uint64) *gorm.DB {
+	if db == nil {
+		return nil
+	}
 	ctx := db.Statement.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if id == 0 {
+		return failSession(db, ctx, ErrTenantRequired)
+	}
 	if active := tenant.FromContext(ctx); active != 0 && uint64(active) != id {
-		failed := db.Session(&gorm.Session{Context: ctx})
-		failed.AddError(errors.New("tenant argument conflicts with request"))
-		return failed
+		return failSession(db, ctx, ErrTenantConflict)
 	}
 	return db.WithContext(tenant.WithContext(ctx, uint(id)))
 }
 
-// Worker explicitly opts in to cross-tenant work within this service's grants.
+// WithCrossTenant explicitly marks ctx for auditable cross-tenant execution
+// (background workers, outbox/settlement dispatchers, retention cron,
+// platform-admin aggregate views, startup migrations, and pre-auth lookups).
+func WithCrossTenant(ctx context.Context) context.Context {
+	return tenant.DisableScope(ctx)
+}
+
+// IsCrossTenant reports whether ctx explicitly opted in to cross-tenant execution.
+func IsCrossTenant(ctx context.Context) bool {
+	return tenant.ScopeDisabled(ctx)
+}
+
+// RequireTenant returns the positive tenant ID bound to ctx, or ErrTenantRequired
+// when missing or zero.
+func RequireTenant(ctx context.Context) (uint, error) {
+	id := tenant.FromContext(ctx)
+	if id == 0 {
+		return 0, ErrTenantRequired
+	}
+	return id, nil
+}
+
+// Worker explicitly opts in to cross-tenant work within this service's grants
+// (outbox/job dispatchers, SLA/retention cron, reconciliation workers).
 func Worker(db *gorm.DB) *gorm.DB {
-	return db.WithContext(tenant.DisableScope(db.Statement.Context))
+	if db == nil {
+		return nil
+	}
+	return db.WithContext(WithCrossTenant(db.Statement.Context))
+}
+
+// System explicitly opts in to cross-tenant system execution (platform-admin
+// aggregate views, startup migrations/seeds, and pre-auth public/webhook lookups).
+func System(db *gorm.DB) *gorm.DB {
+	return Worker(db)
 }
 
 // DefaultPrepareStmtMaxSize and DefaultPrepareStmtTTL bound GORM's per-DB
@@ -139,18 +219,25 @@ type conn struct {
 	scope  string
 }
 
-func (c *conn) bind(ctx context.Context) error {
-	wanted := "deny"
+func scopeValue(ctx context.Context, strict bool) string {
 	explicit := tenant.ScopeDisabled(ctx)
 	id := tenant.FromContext(ctx)
 	switch {
 	case explicit:
-		wanted = "worker"
+		return "worker"
 	case id > 0:
-		wanted = strconv.FormatUint(uint64(id), 10)
-	case !c.strict:
-		wanted = "worker"
+		return strconv.FormatUint(uint64(id), 10)
+	case !strict:
+		return "worker"
+	default:
+		return "deny"
 	}
+}
+
+func (c *conn) bind(ctx context.Context) error {
+	explicit := tenant.ScopeDisabled(ctx)
+	id := tenant.FromContext(ctx)
+	wanted := scopeValue(ctx, c.strict)
 	pg := c.Conn.Conn()
 	if pg.PgConn().TxStatus() != 'I' {
 		// A transaction inherits the scope fixed by BeginTx. A context-less

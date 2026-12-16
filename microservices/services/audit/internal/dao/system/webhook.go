@@ -6,6 +6,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/audit/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -48,7 +49,7 @@ func (d *WebhookDAO) GetSubscription(ctx context.Context, id uint) (*localmodel.
 
 func (d *WebhookDAO) CreateSubscription(ctx context.Context, row *localmodel.WebhookSubscription) error {
 	row.TenantID = tenant.FromContextOrDefault(ctx)
-	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Tenant(d.db.WithContext(ctx), uint64(row.TenantID)).Transaction(func(tx *gorm.DB) error {
 		var maxAuditID uint
 		if err := tx.Model(&localmodel.AuditLog{}).Where("tenant_id = ?", row.TenantID).Select("COALESCE(MAX(id), 0) AS id").Scan(&maxAuditID).Error; err != nil {
 			return err
@@ -135,7 +136,7 @@ func (d *WebhookDAO) FanoutOnce(ctx context.Context, batch int) (int, error) {
 		batch = 100
 	}
 	created := 0
-	err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Worker(d.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var tenants []uint
 		// Advance the cursor even while every subscription is disabled; re-enabling
 		// a hook must not replay events that occurred during its disabled window.
@@ -224,9 +225,10 @@ func (d *WebhookDAO) ClaimDeliveries(ctx context.Context, limit int) ([]localmod
 	if limit <= 0 {
 		limit = 20
 	}
+	wdb := dbscope.Worker(d.db.WithContext(ctx))
 	if d.db.Name() != "postgres" {
 		var rows []localmodel.WebhookDelivery
-		err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := wdb.Transaction(func(tx *gorm.DB) error {
 			if err := tx.Where("status IN ? AND next_attempt_at <= ?", []string{localmodel.WebhookDeliveryPending, localmodel.WebhookDeliveryRetrying}, time.Now()).Order("next_attempt_at,id").Limit(limit).Find(&rows).Error; err != nil {
 				return err
 			}
@@ -242,7 +244,7 @@ func (d *WebhookDAO) ClaimDeliveries(ctx context.Context, limit int) ([]localmod
 		return rows, err
 	}
 	var rows []localmodel.WebhookDelivery
-	err := d.db.WithContext(ctx).Raw(`WITH claimed AS (
+	err := wdb.Raw(`WITH claimed AS (
  SELECT id FROM audit_svc.webhook_deliveries WHERE status IN ('pending','retrying') AND next_attempt_at <= NOW()
  ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT ?
 ) UPDATE audit_svc.webhook_deliveries d SET attempts=d.attempts+1, next_attempt_at=NOW()+INTERVAL '60 seconds', updated_at=NOW()
@@ -251,7 +253,7 @@ FROM claimed WHERE d.id=claimed.id RETURNING d.*`, limit).Scan(&rows).Error
 }
 
 func (d *WebhookDAO) MarkSent(ctx context.Context, deliveryID, subscriptionID uint, responseStatus int, body string, at time.Time) error {
-	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Worker(d.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&localmodel.WebhookDelivery{}).Where("id = ?", deliveryID).Updates(map[string]any{"status": localmodel.WebhookDeliverySent, "response_status": responseStatus, "response_body": body, "last_error": "", "delivered_at": at, "updated_at": at}).Error; err != nil {
 			return err
 		}
@@ -265,7 +267,7 @@ func (d *WebhookDAO) MarkFailed(ctx context.Context, delivery localmodel.Webhook
 	if terminal {
 		status = localmodel.WebhookDeliveryFailed
 	}
-	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Worker(d.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&localmodel.WebhookDelivery{}).Where("id = ?", delivery.ID).Updates(map[string]any{"status": status, "response_status": responseStatus, "response_body": body, "last_error": message, "next_attempt_at": next, "updated_at": time.Now()}).Error; err != nil {
 			return err
 		}

@@ -1,11 +1,13 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/go-admin-kit/services/internal/testdb"
 	"github.com/go-admin-kit/services/notify/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
 )
 
@@ -40,7 +42,7 @@ func TestCompleteSetTenantAndSystemTemplates(t *testing.T) {
 		}
 	})
 	testdb.Batches(t, db, func() {
-		got, err := s.ListTemplates(0)
+		got, err := s.ListTemplates(1)
 		if err != nil || len(got) != count {
 			t.Fatalf("system templates=%d %v", len(got), err)
 		}
@@ -50,6 +52,9 @@ func TestCompleteSetTenantAndSystemTemplates(t *testing.T) {
 			}
 		}
 	})
+	if got, err := s.ListTemplates(0); !errors.Is(err, dbscope.ErrTenantRequired) || len(got) != 0 {
+		t.Fatalf("zero-tenant templates=%d err=%v, want ErrTenantRequired", len(got), err)
+	}
 	testdb.FailLater(t, db, func() {
 		got, err := s.ListTemplates(7)
 		if err == nil || got != nil {

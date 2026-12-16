@@ -10,8 +10,12 @@ import (
 )
 
 // CreateConversation 在 botEnabled 时以 bot_serving 状态创建，否则进入排队（+ 自动分配）。
-// tenantID 继承自站点；0 会被归一化为 1。
+// tenantID 继承自站点，必须为正数（0 严格 fail-closed）。
 func (s *Store) CreateConversation(tenantID, siteID, visitorID uint64, channel, contextJSON string, skillGroupID *uint64, botEnabled bool) (*model.Conversation, error) {
+	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	now := time.Now()
 	status := "queued"
 	var queuedAt *time.Time
@@ -20,10 +24,6 @@ func (s *Store) CreateConversation(tenantID, siteID, visitorID uint64, channel, 
 	} else {
 		queuedAt = &now
 	}
-	if tenantID == 0 {
-		tenantID = 1
-	}
-	s = s.withTenant(s.db, tenantID)
 	c := model.Conversation{
 		PublicID:         uuid.New(),
 		TenantID:         tenantID,
@@ -56,7 +56,7 @@ func (s *Store) GetConversationByPublicID(publicID string) (*model.Conversation,
 		return nil, err
 	}
 	var c model.Conversation
-	if err := s.db.Where("public_id = ?", id).First(&c).Error; err != nil {
+	if err := s.withSystem(s.db).db.Where("public_id = ?", id).First(&c).Error; err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -64,13 +64,13 @@ func (s *Store) GetConversationByPublicID(publicID string) (*model.Conversation,
 
 // ListAgentConversations 范围：all | mine | queue | bot。始终按 tenantID 过滤。
 func (s *Store) ListAgentConversations(tenantID, agentUserID uint64, scope string, skillGroupID uint64, limit int) ([]model.Conversation, error) {
+	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	if limit <= 0 {
 		limit = 50
 	}
-	if tenantID == 0 {
-		tenantID = 1
-	}
-	s = s.withTenant(s.db, tenantID)
 	q := s.db.Model(&model.Conversation{}).Where("tenant_id = ?", tenantID)
 	switch scope {
 	case "mine":
@@ -111,6 +111,10 @@ func (s *Store) ListAgentConversations(tenantID, agentUserID uint64, scope strin
 // ListQueuedForSkillGroups 一次取多个技能组的排队会话（坐席上线时批量派单用），
 // 顶掉「每技能组一次 ListAgentConversations」。排序与 scope=queue 一致。
 func (s *Store) ListQueuedForSkillGroups(tenantID uint64, skillGroupIDs []uint64, limit int) ([]model.Conversation, error) {
+	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	ids := dedupIDs(skillGroupIDs)
 	if len(ids) == 0 {
 		return nil, nil
@@ -118,10 +122,6 @@ func (s *Store) ListQueuedForSkillGroups(tenantID uint64, skillGroupIDs []uint64
 	if limit <= 0 {
 		limit = 50
 	}
-	if tenantID == 0 {
-		tenantID = 1
-	}
-	s = s.withTenant(s.db, tenantID)
 	var list []model.Conversation
 	//nolint:unbounded-find -- 查询由调用方上限 limit 和有限技能组 ID 集合共同约束。
 	err := s.db.Where("tenant_id = ? AND status = ? AND skill_group_id IN ?", tenantID, "queued", ids).
@@ -133,6 +133,9 @@ func (s *Store) ListQueuedForSkillGroups(tenantID uint64, skillGroupIDs []uint64
 // TransferToHuman 将 bot_serving → queued（然后自动分配）。
 func (s *Store) TransferToHuman(c *model.Conversation, reason string) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	if c.Status == "closed" {
 		return errors.New("conversation already closed")
 	}
@@ -158,6 +161,9 @@ func (s *Store) TransferToHuman(c *model.Conversation, reason string) error {
 
 func (s *Store) SaveSummary(c *model.Conversation, summary string) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	c.Summary = summary
 	return s.db.Model(c).Update("summary", summary).Error
 }
@@ -167,7 +173,7 @@ func (s *Store) MarkFirstAgentReply(conversationID uint64, at time.Time) {
 	if conversationID == 0 {
 		return
 	}
-	_ = s.db.Model(&model.Conversation{}).
+	_ = preserveOrSystem(s.db).Model(&model.Conversation{}).
 		Where("id = ? AND first_agent_reply_at IS NULL", conversationID).
 		Update("first_agent_reply_at", at).Error
 }
@@ -177,14 +183,14 @@ func (s *Store) MarkHasOfflineMessage(conversationID uint64) {
 	if conversationID == 0 {
 		return
 	}
-	_ = s.db.Model(&model.Conversation{}).
+	_ = preserveOrSystem(s.db).Model(&model.Conversation{}).
 		Where("id = ?", conversationID).
 		Update("has_offline_message", true).Error
 }
 
 // SaveQAResult 持久化 AI 自动质检评分、风险等级与报告 JSON。
 func (s *Store) SaveQAResult(conversationID uint64, score int16, riskLevel, reportJSON string) error {
-	return s.db.Model(&model.Conversation{}).Where("id = ?", conversationID).Updates(map[string]any{
+	return preserveOrSystem(s.db).Model(&model.Conversation{}).Where("id = ?", conversationID).Updates(map[string]any{
 		"qa_score":      score,
 		"qa_risk_level": riskLevel,
 		"qa_report":     reportJSON,
@@ -194,6 +200,9 @@ func (s *Store) SaveQAResult(conversationID uint64, score int16, riskLevel, repo
 // ForceTakeover 主管强接会话（将已分配或排队中的会话直接转由 supervisorID 接管）。
 func (s *Store) ForceTakeover(c *model.Conversation, supervisorID uint64, note string) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	if c.Status == "closed" {
 		return errors.New("conversation already closed")
 	}
@@ -228,10 +237,10 @@ type QAFilter struct {
 
 // ListQAConversations 列出已生成 AI 质检报告的会话，高风险与低分优先。
 func (s *Store) ListQAConversations(tenantID uint64, f QAFilter) ([]model.Conversation, int64, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, 0, s.db.Error
+	}
 	days := f.Days
 	if days <= 0 || days > 365 {
 		days = 30
@@ -264,6 +273,9 @@ func (s *Store) ListQAConversations(tenantID uint64, f QAFilter) ([]model.Conver
 
 func (s *Store) AssignConversation(c *model.Conversation, agentUserID uint64) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	now := time.Now()
 	c.AgentUserID = &agentUserID
 	c.Status = "assigned"
@@ -278,6 +290,9 @@ type CloseOpts struct {
 
 func (s *Store) CloseConversation(c *model.Conversation, opts CloseOpts) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	now := time.Now()
 	c.Status = "closed"
 	c.ClosedAt = &now
@@ -292,6 +307,9 @@ func (s *Store) CloseConversation(c *model.Conversation, opts CloseOpts) error {
 // RateConversation 记录访客 CSAT（M5）：仅限已关闭会话，且只评一次。
 func (s *Store) RateConversation(c *model.Conversation, score int16, comment string) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	if c.Status != "closed" {
 		return errors.New("conversation is not closed")
 	}
@@ -316,6 +334,9 @@ func (s *Store) RateConversation(c *model.Conversation, score int16, comment str
 // targetAgentID == 0 → 重新排队（可选转入新的技能组）。
 func (s *Store) TransferConversation(c *model.Conversation, fromAgentID, targetAgentID uint64, skillGroupID *uint64, note string) error {
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	if c.Status == "closed" {
 		return errors.New("conversation already closed")
 	}
@@ -365,6 +386,9 @@ func (s *Store) TryAutoAssign(c *model.Conversation) error {
 		return nil
 	}
 	s = s.withTenant(s.db, c.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	sgID := uint64(0)
 	if c.SkillGroupID != nil {
 		sgID = *c.SkillGroupID
@@ -493,8 +517,11 @@ func (s *Store) AppendSystemEvent(conversationID uint64, event string, payload m
 
 func (s *Store) EnsureOpenConversation(tenantID, siteID, visitorID uint64, channel, contextJSON string, skillGroupID *uint64, botEnabled bool) (*model.Conversation, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var c model.Conversation
-	err := s.db.Where("visitor_id = ? AND status IN ?", visitorID, []string{"queued", "assigned", "created", "bot_serving"}).
+	err := s.db.Where("tenant_id = ? AND visitor_id = ? AND status IN ?", tenantID, visitorID, []string{"queued", "assigned", "created", "bot_serving"}).
 		Order("id DESC").First(&c).Error
 	if err == nil {
 		// 复用未关闭的会话，但刷新 context，让坐席能看到最新的页面 URL / IP。
@@ -517,7 +544,7 @@ func (s *Store) ListVisitorConversations(visitorID uint64, limit int) ([]model.C
 		limit = 10
 	}
 	var list []model.Conversation
-	err := s.db.Where("visitor_id = ?", visitorID).
+	err := preserveOrSystem(s.db).Where("visitor_id = ?", visitorID).
 		Order("created_at DESC").Limit(limit).Find(&list).Error
 	return list, err
 }

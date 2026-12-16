@@ -11,18 +11,17 @@ import (
 
 func (s *Store) ListSkillGroups(tenantID uint64) ([]model.SkillGroup, error) {
 	s = s.withTenant(s.db, tenantID)
-	var list []model.SkillGroup
-	q := s.db.Order("id ASC")
-	if tenantID > 0 {
-		q = q.Where("tenant_id = ?", tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
 	}
-	err := q.Limit(adminListLimit).Find(&list).Error
+	var list []model.SkillGroup
+	err := s.db.Where("tenant_id = ?", tenantID).Order("id ASC").Limit(adminListLimit).Find(&list).Error
 	return list, err
 }
 
 func (s *Store) GetSkillGroup(id uint64) (*model.SkillGroup, error) {
 	var g model.SkillGroup
-	if err := s.db.First(&g, id).Error; err != nil {
+	if err := preserveOrSystem(s.db).First(&g, id).Error; err != nil {
 		return nil, err
 	}
 	return &g, nil
@@ -31,6 +30,9 @@ func (s *Store) GetSkillGroup(id uint64) (*model.SkillGroup, error) {
 // GetSkillGroupForTenant 仅在技能组属于 tenantID 时返回。
 func (s *Store) GetSkillGroupForTenant(id, tenantID uint64) (*model.SkillGroup, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var g model.SkillGroup
 	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&g).Error; err != nil {
 		return nil, err
@@ -40,6 +42,9 @@ func (s *Store) GetSkillGroupForTenant(id, tenantID uint64) (*model.SkillGroup, 
 
 func (s *Store) GetSkillGroupByCode(tenantID uint64, code string) (*model.SkillGroup, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var g model.SkillGroup
 	if err := s.db.Where("tenant_id = ? AND code = ? AND status = 1", tenantID, code).First(&g).Error; err != nil {
 		return nil, err
@@ -56,6 +61,10 @@ type SkillGroupInput struct {
 }
 
 func (s *Store) CreateSkillGroup(ctx context.Context, in SkillGroupInput) (*model.SkillGroup, error) {
+	s = s.withTenant(s.db.WithContext(ctx), in.TenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	if in.Name == "" || in.Code == "" {
 		return nil, errors.New("name and code required")
 	}
@@ -65,10 +74,6 @@ func (s *Store) CreateSkillGroup(ctx context.Context, in SkillGroupInput) (*mode
 	if in.Status == 0 {
 		in.Status = 1
 	}
-	if in.TenantID == 0 {
-		in.TenantID = 1
-	}
-	s = s.withTenant(s.db.WithContext(ctx), in.TenantID)
 	// 租户内 code 唯一
 	var n int64
 	if err := s.db.Model(&model.SkillGroup{}).
@@ -94,6 +99,9 @@ func (s *Store) CreateSkillGroup(ctx context.Context, in SkillGroupInput) (*mode
 
 func (s *Store) UpdateSkillGroup(ctx context.Context, id, tenantID uint64, in SkillGroupInput) (*model.SkillGroup, error) {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	g, err := s.GetSkillGroupForTenant(id, tenantID)
 	if err != nil {
 		return nil, err
@@ -177,6 +185,9 @@ func (s *Store) UpsertAgentSkill(ctx context.Context, agentUserID, skillGroupID 
 // 跨租户的 id 会以 gorm.ErrRecordNotFound 的形式暴露。
 func (s *Store) DeleteAgentSkill(ctx context.Context, id, tenantID uint64) error {
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	var row model.AgentSkill
 	if err := s.db.First(&row, id).Error; err != nil {
 		return err
@@ -264,23 +275,31 @@ func (s *Store) GetPresence(agentUserID uint64) (*model.AgentPresence, error) {
 // presenceListLimit 兜住坐席在线状态的单次读取规模（坐席台/看板都只展示一屏）。
 const presenceListLimit = 500
 
-// ListPresence 列出坐席在线状态。
-//
-// tenantID > 0 时按租户收口：im_agent_presence 没有 tenant 列，租户归属只能经
-// 「坐席 → im_agent_skills → im_skill_groups.tenant_id」这条链判定，因此用
-// EXISTS 子查询过滤，只返回在本租户技能组里有绑定的坐席。tenantID == 0 仅供
-// 内部全平台任务使用（调用方需自证无租户上下文）。无论如何都带上限，避免把
-// 全平台坐席一次性拉进内存。
+// ListPresence 列出指定租户下的坐席在线状态（tenantID == 0 严格 fail-closed）。
+// im_agent_presence 没有 tenant 列，经「坐席 → im_agent_skills → im_skill_groups.tenant_id」
+// EXISTS 子查询隔离，只返回本租户技能组里绑定的坐席。跨租户内部任务须显式调用 ListAllPresence。
 func (s *Store) ListPresence(tenantID uint64, statuses ...string) ([]model.AgentPresence, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	q := s.db.Model(&model.AgentPresence{})
 	if len(statuses) > 0 {
 		q = q.Where("status IN ?", statuses)
 	}
-	if tenantID > 0 {
-		q = q.Where(`EXISTS (SELECT 1 FROM im_agent_skills sk
-			JOIN im_skill_groups sg ON sg.id = sk.skill_group_id
-			WHERE sk.agent_user_id = im_agent_presence.agent_user_id AND sg.tenant_id = ?)`, tenantID)
+	q = q.Where(`EXISTS (SELECT 1 FROM im_agent_skills sk
+		JOIN im_skill_groups sg ON sg.id = sk.skill_group_id
+		WHERE sk.agent_user_id = im_agent_presence.agent_user_id AND sg.tenant_id = ?)`, tenantID)
+	var list []model.AgentPresence
+	err := q.Order("agent_user_id ASC").Limit(presenceListLimit).Find(&list).Error
+	return list, err
+}
+
+// ListAllPresence 显式跨租户列出全平台坐席在线状态（仅限内部系统任务/平台总览）。
+func (s *Store) ListAllPresence(statuses ...string) ([]model.AgentPresence, error) {
+	q := s.withSystem(s.db).db.Model(&model.AgentPresence{})
+	if len(statuses) > 0 {
+		q = q.Where("status IN ?", statuses)
 	}
 	var list []model.AgentPresence
 	err := q.Order("agent_user_id ASC").Limit(presenceListLimit).Find(&list).Error
@@ -289,7 +308,7 @@ func (s *Store) ListPresence(tenantID uint64, statuses ...string) ([]model.Agent
 
 func (s *Store) CountAssignedForAgent(agentUserID uint64) (int64, error) {
 	var n int64
-	err := s.db.Model(&model.Conversation{}).
+	err := preserveOrSystem(s.db).Model(&model.Conversation{}).
 		Where("agent_user_id = ? AND status = ?", agentUserID, "assigned").
 		Count(&n).Error
 	return n, err
@@ -308,7 +327,7 @@ func (s *Store) CountAssignedForAgents(agentUserIDs []uint64) (map[uint64]int64,
 		N           int64
 	}
 	var rows []row
-	if err := s.db.Model(&model.Conversation{}).
+	if err := preserveOrSystem(s.db).Model(&model.Conversation{}).
 		Select("agent_user_id, COUNT(*) AS n").
 		Where("agent_user_id IN ? AND status = ?", ids, "assigned").
 		Group("agent_user_id").Scan(&rows).Error; err != nil {

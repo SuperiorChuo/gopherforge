@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"time"
 
 	"gorm.io/gorm"
@@ -34,8 +35,9 @@ type AccountOverviewRow struct {
 // ListAccountsOverview 列全部租户账户并聚合本月/今日消费（分）。
 // 账户在首次充值/入账时才建行——只出现在总览里的租户都是发生过账务动作的。
 func (s *Store) ListAccountsOverview(ctx context.Context) ([]AccountOverviewRow, error) {
+	sysDB := dbscope.System(s.db.WithContext(ctx))
 	var accounts []CCBillingAccount
-	if err := s.db.WithContext(ctx).Order("tenant_id ASC").
+	if err := sysDB.Order("tenant_id ASC").
 		Limit(maxOverviewAccounts).Find(&accounts).Error; err != nil {
 		return nil, err
 	}
@@ -49,7 +51,7 @@ func (s *Store) ListAccountsOverview(ctx context.Context) ([]AccountOverviewRow,
 			Sum      int64
 		}
 		var rows []row
-		err := s.db.WithContext(ctx).Model(&CCCallCharge{}).
+		err := sysDB.Model(&CCCallCharge{}).
 			Select("tenant_id, COALESCE(SUM(amount),0) AS sum").
 			Where("created_at >= ?", since).
 			Group("tenant_id").Scan(&rows).Error
@@ -85,7 +87,7 @@ func (s *Store) ListAccountsOverview(ctx context.Context) ([]AccountOverviewRow,
 // ListWarnAccounts 返回可用额（余额+透支额度）低于阈值且未冻结的账户（余额预警）。
 func (s *Store) ListWarnAccounts(ctx context.Context, thresholdFen int64) ([]CCBillingAccount, error) {
 	var list []CCBillingAccount
-	err := s.db.WithContext(ctx).
+	err := dbscope.Worker(s.db.WithContext(ctx)).
 		Where("balance + credit_limit <= ? AND status = ?", thresholdFen, "normal").
 		Order("tenant_id ASC").
 		Limit(maxWarnAccounts).
@@ -133,15 +135,16 @@ func (s *Store) GenerateBills(ctx context.Context, period string) (int, error) {
 		TotalBillSec int64
 		TotalAmount  int64
 	}
+	workerDB := dbscope.Worker(s.db.WithContext(ctx))
 	var rows []agg
-	if err := s.db.WithContext(ctx).Model(&CCCallCharge{}).
+	if err := workerDB.Model(&CCCallCharge{}).
 		Select("tenant_id, COUNT(*) AS call_count, COALESCE(SUM(bill_sec),0) AS total_bill_sec, COALESCE(SUM(amount),0) AS total_amount").
 		Where("created_at >= ? AND created_at < ?", from, to).
 		Group("tenant_id").Scan(&rows).Error; err != nil {
 		return 0, err
 	}
 	now := time.Now()
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = workerDB.Transaction(func(tx *gorm.DB) error {
 		for _, r := range rows {
 			bill := CCBill{
 				TenantID: r.TenantID, Period: period,
@@ -166,12 +169,15 @@ func (s *Store) GenerateBills(ctx context.Context, period string) (int, error) {
 	return len(rows), nil
 }
 
-// ListBills 列账单：tenantID>0 只看该租户；0=全部（平台侧）。period 可空=全部账期。
+// ListBills 列账单：tenantID>0 只看该租户；0=全部（仅限平台管理侧，且拒绝在已绑定租户 ctx 下拓宽）。period 可空=全部账期。
 func (s *Store) ListBills(ctx context.Context, tenantID uint64, period string) ([]CCBill, error) {
-	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCBill{})
-	if tenantID > 0 {
-		db = db.Where("tenant_id = ?", tenantID)
+	if tenantID == 0 {
+		if tenant.FromContext(ctx) > 0 {
+			return nil, dbscope.ErrTenantConflict
+		}
+		return s.ListAllBills(ctx, period)
 	}
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCBill{}).Where("tenant_id = ?", tenantID)
 	if period != "" {
 		db = db.Where("period = ?", period)
 	}
@@ -180,10 +186,21 @@ func (s *Store) ListBills(ctx context.Context, tenantID uint64, period string) (
 	return list, err
 }
 
-// GetBill 按 ID 取账单。未命中返回 gorm.ErrRecordNotFound。
+// ListAllBills 显式跨租户列出全部账单（平台管理员总览专用）。
+func (s *Store) ListAllBills(ctx context.Context, period string) ([]CCBill, error) {
+	db := dbscope.System(s.db.WithContext(ctx)).Model(&CCBill{})
+	if period != "" {
+		db = db.Where("period = ?", period)
+	}
+	var list []CCBill
+	err := db.Order("period DESC, tenant_id ASC").Limit(maxBillsRows).Find(&list).Error
+	return list, err
+}
+
+// GetBill 按 ID 取账单（调用方在 API 层校验平台管理员或租户归属）。未命中返回 gorm.ErrRecordNotFound。
 func (s *Store) GetBill(ctx context.Context, id uint64) (*CCBill, error) {
 	var b CCBill
-	if err := s.db.WithContext(ctx).First(&b, id).Error; err != nil {
+	if err := dbscope.System(s.db.WithContext(ctx)).First(&b, id).Error; err != nil {
 		return nil, err
 	}
 	return &b, nil
@@ -194,7 +211,7 @@ func (s *Store) GetBill(ctx context.Context, id uint64) (*CCBill, error) {
 func (s *Store) ChargesInRange(ctx context.Context, tenantID uint64, from, to time.Time) ([]CCCallCharge, error) {
 	var list []CCCallCharge
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND created_at >= ? AND created_at < ?", EnsureTenant(tenantID), from, to).
+		Where("tenant_id = ? AND created_at >= ? AND created_at < ?", tenantID, from, to).
 		Order("id ASC").Limit(maxChargesExport).Find(&list).Error
 	return list, err
 }

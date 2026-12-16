@@ -23,9 +23,8 @@ type CallWrapUpInput struct {
 }
 
 func (s *Store) SaveCallWrapUp(ctx context.Context, tenantID uint64, callID string, in CallWrapUpInput) (*Call, error) {
-	tid := EnsureTenant(tenantID)
 	var call Call
-	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&call).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&call).Error; err != nil {
 		return nil, err
 	}
 	cleanTags := make([]string, 0, len(in.Tags))
@@ -72,9 +71,8 @@ type QcReviewInput struct {
 }
 
 func (s *Store) ReviewQcResult(ctx context.Context, tenantID uint64, callID string, in QcReviewInput) (*CCQcResult, error) {
-	tid := EnsureTenant(tenantID)
 	var res CCQcResult
-	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&res).Error; err != nil {
 		return nil, err
 	}
 	sc := strings.TrimSpace(in.ScorecardJSON)
@@ -118,9 +116,8 @@ func (s *Store) ReviewQcResult(ctx context.Context, tenantID uint64, callID stri
 }
 
 func (s *Store) AppealQcResult(ctx context.Context, tenantID uint64, callID string, userID uint64, reason string) (*CCQcResult, error) {
-	tid := EnsureTenant(tenantID)
 	var res CCQcResult
-	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tid, callID).First(&res).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&res).Error; err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -191,7 +188,7 @@ func (s *Store) ListCampaigns(ctx context.Context, tenantID uint64, status strin
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaign{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaign{}).Where("tenant_id = ?", tenantID)
 	if st := strings.TrimSpace(status); st != "" {
 		q = q.Where("status = ?", st)
 	}
@@ -206,14 +203,16 @@ func (s *Store) ListCampaigns(ctx context.Context, tenantID uint64, status strin
 
 func (s *Store) GetCampaign(ctx context.Context, tenantID, id uint64) (*CCCampaign, error) {
 	var c CCCampaign
-	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).First(&c).Error; err != nil {
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ? AND id = ?", tenantID, id).First(&c).Error; err != nil {
 		return nil, err
 	}
 	return &c, nil
 }
 
 func (s *Store) CreateCampaign(ctx context.Context, c *CCCampaign) error {
-	c.TenantID = EnsureTenant(c.TenantID)
+	if c == nil || c.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	if c.Status == "" {
 		c.Status = "draft"
 	}
@@ -221,25 +220,29 @@ func (s *Store) CreateCampaign(ctx context.Context, c *CCCampaign) error {
 }
 
 func (s *Store) UpdateCampaign(ctx context.Context, tenantID, id uint64, updates map[string]any) (*CCCampaign, error) {
-	tid := EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	updates["updated_at"] = time.Now()
-	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tid, id).Updates(updates)
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
 	if res.Error != nil {
 		return nil, res.Error
 	}
 	if res.RowsAffected == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
-	return s.GetCampaign(ctx, tid, id)
+	return s.GetCampaign(ctx, tenantID, id)
 }
 
 func (s *Store) DeleteCampaign(ctx context.Context, tenantID, id uint64) error {
-	tid := EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
 	return dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("tenant_id = ? AND campaign_id = ?", tid, id).Delete(&CCCampaignLead{}).Error; err != nil {
+		if err := tx.Where("tenant_id = ? AND campaign_id = ?", tenantID, id).Delete(&CCCampaignLead{}).Error; err != nil {
 			return err
 		}
-		res := tx.Where("tenant_id = ? AND id = ?", tid, id).Delete(&CCCampaign{})
+		res := tx.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&CCCampaign{})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -258,7 +261,7 @@ func (s *Store) ListCampaignLeads(ctx context.Context, tenantID, campaignID uint
 		pageSize = 20
 	}
 	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCampaignLead{}).
-		Where("tenant_id = ? AND campaign_id = ?", EnsureTenant(tenantID), campaignID)
+		Where("tenant_id = ? AND campaign_id = ?", tenantID, campaignID)
 	if st := strings.TrimSpace(status); st != "" {
 		q = q.Where("status = ?", st)
 	}
@@ -279,8 +282,10 @@ type ImportLeadItem struct {
 
 // ImportCampaignLeads 批量导入外呼名单（同批次内按 phone 自动去重），并刷新批次 total_leads。
 func (s *Store) ImportCampaignLeads(ctx context.Context, tenantID, campaignID uint64, items []ImportLeadItem) (inserted int, skipped int, err error) {
-	tid := EnsureTenant(tenantID)
-	if _, err = s.GetCampaign(ctx, tid, campaignID); err != nil {
+	if tenantID == 0 {
+		return 0, 0, dbscope.ErrTenantRequired
+	}
+	if _, err = s.GetCampaign(ctx, tenantID, campaignID); err != nil {
 		return 0, 0, err
 	}
 	seen := make(map[string]struct{}, len(items))
@@ -297,7 +302,7 @@ func (s *Store) ImportCampaignLeads(ctx context.Context, tenantID, campaignID ui
 			}
 			seen[phone] = struct{}{}
 			lead := CCCampaignLead{
-				TenantID:     tid,
+				TenantID:     tenantID,
 				CampaignID:   campaignID,
 				Phone:        TruncateRunes(phone, 64),
 				CustomerName: TruncateRunes(strings.TrimSpace(item.CustomerName), 128),
@@ -314,15 +319,17 @@ func (s *Store) ImportCampaignLeads(ctx context.Context, tenantID, campaignID ui
 				skipped++
 			}
 		}
-		return s.recalcCampaignCountersTx(tx, tid, campaignID)
+		return s.recalcCampaignCountersTx(tx, tenantID, campaignID)
 	})
 	return inserted, skipped, err
 }
 
 // ClaimNextCampaignLead 原子领取外呼批次下一条 pending 名单（支持 PG SKIP LOCKED + 乐观条件更新）。
 func (s *Store) ClaimNextCampaignLead(ctx context.Context, tenantID, campaignID, userID uint64, ext string) (*CCCampaign, *CCCampaignLead, error) {
-	tid := EnsureTenant(tenantID)
-	camp, err := s.GetCampaign(ctx, tid, campaignID)
+	if tenantID == 0 {
+		return nil, nil, dbscope.ErrTenantRequired
+	}
+	camp, err := s.GetCampaign(ctx, tenantID, campaignID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -331,7 +338,7 @@ func (s *Store) ClaimNextCampaignLead(ctx context.Context, tenantID, campaignID,
 	}
 	var claimed CCCampaignLead
 	err = dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("tenant_id = ? AND campaign_id = ? AND status = ?", tid, campaignID, "pending").
+		q := tx.Where("tenant_id = ? AND campaign_id = ? AND status = ?", tenantID, campaignID, "pending").
 			Order("id ASC").Limit(1)
 		if tx.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
@@ -378,10 +385,12 @@ type LeadOutcomeInput struct {
 
 // RecordCampaignLeadOutcome 回写外呼线索结果并刷新批次进度（无剩余 pending/dialing 时自动完结批次）。
 func (s *Store) RecordCampaignLeadOutcome(ctx context.Context, tenantID, campaignID, leadID uint64, in LeadOutcomeInput) (*CCCampaignLead, *CCCampaign, error) {
-	tid := EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, nil, dbscope.ErrTenantRequired
+	}
 	var lead CCCampaignLead
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("tenant_id = ? AND campaign_id = ? AND id = ?", tid, campaignID, leadID).First(&lead).Error; err != nil {
+		if err := tx.Where("tenant_id = ? AND campaign_id = ? AND id = ?", tenantID, campaignID, leadID).First(&lead).Error; err != nil {
 			return err
 		}
 		now := time.Now()
@@ -400,12 +409,12 @@ func (s *Store) RecordCampaignLeadOutcome(ctx context.Context, tenantID, campaig
 		if err := tx.First(&lead, lead.ID).Error; err != nil {
 			return err
 		}
-		return s.recalcCampaignCountersTx(tx, tid, campaignID)
+		return s.recalcCampaignCountersTx(tx, tenantID, campaignID)
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	camp, err := s.GetCampaign(ctx, tid, campaignID)
+	camp, err := s.GetCampaign(ctx, tenantID, campaignID)
 	return &lead, camp, err
 }
 
@@ -458,7 +467,9 @@ func (CCAgentStatusLog) TableName() string { return "cc_agent_status_logs" }
 
 // RecordAgentStatus 关闭该分机上一条未封口的状态记录，并开启新状态时段。
 func (s *Store) RecordAgentStatus(ctx context.Context, tenantID uint64, ext string, userID uint64, status string) (*CCAgentStatusLog, error) {
-	tid := EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	ext = strings.TrimSpace(ext)
 	status = strings.ToLower(strings.TrimSpace(status))
 	if ext == "" || status == "" {
@@ -468,7 +479,7 @@ func (s *Store) RecordAgentStatus(ctx context.Context, tenantID uint64, ext stri
 	var created CCAgentStatusLog
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		var prev CCAgentStatusLog
-		err := tx.Where("tenant_id = ? AND agent_ext = ? AND ended_at IS NULL", tid, ext).
+		err := tx.Where("tenant_id = ? AND agent_ext = ? AND ended_at IS NULL", tenantID, ext).
 			Order("id DESC").First(&prev).Error
 		if err == nil {
 			dur := int(now.Sub(prev.StartedAt).Seconds())
@@ -485,7 +496,7 @@ func (s *Store) RecordAgentStatus(ctx context.Context, tenantID uint64, ext stri
 			return err
 		}
 		created = CCAgentStatusLog{
-			TenantID:  tid,
+			TenantID:  tenantID,
 			AgentExt:  ext,
 			UserID:    userID,
 			Status:    status,

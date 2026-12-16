@@ -6,12 +6,11 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/go-admin-kit/services/shared/pkg/tenant"
-
 	"github.com/go-admin-kit/services/shared/pkg/audittrail"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
-
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 type RoleDAO struct {
@@ -53,12 +52,18 @@ func (d *RoleDAO) GetRoleByCodeContext(ctx context.Context, code string) (*model
 }
 
 func (d *RoleDAO) GetRoleListContext(ctx context.Context, req pagination.PageRequest, keyword string) ([]model.Role, int64, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	var roles []model.Role
 	var total int64
 
-	query := d.dbWithContext(ctx).Model(&model.Role{})
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("roles.tenant_id = ?", tid)
+	var query *gorm.DB
+	if crossTenant {
+		query = dbscope.System(d.dbWithContext(ctx)).Model(&model.Role{})
+	} else {
+		query = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&model.Role{}).Where("roles.tenant_id = ?", tid)
 	}
 	if keyword != "" {
 		query = query.Where("name LIKE ? OR code LIKE ? OR description LIKE ?",
@@ -82,10 +87,16 @@ func (d *RoleDAO) GetRoleListContext(ctx context.Context, req pagination.PageReq
 }
 
 func (d *RoleDAO) GetAllRolesContext(ctx context.Context) ([]model.Role, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var roles []model.Role
-	q := d.dbWithContext(ctx).Model(&model.Role{})
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		q = q.Where("roles.tenant_id = ?", tid)
+	var q *gorm.DB
+	if crossTenant {
+		q = dbscope.System(d.dbWithContext(ctx)).Model(&model.Role{})
+	} else {
+		q = dbscope.Tenant(d.dbWithContext(ctx), uint64(tid)).Model(&model.Role{}).Where("roles.tenant_id = ?", tid)
 	}
 	result := q.
 		Preload("DataScopeDepartments").
@@ -197,6 +208,7 @@ func fillRoleDataScopeDepartmentIDs(role *model.Role) {
 
 func reloadRoleDataScopeDepartmentIDs(tx *gorm.DB, role *model.Role) error {
 	var relations []model.RoleDataScopeDepartment
+	//nolint:unbounded-find -- scoped to one role's custom data-scope department links.
 	if err := tx.Where("role_id = ?", role.ID).Find(&relations).Error; err != nil {
 		return err
 	}

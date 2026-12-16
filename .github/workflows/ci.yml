@@ -69,6 +69,11 @@ jobs:
           GO_MODULE: ${{ matrix.module }}
           GO_VALIDATION_OUTPUT_DIR: ${{ runner.temp }}/ancillary-go-results
         run: python -B scripts/verify-ancillary-go.py --module "$GO_MODULE"
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+          working-directory: ${{ matrix.module }}
+          args: --config ${{ github.workspace }}/.golangci.yml ./...
       - name: Preserve module logs and raw Go results
         if: always()
         uses: actions/upload-artifact@v7

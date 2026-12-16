@@ -178,9 +178,10 @@ func (s *Store) DB() *gorm.DB { return s.db }
 // Handles concurrent unique-constraint conflicts (e.g. call.hangup + cdr.json
 // racing for the same call_id) by retrying lookup & merge cleanly.
 func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, error) {
+	sysDB := dbscope.System(s.db.WithContext(ctx))
 	for attempt := 0; attempt < 3; attempt++ {
 		var existing Call
-		err := s.db.WithContext(ctx).Where("call_id = ?", in.CallID).First(&existing).Error
+		err := sysDB.Where("call_id = ?", in.CallID).First(&existing).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			toCreate := *in
@@ -189,7 +190,7 @@ func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, 
 			if toCreate.HangupCause != "" && toCreate.HangupClass == "" {
 				toCreate.HangupClass = ClassifyHangup(toCreate.HangupCause)
 			}
-			created := s.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "call_id"}}, DoNothing: true}).Create(&toCreate)
+			created := sysDB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "call_id"}}, DoNothing: true}).Create(&toCreate)
 			if created.Error != nil {
 				return nil, created.Error
 			}
@@ -248,11 +249,11 @@ func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, 
 		if statusRank(in.Status) > statusRank(existing.Status) {
 			updates["status"] = in.Status
 		}
-		if err := s.db.WithContext(ctx).Model(&Call{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
+		if err := sysDB.Model(&Call{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
 			return nil, err
 		}
 		var out Call
-		if err := s.db.WithContext(ctx).First(&out, existing.ID).Error; err != nil {
+		if err := sysDB.First(&out, existing.ID).Error; err != nil {
 			return nil, err
 		}
 		return &out, nil
@@ -274,13 +275,13 @@ func statusRank(status string) int {
 }
 
 func (s *Store) LogWebhook(ctx context.Context, event, callID, body string) error {
-	return s.db.WithContext(ctx).Create(&WebhookLog{Event: event, CallID: callID, Body: body}).Error
+	return dbscope.System(s.db.WithContext(ctx)).Create(&WebhookLog{Event: event, CallID: callID, Body: body}).Error
 }
 
 // PurgeWebhookLogs 删除 before 之前的原始事件留档（cc_webhook_logs 只进不出会
 // 成为库里涨得最快的表；话单事实已在 cc_calls，留档只服务近期排障）。
 func (s *Store) PurgeWebhookLogs(ctx context.Context, before time.Time) (int64, error) {
-	res := s.db.WithContext(ctx).Where("created_at < ?", before).Delete(&WebhookLog{})
+	res := dbscope.Worker(s.db.WithContext(ctx)).Where("created_at < ?", before).Delete(&WebhookLog{})
 	return res.RowsAffected, res.Error
 }
 
@@ -558,7 +559,7 @@ func (s *Store) UpsertQcResult(ctx context.Context, r *CCQcResult) error {
 func (s *Store) GetQcResult(ctx context.Context, tenantID uint64, callID string) (*CCQcResult, error) {
 	var r CCQcResult
 	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND call_id = ?", EnsureTenant(tenantID), callID).First(&r).Error; err != nil {
+		Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&r).Error; err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -601,7 +602,7 @@ func (s *Store) ListQcResultsFiltered(ctx context.Context, tenantID uint64, f Qc
 	q := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Table("cc_qc_results").
 		Joins("LEFT JOIN cc_calls ON cc_calls.call_id = cc_qc_results.call_id").
-		Where("cc_qc_results.tenant_id = ?", EnsureTenant(tenantID))
+		Where("cc_qc_results.tenant_id = ?", tenantID)
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		like := "%" + kw + "%"
 		q = q.Where("(cc_qc_results.call_id LIKE ? OR cc_calls.caller LIKE ? OR cc_calls.callee LIKE ? OR cc_calls.agent_ext LIKE ? OR cc_qc_results.llm_summary LIKE ?)",
@@ -636,11 +637,13 @@ func (s *Store) ListQcResultsFiltered(ctx context.Context, tenantID uint64, f Qc
 // 按批次（每批 ≤50）在 cc_calls 上做有界精确/后缀匹配，打破单次拉取 1000 行上限，
 // 租户拥有任意量级历史话单时仍能准确校验并隔离录音列表。
 func (s *Store) FilterTenantRecordingFiles(ctx context.Context, tenantID uint64, names []string) (map[string]bool, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	out := make(map[string]bool)
 	if len(names) == 0 {
 		return out, nil
 	}
-	tid := EnsureTenant(tenantID)
 	uniq := make([]string, 0, len(names))
 	seen := make(map[string]bool, len(names))
 	for _, n := range names {
@@ -668,7 +671,7 @@ func (s *Store) FilterTenantRecordingFiles(ctx context.Context, tenantID uint64,
 		var matched []string
 		err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 			Model(&Call{}).
-			Where("tenant_id = ? AND recording <> ''", tid).
+			Where("tenant_id = ? AND recording <> ''", tenantID).
 			Where(strings.Join(conds, " OR "), args...).
 			Limit(len(chunk)*4).
 			Pluck("recording", &matched).Error
@@ -692,7 +695,7 @@ func (s *Store) ListTenantRecordingFiles(ctx context.Context, tenantID uint64, l
 	var recs []string
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Model(&Call{}).
-		Where("tenant_id = ? AND recording <> ''", EnsureTenant(tenantID)).
+		Where("tenant_id = ? AND recording <> ''", tenantID).
 		Order("id DESC").
 		Limit(limit).
 		Pluck("recording", &recs).Error
@@ -716,7 +719,7 @@ func (s *Store) ListTenantRecentCallIDs(ctx context.Context, tenantID uint64, li
 	var ids []string
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Model(&Call{}).
-		Where("tenant_id = ?", EnsureTenant(tenantID)).
+		Where("tenant_id = ?", tenantID).
 		Order("id DESC").
 		Limit(limit).
 		Pluck("call_id", &ids).Error

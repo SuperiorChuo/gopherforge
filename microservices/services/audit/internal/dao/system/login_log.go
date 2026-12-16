@@ -8,6 +8,7 @@ import (
 
 	localmodel "github.com/go-admin-kit/services/audit/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
@@ -130,13 +131,12 @@ func (d *LoginLogDAO) DeleteBeforeContext(ctx context.Context, before time.Time)
 	return result.RowsAffected, result.Error
 }
 
-// DeleteAllTenantsBeforeContext 删除**所有租户**在 before 之前的登录日志。
-// 保留策略后台任务专用：后台协程没有租户上下文，走 ApplyFilter 会回落默认
-// 租户、漏删其余租户。请求链路一律用带租户过滤的 DeleteBeforeContext。
-// tenant.DisableScope 显式声明跨租户语义，防 GORM 租户兜底插件在带租户
-// ctx 的调用方处静默降级为单租户删除。
+// DeleteAllTenantsBeforeContext deletes login logs before the cutoff across all tenants.
+// Reserved for the background retention worker: it explicitly opts into dbscope.Worker
+// so cross-tenant cleanup is auditable and never silently degrades to a single tenant.
+// Request paths must use tenant-scoped DeleteBeforeContext instead.
 func (d *LoginLogDAO) DeleteAllTenantsBeforeContext(ctx context.Context, before time.Time) (int64, error) {
-	result := d.dbWithContext(tenant.DisableScope(ctx)).Where("created_at < ?", before).Delete(&localmodel.LoginLog{})
+	result := dbscope.Worker(d.dbWithContext(ctx)).Where("created_at < ?", before).Delete(&localmodel.LoginLog{})
 	return result.RowsAffected, result.Error
 }
 
@@ -218,7 +218,7 @@ type LoginTrendItem struct {
 	Failed  int64  `json:"failed"`
 }
 
-// LoginGeoItem 按 location 原文聚合的一条登录地域桶。
+// LoginGeoItem is one login geo bucket aggregated by raw location.
 type LoginGeoItem struct {
 	Location string `json:"location"`
 	Total    int64  `json:"total"`
@@ -226,8 +226,8 @@ type LoginGeoItem struct {
 	Failed   int64  `json:"failed"`
 }
 
-// GetGeoDistributionInScopeContext 在时间范围与数据权限内按 location 原文
-// 分组计数，省市拆解留给 service 层做。
+// GetGeoDistributionInScopeContext counts logins grouped by raw location within the
+// time range and data scope; province/city parsing is left to the service layer.
 func (d *LoginLogDAO) GetGeoDistributionInScopeContext(ctx context.Context, startTime, endTime *time.Time, dataScope authz.UserDataScope) ([]LoginGeoItem, error) {
 	ctx = authz.EnableDataScope(ctx, dataScope)
 	var items []LoginGeoItem
@@ -254,9 +254,9 @@ func (d *LoginLogDAO) getLoginTrendContext(ctx context.Context, days int) ([]Log
 	startOfWindow := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -(days - 1))
 	endOfWindow := startOfWindow.AddDate(0, 0, days)
 
-	// 整窗一条 GROUP BY（旧实现按天循环，days=30 时单请求 60 条 COUNT）。
-	// date_trunc 的天界随会话时区走，DSN 已钉 TimeZone=Asia/Shanghai，与此处
-	// time.Date 的本地天界同口径；空缺天在内存补零，返回形状与旧实现一致。
+	// Single GROUP BY over the full window (replaces per-day count loops).
+	// date_trunc follows the session timezone (DSN sets TimeZone=Asia/Shanghai),
+	// matching local day boundaries; missing days are zero-filled in memory.
 	var rows []struct {
 		Day     time.Time
 		Total   int64

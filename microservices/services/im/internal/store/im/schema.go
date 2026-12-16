@@ -60,7 +60,7 @@ func (s *Store) backfillConversationLastSeq() error {
 				SELECT COALESCE(MAX(seq), 0) FROM im_messages WHERE conversation_id = im_conversations.id
 			)`
 	}
-	if err := s.db.Exec(stmt).Error; err != nil {
+	if err := s.withSystem(s.db).db.Exec(stmt).Error; err != nil {
 		return fmt.Errorf("backfill im_conversations.last_seq: %w", err)
 	}
 	return nil
@@ -120,13 +120,14 @@ func (s *Store) ensureIndexes() error {
 func (s *Store) seed() error {
 	// 仅给 tenant 1 提供默认技能组（全局种子数据）
 	const seedTenant uint64 = 1
+	sysDB := s.withSystem(s.db).db
 	// 唯一性检查前回填缺失的 tenant_id（旧行可能仍为 0）
-	_ = s.db.Model(&model.Site{}).Where("tenant_id = ?", 0).Update("tenant_id", seedTenant).Error
-	_ = s.db.Model(&model.SkillGroup{}).Where("tenant_id = ?", 0).Update("tenant_id", seedTenant).Error
-	_ = s.db.Model(&model.Conversation{}).Where("tenant_id = ?", 0).Update("tenant_id", seedTenant).Error
+	_ = sysDB.Model(&model.Site{}).Where("tenant_id = ?", 0).Update("tenant_id", seedTenant).Error
+	_ = sysDB.Model(&model.SkillGroup{}).Where("tenant_id = ?", 0).Update("tenant_id", seedTenant).Error
+	_ = sysDB.Model(&model.Conversation{}).Where("tenant_id = ?", 0).Update("tenant_id", seedTenant).Error
 
 	var sgCount int64
-	if err := s.db.Model(&model.SkillGroup{}).Where("tenant_id = ?", seedTenant).Count(&sgCount).Error; err != nil {
+	if err := sysDB.Model(&model.SkillGroup{}).Where("tenant_id = ?", seedTenant).Count(&sgCount).Error; err != nil {
 		return err
 	}
 	var defaultSG *model.SkillGroup
@@ -138,30 +139,30 @@ func (s *Store) seed() error {
 			Strategy: "round_robin",
 			Status:   1,
 		}
-		if err := s.db.Create(&sg).Error; err != nil {
+		if err := sysDB.Create(&sg).Error; err != nil {
 			return err
 		}
 		defaultSG = &sg
 	} else {
 		var sg model.SkillGroup
-		if err := s.db.Where("tenant_id = ? AND code = ?", seedTenant, "default").First(&sg).Error; err == nil {
+		if err := sysDB.Where("tenant_id = ? AND code = ?", seedTenant, "default").First(&sg).Error; err == nil {
 			defaultSG = &sg
 		}
 	}
 
 	var n int64
-	if err := s.db.Model(&model.Site{}).Count(&n).Error; err != nil {
+	if err := sysDB.Model(&model.Site{}).Count(&n).Error; err != nil {
 		return err
 	}
 	if n > 0 {
 		// 确保演示站点在没有默认技能组时补上
 		if defaultSG != nil {
-			_ = s.db.Model(&model.Site{}).
+			_ = sysDB.Model(&model.Site{}).
 				Where("app_key = ? AND default_skill_group_id IS NULL", "demo").
 				Update("default_skill_group_id", defaultSG.ID).Error
 		}
 		// M4: 列刚新增时一次性为 demo 开启 bot（false + 空 prompt）
-		_ = s.db.Exec(`
+		_ = sysDB.Exec(`
 			UPDATE im_sites SET bot_enabled = true
 			WHERE app_key = 'demo' AND bot_enabled = false
 			  AND (bot_system_prompt IS NULL OR bot_system_prompt = '')
@@ -193,5 +194,5 @@ func (s *Store) seed() error {
 	if defaultSG != nil {
 		site.DefaultSkillGroupID = &defaultSG.ID
 	}
-	return s.db.Create(&site).Error
+	return sysDB.Create(&site).Error
 }

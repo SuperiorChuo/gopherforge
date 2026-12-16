@@ -71,16 +71,17 @@ func (CCCallCharge) TableName() string { return "cc_call_charges" }
 // ---- 费率 CRUD ----
 
 func (s *Store) ListRates(ctx context.Context, tenantID uint64) ([]CCRate, error) {
-	tid := EnsureTenant(tenantID)
 	// 按前缀长度降序（长前缀优先），便于前端展示与最长匹配语义一致。
-	return fullread.All[CCRate](dbscope.Tenant(s.db.WithContext(ctx), tid).
-		Where("tenant_id = ?", tid).
+	return fullread.All[CCRate](dbscope.Tenant(s.db.WithContext(ctx), tenantID).
+		Where("tenant_id = ?", tenantID).
 		Order("length(prefix) DESC, prefix ASC"))
 }
 
 // UpsertRate 按 (tenant, prefix) 幂等 upsert（无 ID 视为新建，有 ID 视为编辑）。
 func (s *Store) UpsertRate(ctx context.Context, r *CCRate) (*CCRate, error) {
-	r.TenantID = EnsureTenant(r.TenantID)
+	if r == nil || r.TenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	r.Prefix = strings.TrimSpace(r.Prefix)
 	if r.Prefix == "" {
 		return nil, errors.New("prefix required")
@@ -124,7 +125,7 @@ func (s *Store) DeleteRate(ctx context.Context, tenantID, id uint64) (bool, erro
 	var deleted bool
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Transaction(func(tx *gorm.DB) error {
 		var rate CCRate
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).Take(&rate).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, id).Take(&rate).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -134,7 +135,7 @@ func (s *Store) DeleteRate(ctx context.Context, tenantID, id uint64) (bool, erro
 		if err := archiveRate(tx, &rate, time.Now()); err != nil {
 			return err
 		}
-		res := tx.Where("tenant_id = ? AND id = ?", EnsureTenant(tenantID), id).Delete(&CCRate{})
+		res := tx.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&CCRate{})
 		deleted = res.RowsAffected > 0
 		return res.Error
 	})
@@ -144,6 +145,9 @@ func (s *Store) DeleteRate(ctx context.Context, tenantID, id uint64) (bool, erro
 // MatchRate 最长前缀匹配：拉全量费率，内存里挑「callee 以其 prefix 开头且最长」的一条。
 // 未命中返回 (nil, nil)。费率表规模小（每租户几十条），内存匹配足够。
 func (s *Store) MatchRate(ctx context.Context, tenantID uint64, callee string) (*CCRate, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	callee = strings.TrimSpace(callee)
 	if callee == "" {
 		return nil, nil
@@ -168,7 +172,9 @@ func (s *Store) MatchRate(ctx context.Context, tenantID uint64, callee string) (
 
 // GetOrCreateAccount 取租户账户，不存在则建默认账户（余额 0、额度 0、normal）。
 func (s *Store) GetOrCreateAccount(ctx context.Context, tenantID uint64) (*CCBillingAccount, error) {
-	tenantID = EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	var acc CCBillingAccount
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Where("tenant_id = ?", tenantID).First(&acc).Error
 	switch {
@@ -226,7 +232,9 @@ func (CCAccountTxn) TableName() string { return "cc_account_txns" }
 // Recharge 充值/调减余额（amountFen 正=充值、负=调减），事务内加减、写资金流水
 // 并回读。operatorID/remark 进流水留痕（审计）。
 func (s *Store) Recharge(ctx context.Context, tenantID uint64, amountFen int64, operatorID uint64, remark string) (*CCBillingAccount, error) {
-	tenantID = EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	if _, err := s.GetOrCreateAccount(ctx, tenantID); err != nil {
 		return nil, err
 	}
@@ -271,7 +279,7 @@ func (s *Store) ListAccountTxns(ctx context.Context, tenantID uint64, page, page
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 20
 	}
-	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCAccountTxn{}).Where("tenant_id = ?", EnsureTenant(tenantID))
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCAccountTxn{}).Where("tenant_id = ?", tenantID)
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -283,7 +291,9 @@ func (s *Store) ListAccountTxns(ctx context.Context, tenantID uint64, page, page
 
 // SetAccountStatus 冻结/解冻账户。
 func (s *Store) SetAccountStatus(ctx context.Context, tenantID uint64, status string) (*CCBillingAccount, error) {
-	tenantID = EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	acc, err := s.GetOrCreateAccount(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -307,7 +317,9 @@ func (s *Store) SetAccountStatus(ctx context.Context, tenantID uint64, status st
 // ChargeCall 事务入账：插流水（call_id 冲突忽略=幂等）+ 扣余额 + 回填扣后余额。
 // 幂等：同一 call_id 重复入账时插入被忽略，余额不再扣；返回已存在的那条流水。
 func (s *Store) ChargeCall(ctx context.Context, charge *CCCallCharge) (*CCCallCharge, error) {
-	charge.TenantID = EnsureTenant(charge.TenantID)
+	if charge == nil || charge.TenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
 	if charge.CallID == "" {
 		return nil, errors.New("call_id required")
 	}
@@ -390,7 +402,7 @@ func (s *Store) ListCharges(ctx context.Context, q ListChargesQuery) ([]CCCallCh
 	if q.PageSize <= 0 || q.PageSize > 200 {
 		q.PageSize = 20
 	}
-	db := dbscope.Tenant(s.db.WithContext(ctx), q.TenantID).Model(&CCCallCharge{}).Where("tenant_id = ?", EnsureTenant(q.TenantID))
+	db := dbscope.Tenant(s.db.WithContext(ctx), q.TenantID).Model(&CCCallCharge{}).Where("tenant_id = ?", q.TenantID)
 	if q.From != nil {
 		db = db.Where("created_at >= ?", *q.From)
 	}
@@ -410,7 +422,7 @@ func (s *Store) ListCharges(ctx context.Context, q ListChargesQuery) ([]CCCallCh
 func (s *Store) SumCharges(ctx context.Context, tenantID uint64, from, to time.Time) (int64, error) {
 	var sum *int64
 	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&CCCallCharge{}).
-		Where("tenant_id = ? AND created_at >= ? AND created_at < ?", EnsureTenant(tenantID), from, to).
+		Where("tenant_id = ? AND created_at >= ? AND created_at < ?", tenantID, from, to).
 		Select("COALESCE(SUM(amount), 0)").Scan(&sum).Error
 	if err != nil {
 		return 0, err

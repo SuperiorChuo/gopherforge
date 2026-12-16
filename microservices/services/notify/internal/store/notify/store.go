@@ -221,8 +221,9 @@ func (s *Store) seedTemplates() error {
 
 // EnsureTenantTemplates seeds default notification templates idempotently for a tenant.
 func (s *Store) EnsureTenantTemplates(tenantID uint64) error {
-	if tenantID == 0 {
-		tenantID = 1
+	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return s.db.Error
 	}
 	for _, t := range defaultTemplatesForTenant(tenantID) {
 		var n int64
@@ -240,12 +241,12 @@ func (s *Store) EnsureTenantTemplates(tenantID uint64) error {
 
 // backfillChannels copies legacy channel → channels when empty.
 func (s *Store) backfillChannels() {
-	_ = s.db.Exec(`UPDATE notify_templates SET channels = channel WHERE channels IS NULL OR channels = ''`).Error
+	_ = s.withSystem(s.db).db.Exec(`UPDATE notify_templates SET channels = channel WHERE channels IS NULL OR channels = ''`).Error
 }
 
 // backfillDefaultTemplateLinks upgrades unmodified legacy default links to deep links.
 func (s *Store) backfillDefaultTemplateLinks() {
-	_ = s.db.Exec(`UPDATE notify_templates SET link_tpl = '/im/desk?cid={{public_id}}' WHERE code = 'im.transfer_human' AND link_tpl = '/im/desk'`).Error
+	_ = s.withSystem(s.db).db.Exec(`UPDATE notify_templates SET link_tpl = '/im/desk?cid={{public_id}}' WHERE code = 'im.transfer_human' AND link_tpl = '/im/desk'`).Error
 }
 
 // TypeForTemplateCode maps a notification template code to its canonical category.
@@ -404,10 +405,10 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 	if in.UserID == 0 {
 		return nil, errors.New("user_id required")
 	}
-	if in.TenantID == 0 {
-		in.TenantID = 1
-	}
 	s = s.withTenant(s.db.WithContext(ctx), in.TenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	allowed, err := s.userInTenant(ctx, in.TenantID, in.UserID)
 	if err != nil {
 		return nil, err
@@ -475,11 +476,8 @@ func (s *Store) Send(ctx context.Context, in SendInput) (*SendResult, error) {
 // 带租户条件：用户不属于该租户时返回空联系方式（防跨租户取 email/phone 外发）。
 func (s *Store) GetUserContact(ctx context.Context, tenantID, userID uint64) channel.Contact {
 	c := channel.Contact{UserID: userID}
-	if userID == 0 {
+	if userID == 0 || tenantID == 0 {
 		return c
-	}
-	if tenantID == 0 {
-		tenantID = 1
 	}
 	_, contacts, err := s.userContacts(ctx, tenantID, []uint64{userID})
 	if err != nil {
@@ -566,10 +564,10 @@ func (s *Store) MarkAllRead(tenantID, userID uint64) (int64, error) {
 // ListTemplates ensures default templates exist for tenantID and returns the tenant's templates
 // using bounded batch fetches so large template sets never perform unbounded reads.
 func (s *Store) ListTemplates(tenantID uint64) ([]model.Template, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var owned int64
 	if err := s.db.Model(&model.Template{}).Where("tenant_id = ?", tenantID).Count(&owned).Error; err == nil && owned == 0 {
 		_ = s.EnsureTenantTemplates(tenantID)
@@ -606,10 +604,10 @@ type TemplateCreate struct {
 }
 
 func (s *Store) CreateTemplate(ctx context.Context, tenantID uint64, in TemplateCreate) (*model.Template, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	code := strings.TrimSpace(in.Code)
 	if code == "" || len(code) > 64 {
 		return nil, errors.New("code is required (1-64 chars)")
@@ -647,10 +645,10 @@ func (s *Store) CreateTemplate(ctx context.Context, tenantID uint64, in Template
 }
 
 func (s *Store) DeleteTemplate(ctx context.Context, id, tenantID uint64) error {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	res := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&model.Template{})
 	if res.Error != nil {
 		return res.Error
@@ -664,6 +662,9 @@ func (s *Store) DeleteTemplate(ctx context.Context, id, tenantID uint64) error {
 // BatchMarkRead marks the specified inbox messages as read for a user.
 func (s *Store) BatchMarkRead(tenantID, userID uint64, ids []uint64) (int64, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return 0, s.db.Error
+	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -677,6 +678,9 @@ func (s *Store) BatchMarkRead(tenantID, userID uint64, ids []uint64) (int64, err
 // BatchDeleteMessages deletes the specified inbox messages owned by a user.
 func (s *Store) BatchDeleteMessages(tenantID, userID uint64, ids []uint64) (int64, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return 0, s.db.Error
+	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -686,12 +690,12 @@ func (s *Store) BatchDeleteMessages(tenantID, userID uint64, ids []uint64) (int6
 }
 
 func (s *Store) GetTemplate(id, tenantID uint64) (*model.Template, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	var t model.Template
 	// tenant template first, then system tenant=1
 	db := s.withTenant(s.db, tenantID).db
+	if db.Error != nil {
+		return nil, db.Error
+	}
 	err := db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&t).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) && tenantID != 1 {
 		err = platformTemplates(db).Where("id = ?", id).First(&t).Error
@@ -718,10 +722,10 @@ type TemplateUpdate struct {
 }
 
 func (s *Store) UpdateTemplate(ctx context.Context, id, tenantID uint64, in TemplateUpdate) (*model.Template, error) {
-	if tenantID == 0 {
-		tenantID = 1
-	}
 	s = s.withTenant(s.db.WithContext(ctx), tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var t model.Template
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		// Shared defaults are readable, not writable by other tenants. Lock

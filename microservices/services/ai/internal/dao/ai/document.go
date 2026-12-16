@@ -12,6 +12,8 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
+
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 )
 
 // DocumentDAO persists knowledge-base documents and their embedded chunks.
@@ -362,7 +364,7 @@ func (d *DocumentDAO) ListAutoSyncURLDocumentsContext(ctx context.Context, limit
 		limit = 50
 	}
 	var docs []localmodel.AIDocument
-	err := d.dbWithContext(ctx).
+	err := dbscope.Worker(d.dbWithContext(ctx)).
 		Select(documentExtendedListColumns).
 		Where("source_type = ? AND sync_interval_minutes > 0 AND source_uri <> ''", localmodel.AIDocSourceURL).
 		Order("last_synced_at ASC NULLS FIRST, id ASC").

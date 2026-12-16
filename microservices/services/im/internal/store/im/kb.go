@@ -38,6 +38,9 @@ func BuildKBSystemPrompt(base string, hits []KBHit) string {
 
 func (s *Store) CreateKBMiss(m *model.KBMiss) error {
 	s = s.withTenant(s.db, m.TenantID)
+	if s.db.Error != nil {
+		return s.db.Error
+	}
 	if m.Status == "" {
 		m.Status = "open"
 	}
@@ -53,6 +56,9 @@ type KBMissFilter struct {
 
 func (s *Store) ListKBMisses(tenantID uint64, f KBMissFilter) ([]model.KBMiss, int64, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, 0, s.db.Error
+	}
 	q := s.db.Model(&model.KBMiss{}).Where("tenant_id = ?", tenantID)
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
@@ -79,6 +85,9 @@ func (s *Store) ListKBMisses(tenantID uint64, f KBMissFilter) ([]model.KBMiss, i
 
 func (s *Store) UpdateKBMiss(id, tenantID uint64, status, note *string) (*model.KBMiss, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return nil, s.db.Error
+	}
 	var m model.KBMiss
 	if err := s.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&m).Error; err != nil {
 		return nil, err
@@ -97,6 +106,9 @@ func (s *Store) UpdateKBMiss(id, tenantID uint64, status, note *string) (*model.
 
 func (s *Store) CountOpenKBMisses(tenantID uint64) (int64, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return 0, s.db.Error
+	}
 	var n int64
 	err := s.db.Model(&model.KBMiss{}).Where("tenant_id = ? AND status = ?", tenantID, "open").Count(&n).Error
 	return n, err
@@ -105,9 +117,12 @@ func (s *Store) CountOpenKBMisses(tenantID uint64) (int64, error) {
 // RecordKBSearch 递增每日计数器。source: vector | keyword | miss | vector_error
 func (s *Store) RecordKBSearch(tenantID uint64, source string) {
 	if tenantID == 0 {
-		tenantID = 1
+		return
 	}
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return
+	}
 	day := time.Now().Format("2006-01-02")
 	var st model.KBDailyStat
 	_ = s.db.Where(model.KBDailyStat{TenantID: tenantID, Day: day}).
@@ -148,6 +163,9 @@ type KBStatsSummary struct {
 
 func (s *Store) KBStats(tenantID uint64, days int) (KBStatsSummary, error) {
 	s = s.withTenant(s.db, tenantID)
+	if s.db.Error != nil {
+		return KBStatsSummary{}, s.db.Error
+	}
 	if days <= 0 {
 		days = 7
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
@@ -19,18 +20,24 @@ func NewAPIKeyDAO(db *gorm.DB) *APIKeyDAO {
 }
 
 func (d *APIKeyDAO) Create(ctx context.Context, key *localmodel.AIApiKey) error {
-	if key.TenantID == 0 {
-		key.TenantID = tenant.FromContextOrDefault(ctx)
+	if key == nil {
+		return dbscope.ErrTenantRequired
 	}
-	return d.db.WithContext(ctx).Create(key).Error
+	if key.TenantID == 0 {
+		key.TenantID = tenant.FromContext(ctx)
+	}
+	if key.TenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	return dbscope.Tenant(d.db.WithContext(ctx), uint64(key.TenantID)).Create(key).Error
 }
 
 func (d *APIKeyDAO) ListByTenant(ctx context.Context, tenantID uint) ([]localmodel.AIApiKey, error) {
 	if tenantID == 0 {
-		tenantID = tenant.FromContextOrDefault(ctx)
+		tenantID = tenant.FromContext(ctx)
 	}
 	var list []localmodel.AIApiKey
-	err := d.db.WithContext(ctx).
+	err := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).
 		Where("tenant_id = ?", tenantID).
 		Order("id DESC").
 		Limit(200).
@@ -40,10 +47,10 @@ func (d *APIKeyDAO) ListByTenant(ctx context.Context, tenantID uint) ([]localmod
 
 func (d *APIKeyDAO) GetByID(ctx context.Context, tenantID uint, id uint64) (*localmodel.AIApiKey, error) {
 	if tenantID == 0 {
-		tenantID = tenant.FromContextOrDefault(ctx)
+		tenantID = tenant.FromContext(ctx)
 	}
 	var key localmodel.AIApiKey
-	err := d.db.WithContext(ctx).
+	err := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).
 		Where("tenant_id = ? AND id = ?", tenantID, id).
 		First(&key).Error
 	if err != nil {
@@ -56,7 +63,7 @@ func (d *APIKeyDAO) GetByID(ctx context.Context, tenantID uint, id uint64) (*loc
 // authentication before tenant context is known).
 func (d *APIKeyDAO) GetByHash(ctx context.Context, hash string) (*localmodel.AIApiKey, error) {
 	var key localmodel.AIApiKey
-	err := d.db.WithContext(ctx).
+	err := dbscope.System(d.db.WithContext(ctx)).
 		Where("key_hash = ?", hash).
 		First(&key).Error
 	if err != nil {
@@ -67,9 +74,9 @@ func (d *APIKeyDAO) GetByHash(ctx context.Context, hash string) (*localmodel.AIA
 
 func (d *APIKeyDAO) Revoke(ctx context.Context, tenantID uint, id uint64, now time.Time) error {
 	if tenantID == 0 {
-		tenantID = tenant.FromContextOrDefault(ctx)
+		tenantID = tenant.FromContext(ctx)
 	}
-	res := d.db.WithContext(ctx).Model(&localmodel.AIApiKey{}).
+	res := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).Model(&localmodel.AIApiKey{}).
 		Where("tenant_id = ? AND id = ? AND revoked_at IS NULL", tenantID, id).
 		Updates(map[string]any{"revoked_at": now, "updated_at": now})
 	if res.Error != nil {
@@ -83,9 +90,9 @@ func (d *APIKeyDAO) Revoke(ctx context.Context, tenantID uint, id uint64, now ti
 
 func (d *APIKeyDAO) Delete(ctx context.Context, tenantID uint, id uint64) error {
 	if tenantID == 0 {
-		tenantID = tenant.FromContextOrDefault(ctx)
+		tenantID = tenant.FromContext(ctx)
 	}
-	res := d.db.WithContext(ctx).
+	res := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).
 		Where("tenant_id = ? AND id = ?", tenantID, id).
 		Delete(&localmodel.AIApiKey{})
 	if res.Error != nil {
@@ -101,7 +108,7 @@ func (d *APIKeyDAO) Delete(ctx context.Context, tenantID uint, id uint64) error 
 // spent_this_month automatically when the calendar month rolls over.
 func (d *APIKeyDAO) RecordSpend(ctx context.Context, id uint64, cost float64, now time.Time) error {
 	month := now.UTC().Format("2006-01")
-	return d.db.WithContext(ctx).Exec(`
+	return dbscope.System(d.db.WithContext(ctx)).Exec(`
 		UPDATE ai_api_keys
 		SET last_used_at = ?,
 			spent_this_month = CASE WHEN spent_month = ? THEN spent_this_month + ? ELSE ? END,

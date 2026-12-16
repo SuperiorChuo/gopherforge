@@ -54,11 +54,12 @@ func (s *Store) PurgeExpired(retention time.Duration, batch int) (*PurgeResult, 
 	}
 	cutoff := time.Now().Add(-retention)
 	res := &PurgeResult{}
+	workerDB := s.withWorker(s.db).db
 
 	for {
 		var convs []model.Conversation
 		//nolint:unbounded-find -- 每轮查询由清理批大小 batch 显式约束。
-		err := s.db.Select("id").
+		err := workerDB.Select("id").
 			Where("status = ? AND closed_at IS NOT NULL AND closed_at < ?", "closed", cutoff).
 			Limit(batch).Find(&convs).Error
 		if err != nil {
@@ -74,7 +75,7 @@ func (s *Store) PurgeExpired(retention time.Duration, batch int) (*PurgeResult, 
 
 		// 在行消失前收集附件键
 		var contents []string
-		if err := s.db.Model(&model.Message{}).
+		if err := workerDB.Model(&model.Message{}).
 			Where("conversation_id IN ? AND msg_type IN ?", ids, []string{"image", "file"}).
 			Pluck("content", &contents).Error; err != nil {
 			return res, err
@@ -85,7 +86,7 @@ func (s *Store) PurgeExpired(retention time.Duration, batch int) (*PurgeResult, 
 			}
 		}
 
-		err = s.db.Transaction(func(tx *gorm.DB) error {
+		err = workerDB.Transaction(func(tx *gorm.DB) error {
 			del := tx.Where("conversation_id IN ?", ids).Delete(&model.Message{})
 			if del.Error != nil {
 				return del.Error

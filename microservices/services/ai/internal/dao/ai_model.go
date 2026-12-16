@@ -7,6 +7,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/ai/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
@@ -27,7 +28,7 @@ func isPlatformAdminContext(ctx context.Context) bool {
 // DisableScope，避免 GORM 租户兜底插件按 ctx 租户误加过滤。
 func scopeUsageLogsToTenant(ctx context.Context, q *gorm.DB) *gorm.DB {
 	if isPlatformAdminContext(ctx) {
-		return q.WithContext(tenant.DisableScope(ctx))
+		return dbscope.System(q)
 	}
 	return q.Where("tenant_id = ?", uint64(tenant.FromContextOrDefault(ctx)))
 }

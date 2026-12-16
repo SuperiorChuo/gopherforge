@@ -37,7 +37,7 @@ docker compose --profile compose-fallback ps
   - `000096_runtime_schema.sql`：收敛各业务域运行时表结构至迁移器统一管理。
   - `000097_legacy_schema_parity.sql`：补齐历史库知识库同步、告警认领、维护静默窗、配置快照与审计哈希链字段。
 - **呼叫中心升级顺序（关键）**：启用呼叫中心模块时，**必须先升级 FreeSWITCH `control-api`，再执行增量迁移 `000093`–`000097` 并升级 `cc-service`**；历史已完成话单保留版本 `0`，不会重复回扣。
-- **可选高可用、灾备与受限账号（Opt-In）**：默认单机 Compose 与 Swarm 拓扑零改动平滑升级。生产可按需启用 PostgreSQL 异机物理备库 / PITR / macOS 加密备份拉取与隔离演练、Redis Sentinel、Swarm 双栈多节点发布/完整包回退以及 7 组受限数据库运行账号；注意工单（`ticket`）与审批（`bpm`）已默认拒绝无租户上下文查询，升级前请核对自定义后台调用。
+- **可选高可用、灾备与受限账号（Opt-In）**：默认单机 Compose 与 Swarm 拓扑零改动平滑升级。生产可按需启用 PostgreSQL 异机物理备库 / PITR / 异地加密备份拉取与隔离演练、Redis Sentinel、Swarm 双栈多节点发布/完整包回退以及 7 组受限数据库运行账号；注意工单（`ticket`）与审批（`bpm`）已默认拒绝无租户上下文查询，升级前请核对自定义后台调用。
 - **OpenAPI 3.1、国际化与认证策略更新**：
   - OpenAPI 3.1 升级至 100% 强类型契约（615 路径 / 767 端点 / 1,251 Schema）并开放内置 `/system/api-docs` 菜单，前端 `schema.d.ts` 全同步。
   - 英文词典拆分为 9 个路由按需分包（`en/core` 首包体积下降 85.5%，中文界面保持 0 kB 额外加载开销），全站清扫 132 处英文漏译。

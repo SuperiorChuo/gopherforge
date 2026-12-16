@@ -60,7 +60,9 @@ var ErrTranscribeQueueFull = errors.New("transcribe queue is full")
 // false=已有进行中的同通话任务，直接复用）。queueCap>0 时 pending 数达到
 // 上限且需要新建时返回 ErrTranscribeQueueFull。
 func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callID, recFile string, requestedBy uint64, maxAttempts, queueCap int) (*CCTranscribeJob, bool, error) {
-	tenantID = EnsureTenant(tenantID)
+	if tenantID == 0 {
+		return nil, false, dbscope.ErrTenantRequired
+	}
 	if maxAttempts <= 0 {
 		maxAttempts = 3
 	}
@@ -119,7 +121,7 @@ func (s *Store) EnqueueTranscribeJob(ctx context.Context, tenantID uint64, callI
 func (s *Store) GetTranscribeJob(ctx context.Context, tenantID, id uint64) (*CCTranscribeJob, error) {
 	var job CCTranscribeJob
 	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("id = ? AND tenant_id = ?", id, EnsureTenant(tenantID)).First(&job).Error; err != nil {
+		Where("id = ? AND tenant_id = ?", id, tenantID).First(&job).Error; err != nil {
 		return nil, err
 	}
 	return &job, nil
@@ -129,7 +131,7 @@ func (s *Store) GetTranscribeJob(ctx context.Context, tenantID, id uint64) (*CCT
 func (s *Store) GetTranscribeJobByCall(ctx context.Context, tenantID uint64, callID string) (*CCTranscribeJob, error) {
 	var job CCTranscribeJob
 	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ? AND call_id = ?", EnsureTenant(tenantID), callID).First(&job).Error; err != nil {
+		Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&job).Error; err != nil {
 		return nil, err
 	}
 	return &job, nil
@@ -139,9 +141,10 @@ func (s *Store) GetTranscribeJobByCall(ctx context.Context, tenantID uint64, cal
 // 队列为空返回 (nil, nil)。多 worker/多副本下靠 UPDATE ... WHERE status='pending'
 // 的 RowsAffected 判胜出，抢输的下一轮再取。
 func (s *Store) ClaimTranscribeJob(ctx context.Context) (*CCTranscribeJob, error) {
+	wdb := dbscope.Worker(s.db.WithContext(ctx))
 	for attempt := 0; attempt < 5; attempt++ {
 		var job CCTranscribeJob
-		err := s.db.WithContext(ctx).Where("status = ?", TranscribeStatusPending).
+		err := wdb.Where("status = ?", TranscribeStatusPending).
 			Order("id ASC").First(&job).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -150,7 +153,7 @@ func (s *Store) ClaimTranscribeJob(ctx context.Context) (*CCTranscribeJob, error
 			return nil, err
 		}
 		now := time.Now()
-		res := s.db.WithContext(ctx).Model(&CCTranscribeJob{}).
+		res := wdb.Model(&CCTranscribeJob{}).
 			Where("id = ? AND status = ?", job.ID, TranscribeStatusPending).
 			Updates(map[string]any{
 				"status": TranscribeStatusRunning, "attempts": gorm.Expr("attempts + 1"),
@@ -162,7 +165,7 @@ func (s *Store) ClaimTranscribeJob(ctx context.Context) (*CCTranscribeJob, error
 		if res.RowsAffected == 0 {
 			continue // 被别人抢走，换下一条
 		}
-		if err := s.db.WithContext(ctx).First(&job, job.ID).Error; err != nil {
+		if err := wdb.First(&job, job.ID).Error; err != nil {
 			return nil, err
 		}
 		return &job, nil
@@ -173,7 +176,7 @@ func (s *Store) ClaimTranscribeJob(ctx context.Context) (*CCTranscribeJob, error
 // FinishTranscribeJob 标记成功并留存质检得分。
 func (s *Store) FinishTranscribeJob(ctx context.Context, id uint64, score int) error {
 	now := time.Now()
-	return s.db.WithContext(ctx).Model(&CCTranscribeJob{}).Where("id = ?", id).
+	return dbscope.Worker(s.db.WithContext(ctx)).Model(&CCTranscribeJob{}).Where("id = ?", id).
 		Updates(map[string]any{
 			"status": TranscribeStatusDone, "error": "", "score": score,
 			"finished_at": now, "updated_at": now,
@@ -183,8 +186,9 @@ func (s *Store) FinishTranscribeJob(ctx context.Context, id uint64, score int) e
 // FailTranscribeJob 记一次失败：attempts < max_attempts 时退回 pending 重试，
 // 否则判 failed。返回 willRetry。
 func (s *Store) FailTranscribeJob(ctx context.Context, id uint64, reason string) (bool, error) {
+	wdb := dbscope.Worker(s.db.WithContext(ctx))
 	var job CCTranscribeJob
-	if err := s.db.WithContext(ctx).First(&job, id).Error; err != nil {
+	if err := wdb.First(&job, id).Error; err != nil {
 		return false, err
 	}
 	reason = TruncateRunes(reason, 500)
@@ -198,7 +202,7 @@ func (s *Store) FailTranscribeJob(ctx context.Context, id uint64, reason string)
 		updates["status"] = TranscribeStatusFailed
 		updates["finished_at"] = now
 	}
-	if err := s.db.WithContext(ctx).Model(&CCTranscribeJob{}).Where("id = ?", id).
+	if err := wdb.Model(&CCTranscribeJob{}).Where("id = ?", id).
 		Updates(updates).Error; err != nil {
 		return false, err
 	}
@@ -209,9 +213,10 @@ func (s *Store) FailTranscribeJob(ctx context.Context, id uint64, reason string)
 // （进程被 kill / 部署滚动重启时任务不会永久悬挂）；attempts 已用满的直接判失败。
 // 返回 (重排数, 判失败数)。
 func (s *Store) RequeueStaleTranscribeJobs(ctx context.Context, olderThan time.Duration) (int64, int64, error) {
+	wdb := dbscope.Worker(s.db.WithContext(ctx))
 	cutoff := time.Now().Add(-olderThan)
 	now := time.Now()
-	dead := s.db.WithContext(ctx).Model(&CCTranscribeJob{}).
+	dead := wdb.Model(&CCTranscribeJob{}).
 		Where("status = ? AND started_at < ? AND attempts >= max_attempts", TranscribeStatusRunning, cutoff).
 		Updates(map[string]any{
 			"status": TranscribeStatusFailed, "error": "任务中断且重试已用尽（进程重启或超时）",
@@ -220,7 +225,7 @@ func (s *Store) RequeueStaleTranscribeJobs(ctx context.Context, olderThan time.D
 	if dead.Error != nil {
 		return 0, 0, dead.Error
 	}
-	res := s.db.WithContext(ctx).Model(&CCTranscribeJob{}).
+	res := wdb.Model(&CCTranscribeJob{}).
 		Where("status = ? AND started_at < ?", TranscribeStatusRunning, cutoff).
 		Updates(map[string]any{
 			"status": TranscribeStatusPending, "started_at": nil,
