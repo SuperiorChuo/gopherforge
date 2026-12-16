@@ -2,10 +2,11 @@ package store
 
 import (
 	"fmt"
+	"testing"
+
 	"github.com/go-admin-kit/services/internal/testdb"
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"github.com/go-admin-kit/services/ticket/internal/model"
-	"testing"
 )
 
 func TestCompleteSetTicketEvents(t *testing.T) {

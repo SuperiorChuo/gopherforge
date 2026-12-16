@@ -1,11 +1,13 @@
 """验证真实工作流调用链；只替代 Docker config，Go workspace 解析仍运行真工具。"""
 
+import ast
 from contextlib import redirect_stdout
 import io
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tempfile
 import textwrap
@@ -89,6 +91,119 @@ class WorkflowTests(unittest.TestCase):
             covered.extend(shard_pkgs)
         self.assertEqual(len(covered), len(set(covered)), "duplicate Go packages across release shards")
         self.assertEqual(set(covered), all_pkgs)
+
+        summary_step = source.split("- name: 打印矩阵\n", 1)[1].split("\n  gate-go:\n", 1)[0]
+        summary_run = textwrap.dedent(summary_step.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory(prefix="release-summary-") as tmp:
+            summary_path = Path(tmp) / "summary.md"
+            result = subprocess.run(
+                ["bash", "-c", summary_run],
+                cwd=ROOT,
+                env={
+                    **os.environ,
+                    "SERVICES": entries["services"],
+                    "MODULES": entries["modules"],
+                    "GO_SHARDS": entries["go_shards"],
+                    "GITHUB_STEP_SUMMARY": str(summary_path),
+                },
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("- monitor-service", summary)
+            self.assertIn("- services/core (`", summary)
+            self.assertIn("- tools/dbdoc (`./...`)", summary)
+
+    @staticmethod
+    def _extract_inline_python_c_snippets(source: str) -> list[tuple[int, str]]:
+        snippets: list[tuple[int, str]] = []
+        for lineno, line in enumerate(source.splitlines(), 1):
+            stripped = line.lstrip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if not re.search(r"\bpython3?\b", line) or "-c" not in line:
+                continue
+            lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            tokens = list(lexer)
+            for idx, tok in enumerate(tokens):
+                if tok not in ("python", "python3"):
+                    continue
+                j = idx + 1
+                while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-c":
+                    j += 1
+                if j < len(tokens) and tokens[j] == "-c" and j + 1 < len(tokens):
+                    snippets.append((lineno, tokens[j + 1]))
+        return snippets
+
+    def test_workflow_inline_python_snippets_parse_cleanly(self):
+        # 负控：单引号内带 \" 的旧写法必须被 ast.parse 拦截。
+        broken = (
+            "printf '%s' \"$GO_SHARDS\" | "
+            "python3 -c 'import json,sys; [print(f\"- {e[\\\"name\\\"]}\") "
+            "for e in json.load(sys.stdin)[\"include\"]]'")
+        broken_snippets = self._extract_inline_python_c_snippets(broken)
+        self.assertEqual(len(broken_snippets), 1)
+        with self.assertRaises(SyntaxError):
+            ast.parse(broken_snippets[0][1])
+
+        checked_c_counts: dict[str, int] = {}
+        for rel_path in (".github/workflows/release.yml", ".github/workflows/ci.yml"):
+            source = (ROOT / rel_path).read_text(encoding="utf-8")
+            snippets = self._extract_inline_python_c_snippets(source)
+            checked_c_counts[rel_path] = len(snippets)
+            for lineno, code in snippets:
+                with self.subTest(workflow=rel_path, line=lineno):
+                    ast.parse(code, filename=f"{rel_path}:{lineno}")
+            for match in re.finditer(
+                r"python3?\s+-\s+<<'([A-Za-z0-9_]+)'[^\n]*\n(.*?)\n[ \t]*\1\b",
+                source,
+                re.S,
+            ):
+                lineno = source[:match.start()].count("\n") + 1
+                with self.subTest(workflow=rel_path, heredoc=match.group(1), line=lineno):
+                    ast.parse(textwrap.dedent(match.group(2)), filename=f"{rel_path}:{lineno}")
+
+        self.assertGreaterEqual(checked_c_counts[".github/workflows/release.yml"], 2)
+
+    def test_ci_buf_setup_action_passes_github_token(self):
+        source = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        lines = source.splitlines()
+        matches = 0
+        for idx, line in enumerate(lines):
+            m = re.match(r"^([ \t]*)(-\s+)?uses:\s*bufbuild/buf-setup-action@", line)
+            if not m:
+                continue
+            matches += 1
+            if m.group(2):
+                start = idx
+                dash_indent = len(m.group(1))
+            else:
+                start = idx
+                while start > 0 and not re.match(r"^[ \t]*-\s+", lines[start]):
+                    start -= 1
+                dash_indent = len(re.match(r"^([ \t]*)", lines[start]).group(1))
+            end = idx + 1
+            while end < len(lines):
+                raw = lines[end]
+                if raw.strip() and not raw.lstrip().startswith("#"):
+                    indent = len(raw) - len(raw.lstrip(" \t"))
+                    if indent <= dash_indent:
+                        break
+                end += 1
+            step_block = "\n".join(lines[start:end])
+            self.assertRegex(
+                step_block,
+                r"(?m)^[ \t]+with:\s*$",
+                f"buf-setup-action step at line {idx + 1} missing with: block",
+            )
+            self.assertRegex(
+                step_block,
+                r"(?m)^[ \t]+github_token:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}\s*$",
+                f"buf-setup-action step at line {idx + 1} must pass github_token",
+            )
+        self.assertGreaterEqual(matches, 1, "expected bufbuild/buf-setup-action step in ci.yml")
 
     def test_security_matrix_runs_real_tracked_module_discovery(self):
         source = (ROOT / ".github/workflows/security-scan.yml").read_text()

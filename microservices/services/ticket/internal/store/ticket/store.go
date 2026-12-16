@@ -13,6 +13,7 @@ import (
 	connpool "github.com/go-admin-kit/services/shared/pkg/connpool"
 	"github.com/go-admin-kit/services/shared/pkg/dbschema"
 	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"github.com/go-admin-kit/services/ticket/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -784,12 +785,9 @@ func enqueueTicketNotification(tx *gorm.DB, t *model.Ticket, ev *model.TicketEve
 }
 
 func (s *Store) ListEvents(ticketID, tenantID uint64) ([]model.TicketEvent, error) {
-	var list []model.TicketEvent
-	err := tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.TicketEvent{}), tenantID).
+	return fullread.All[model.TicketEvent](tenantQ(dbscope.Tenant(s.db, tenantID).Model(&model.TicketEvent{}), tenantID).
 		Where("ticket_id = ?", ticketID).
-		Order("id ASC").
-		Find(&list).Error
-	return list, err
+		Order("id ASC"))
 }
 
 // ListOverdueForNotify returns open/in_progress tickets past due_at (for inbox push).

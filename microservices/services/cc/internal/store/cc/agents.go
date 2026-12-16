@@ -3,10 +3,11 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"gorm.io/gorm"
 )
 
@@ -29,12 +30,9 @@ func (Agent) TableName() string { return "cc_agents" }
 var ErrExtensionTaken = errors.New("extension already bound to another user")
 
 func (s *Store) ListAgents(ctx context.Context, tenantID uint64) ([]Agent, error) {
-	var list []Agent
-	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
+	return fullread.All[Agent](dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ?", tenantID).
-		Order("extension ASC").
-		Find(&list).Error
-	return list, err
+		Order("extension ASC"))
 }
 
 // BindAgent 为 user_id 建立或更新分机绑定（按 tenant+user 幂等 upsert）。

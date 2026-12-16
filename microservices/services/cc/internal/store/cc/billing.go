@@ -3,11 +3,12 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -70,13 +71,11 @@ func (CCCallCharge) TableName() string { return "cc_call_charges" }
 // ---- 费率 CRUD ----
 
 func (s *Store) ListRates(ctx context.Context, tenantID uint64) ([]CCRate, error) {
-	var list []CCRate
+	tid := EnsureTenant(tenantID)
 	// 按前缀长度降序（长前缀优先），便于前端展示与最长匹配语义一致。
-	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
-		Where("tenant_id = ?", EnsureTenant(tenantID)).
-		Order("length(prefix) DESC, prefix ASC").
-		Find(&list).Error
-	return list, err
+	return fullread.All[CCRate](dbscope.Tenant(s.db.WithContext(ctx), tid).
+		Where("tenant_id = ?", tid).
+		Order("length(prefix) DESC, prefix ASC"))
 }
 
 // UpsertRate 按 (tenant, prefix) 幂等 upsert（无 ID 视为新建，有 ID 视为编辑）。

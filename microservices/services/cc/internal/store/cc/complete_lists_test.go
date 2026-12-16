@@ -3,10 +3,11 @@ package store
 import (
 	"context"
 	"fmt"
-	"github.com/go-admin-kit/services/internal/testdb"
-	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"testing"
 	"time"
+
+	"github.com/go-admin-kit/services/internal/testdb"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 )
 
 func TestCompleteSetAgentsRatesAndReportInputs(t *testing.T) {

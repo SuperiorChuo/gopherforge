@@ -327,7 +327,7 @@ jobs:
             echo ""
             echo "### 门禁 Go 模块与分片"
             echo ""
-            printf '%s' "$GO_SHARDS" | python3 -c 'import json,sys; [print(f"- {e[\"name\"]} (`{e[\"packages\"]}`)") for e in json.load(sys.stdin)["include"]]'
+            printf '%s' "$GO_SHARDS" | python3 -c 'import json,sys; [print("- " + e["name"] + " (`" + e["packages"] + "`)") for e in json.load(sys.stdin)["include"]]'
           } >> "$GITHUB_STEP_SUMMARY"
 
   gate-go:
