@@ -15,6 +15,7 @@ async function fixture(page: Page, failNext = false) {
     if (url.pathname.endsWith('/tools')) return route.fulfill({ json: { code: 200, data: [] } })
     if (url.pathname.endsWith('/agents')) return route.fulfill({ json: { code: 200, data: { list: [], total: 0 } } })
     if (url.pathname.endsWith('/runs')) return route.fulfill({ json: { code: 200, data: { list: [run], total: 1 } } })
+    if (url.pathname.endsWith('/approvals')) return route.fulfill({ json: { code: 200, data: { list: [], total: 0 } } })
     if (url.pathname.endsWith('/runs/810099')) {
       const after = Number(url.searchParams.get('after_id') || 0)
       requests.push(after)

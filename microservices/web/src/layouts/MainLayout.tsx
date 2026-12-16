@@ -325,6 +325,19 @@ export default function MainLayout() {
   const { t } = useTranslation()
   const token = getToken()
   const authReady = !!userInfo
+  const mustChangePassword = Boolean(userInfo?.must_change_password)
+  const userSessionKey = userInfo
+    ? `${token ?? ''}:${userInfo.tenant_id ?? ''}:${userInfo.id}:${userInfo.username}`
+    : null
+  const [unlockedSessionKey, setUnlockedSessionKey] = useState<string | null>(null)
+  if (userSessionKey && !mustChangePassword && unlockedSessionKey !== userSessionKey) {
+    setUnlockedSessionKey(userSessionKey)
+  }
+  // 首次登录强制改密期间暂缓挂载业务页面与后台通知/预取，避免重分包与请求竞争阻塞改密弹窗；
+  // 已进入工作区后若中途触发强制改密，则保留当前页面挂载以防中断进行中的交互。
+  const workspaceUnlocked = Boolean(
+    userSessionKey && (!mustChangePassword || unlockedSessionKey === userSessionKey),
+  )
 
   // 侧栏以后端 /user/menus 为准（菜单管理页的增删改即时生效）；为空时回落到静态定义
   const menuDefs = useMemo(() => {
@@ -419,11 +432,11 @@ export default function MainLayout() {
     localStorage.setItem('app_density', density)
   }, [density])
 
-  // 管理台挂载后空闲预取高频业务页分包，首次点击几乎零延迟
+  // 管理台挂载后空闲预取高频业务页分包，首次点击几乎零延迟；强制改密期间暂缓预取以免挤占弹窗加载
   useEffect(() => {
-    if (!authReady) return
+    if (!authReady || mustChangePassword) return
     return prefetchCommonRoutes()
-  }, [authReady])
+  }, [authReady, mustChangePassword])
 
   // 侧栏折叠/展开或视口断点切换会引发 .app-main 宽度 CSS 过渡；仅在存在液态玻璃宿主时按需通知重测
   const layoutMountedRef = useRef(false)
@@ -831,8 +844,8 @@ export default function MainLayout() {
                   </button>
                 </span>
               </Dropdown>
-              <TicketMineBadge />
-              <NotificationBell />
+              {workspaceUnlocked && <TicketMineBadge />}
+              {workspaceUnlocked && <NotificationBell />}
             </div>
             <span className="app-header-divider app-header-divider--desktop" aria-hidden />
             <Dropdown
@@ -864,8 +877,8 @@ export default function MainLayout() {
 
         <div className="app-content-glow" data-glass-skip="" />
         <ActingTenantBanner />
-        <Suspense fallback={null}><CcCallNotifier /></Suspense>
-        <Suspense fallback={null}><GlobalWebPhoneBar /></Suspense>
+        {workspaceUnlocked && <Suspense fallback={null}><CcCallNotifier /></Suspense>}
+        {workspaceUnlocked && <Suspense fallback={null}><GlobalWebPhoneBar /></Suspense>}
         {showTabs && !isMobile && <RouteTabsBar titleOf={resolveRouteTitle} />}
         <Content
           className={isWorkspace ? 'app-content app-content--workspace' : 'app-content'}
@@ -875,13 +888,13 @@ export default function MainLayout() {
             <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 100 }}>
               <Spin size="large" />
             </div>
-          ) : (
+          ) : workspaceUnlocked ? (
             <div className="page-fade-in">
               <ErrorBoundary resetKey={currentPath}>
                 <Outlet />
               </ErrorBoundary>
             </div>
-          )}
+          ) : null}
         </Content>
       </Layout>
 

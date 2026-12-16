@@ -119,7 +119,7 @@ async function openPreparedPreview(page: Page) {
 test('分组展示计划并在生产能力下禁用直写', async ({ page }) => {
   await installCodegenMocks(page, () => {})
   await openPreparedPreview(page)
-  await expect(page.getByRole('tab', { name: /新增文件 2/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /业务代码 2/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /接入修改 1/ })).toBeVisible()
   await expect(page.getByRole('button', { name: '写入仓库' })).toBeDisabled()
   await expect(page.getByRole('button', { name: '下载 ZIP' })).toBeEnabled()
@@ -163,7 +163,8 @@ test('ZIP 下载复用预检摘要和模块文件名', async ({ page }) => {
 test('下载摘要过期后丢弃旧计划', async ({ page }) => {
   await installCodegenMocks(page, () => {}, { staleDownload: true })
   await openPreparedPreview(page)
+  await expect(page.getByRole('tab', { name: /业务代码 2/ })).toBeVisible()
   await page.getByRole('button', { name: '下载 ZIP' }).click()
-  await expect(page.getByRole('tab', { name: /新增文件 2/ })).not.toBeVisible()
+  await expect(page.getByRole('tab', { name: /业务代码 2/ })).not.toBeVisible()
   await expect(page.getByRole('button', { name: '预检代码' })).toBeVisible()
 })

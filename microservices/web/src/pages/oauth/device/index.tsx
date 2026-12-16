@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { type MouseEvent, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Avatar, Button, Input, Space, Spin, Typography } from 'antd'
 import {
@@ -6,10 +6,20 @@ import {
   CloseCircleOutlined,
   LaptopOutlined,
   MailOutlined,
+  MoonOutlined,
   SafetyOutlined,
+  SunOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
+import {
+  GlassActionButton,
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+} from '@/components/liquid-glass'
+import { useLocale } from '@/i18n/LocaleContext'
+import { useThemeMode } from '@/theme/ThemeContext'
 import { getToken } from '@/utils/request'
 import { getOAuth2Device, postOAuth2DeviceDecision, type OAuth2DeviceView } from '@/api/auth/oauth2'
 
@@ -29,7 +39,18 @@ function formatUserCodeInput(raw: string): string {
 
 export default function OAuth2DevicePage() {
   const { t } = useTranslation()
+  const { mode, toggle: toggleTheme } = useThemeMode()
+  const { locale, setLocale } = useLocale()
   const initialCode = formatUserCodeInput(new URLSearchParams(window.location.search).get('user_code') ?? '')
+
+  const onThemeClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.clientX || event.clientY) {
+      toggleTheme({ x: event.clientX, y: event.clientY })
+      return
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+  }
 
   const [codeInput, setCodeInput] = useState(initialCode)
   const [view, setView] = useState<OAuth2DeviceView | null>(null)
@@ -230,10 +251,33 @@ export default function OAuth2DevicePage() {
 
   return (
     <div className="login-page">
-      <div className="login-aurora login-aurora-1" />
-      <div className="login-aurora login-aurora-2" />
-      <div className="login-aurora login-aurora-3" />
-      <div className="login-grid" />
+      <div className="login-aurora login-aurora-1" data-glass-skip="" />
+      <div className="login-aurora login-aurora-2" data-glass-skip="" />
+      <div className="login-aurora login-aurora-3" data-glass-skip="" />
+      <div className="login-grid" data-glass-skip="" />
+
+      <div className="login-chrome-toggles">
+        <GlassButtonGroup size="md" material="clear" aria-label={t('显示与语言')}>
+          <GlassButtonGroupItem
+            className="login-locale-toggle"
+            title={t('切换语言')}
+            aria-label={t('切换语言')}
+            onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')}
+          >
+            {locale === 'zh' ? 'EN' : '中文'}
+          </GlassButtonGroupItem>
+          <GlassButtonGroupSeparator />
+          <GlassButtonGroupItem
+            className="login-theme-toggle"
+            title={mode === 'dark' ? t('切换亮色') : t('切换深色')}
+            aria-label={mode === 'dark' ? t('切换亮色') : t('切换深色')}
+            onClick={onThemeClick}
+          >
+            {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+          </GlassButtonGroupItem>
+        </GlassButtonGroup>
+      </div>
+
       <div className="oauth-consent-card login-liquid is-alive">
         <div className="oauth-consent-brand">
           <span className="login-logo-mark"><SafetyOutlined /></span>

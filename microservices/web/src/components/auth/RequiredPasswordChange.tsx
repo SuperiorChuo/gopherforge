@@ -1,9 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useRef, useState, type FormEvent } from 'react'
 import { Form, Input, Modal } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { useStore } from 'react-redux'
 import { changePassword } from '@/api/auth'
-import { GlassActionButton } from '@/components/liquid-glass'
 import { useAppDispatch, useAppSelector } from '@/hooks/store'
 import type { RootState } from '@/store'
 import { requiredPasswordChanged } from '@/store/slices/authSlice'
@@ -11,6 +10,11 @@ import type { ChangePasswordRequest } from '@/types'
 import { message } from '@/utils/feedback'
 import { passwordPolicyHint, passwordPolicyRule } from '@/utils/password-policy'
 import { passwordChangeError } from '@/utils/password-change-error'
+
+// 桌面端使用 AntD Modal，无需下载 174KB liquid-glass 分包；仅移动端按需使用（MobileLayout 已预加载）。
+const LazyGlassActionButton = lazy(() =>
+  import('@/components/liquid-glass').then((mod) => ({ default: mod.GlassActionButton })),
+)
 
 export default function RequiredPasswordChange({ mobile = false }: { mobile?: boolean }) {
   const userRevision = useAppSelector((state) => state.auth.userRevision)
@@ -110,19 +114,21 @@ function PasswordChangeForm({ userRevision, mobile }: { userRevision: number; mo
       </Form.Item>
       {mobile && (
         <div ref={submitWrapRef} className="mt-2">
-          <GlassActionButton
-            type="submit"
-            size="md"
-            material="tinted"
-            className="w-full justify-center bg-blue-600 text-white dark:bg-indigo-600"
-            disabled={submitting}
-            pendingLabel={t('保存中')}
-            successLabel={t('已保存')}
-            resetAfter={1600}
-            onAction={handleMobileAction}
-          >
-            {t('确认修改')}
-          </GlassActionButton>
+          <Suspense fallback={null}>
+            <LazyGlassActionButton
+              type="submit"
+              size="md"
+              material="tinted"
+              className="w-full justify-center bg-blue-600 text-white dark:bg-indigo-600"
+              disabled={submitting}
+              pendingLabel={t('保存中')}
+              successLabel={t('已保存')}
+              resetAfter={1600}
+              onAction={handleMobileAction}
+            >
+              {t('确认修改')}
+            </LazyGlassActionButton>
+          </Suspense>
         </div>
       )}
     </Form>
