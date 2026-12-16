@@ -4,7 +4,20 @@ import zlib from 'zlib'
 import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type PluginOption } from 'vite'
+
+/**
+ * 仅在 `vite build` 生效的插件包装器：
+ * `vite.agent.config.ts` 直接解构 `vite.config.ts` 默认导出的对象，不能将配置改为函数；
+ * 通过在插件侧挂上 `apply: 'build'`（兼容 `Promise<Plugin>` 与插件数组），让 React Compiler
+ * 仅在生产构建期运行，避免 dev / Agent 组件测试冷启动时 Babel worker 与依赖预构建争抢 CPU。
+ */
+async function buildOnly(option: PluginOption): Promise<Awaited<PluginOption>> {
+  const resolved = await option
+  if (!resolved) return resolved
+  if (Array.isArray(resolved)) return Promise.all(resolved.map(buildOnly))
+  return Object.assign(resolved, { apply: 'build' as const })
+}
 
 /**
  * 构建期离线预压缩静态资产（gzip level 9），配合 nginx `gzip_static on` 走内核 sendfile，
@@ -49,12 +62,14 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     react(),
-    // React Compiler 自动记忆化：并行 worker + 排除纯非 React 目录以控制构建耗时
-    babel({
-      parallel: true,
-      exclude: [/[\\/]node_modules[\\/]/, /[\\/]src[\\/](?:api|demo|types|store)[\\/]/],
-      presets: [reactCompilerPreset()],
-    }),
+    // React Compiler 自动记忆化：仅生产构建生效，并行 worker + 排除纯非 React 目录以控制构建耗时
+    buildOnly(
+      babel({
+        parallel: true,
+        exclude: [/[\\/]node_modules[\\/]/, /[\\/]src[\\/](?:api|demo|types|store)[\\/]/],
+        presets: [reactCompilerPreset()],
+      }),
+    ),
     precompressStaticAssets(),
   ],
   css: {

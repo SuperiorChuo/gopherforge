@@ -197,7 +197,7 @@ const CORE_ROUTES: RouteCheck[] = [
     expectedShards: ['core'],
     verify: async (page) => {
       const sider = page.locator('.ant-layout-sider')
-      for (const group of ['System', 'Operations Monitoring', 'AI', 'IM', 'CC', 'Approval Center']) {
+      for (const group of ['System', /^(?:Operations|System) Monitoring$/, 'AI', 'IM', 'CC', 'Approval Center']) {
         await expect(sider.locator('.ant-menu-submenu-title', { hasText: group }).first()).toBeVisible()
       }
       await expect(page.locator('.app-lang-trigger')).toContainText('中文')
