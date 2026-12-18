@@ -143,6 +143,7 @@ test('business environment and Compose overrides cannot leak into config parsing
   assert.deepEqual(dockerEnvironment({ PATH: '/bin', DOCKER_HOST: 'tcp://isolated:2375', POSTGRES_PASSWORD: 'private', COMPOSE_ENV_FILES: '.env', COMPOSE_FILE: 'private.yml', JWT_SECRET: 'private' }), { PATH: '/bin', DOCKER_HOST: 'tcp://isolated:2375' });
   const a = syntheticEnvironment('ci-one'), b = syntheticEnvironment('ci-two');
   assert.notEqual(a.JWT_SECRET, b.JWT_SECRET); assert.notEqual(a.POSTGRES_PASSWORD, b.POSTGRES_PASSWORD); assert.equal(a.ENCRYPTION_KEY.length, 32);
+  assert.ok(Number(a.GATEWAY_RATE_AVERAGE) >= 1000 && Number(a.GATEWAY_RATE_BURST) >= 2000, 'CI Swarm must raise gateway ratelimit above product 100/200 defaults for parallel Playwright workers');
 });
 
 const monitorAlertSettings = {

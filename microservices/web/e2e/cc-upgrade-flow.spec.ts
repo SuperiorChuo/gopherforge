@@ -167,7 +167,7 @@ test('呼叫中心升级：话单话后小结与坐席工作台外呼任务批�
 
   // 1. /cc/calls: save Call Wrap-Up
   await page.goto('/cc/calls')
-  await expect(page.getByText('13800138001')).toBeVisible()
+  await expect(page.getByText('13800138001', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '话后小结' }).first().click()
   await page.locator('.ant-modal textarea').fill('客户需要下周发正式报价单')
   await page.getByRole('button', { name: '保存小结' }).click()
@@ -175,18 +175,19 @@ test('呼叫中心升级：话单话后小结与坐席工作台外呼任务批�
 
   // 2. /cc/workbench: switch to Outbound Campaigns, create campaign, claim lead & submit outcome
   await page.goto('/cc/workbench')
-  await page.getByText('外呼任务批次').click()
-  await expect(page.getByText('存量 VIP 续费回访')).toBeVisible()
+  await page.getByText('外呼任务批次', { exact: true }).click()
+  await expect(page.getByText('存量 VIP 续费回访', { exact: true }).first()).toBeVisible()
 
   await page.getByRole('button', { name: '新建外呼批次' }).click()
   const modal = page.locator('.ant-modal').last()
   await modal.locator('input').first().fill('新客激活活动')
   await modal.getByRole('button', { name: '创建批次' }).click()
   await expect.poll(() => campaignCreated).toBe(true)
+  await expect(modal).toBeHidden()
 
   await page.getByRole('button', { name: '领取下一号' }).last().click()
-  await expect(page.getByText('13900139088')).toBeVisible()
-  await expect(page.getByText('外呼话术脚本')).toBeVisible()
+  await expect(page.getByText('13900139088', { exact: true })).toBeVisible()
+  await expect(page.getByText('外呼话术脚本', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '标记已接通' }).click()
   await expect.poll(() => outcomeRecorded).toBe(true)
 })

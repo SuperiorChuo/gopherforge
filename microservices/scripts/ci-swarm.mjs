@@ -36,6 +36,9 @@ export function syntheticEnvironment(runId) {
     UPLOAD_MINIO_USE_SSL: 'false', IM_STORAGE_TYPE: 'minio', IM_MINIO_ENDPOINT: 'go-admin-kit-minio:9000', IM_MINIO_BUCKET: 'ci-im',
     IM_MINIO_USE_SSL: 'false', EDGE_CERT_CURRENT_KEY_ID: 'ci', WEBHOOK_KEY_ID: 'ci', EDGE_CERT_WORKER_ENABLED: 'false',
     BPM_ENABLE: 'true', TZ: 'Asia/Shanghai', DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD: 'false',
+    // Parallel Playwright workers share one loopback IP with cold uncached contexts and idle route prefetches;
+    // keep gateway-ratelimit active but raise CI bucket ceilings so static /assets/*.js chunks do not trip 429.
+    GATEWAY_RATE_AVERAGE: '2000', GATEWAY_RATE_BURST: '4000',
   };
 }
 export function assertDaemon(info, expected, isolated) {
