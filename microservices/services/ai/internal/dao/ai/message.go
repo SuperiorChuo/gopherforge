@@ -104,3 +104,58 @@ func reverseMessages(messages []localmodel.AIMessage) {
 		messages[i], messages[j] = messages[j], messages[i]
 	}
 }
+
+// GetByIDAndConversationContext loads a single message scoped to a conversation.
+func (d *MessageDAO) GetByIDAndConversationContext(ctx context.Context, conversationID, messageID uint) (*localmodel.AIMessage, error) {
+	var msg localmodel.AIMessage
+	if err := d.dbWithContext(ctx).
+		Where("conversation_id = ? AND id = ?", conversationID, messageID).
+		First(&msg).Error; err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// DeleteFromIDContext deletes all messages in a conversation with id >= fromID
+// (used by message edit-and-resend and regenerate flows).
+func (d *MessageDAO) DeleteFromIDContext(ctx context.Context, conversationID, fromID uint) error {
+	return d.dbWithContext(ctx).
+		Where("conversation_id = ? AND id >= ?", conversationID, fromID).
+		Delete(&localmodel.AIMessage{}).Error
+}
+
+// GetLastUserMessageContext returns the most recent user message in a conversation.
+func (d *MessageDAO) GetLastUserMessageContext(ctx context.Context, conversationID uint) (*localmodel.AIMessage, error) {
+	var msg localmodel.AIMessage
+	if err := d.dbWithContext(ctx).
+		Where("conversation_id = ? AND role = ?", conversationID, "user").
+		Order("id DESC").
+		First(&msg).Error; err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// UpsertFeedbackContext stores or updates a user's thumbs-up/down rating for a message.
+func (d *MessageDAO) UpsertFeedbackContext(ctx context.Context, fb *localmodel.AIMessageFeedback) (*localmodel.AIMessageFeedback, error) {
+	var existing localmodel.AIMessageFeedback
+	err := d.dbWithContext(ctx).
+		Where("message_id = ? AND user_id = ?", fb.MessageID, fb.UserID).
+		First(&existing).Error
+	if err == nil {
+		existing.Rating = fb.Rating
+		existing.Comment = fb.Comment
+		existing.UpdatedAt = fb.UpdatedAt
+		if saveErr := d.dbWithContext(ctx).Save(&existing).Error; saveErr != nil {
+			return nil, saveErr
+		}
+		return &existing, nil
+	}
+	if err != gorm.ErrRecordNotFound {
+		return nil, err
+	}
+	if createErr := d.dbWithContext(ctx).Create(fb).Error; createErr != nil {
+		return nil, createErr
+	}
+	return fb, nil
+}

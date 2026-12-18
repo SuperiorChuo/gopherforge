@@ -21,20 +21,23 @@ const usageRecordTimeout = 5 * time.Second
 
 // chatRequest is the POST /ai/chat body.
 type chatRequest struct {
-	ConversationID   uint            `json:"conversation_id"`
-	Message          string          `json:"message" binding:"required"`
-	UseKnowledgeBase bool            `json:"use_knowledge_base"`
-	CollectionID     *uint           `json:"collection_id"`
-	ModelID          uint64          `json:"model_id"`
-	Model            string          `json:"model"`
-	Mode             string          `json:"mode"`
-	EnableTools      bool            `json:"enable_tools"`
-	Tools            []string        `json:"tools"`
-	ImageModelID     uint64          `json:"image_model_id"`
-	ImageSize        string          `json:"image_size"`
-	Temperature      *float64        `json:"temperature"`
-	MaxTokens        *int            `json:"max_tokens"`
-	ResponseFormat   json.RawMessage `json:"response_format"`
+	ConversationID   uint                   `json:"conversation_id"`
+	Message          string                 `json:"message" binding:"required"`
+	Images           []string               `json:"images"`
+	Attachments      []aisvc.ChatAttachment `json:"attachments"`
+	UseKnowledgeBase bool                   `json:"use_knowledge_base"`
+	CollectionID     *uint                  `json:"collection_id"`
+	ModelID          uint64                 `json:"model_id"`
+	Model            string                 `json:"model"`
+	Mode             string                 `json:"mode"`
+	EnableTools      bool                   `json:"enable_tools"`
+	Tools            []string               `json:"tools"`
+	ImageModelID     uint64                 `json:"image_model_id"`
+	ImageSize        string                 `json:"image_size"`
+	Temperature      *float64               `json:"temperature"`
+	MaxTokens        *int                   `json:"max_tokens"`
+	ResponseFormat   json.RawMessage        `json:"response_format"`
+	ReasoningEffort  string                 `json:"reasoning_effort"`
 }
 
 // ListChatTools returns the tools available to the current user in AI Assistant.
@@ -62,6 +65,10 @@ func (h *Handler) Chat(c *gin.Context) {
 		return
 	}
 
+	h.streamChatTurn(c, userID, req)
+}
+
+func (h *Handler) streamChatTurn(c *gin.Context, userID uint, req chatRequest) {
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		response.InternalServerError(c, "streaming unsupported by response writer")
@@ -92,6 +99,8 @@ func (h *Handler) Chat(c *gin.Context) {
 		ConversationID:   req.ConversationID,
 		UserID:           userID,
 		Message:          req.Message,
+		Images:           req.Images,
+		Attachments:      req.Attachments,
 		UseKnowledgeBase: req.UseKnowledgeBase,
 		CollectionID:     req.CollectionID,
 		ModelID:          req.ModelID,
@@ -102,12 +111,18 @@ func (h *Handler) Chat(c *gin.Context) {
 		ImageModelID:     req.ImageModelID,
 		ImageSize:        req.ImageSize,
 		Options: aiclient.ChatOptions{
-			Temperature:    req.Temperature,
-			MaxTokens:      req.MaxTokens,
-			ResponseFormat: req.ResponseFormat,
+			Temperature:     req.Temperature,
+			MaxTokens:       req.MaxTokens,
+			ResponseFormat:  req.ResponseFormat,
+			ReasoningEffort: req.ReasoningEffort,
 		},
 	}, func(ev aisvc.ChatStreamEvent) error {
 		switch ev.Type {
+		case "reasoning":
+			if ev.Reasoning == "" {
+				return nil
+			}
+			return writeEvent(gin.H{"type": "reasoning", "content": ev.Reasoning})
 		case "tool_call", "tool_result":
 			if ev.ToolCall == nil {
 				return nil
@@ -147,6 +162,116 @@ func (h *Handler) Chat(c *gin.Context) {
 		"citations":       result.Citations,
 		"tool_calls":      result.ToolCalls,
 	})
+}
+
+// SubmitMessageFeedback records thumbs-up/down feedback on a message.
+// POST /api/v1/ai/conversations/:id/messages/:msg_id/feedback
+func (h *Handler) SubmitMessageFeedback(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	convID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	msgIDRaw, err := strconv.ParseUint(c.Param("msg_id"), 10, 32)
+	if err != nil || msgIDRaw == 0 {
+		response.BadRequest(c, "invalid msg_id")
+		return
+	}
+	var body struct {
+		Rating  string `json:"rating" binding:"required"`
+		Comment string `json:"comment"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		response.BadRequest(c, "rating is required")
+		return
+	}
+	fb, err := h.chat.SubmitMessageFeedback(c.Request.Context(), convID, uint(msgIDRaw), userID, body.Rating, body.Comment)
+	if err != nil {
+		if errors.Is(err, aisvc.ErrInvalidFeedback) {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		if errors.Is(err, aisvc.ErrConversationNotFound) || errors.Is(err, aisvc.ErrMessageNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		writeAIServiceError(c, "submit feedback failed", err)
+		return
+	}
+	response.Success(c, fb)
+}
+
+// RegenerateConversation deletes the latest assistant reply and streams a fresh answer for the last user message.
+// POST /api/v1/ai/conversations/:id/regenerate
+func (h *Handler) RegenerateConversation(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	convID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	var req chatRequest
+	_ = c.ShouldBindJSON(&req)
+	lastUserPrompt, err := h.chat.PrepareRegenerate(c.Request.Context(), convID, userID)
+	if err != nil {
+		if errors.Is(err, aisvc.ErrConversationNotFound) || errors.Is(err, aisvc.ErrMessageNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		writeAIServiceError(c, "regenerate failed", err)
+		return
+	}
+	req.ConversationID = convID
+	req.Message = lastUserPrompt
+	h.streamChatTurn(c, userID, req)
+}
+
+// EditConversationMessage replaces a prior user message, truncates subsequent turns, and streams a new completion.
+// POST /api/v1/ai/conversations/:id/messages/:msg_id/edit
+func (h *Handler) EditConversationMessage(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	convID, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	msgIDRaw, err := strconv.ParseUint(c.Param("msg_id"), 10, 32)
+	if err != nil || msgIDRaw == 0 {
+		response.BadRequest(c, "invalid msg_id")
+		return
+	}
+	var req chatRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "message is required")
+		return
+	}
+	if err := h.chat.PrepareEditMessage(c.Request.Context(), convID, uint(msgIDRaw), userID, req.Message); err != nil {
+		if errors.Is(err, aisvc.ErrCannotEditRole) {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		if errors.Is(err, aisvc.ErrConversationNotFound) || errors.Is(err, aisvc.ErrMessageNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		writeAIServiceError(c, "edit message failed", err)
+		return
+	}
+	req.ConversationID = convID
+	h.streamChatTurn(c, userID, req)
 }
 
 // recordUsage preserves the chat-only usage recording entrypoint used by tests.

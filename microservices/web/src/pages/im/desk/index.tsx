@@ -6,19 +6,24 @@ import {
   DownloadOutlined,
   FileAddOutlined,
   IdcardOutlined,
+  PhoneOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   SwapOutlined,
+  VideoCameraOutlined,
 } from '@ant-design/icons'
+import type { AgentMentionEvent, CallEvent, SupervisorMetricsEvent } from '@gopherforge/im-sdk-core'
 import { message } from '@/utils/feedback'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import StatusPill from '@/components/common/StatusPill'
 import {
   acceptConversation,
   closeConversation,
+  editImMessage,
   getAgentMe,
   getConversationVisitor,
   getVisitorHistory,
+  inviteImCall,
   listAgentConversations,
   listMessages,
   listOnlineAgents,
@@ -33,6 +38,7 @@ import {
   setVisitorContact,
   summarizeConversation,
   takeoverConversation,
+  toggleImReaction,
   transferConversation,
   uploadImAttachment,
   type ImConversation,
@@ -93,6 +99,15 @@ export default function ImDeskPage() {
   const [scope, setScope] = useState<Scope>('all')
   const [presence, setPresence] = useState<string>('offline')
   const [myUserId, setMyUserId] = useState<number>(0)
+  const [replyTo, setReplyTo] = useState<{ seq: number; preview: string } | null>(null)
+  const [supMetrics, setSupMetrics] = useState<SupervisorMetricsEvent | null>(null)
+  const [activeCall, setActiveCall] = useState<{
+    convPid: string
+    callId: string
+    media: string
+    incoming: boolean
+    connected: boolean
+  } | null>(null)
   const [myUsername, setMyUsername] = useState<string>('')
   const [queueSize, setQueueSize] = useState(0)
   const [botStream, setBotStream] = useState({ typing: false, text: '' })
@@ -146,11 +161,17 @@ export default function ImDeskPage() {
     }
   }, [scope, filterSg, t])
 
+  const seedMessagesRef = useRef<(publicId: string, msgs: ImMessage[], lastSeq?: number) => void>(
+    () => {},
+  )
+
   const loadMessages = useCallback(
     async (conv: ImConversation) => {
       try {
         const data = await listMessages(conv.public_id, { limit: 100 })
-        setMessages(data.messages || [])
+        const loaded = data.messages || []
+        setMessages(loaded)
+        seedMessagesRef.current(conv.public_id, loaded, data.conversation?.last_seq)
         setHasMoreMessages(!!data.has_more)
         setActive((prev) => ({
           ...(prev && prev.public_id === conv.public_id ? prev : conv),
@@ -189,6 +210,7 @@ export default function ImDeskPage() {
       const older = data.messages || []
       setHasMoreMessages(!!data.has_more)
       if (older.length > 0) {
+        seedMessagesRef.current(active.public_id, older)
         setMessages((prev) => {
           const seen = new Set(prev.map((m) => m.id))
           const fresh = older.filter((m) => !seen.has(m.id))
@@ -232,6 +254,12 @@ export default function ImDeskPage() {
         setMyUsername(me.presence?.display_name || me.username || '')
         setPresence(me.presence?.status || 'offline')
         setSkillGroups(me.skill_groups_all || [])
+        try {
+          const online = await listOnlineAgents()
+          if (mounted) setAgents(online.list || [])
+        } catch {
+          /* ignore */
+        }
       } catch {
         try {
           const sg = await listSkillGroups()
@@ -267,18 +295,61 @@ export default function ImDeskPage() {
     })()
   }, [jumpToConversation, searchParams, setSearchParams])
 
-  // 独立 WebSocket 连接管理
-  const { sendTyping } = useImDeskSocket({
+  const handleAgentMention = useCallback(
+    (ev: AgentMentionEvent) => {
+      message.info(
+        t('坐席 #{{from}} 在会话 {{pid}}… 中 @了你：{{preview}}', {
+          from: ev.from_agent_id,
+          pid: ev.conversation_public_id.slice(0, 8),
+          preview: ev.preview.slice(0, 40),
+        }),
+      )
+    },
+    [t],
+  )
+
+  const handleCallEvent = useCallback(
+    (ev: CallEvent) => {
+      if (ev.event === 'invite' && ev.caller_role !== 'agent') {
+        setActiveCall({
+          convPid: ev.conversation_public_id,
+          callId: ev.call_id,
+          media: ev.media || 'audio',
+          incoming: true,
+          connected: false,
+        })
+        message.info(t('收到访客{{m}}通话邀请', { m: ev.media === 'video' ? t('视频') : t('语音') }))
+      } else if (ev.event === 'accept') {
+        setActiveCall((prev) =>
+          prev && prev.callId === ev.call_id ? { ...prev, connected: true } : prev,
+        )
+      } else if (ev.event === 'reject' || ev.event === 'hangup') {
+        setActiveCall((prev) => (prev && prev.callId === ev.call_id ? null : prev))
+        message.info(ev.event === 'reject' ? t('对方已拒接通话') : t('通话已结束'))
+      }
+    },
+    [t],
+  )
+
+  // 独立 WebSocket 连接管理（基于 @gopherforge/im-sdk-core + @gopherforge/im-sdk-react）
+  const { sendTyping, seedActiveMessages, sendCall } = useImDeskSocket({
     active,
     soundOn,
     refreshList,
     markRead,
     playDing,
+    setList,
     setActive,
     setMessages,
     onBotStream: setBotStream,
     onVisitorTyping: setVisitorTypingState,
+    onAgentMention: handleAgentMention,
+    onSupervisorMetrics: setSupMetrics,
+    onCallEvent: handleCallEvent,
   })
+  useEffect(() => {
+    seedMessagesRef.current = seedActiveMessages
+  }, [seedActiveMessages])
 
   const openVisitorCard = useCallback(async () => {
     if (!active) return
@@ -354,13 +425,13 @@ export default function ImDeskPage() {
       if (!active) return
       try {
         await recallMessage(active.public_id, m.id)
-        setMessages((prev) =>
-          prev.map((x) =>
-            x.id === m.id
-              ? { ...x, msg_type: 'event', content: JSON.stringify({ event: 'recalled', by: 'agent' }) }
-              : x,
-          ),
-        )
+        const recalled: ImMessage = {
+          ...m,
+          msg_type: 'event',
+          content: JSON.stringify({ event: 'recalled', by: 'agent' }),
+        }
+        seedMessagesRef.current(active.public_id, [recalled])
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? recalled : x)))
       } catch (e: unknown) {
         message.error(e instanceof Error ? e.message : t('撤回失败'))
       }
@@ -370,6 +441,7 @@ export default function ImDeskPage() {
 
   const onSelect = useCallback(
     async (item: ImConversation) => {
+      setReplyTo(null)
       setActive(item)
       await loadMessages(item)
       await markRead(item.public_id)
@@ -379,10 +451,14 @@ export default function ImDeskPage() {
   )
 
   const onSendText = useCallback(
-    async (body: string, opts?: { visibility?: 'public' | 'internal' }) => {
+    async (
+      body: string,
+      opts?: { visibility?: 'public' | 'internal'; replyToSeq?: number; mentionAgentIds?: number[] },
+    ) => {
       if (!active) return
       try {
         const m = await sendAgentMessage(active.public_id, body, newClientMsgId(), opts)
+        seedMessagesRef.current(active.public_id, [m])
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
         if (opts?.visibility !== 'internal' && active.status === 'queued') {
           await refreshList()
@@ -395,11 +471,66 @@ export default function ImDeskPage() {
     [active, loadMessages, refreshList, t],
   )
 
+  const handleReplyMessage = useCallback((msg: ImMessage) => {
+    setReplyTo({ seq: msg.seq, preview: messagePlainText(msg.content) })
+  }, [])
+
+  const handleEditMessage = useCallback(
+    async (msg: ImMessage, newText: string) => {
+      if (!active) return
+      try {
+        const updated = await editImMessage(active.public_id, msg.id, newText)
+        setMessages((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
+        message.success(t('消息已编辑'))
+      } catch (e: unknown) {
+        message.error(e instanceof Error ? e.message : t('编辑失败'))
+      }
+    },
+    [active, t],
+  )
+
+  const handleToggleReaction = useCallback(
+    (msg: ImMessage, emoji: string) => {
+      if (!active) return
+      void toggleImReaction(active.public_id, msg.id, emoji)
+        .then((res) => {
+          if (res?.message) {
+            setMessages((prev) => prev.map((x) => (x.id === res.message.id ? res.message : x)))
+          }
+        })
+        .catch((e: unknown) => {
+          message.error(e instanceof Error ? e.message : t('表情回应失败'))
+        })
+    },
+    [active, t],
+  )
+
+  const handleStartCall = useCallback(
+    async (media: 'audio' | 'video') => {
+      if (!active) return
+      try {
+        const res = await inviteImCall(active.public_id, media)
+        setActiveCall({
+          convPid: active.public_id,
+          callId: res.call_id,
+          media: res.media || media,
+          incoming: false,
+          connected: false,
+        })
+        message.success(t('已向访客发送{{m}}通话邀请', { m: media === 'video' ? t('视频') : t('语音') }))
+      } catch (e: unknown) {
+        message.error(e instanceof Error ? e.message : t('发起通话失败'))
+      }
+    },
+    [active, t],
+  )
+
   const onSendCard = useCallback(
     async (card: ImRichCardPayload) => {
       if (!active) return
       try {
         const m = await sendAgentCard(active.public_id, card, newClientMsgId())
+        seedMessagesRef.current(active.public_id, [m])
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
       } catch (e: unknown) {
         message.error(e instanceof Error ? e.message : t('发送卡片失败'))
@@ -422,7 +553,8 @@ export default function ImDeskPage() {
       try {
         const att = await uploadImAttachment(file)
         const m = await sendAgentAttachment(active.public_id, att, newClientMsgId())
-        setMessages((prev) => [...prev, m])
+        seedMessagesRef.current(active.public_id, [m])
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
       } catch (e: unknown) {
         message.error(e instanceof Error ? e.message : t('上传失败'))
       }
@@ -638,6 +770,20 @@ export default function ImDeskPage() {
           <Tag variant="filled" color={queueSize > 0 ? 'orange' : 'default'}>
             {t('排队')} {queueSize}
           </Tag>
+          {supMetrics ? (
+            <Tooltip
+              title={t('主管 1s 合帧：入站 {{in}} / 出站 {{out}} · 排队事件 {{q}} · 配额拒流 {{r}}', {
+                in: supMetrics.messages_in,
+                out: supMetrics.messages_out,
+                q: supMetrics.queue_events,
+                r: supMetrics.quota_rejects,
+              })}
+            >
+              <Tag variant="filled" color={supMetrics.quota_rejects > 0 ? 'red' : 'blue'}>
+                ⚡ {supMetrics.messages_in + supMetrics.messages_out}/s
+              </Tag>
+            </Tooltip>
+          ) : null}
           <Tooltip title={soundOn ? t('关闭新消息提示音') : t('开启新消息提示音')}>
             <Button onClick={toggleSound}>{soundOn ? '🔔' : '🔕'}</Button>
           </Tooltip>
@@ -758,6 +904,24 @@ export default function ImDeskPage() {
                   {t('导出')}
                 </Button>
               </Dropdown>
+              <Tooltip title={t('向访客发起语音通话升级')}>
+                <Button
+                  icon={<PhoneOutlined />}
+                  disabled={!active || active.status === 'closed'}
+                  onClick={() => void handleStartCall('audio')}
+                >
+                  {t('语音')}
+                </Button>
+              </Tooltip>
+              <Tooltip title={t('向访客发起视频通话升级')}>
+                <Button
+                  icon={<VideoCameraOutlined />}
+                  disabled={!active || active.status === 'closed'}
+                  onClick={() => void handleStartCall('video')}
+                >
+                  {t('视频')}
+                </Button>
+              </Tooltip>
               <Tooltip title={t('将会话转为工单跟进（ticket）')}>
                 <Button
                   icon={<FileAddOutlined />}
@@ -790,9 +954,67 @@ export default function ImDeskPage() {
             </Space>
           </div>
 
+          {activeCall ? (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '8px 16px',
+                background: '#ecfdf5',
+                borderBottom: '1px solid #a7f3d0',
+                fontSize: 13,
+              }}
+            >
+              <span>
+                📞{' '}
+                {activeCall.connected
+                  ? t('正在与访客进行{{m}}通话中…', {
+                      m: activeCall.media === 'video' ? t('视频') : t('语音'),
+                    })
+                  : activeCall.incoming
+                    ? t('访客发起{{m}}通话邀请', {
+                        m: activeCall.media === 'video' ? t('视频') : t('语音'),
+                      })
+                    : t('正在等待访客接听{{m}}通话…', {
+                        m: activeCall.media === 'video' ? t('视频') : t('语音'),
+                      })}
+              </span>
+              <Space size={8}>
+                {activeCall.incoming && !activeCall.connected ? (
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={() => {
+                      sendCall(activeCall.convPid, 'accept', { callId: activeCall.callId })
+                      setActiveCall((prev) => (prev ? { ...prev, connected: true } : null))
+                    }}
+                  >
+                    {t('接听')}
+                  </Button>
+                ) : null}
+                <Button
+                  size="small"
+                  danger
+                  onClick={() => {
+                    sendCall(
+                      activeCall.convPid,
+                      activeCall.incoming && !activeCall.connected ? 'reject' : 'hangup',
+                      { callId: activeCall.callId, reason: 'agent_hangup' },
+                    )
+                    setActiveCall(null)
+                  }}
+                >
+                  {activeCall.incoming && !activeCall.connected ? t('拒绝') : t('挂断')}
+                </Button>
+              </Space>
+            </div>
+          ) : null}
+
           <MessageStream
             active={active}
             messages={messages}
+            myUserId={myUserId}
             hasMore={hasMoreMessages}
             loadingOlder={loadingOlder}
             onLoadOlder={() => void loadOlderMessages()}
@@ -804,6 +1026,9 @@ export default function ImDeskPage() {
             visitorTypingPreview={visitorTypingState.preview}
             onQuickSaveContact={handleQuickSave}
             onRecall={handleRecall}
+            onReply={handleReplyMessage}
+            onEdit={handleEditMessage}
+            onToggleReaction={handleToggleReaction}
           />
 
           <ComposerBar
@@ -813,6 +1038,10 @@ export default function ImDeskPage() {
             agentName={myUsername}
             siteName={visitorCard?.site_name}
             toggleInternalSeq={toggleInternalSeq}
+            replyTo={replyTo}
+            onClearReply={() => setReplyTo(null)}
+            onlineAgents={agents}
+            myUserId={myUserId}
             onSendText={onSendText}
             onSendCard={onSendCard}
             onPickFile={onPickFile}

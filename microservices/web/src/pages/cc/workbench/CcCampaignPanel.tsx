@@ -1,28 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
   Button,
   Card,
+  Col,
   Drawer,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Progress,
+  Row,
   Select,
   Space,
+  Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd'
 import {
   DeleteOutlined,
+  EditOutlined,
+  NumberOutlined,
   PauseCircleOutlined,
   PhoneOutlined,
   PlayCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
+  SafetyOutlined,
+  ThunderboltOutlined,
   UnorderedListOutlined,
   UploadOutlined,
 } from '@ant-design/icons'
@@ -31,17 +40,35 @@ import { message } from '@/utils/feedback'
 import {
   CC_DISPOSITION_META,
   claimNextCcLead,
+  createCallerId,
   createCcCampaign,
+  deleteCallerId,
   deleteCcCampaign,
+  getCampaignDialerStats,
   importCcCampaignLeads,
+  listAcdQueues,
+  listCallerIds,
   listCcCampaignLeads,
   listCcCampaigns,
+  listFsGateways,
+  parseDialerPacingUpdatedEvent,
+  pauseCampaignDialer,
   recordCcLeadOutcome,
+  startCampaignDialer,
+  updateCallerId,
   updateCcCampaign,
+  type AcdQueue,
+  type CallerIDEntry,
+  type CallerIDPayload,
   type CcCampaign,
   type CcCampaignLead,
+  type CcDialMode,
+  type DialerPacingStats,
+  type FsGateway,
 } from '@/api/cc'
 import GlassEmpty from '@/components/common/GlassEmpty'
+import { FluidToggle } from '@/components/dinggao'
+import { subscribeCcEvents, type CcCallEvent } from '@/utils/ccSocket'
 import { formatDateTime } from '@/utils/format'
 
 const { Text, Paragraph } = Typography
@@ -51,6 +78,12 @@ const CAMPAIGN_STATUS_META: Record<string, { label: string; color: string }> = {
   running: { label: '进行中', color: 'processing' },
   paused: { label: '已暂停', color: 'warning' },
   completed: { label: '已完成', color: 'success' },
+}
+
+const DIAL_MODE_META: Record<CcDialMode, { label: string; color: string }> = {
+  preview: { label: '预览式', color: 'default' },
+  progressive: { label: '渐进式', color: 'blue' },
+  predictive: { label: '预测式', color: 'purple' },
 }
 
 const LEAD_STATUS_META: Record<string, { label: string; color: string }> = {
@@ -63,22 +96,44 @@ const LEAD_STATUS_META: Record<string, { label: string; color: string }> = {
   skipped: { label: '已跳过', color: 'default' },
 }
 
+interface CampaignFormValues {
+  name: string
+  description?: string
+  caller_ext?: string
+  script?: string
+  dial_mode: CcDialMode
+  acd_queue_id?: number
+  max_concurrency?: number
+  pacing_ratio?: number
+  target_abandon_rate?: number
+  enable_amd?: boolean
+  call_window_start?: string
+  call_window_end?: string
+  max_attempts_per_lead?: number
+  retry_interval_min?: number
+}
+
 interface CcCampaignPanelProps {
   agentExt?: string
   onDialNumber?: (phone: string) => void
 }
 
 /**
- * 外呼任务批次 & 名单拨号池（内嵌坐席工作台）：
- * 支持批次创建、批量导入名单、原子领取下一条待呼线索、话术脚本展示与外呼结果回写。
+ * 外呼任务批次、预测/渐进式自动外呼遥测与外显号码池（内嵌坐席工作台）。
  */
 export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPanelProps) {
   const { t } = useTranslation()
   const [campaigns, setCampaigns] = useState<CcCampaign[]>([])
+  const [acdQueues, setAcdQueues] = useState<AcdQueue[]>([])
+  const [dialerStatsMap, setDialerStatsMap] = useState<Record<number, DialerPacingStats>>({})
+  const [dialerBusyId, setDialerBusyId] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
-  const [createOpen, setCreateOpen] = useState(false)
-  const [creating, setCreating] = useState(false)
-  const [createForm] = Form.useForm<{ name: string; description?: string; caller_ext?: string; script?: string }>()
+
+  // 新建 / 编辑批次弹窗
+  const [campaignModalOpen, setCampaignModalOpen] = useState(false)
+  const [editingCampaign, setEditingCampaign] = useState<CcCampaign | null>(null)
+  const [savingCampaign, setSavingCampaign] = useState(false)
+  const [campaignForm] = Form.useForm<CampaignFormValues>()
 
   // 批量导入名单弹窗
   const [importFor, setImportFor] = useState<CcCampaign | null>(null)
@@ -89,6 +144,16 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
   const [leadsFor, setLeadsFor] = useState<CcCampaign | null>(null)
   const [leads, setLeads] = useState<CcCampaignLead[]>([])
   const [leadsLoading, setLeadsLoading] = useState(false)
+
+  // 外显号码池抽屉 + 弹窗
+  const [callerPoolOpen, setCallerPoolOpen] = useState(false)
+  const [callerIds, setCallerIds] = useState<CallerIDEntry[]>([])
+  const [callerIdsLoading, setCallerIdsLoading] = useState(false)
+  const [gateways, setGateways] = useState<FsGateway[]>([])
+  const [callerModalOpen, setCallerModalOpen] = useState(false)
+  const [editingCallerId, setEditingCallerId] = useState<CallerIDEntry | null>(null)
+  const [savingCallerId, setSavingCallerId] = useState(false)
+  const [callerForm] = Form.useForm<CallerIDPayload>()
 
   // 当前已领取的外呼线索 + 话术卡片
   const [activeLead, setActiveLead] = useState<{
@@ -104,18 +169,44 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
 
   const campaignsReqIdRef = useRef(0)
 
+  const loadDialerStats = useCallback(async (rows: CcCampaign[], reqId: number) => {
+    const autoRows = rows.filter(
+      (c) => (c.dial_mode && c.dial_mode !== 'preview') || c.dialer_running,
+    )
+    if (autoRows.length === 0) {
+      if (reqId === campaignsReqIdRef.current) setDialerStatsMap({})
+      return
+    }
+    const results = await Promise.all(
+      autoRows.map((c) => getCampaignDialerStats(c.id, { silent: true }).catch(() => null)),
+    )
+    if (reqId !== campaignsReqIdRef.current) return
+    const next: Record<number, DialerPacingStats> = {}
+    for (const st of results) {
+      if (st) next[st.campaign_id] = st
+    }
+    setDialerStatsMap(next)
+  }, [])
+
   const loadCampaigns = useCallback(async () => {
     const reqId = ++campaignsReqIdRef.current
     setLoading(true)
     try {
-      const res = await listCcCampaigns({ page: 1, page_size: 50 })
-      if (reqId === campaignsReqIdRef.current) setCampaigns(res.list ?? [])
+      const [campRes, queueRes] = await Promise.all([
+        listCcCampaigns({ page: 1, page_size: 50 }),
+        listAcdQueues({ silent: true }).catch(() => ({ list: [] as AcdQueue[] })),
+      ])
+      if (reqId !== campaignsReqIdRef.current) return
+      const rows = campRes.list ?? []
+      setCampaigns(rows)
+      setAcdQueues(queueRes.list ?? [])
+      void loadDialerStats(rows, reqId)
     } catch {
       if (reqId === campaignsReqIdRef.current) message.error(t('获取外呼任务批次失败'))
     } finally {
       if (reqId === campaignsReqIdRef.current) setLoading(false)
     }
-  }, [t])
+  }, [loadDialerStats, t])
 
   useEffect(() => {
     let alive = true
@@ -128,38 +219,161 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
     }
   }, [loadCampaigns])
 
-  const loadLeads = useCallback(async (campId: number) => {
-    setLeadsLoading(true)
+  // 订阅实时预测式外呼 Pacing 遥测事件
+  useEffect(() => {
+    const unsub = subscribeCcEvents((ev: CcCallEvent) => {
+      if (ev.type !== 'dialer.pacing.updated') return
+      const st = parseDialerPacingUpdatedEvent(ev)
+      if (!st) return
+      setDialerStatsMap((prev) => ({ ...prev, [st.campaign_id]: st }))
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === st.campaign_id ? { ...c, dialer_running: st.running } : c)),
+      )
+    })
+    return unsub
+  }, [])
+
+  const loadCallerPool = useCallback(async () => {
+    setCallerIdsLoading(true)
     try {
-      const res = await listCcCampaignLeads(campId, { page: 1, page_size: 100 })
-      setLeads(res.list ?? [])
+      const [cidRes, gwRes] = await Promise.all([
+        listCallerIds(),
+        listFsGateways().catch(() => ({ list: [] as FsGateway[] })),
+      ])
+      setCallerIds(cidRes.list ?? [])
+      setGateways(gwRes.list ?? [])
     } catch {
-      message.error(t('获取名单池失败'))
+      message.error(t('获取外显号码池失败'))
     } finally {
-      setLeadsLoading(false)
+      setCallerIdsLoading(false)
     }
   }, [t])
 
-  const onCreate = async () => {
-    const vals = await createForm.validateFields().catch(() => null)
+  const loadLeads = useCallback(
+    async (campId: number) => {
+      setLeadsLoading(true)
+      try {
+        const res = await listCcCampaignLeads(campId, { page: 1, page_size: 100 })
+        setLeads(res.list ?? [])
+      } catch {
+        message.error(t('获取名单池失败'))
+      } finally {
+        setLeadsLoading(false)
+      }
+    },
+    [t],
+  )
+
+  const acdQueueMap = useMemo(() => {
+    const m: Record<number, AcdQueue> = {}
+    for (const q of acdQueues) m[q.id] = q
+    return m
+  }, [acdQueues])
+
+  const pacingTelemetryList = useMemo(() => {
+    const list: DialerPacingStats[] = []
+    for (const c of campaigns) {
+      const st = dialerStatsMap[c.id]
+      if (st) list.push(st)
+    }
+    return list
+  }, [campaigns, dialerStatsMap])
+
+  const openCreateModal = () => {
+    setEditingCampaign(null)
+    campaignForm.resetFields()
+    campaignForm.setFieldsValue({
+      caller_ext: agentExt || '',
+      dial_mode: 'preview',
+      acd_queue_id: 0,
+      max_concurrency: 10,
+      pacing_ratio: 1.5,
+      target_abandon_rate: 3,
+      enable_amd: true,
+      call_window_start: '09:00',
+      call_window_end: '20:00',
+      max_attempts_per_lead: 3,
+      retry_interval_min: 30,
+    })
+    setCampaignModalOpen(true)
+  }
+
+  const openEditModal = (row: CcCampaign) => {
+    setEditingCampaign(row)
+    campaignForm.resetFields()
+    campaignForm.setFieldsValue({
+      name: row.name,
+      description: row.description || '',
+      caller_ext: row.caller_ext || '',
+      script: row.script || '',
+      dial_mode: ((row.dial_mode as CcDialMode) || 'preview'),
+      acd_queue_id: row.acd_queue_id ?? 0,
+      max_concurrency: row.max_concurrency ?? 10,
+      pacing_ratio: row.pacing_ratio ?? 1.5,
+      target_abandon_rate: row.target_abandon_rate ?? 3,
+      enable_amd: row.enable_amd ?? false,
+      call_window_start: row.call_window_start ?? '09:00',
+      call_window_end: row.call_window_end ?? '20:00',
+      max_attempts_per_lead: row.max_attempts_per_lead ?? 3,
+      retry_interval_min: row.retry_interval_min ?? 30,
+    })
+    setCampaignModalOpen(true)
+  }
+
+  const onSaveCampaign = async () => {
+    const vals = await campaignForm.validateFields().catch(() => null)
     if (!vals) return
-    setCreating(true)
+    setSavingCampaign(true)
     try {
-      await createCcCampaign({
+      const payload = {
         name: vals.name.trim(),
         description: vals.description?.trim() || '',
         caller_ext: vals.caller_ext?.trim() || agentExt || '',
         script: vals.script?.trim() || '',
-        status: 'running',
-      })
-      message.success(t('外呼批次已创建'))
-      setCreateOpen(false)
-      createForm.resetFields()
+        dial_mode: vals.dial_mode || 'preview',
+        acd_queue_id: vals.acd_queue_id ?? 0,
+        max_concurrency: vals.max_concurrency ?? 10,
+        pacing_ratio: vals.pacing_ratio ?? 1.5,
+        target_abandon_rate: vals.target_abandon_rate ?? 3,
+        enable_amd: Boolean(vals.enable_amd),
+        call_window_start: vals.call_window_start?.trim() || '',
+        call_window_end: vals.call_window_end?.trim() || '',
+        max_attempts_per_lead: vals.max_attempts_per_lead ?? 3,
+        retry_interval_min: vals.retry_interval_min ?? 30,
+      }
+      if (editingCampaign) {
+        await updateCcCampaign(editingCampaign.id, payload)
+        message.success(t('外呼批次已更新'))
+      } else {
+        await createCcCampaign({ ...payload, status: 'running' })
+        message.success(t('外呼批次已创建'))
+      }
+      setCampaignModalOpen(false)
+      campaignForm.resetFields()
       void loadCampaigns()
     } catch {
       // 拦截器提示
     } finally {
-      setCreating(false)
+      setSavingCampaign(false)
+    }
+  }
+
+  const onToggleDialer = async (row: CcCampaign) => {
+    const isRunning = dialerStatsMap[row.id]?.running ?? Boolean(row.dialer_running)
+    setDialerBusyId(row.id)
+    try {
+      if (isRunning) {
+        await pauseCampaignDialer(row.id)
+        message.success(t('自动外呼已暂停'))
+      } else {
+        await startCampaignDialer(row.id)
+        message.success(t('自动外呼已启动'))
+      }
+      void loadCampaigns()
+    } catch (e) {
+      message.error((e as Error)?.message || t('切换自动外呼状态失败'))
+    } finally {
+      setDialerBusyId(null)
     }
   }
 
@@ -260,23 +474,137 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
     }
   }
 
+  // ---- 外显号码池操作 ----
+
+  const openCallerModal = (entry?: CallerIDEntry) => {
+    setEditingCallerId(entry ?? null)
+    callerForm.resetFields()
+    if (entry) {
+      callerForm.setFieldsValue({
+        number: entry.number,
+        label: entry.label,
+        gateway_name: entry.gateway_name,
+        daily_limit: entry.daily_limit,
+        cooldown_sec: entry.cooldown_sec,
+        weight: entry.weight,
+        enabled: entry.enabled,
+      })
+    } else {
+      callerForm.setFieldsValue({
+        daily_limit: 200,
+        cooldown_sec: 60,
+        weight: 10,
+        enabled: true,
+      })
+    }
+    setCallerModalOpen(true)
+  }
+
+  const handleSaveCallerId = async (values: CallerIDPayload) => {
+    setSavingCallerId(true)
+    try {
+      const payload: CallerIDPayload = {
+        number: values.number.trim(),
+        label: values.label?.trim() || '',
+        gateway_name: values.gateway_name?.trim() || '',
+        daily_limit: values.daily_limit ?? 200,
+        cooldown_sec: values.cooldown_sec ?? 60,
+        weight: values.weight ?? 10,
+        enabled: values.enabled !== false,
+      }
+      if (editingCallerId) {
+        await updateCallerId(editingCallerId.id, payload)
+        message.success(t('外显号码已更新'))
+      } else {
+        await createCallerId(payload)
+        message.success(t('外显号码已添加'))
+      }
+      setCallerModalOpen(false)
+      void loadCallerPool()
+    } catch (e) {
+      message.error((e as Error)?.message || t('保存外显号码失败'))
+    } finally {
+      setSavingCallerId(false)
+    }
+  }
+
+  const handleToggleCallerEnabled = async (row: CallerIDEntry, enabled: boolean) => {
+    try {
+      await updateCallerId(row.id, { enabled })
+      setCallerIds((prev) => prev.map((c) => (c.id === row.id ? { ...c, enabled } : c)))
+      message.success(enabled ? t('外显号码已启用') : t('外显号码已停用'))
+    } catch (e) {
+      message.error((e as Error)?.message || t('更新外显号码状态失败'))
+    }
+  }
+
+  const handleDeleteCallerId = async (id: number) => {
+    try {
+      await deleteCallerId(id)
+      message.success(t('外显号码已删除'))
+      void loadCallerPool()
+    } catch (e) {
+      message.error((e as Error)?.message || t('删除外显号码失败'))
+    }
+  }
+
   const columns: ColumnsType<CcCampaign> = [
     {
       title: t('外呼批次'),
       dataIndex: 'name',
+      width: 210,
       render: (v: string, row) => (
         <div>
           <Text strong>{v}</Text>
           {row.description ? (
-            <div><Text type="secondary" style={{ fontSize: 12 }}>{row.description}</Text></div>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {row.description}
+              </Text>
+            </div>
           ) : null}
         </div>
       ),
     },
     {
+      title: t('拨号模式'),
+      dataIndex: 'dial_mode',
+      width: 190,
+      render: (v: string | undefined, row) => {
+        const mode = ((v || 'preview') as CcDialMode)
+        const meta = DIAL_MODE_META[mode] ?? DIAL_MODE_META.preview
+        const qName = row.acd_queue_id ? acdQueueMap[row.acd_queue_id]?.name : ''
+        const isDialerRunning = dialerStatsMap[row.id]?.running ?? Boolean(row.dialer_running)
+        return (
+          <Space orientation="vertical" size={4}>
+            <Space size={4} wrap>
+              <Tag color={meta.color} variant="filled" style={{ marginInlineEnd: 0 }}>
+                {t(meta.label)}
+              </Tag>
+              {row.enable_amd && (
+                <Tag color="cyan" variant="filled" style={{ marginInlineEnd: 0 }}>
+                  AMD
+                </Tag>
+              )}
+              {isDialerRunning && (
+                <Tag color="processing" icon={<ThunderboltOutlined />} variant="filled" style={{ marginInlineEnd: 0 }}>
+                  {t('外呼中')}
+                </Tag>
+              )}
+            </Space>
+            {qName && (
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                {t('队列：{{name}}', { name: qName })}
+              </Text>
+            )}
+          </Space>
+        )
+      },
+    },
+    {
       title: t('状态'),
       dataIndex: 'status',
-      width: 96,
+      width: 88,
       render: (v: string) => {
         const meta = CAMPAIGN_STATUS_META[v] ?? { label: v, color: 'default' }
         return <Tag color={meta.color} variant="filled">{t(meta.label)}</Tag>
@@ -284,7 +612,7 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
     },
     {
       title: t('外呼进度'),
-      width: 210,
+      width: 200,
       render: (_, row) => {
         const pct = row.total_leads > 0 ? Math.round((row.dialed_count / row.total_leads) * 100) : 0
         const connRate = row.dialed_count > 0 ? Math.round((row.connected_count / row.dialed_count) * 100) : 0
@@ -305,47 +633,177 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
     },
     {
       title: t('操作'),
-      width: 310,
+      width: 390,
+      render: (_, row) => {
+        const mode = (row.dial_mode || 'preview') as CcDialMode
+        const isAutoMode = mode !== 'preview'
+        const isDialerRunning = dialerStatsMap[row.id]?.running ?? Boolean(row.dialer_running)
+        return (
+          <Space size={6} wrap>
+            {isAutoMode ? (
+              <Button
+                type={isDialerRunning ? 'default' : 'primary'}
+                danger={isDialerRunning}
+                size="small"
+                icon={isDialerRunning ? <PauseCircleOutlined /> : <ThunderboltOutlined />}
+                loading={dialerBusyId === row.id}
+                onClick={() => void onToggleDialer(row)}
+              >
+                {isDialerRunning ? t('暂停外呼') : t('启动自动外呼')}
+              </Button>
+            ) : (
+              <Button
+                type="primary"
+                size="small"
+                icon={<PhoneOutlined />}
+                disabled={row.status !== 'running' || row.total_leads === 0}
+                loading={claimingId === row.id}
+                onClick={() => void onClaimNext(row)}
+              >
+                {t('领取下一号')}
+              </Button>
+            )}
+            <Button
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => openEditModal(row)}
+            >
+              {t('编辑')}
+            </Button>
+            <Button
+              size="small"
+              icon={<UploadOutlined />}
+              onClick={() => {
+                setImportText('')
+                setImportFor(row)
+              }}
+            >
+              {t('导入名单')}
+            </Button>
+            <Button
+              size="small"
+              icon={<UnorderedListOutlined />}
+              onClick={() => {
+                setLeadsFor(row)
+                void loadLeads(row.id)
+              }}
+            >
+              {t('名单池')}
+            </Button>
+            <Button
+              size="small"
+              icon={row.status === 'running' ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+              onClick={() => void onToggleStatus(row)}
+            >
+              {row.status === 'running' ? t('暂停') : t('启动')}
+            </Button>
+            <Popconfirm title={t('删除该外呼批次及其全部名单？')} onConfirm={() => void onDelete(row.id)}>
+              <Button size="small" danger type="text" icon={<DeleteOutlined />} aria-label={t('删除')} />
+            </Popconfirm>
+          </Space>
+        )
+      },
+    },
+  ]
+
+  const callerColumns: ColumnsType<CallerIDEntry> = [
+    {
+      title: t('外显号码'),
+      dataIndex: 'number',
+      width: 155,
+      render: (v: string, row) => (
+        <div>
+          <span className="cell-mono" style={{ fontWeight: 600 }}>
+            {v}
+          </span>
+          {row.label && (
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {row.label}
+              </Text>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: t('关联网关'),
+      dataIndex: 'gateway_name',
+      width: 130,
+      render: (v: string) =>
+        v ? <Tag color="geekblue" variant="filled">{v}</Tag> : <span className="cell-dim">{t('默认')}</span>,
+    },
+    {
+      title: t('今日配额'),
+      key: 'quota',
+      width: 180,
+      render: (_, row) => {
+        const limit = Math.max(row.daily_limit || 0, 0)
+        const used = Math.max(row.used_today || 0, 0)
+        const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0
+        return (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+              <span className="cell-mono">
+                {used} / {limit || '∞'}
+              </span>
+              {limit > 0 && <span className="cell-dim">{pct}%</span>}
+            </div>
+            {limit > 0 && (
+              <Progress
+                percent={pct}
+                size="small"
+                showInfo={false}
+                status={pct >= 100 ? 'exception' : pct >= 85 ? 'normal' : 'active'}
+                strokeColor={pct >= 85 && pct < 100 ? '#f59e0b' : undefined}
+              />
+            )}
+          </div>
+        )
+      },
+    },
+    {
+      title: t('冷却(秒)'),
+      dataIndex: 'cooldown_sec',
+      width: 84,
+      render: (v: number) => `${v ?? 0}s`,
+    },
+    {
+      title: t('权重'),
+      dataIndex: 'weight',
+      width: 72,
+    },
+    {
+      title: t('启用'),
+      dataIndex: 'enabled',
+      width: 82,
+      render: (v: boolean, row) => (
+        <FluidToggle
+          size="sm"
+          checked={v}
+          ariaLabel={t('启用')}
+          onChange={(checked) => void handleToggleCallerEnabled(row, checked)}
+        />
+      ),
+    },
+    {
+      title: t('操作'),
+      key: 'action',
+      width: 96,
+      align: 'center',
       render: (_, row) => (
-        <Space size={6} wrap>
-          <Button
-            type="primary"
-            size="small"
-            icon={<PhoneOutlined />}
-            disabled={row.status !== 'running' || row.total_leads === 0}
-            loading={claimingId === row.id}
-            onClick={() => void onClaimNext(row)}
-          >
-            {t('领取下一号')}
-          </Button>
+        <Space size={4}>
           <Button
             size="small"
-            icon={<UploadOutlined />}
-            onClick={() => {
-              setImportText('')
-              setImportFor(row)
-            }}
+            type="text"
+            icon={<EditOutlined />}
+            aria-label={t('编辑')}
+            onClick={() => openCallerModal(row)}
+          />
+          <Popconfirm
+            title={t('确认删除外显号码 {{num}}？', { num: row.number })}
+            onConfirm={() => void handleDeleteCallerId(row.id)}
           >
-            {t('导入名单')}
-          </Button>
-          <Button
-            size="small"
-            icon={<UnorderedListOutlined />}
-            onClick={() => {
-              setLeadsFor(row)
-              void loadLeads(row.id)
-            }}
-          >
-            {t('名单池')}
-          </Button>
-          <Button
-            size="small"
-            icon={row.status === 'running' ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
-            onClick={() => void onToggleStatus(row)}
-          >
-            {row.status === 'running' ? t('暂停') : t('启动')}
-          </Button>
-          <Popconfirm title={t('删除该外呼批次及其全部名单？')} onConfirm={() => void onDelete(row.id)}>
             <Button size="small" danger type="text" icon={<DeleteOutlined />} aria-label={t('删除')} />
           </Popconfirm>
         </Space>
@@ -432,19 +890,130 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
         </Card>
       )}
 
+      {/* 预测式 / 渐进式自动外呼实时遥测条 */}
+      {pacingTelemetryList.length > 0 && (
+        <Card
+          variant="borderless"
+          size="small"
+          title={
+            <Space size={8}>
+              <ThunderboltOutlined style={{ color: 'var(--c-primary)' }} />
+              <span>{t('自动外呼实时遥测')}</span>
+            </Space>
+          }
+        >
+          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+            {pacingTelemetryList.map((st) => {
+              const target = Math.max(st.target_abandon_rate || 3, 0.1)
+              const abandonHigh = st.abandon_rate_pct >= target
+              const abandonWarn = !abandonHigh && st.abandon_rate_pct >= target * 0.75
+              const abandonColor = abandonHigh
+                ? 'var(--c-error, #dc2626)'
+                : abandonWarn
+                  ? 'var(--c-warning, #d97706)'
+                  : 'var(--c-success, #16a34a)'
+              const modeMeta = DIAL_MODE_META[(st.dial_mode as CcDialMode) || 'predictive'] ?? DIAL_MODE_META.predictive
+              return (
+                <div
+                  key={st.campaign_id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-card, 12px)',
+                    border: `1px solid ${st.throttled || abandonHigh ? 'var(--c-warning, #d97706)' : 'var(--border-hairline)'}`,
+                    background: 'var(--surface-subtle)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
+                    <Space size={8} wrap>
+                      <Text strong>{st.name || `#${st.campaign_id}`}</Text>
+                      <Tag color={modeMeta.color} variant="filled" style={{ marginInlineEnd: 0 }}>
+                        {t(modeMeta.label)}
+                      </Tag>
+                      <Tag color={st.running ? 'processing' : 'default'} variant="filled" style={{ marginInlineEnd: 0 }}>
+                        {st.running ? t('运行中') : t('已暂停')}
+                      </Tag>
+                      {!st.in_call_window && (
+                        <Tag color="warning" variant="filled" style={{ marginInlineEnd: 0 }}>
+                          {t('非外呼时段')}
+                        </Tag>
+                      )}
+                      {st.throttled && (
+                        <Tooltip title={t('放弃率触及阈值，已自动降速至 1.0x 渐进式保护')}>
+                          <Tag color="error" icon={<SafetyOutlined />} variant="filled" style={{ marginInlineEnd: 0 }}>
+                            {t('自动降速保护')}
+                          </Tag>
+                        </Tooltip>
+                      )}
+                    </Space>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {t('待呼 {{p}} · 完成 {{c}}', { p: st.leads_pending, c: st.leads_completed })}
+                    </Text>
+                  </div>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={12} sm={8} md={4}>
+                      <Statistic
+                        title={t('当前倍率')}
+                        value={st.current_pacing_ratio}
+                        precision={2}
+                        suffix="x"
+                        styles={{ content: { fontSize: 18 } }}
+                      />
+                    </Col>
+                    <Col xs={12} sm={8} md={5}>
+                      <Statistic
+                        title={t('接通率 ASR%')}
+                        value={st.answer_rate_pct}
+                        precision={1}
+                        suffix="%"
+                        styles={{ content: { fontSize: 18 } }}
+                      />
+                    </Col>
+                    <Col xs={12} sm={8} md={5}>
+                      <Statistic
+                        title={t('放弃率%')}
+                        value={st.abandon_rate_pct}
+                        precision={1}
+                        suffix={`% / ${target.toFixed(1)}%`}
+                        styles={{ content: { fontSize: 18, color: abandonColor } }}
+                      />
+                    </Col>
+                    <Col xs={12} sm={8} md={5}>
+                      <Statistic
+                        title={t('空闲坐席')}
+                        value={st.idle_agents}
+                        styles={{ content: { fontSize: 18 } }}
+                      />
+                    </Col>
+                    <Col xs={12} sm={8} md={5}>
+                      <Statistic
+                        title={t('在途外呼')}
+                        value={st.active_dials}
+                        styles={{ content: { fontSize: 18 } }}
+                      />
+                    </Col>
+                  </Row>
+                </div>
+              )
+            })}
+          </Space>
+        </Card>
+      )}
+
       <Card
         variant="borderless"
         title={t('外呼任务批次与拨号池')}
         extra={
-          <Space>
+          <Space wrap>
             <Button
-              type="primary"
-              icon={<PlusOutlined />}
+              icon={<NumberOutlined />}
               onClick={() => {
-                createForm.resetFields()
-                setCreateOpen(true)
+                setCallerPoolOpen(true)
+                void loadCallerPool()
               }}
             >
+              {t('外显号码池')}
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
               {t('新建外呼批次')}
             </Button>
             <Button icon={<ReloadOutlined />} onClick={() => void loadCampaigns()}>
@@ -460,32 +1029,109 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
           dataSource={campaigns}
           columns={columns}
           pagination={false}
-          scroll={{ x: 760 }}
+          scroll={{ x: 1080 }}
           locale={{ emptyText: <GlassEmpty text="暂无外呼任务批次，点击右上角新建并导入客户名单" compact /> }}
         />
       </Card>
 
       <Modal
-        title={t('新建外呼任务批次')}
-        open={createOpen}
-        confirmLoading={creating}
-        okText={t('创建批次')}
-        onOk={() => void onCreate()}
-        onCancel={() => setCreateOpen(false)}
+        title={editingCampaign ? t('编辑外呼批次：{{name}}', { name: editingCampaign.name }) : t('新建外呼任务批次')}
+        open={campaignModalOpen}
+        confirmLoading={savingCampaign}
+        okText={editingCampaign ? t('保存') : t('创建批次')}
+        onOk={() => void onSaveCampaign()}
+        onCancel={() => setCampaignModalOpen(false)}
         destroyOnHidden
+        width={640}
       >
-        <Form form={createForm} layout="vertical">
-          <Form.Item name="name" label={t('批次名称')} rules={[{ required: true, message: t('请输入批次名称') }]}>
-            <Input maxLength={128} placeholder={t('例如：老客户续费回访 Q4')} />
-          </Form.Item>
+        <Form form={campaignForm} layout="vertical">
+          <Space size={16} style={{ display: 'flex' }} align="start">
+            <Form.Item
+              name="name"
+              label={t('批次名称')}
+              style={{ flex: 1 }}
+              rules={[{ required: true, message: t('请输入批次名称') }]}
+            >
+              <Input maxLength={128} placeholder={t('例如：老客户续费回访 Q4')} />
+            </Form.Item>
+            <Form.Item name="caller_ext" label={t('默认主叫分机（可选）')} style={{ width: 190 }}>
+              <Input maxLength={32} placeholder={agentExt || t('如 1001')} />
+            </Form.Item>
+          </Space>
+
           <Form.Item name="description" label={t('批次说明')}>
             <Input maxLength={255} placeholder={t('可选：目标客群与回访说明')} />
           </Form.Item>
-          <Form.Item name="caller_ext" label={t('默认主叫分机（可选）')}>
-            <Input maxLength={32} placeholder={agentExt || t('如 1001')} />
-          </Form.Item>
+
+          <Space size={16} style={{ display: 'flex' }} align="start">
+            <Form.Item name="dial_mode" label={t('拨号模式')} style={{ width: 170 }}>
+              <Select
+                options={Object.entries(DIAL_MODE_META).map(([value, meta]) => ({
+                  value,
+                  label: t(meta.label),
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="acd_queue_id" label={t('绑定 ACD 队列')} style={{ flex: 1 }}>
+              <Select
+                options={[
+                  { value: 0, label: t('不绑定队列') },
+                  ...acdQueues.map((q) => ({ value: q.id, label: q.code ? `${q.name} (${q.code})` : q.name })),
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="enable_amd" label={t('启用 AMD 检测')} valuePropName="checked" style={{ width: 120 }}>
+              <FluidToggle size="md" ariaLabel={t('启用 AMD 检测')} />
+            </Form.Item>
+          </Space>
+
+          <Space size={12} style={{ display: 'flex' }} align="start">
+            <Form.Item name="max_concurrency" label={t('最大并发数')} style={{ flex: 1 }}>
+              <InputNumber min={1} max={200} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item
+              name="pacing_ratio"
+              label={t('预测倍率 (1.0-4.0)')}
+              style={{ flex: 1 }}
+            >
+              <InputNumber min={1.0} max={4.0} step={0.1} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item
+              name="target_abandon_rate"
+              label={t('目标放弃率上限 (%)')}
+              style={{ flex: 1 }}
+            >
+              <InputNumber min={0.1} max={50} step={0.5} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+
+          <Space size={12} style={{ display: 'flex' }} align="start">
+            <Form.Item
+              name="call_window_start"
+              label={t('外呼开始时段')}
+              style={{ flex: 1 }}
+              rules={[{ pattern: /^$|^([01]\d|2[0-3]):[0-5]\d$/, message: t('格式 HH:MM') }]}
+            >
+              <Input placeholder="09:00" maxLength={5} />
+            </Form.Item>
+            <Form.Item
+              name="call_window_end"
+              label={t('外呼结束时段')}
+              style={{ flex: 1 }}
+              rules={[{ pattern: /^$|^([01]\d|2[0-3]):[0-5]\d$/, message: t('格式 HH:MM') }]}
+            >
+              <Input placeholder="20:00" maxLength={5} />
+            </Form.Item>
+            <Form.Item name="max_attempts_per_lead" label={t('单号最大重呼')} style={{ flex: 1 }}>
+              <InputNumber min={1} max={20} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="retry_interval_min" label={t('重试间隔(分)')} style={{ flex: 1 }}>
+              <InputNumber min={1} max={1440} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+
           <Form.Item name="script" label={t('坐席外呼话术脚本')}>
-            <Input.TextArea rows={4} maxLength={4000} placeholder={t('输入开场白、核心卖点与异议处理指引，领号时自动弹给坐席')} />
+            <Input.TextArea rows={3} maxLength={4000} placeholder={t('输入开场白、核心卖点与异议处理指引，领号时自动弹给坐席')} />
           </Form.Item>
         </Form>
       </Modal>
@@ -553,6 +1199,89 @@ export default function CcCampaignPanel({ agentExt, onDialNumber }: CcCampaignPa
           ]}
         />
       </Drawer>
+
+      {/* 外显号码池管理抽屉 */}
+      <Drawer
+        title={t('外显号码池管理')}
+        open={callerPoolOpen}
+        onClose={() => setCallerPoolOpen(false)}
+        width={840}
+        destroyOnHidden
+        extra={
+          <Space size={8}>
+            <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openCallerModal()}>
+              {t('新增外显号码')}
+            </Button>
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => void loadCallerPool()}>
+              {t('刷新')}
+            </Button>
+          </Space>
+        }
+      >
+        <Table<CallerIDEntry>
+          rowKey="id"
+          size="small"
+          loading={callerIdsLoading}
+          dataSource={callerIds}
+          columns={callerColumns}
+          pagination={false}
+          scroll={{ x: 740 }}
+          locale={{ emptyText: <GlassEmpty text="暂无外显号码，点击右上角新增并配置日限与冷却" compact /> }}
+        />
+      </Drawer>
+
+      {/* 新增 / 编辑外显号码弹窗 */}
+      <Modal
+        title={editingCallerId ? t('编辑外显号码') : t('新增外显号码')}
+        open={callerModalOpen}
+        onCancel={() => setCallerModalOpen(false)}
+        onOk={() => callerForm.submit()}
+        confirmLoading={savingCallerId}
+        okText={editingCallerId ? t('保存') : t('添加')}
+        destroyOnHidden
+        width={520}
+      >
+        <Form form={callerForm} layout="vertical" onFinish={handleSaveCallerId} style={{ marginTop: 8 }}>
+          <Space size={16} style={{ display: 'flex' }} align="start">
+            <Form.Item
+              name="number"
+              label={t('外显号码')}
+              style={{ flex: 1 }}
+              rules={[{ required: true, message: t('请输入号码') }]}
+            >
+              <Input maxLength={32} placeholder={t('如 057188880000')} />
+            </Form.Item>
+            <Form.Item name="label" label={t('号码标签')} style={{ flex: 1 }}>
+              <Input maxLength={64} placeholder={t('如：华东主显号')} />
+            </Form.Item>
+          </Space>
+          <Form.Item name="gateway_name" label={t('关联网关')}>
+            {gateways.length > 0 ? (
+              <Select
+                allowClear
+                placeholder={t('留空则按 LCR 自动选路')}
+                options={gateways.map((g) => ({ value: g.name, label: `${g.name} (${g.caller_number || g.realm})` }))}
+              />
+            ) : (
+              <Input maxLength={64} placeholder={t('留空则按 LCR 自动选路')} />
+            )}
+          </Form.Item>
+          <Space size={12} style={{ display: 'flex' }} align="start">
+            <Form.Item name="daily_limit" label={t('日呼上限')} style={{ flex: 1 }}>
+              <InputNumber min={0} max={100000} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="cooldown_sec" label={t('冷却(秒)')} style={{ flex: 1 }}>
+              <InputNumber min={0} max={86400} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="weight" label={t('权重')} style={{ flex: 1 }}>
+              <InputNumber min={1} max={1000} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="enabled" label={t('启用')} valuePropName="checked" style={{ width: 72 }}>
+              <FluidToggle size="md" ariaLabel={t('启用')} />
+            </Form.Item>
+          </Space>
+        </Form>
+      </Modal>
     </Space>
   )
 }

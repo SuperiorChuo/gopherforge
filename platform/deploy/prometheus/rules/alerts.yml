@@ -159,3 +159,204 @@ groups:
         annotations:
           summary: "TLS 证书将在 {{ $value | humanizeDuration }} 后过期：{{ $labels.cn }}"
           description: "网关 {{ $labels.instance }} 加载的证书 {{ $labels.cn }}（SAN: {{ $labels.sans }}）将在 30 天内过期，请检查 EdgeCert 续签状态。"
+
+  - name: freeswitch_quality
+    rules:
+      # FreeSWITCH 通话平均 MOS 低于 3.5（仅在 5 分钟内存在有效通话样本时评估，空闲期不误报）。
+      - alert: FreeSWITCHLowCallMOS
+        expr: >
+          (rate(fscc_call_mos_sum[5m]) / (rate(fscc_call_mos_count[5m]) > 0)) < 3.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FreeSWITCH 通话平均 MOS 偏低：{{ $value | printf \"%.2f\" }}"
+          description: "最近 5 分钟 FreeSWITCH 通话平均 MOS 持续低于 3.5，请排查 SIP 中继质量、抖动与媒体链路。"
+
+      # FreeSWITCH ESL 异步事件分发队列发生丢弃。
+      - alert: FreeSWITCHESLEventsDropped
+        expr: increase(fscc_esl_events_dropped_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FreeSWITCH ESL 事件队列发生丢弃：{{ $value | printf \"%.0f\" }} 条"
+          description: "最近 5 分钟 control-api ESL 异步分发缓冲满载并丢弃事件，请检查 webhook 延迟与 cc-service 消费负载。"
+
+      # FreeSWITCH 通话平均 RTP 丢包率超过 5%（ratio 0..1；仅在有通话样本时评估）。
+      - alert: FreeSWITCHHighPacketLoss
+        expr: >
+          (rate(fscc_call_packet_loss_ratio_sum[5m]) / (rate(fscc_call_packet_loss_ratio_count[5m]) > 0)) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FreeSWITCH 通话平均丢包率偏高：{{ $value | humanizePercentage }}"
+          description: "最近 5 分钟 FreeSWITCH 通话平均丢包率持续高于 5%，请排查网络抖动、NAT/TURN 中继或运营商线路。"
+
+      # FreeSWITCH mod_audio_stream 音频流控制/建连错误陡增。
+      - alert: FreeSWITCHAudioStreamErrors
+        expr: increase(fscc_audio_stream_errors_total[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FreeSWITCH 实时语音流错误陡增：{{ $value | printf \"%.0f\" }} 次"
+          description: "最近 5 分钟 control-api mod_audio_stream 操作错误超过 5 次，请检查 cc-service 语音网关连通性与签名配置。"
+
+      # cc-service 实时语音 AI 网关建连/容量/识别异常错误陡增。
+      - alert: CCVoiceStreamErrors
+        expr: increase(cc_voice_stream_errors_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC 实时语音 AI 网关异常陡增：{{ $value | printf \"%.0f\" }} 次"
+          description: "最近 5 分钟 cc-service 实时语音流错误超过 10 次，请检查流式 ASR 上游与 CC_VOICE_MAX_STREAMS 并发上限。"
+
+      # cc-service 实时合规/客诉高危告警短时激增。
+      - alert: CCVoiceHighLiveAlerts
+        expr: increase(cc_voice_live_alerts_total[5m]) > 20
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC 实时合规与情绪告警激增：5 分钟内 {{ $value | printf \"%.0f\" }} 条"
+          description: "最近 5 分钟通话实时合规/情绪告警超过 20 条，请值班班长及时前往监控台处理。"
+
+      # cc-service 分布式 ACD 队列放弃率持续偏高（仅在 5 分钟内有有效进队样本时评估）。
+      - alert: CCACDHighAbandonRate
+        expr: >
+          (increase(cc_acd_abandoned_total[5m]) / (increase(cc_acd_offered_total[5m]) > 0)) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC 分布式 ACD 队列放弃率偏高：{{ $value | humanizePercentage }}"
+          description: "最近 5 分钟分布式 ACD 队列放弃率持续高于 10%，请检查在线就绪坐席人数与排队溢出策略。"
+
+      # cc-service 分布式 ACD 队列最长排队等待时长超阈。
+      - alert: CCACDHighQueueWait
+        expr: cc_acd_max_wait_seconds > 120
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC 分布式 ACD 队列最长等待超过 120s：当前 {{ $value | printf \"%.0f\" }}s"
+          description: "分布式 ACD 队列最长等待时间持续 3 分钟超过 120 秒，请增派坐席或启用队列溢出策略。"
+
+      # cc-service AI 语音机器人转人工交接率持续偏高（仅在 5 分钟内有有效机器人会话时评估）。
+      - alert: CCVoicebotHighHandoffRate
+        expr: >
+          (increase(cc_voicebot_handoffs_total[5m]) / (increase(cc_voicebot_sessions_total[5m]) > 0)) > 0.60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC AI 语音机器人转人工率偏高：{{ $value | humanizePercentage }}"
+          description: "最近 5 分钟 AI 语音机器人转人工交接率持续高于 60%，请检查知识库命中率、系统提示词与工具调用状态。"
+
+      # cc-service AI 语音机器人单轮响应延迟持续偏高（平均 >3000ms；仅在有轮次样本时评估）。
+      - alert: CCVoicebotHighTurnLatency
+        expr: >
+          (rate(cc_voicebot_turn_latency_ms_sum[5m]) / (rate(cc_voicebot_turn_latency_ms_count[5m]) > 0)) > 3000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC AI 语音机器人单轮延迟偏高：{{ $value | printf \"%.0f\" }}ms"
+          description: "最近 5 分钟 AI 语音机器人单轮 LLM/工具/TTS 平均响应延迟持续超过 3000ms，请排查上游模型与 TTS 节点耗时。"
+
+      # cc-service 多节点 FreeSWITCH 媒体集群无活跃可用节点（仅在已配置节点数 >0 时评估）。
+      - alert: CCClusterNoActiveFSNodes
+        expr: >
+          (cc_cluster_nodes_total{status="active"} == 0)
+          and (sum without (status) (cc_cluster_nodes_total) > 0)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CC FreeSWITCH 媒体集群无可用活跃节点"
+          description: "已配置 FreeSWITCH 集群节点但当前 active 节点数为 0（全部排空或离线），呼入呼出媒体链路中断，请立即恢复节点或检查 SBC/ESL 连通性。"
+
+      # cc-service 多节点 FreeSWITCH 集群活跃通话容量利用率持续高于 85%。
+      - alert: CCClusterHighCapacityUtilization
+        expr: >
+          (cc_cluster_active_calls / (cc_cluster_capacity_calls > 0)) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CC FreeSWITCH 集群并发容量利用率偏高：{{ $value | humanizePercentage }}"
+          description: "FreeSWITCH 集群活跃通话占可用容量持续 5 分钟超过 85%，请及时扩容无状态媒体节点或调整租户并发配额。"
+
+  - name: im_realtime_slo
+    rules:
+      # IM 端到端发送至回执 p99 延迟超过 200ms SLO 阈值（仅在有发送样本时评估）。
+      - alert: IMDeliveryLatencyP99High
+        expr: >
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(go_admin_kit_im_ws_delivery_latency_seconds_bucket[5m]))
+          ) > 0.2
+          and sum(rate(go_admin_kit_im_ws_delivery_latency_seconds_count[5m])) > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IM 消息端到端 P99 延迟高于 200ms SLO：{{ $value | printf \"%.3f\" }}s"
+          description: "最近 5 分钟 im-service 发送至回执 P99 延迟持续超 200ms，请检查 PG/JetStream 写路径、Redis 延迟与副本负载。"
+
+      # IM 慢消费者触发丢帧与强制 server.resync 速率过高。
+      - alert: IMSlowConsumerDropSpike
+        expr: sum(rate(go_admin_kit_im_ws_dropped_frames_total[5m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IM 慢消费者丢帧/resync 速率陡增：{{ $value | printf \"%.1f\" }}/s"
+          description: "最近 5 分钟慢消费者写缓冲溢出丢帧速率超过 5/s，请检查客户端网络拥塞或扩容边缘接入节点。"
+
+      # IM 断线补偿 sync(after_seq) 错误率超过 5%。
+      - alert: IMSyncErrorRateHigh
+        expr: >
+          sum(rate(go_admin_kit_im_ws_sync_requests_total{status="error"}[5m]))
+          / (sum(rate(go_admin_kit_im_ws_sync_requests_total[5m])) > 0) > 0.05
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "IM sync(after_seq) 补偿错误率偏高：{{ $value | humanizePercentage }}"
+          description: "最近 5 分钟 IM 增量补偿失败率持续超过 5%，存在断网补洞失败风险，请立即排查 Redis 热缓存与数据库。"
+
+      # IM JetStream 异步写路径发生同步 DB 降级。
+      - alert: IMJetStreamFallbackActive
+        expr: sum(increase(go_admin_kit_im_jetstream_fallbacks_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IM JetStream 写路径触发同步落库降级：5 分钟内 {{ $value | printf \"%.0f\" }} 次"
+          description: "IM_WRITE_MODE=jetstream 模式下 Redis seq 或 JetStream 出现瞬断并降级直写 PG，请检查 NATS JetStream 与 Redis 健康状态。"
+
+      # IM Redis 热缓存命中率低于 70%（仅在 sync 流量 > 10/s 时评估）。
+      - alert: IMHotCacheHitRatioLow
+        expr: >
+          sum(rate(go_admin_kit_im_hot_cache_total{result="hit"}[5m]))
+          / (sum(rate(go_admin_kit_im_hot_cache_total[5m])) > 10) < 0.7
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IM Redis 热缓存命中率偏低：{{ $value | humanizePercentage }}"
+          description: "高并发补偿场景下 Redis 最近消息热缓存命中率持续低于 70%，请评估调大 IM_HOT_CACHE_SIZE 或检查 Redis 内存淘汰。"
+
+      # IM 多租户配额限流触发激增（防噪声邻居 / 异常流量预警）。
+      - alert: IMTenantQuotaRejectedSpike
+        expr: sum(increase(go_admin_kit_im_tenant_quota_rejected_total[5m])) > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IM 多租户配额拒流激增：5 分钟内 {{ $value | printf \"%.0f\" }} 次"
+          description: "最近 5 分钟多租户消息速率或连接数配额拒绝超过 100 次，请核实大租户突发流量或将其迁移至独立 Cell。"

@@ -173,6 +173,8 @@ func (s *Server) RecallMessage(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.writePipeline().OnMessageMutated(c.Request.Context(), conv.ID, m)
+	s.writePipeline().EmitMessageUpdated(c.Request.Context(), conv, m)
 	payload := gin.H{
 		"type": "message.recalled",
 		"payload": gin.H{
@@ -180,8 +182,7 @@ func (s *Server) RecallMessage(c *gin.Context) {
 			"message":                m,
 		},
 	}
-	s.Hub.Publish(conv.PublicID.String(), payload)
-	s.AgentHub.Publish(conv.TenantID, payload)
+	s.publishDirectedConvEvent(conv, payload)
 	OK(c, m)
 }
 

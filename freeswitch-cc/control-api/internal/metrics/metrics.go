@@ -31,6 +31,35 @@ type Metrics struct {
 
 	// ESL 采集健康：一轮全部失败=0，否则=1
 	ESLUp prometheus.Gauge
+
+	// Phase 0: 通话质量直方图（由 bridge 在 CHANNEL_HANGUP_COMPLETE 写入）
+	CallMOS             prometheus.Histogram
+	CallPDDSeconds      prometheus.Histogram
+	CallPacketLossRatio prometheus.Histogram
+
+	// Phase 0: ESL 可靠性与 mod_xml_curl 计数器
+	ESLEventsDroppedTotal prometheus.Counter
+	ESLReconnectsTotal    prometheus.Counter
+	XMLCurlRequestsTotal  *prometheus.CounterVec
+
+	// Phase 1: mod_audio_stream 实时音频流指标
+	AudioStreamsActive       prometheus.Gauge
+	AudioStreamsStartedTotal *prometheus.CounterVec
+	AudioStreamErrorsTotal   *prometheus.CounterVec
+
+	// Phase 2: 分布式 ACD 桥接与预测式外呼执行原语指标
+	ACDBridgeAttemptsTotal *prometheus.CounterVec
+	DialerOriginatesTotal  *prometheus.CounterVec
+
+	// Phase 4: AI 语音机器人播音/打断/转人工执行原语指标
+	BotSpeaksTotal     prometheus.Counter
+	BotInterruptsTotal prometheus.Counter
+	BotHandoffsTotal   prometheus.Counter
+
+	// Phase 3: 多节点 FreeSWITCH 媒体集群容量与状态指标
+	ClusterNodesTotal       *prometheus.GaugeVec
+	ClusterActiveCallsTotal prometheus.Gauge
+	ClusterCapacityTotal    prometheus.Gauge
 }
 
 // New 建一套指标并注册到自带 Registry。
@@ -74,6 +103,77 @@ func New() *Metrics {
 		ESLUp: factory.NewGauge(prometheus.GaugeOpts{
 			Name: "fscc_esl_up",
 			Help: "最近一轮 ESL 采集是否成功：1=成功，0=全部失败（保留上轮指标值）。",
+		}),
+		CallMOS: factory.NewHistogram(prometheus.HistogramOpts{
+			Name:    "fscc_call_mos",
+			Help:    "Per-call inbound RTP audio MOS score (1.0-4.5) observed on CHANNEL_HANGUP_COMPLETE.",
+			Buckets: []float64{1.0, 2.0, 2.5, 3.0, 3.5, 3.8, 4.0, 4.2, 4.4, 4.5},
+		}),
+		CallPDDSeconds: factory.NewHistogram(prometheus.HistogramOpts{
+			Name:    "fscc_call_pdd_seconds",
+			Help:    "Per-call post-dial delay in seconds observed on CHANNEL_HANGUP_COMPLETE.",
+			Buckets: []float64{0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 15.0},
+		}),
+		CallPacketLossRatio: factory.NewHistogram(prometheus.HistogramOpts{
+			Name:    "fscc_call_packet_loss_ratio",
+			Help:    "Per-call inbound RTP packet loss ratio (0.0-1.0) observed on CHANNEL_HANGUP_COMPLETE.",
+			Buckets: []float64{0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5},
+		}),
+		ESLEventsDroppedTotal: factory.NewCounter(prometheus.CounterOpts{
+			Name: "fscc_esl_events_dropped_total",
+			Help: "Total ESL events dropped because the bounded async dispatch buffer was full.",
+		}),
+		ESLReconnectsTotal: factory.NewCounter(prometheus.CounterOpts{
+			Name: "fscc_esl_reconnects_total",
+			Help: "Total ESL event listener reconnections after initial connect.",
+		}),
+		XMLCurlRequestsTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: "fscc_xml_curl_requests_total",
+			Help: "Total mod_xml_curl requests served by /v1/fs-xml grouped by section and result.",
+		}, []string{"section", "result"}),
+		AudioStreamsActive: factory.NewGauge(prometheus.GaugeOpts{
+			Name: "fscc_audio_streams_active",
+			Help: "Number of active FreeSWITCH mod_audio_stream sessions currently tracked.",
+		}),
+		AudioStreamsStartedTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: "fscc_audio_streams_started_total",
+			Help: "Total mod_audio_stream sessions started, labeled by mode (live, amd, or bot).",
+		}, []string{"mode"}),
+		AudioStreamErrorsTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: "fscc_audio_stream_errors_total",
+			Help: "Total mod_audio_stream operation errors, labeled by op (start, stop, pause, resume).",
+		}, []string{"op"}),
+		ACDBridgeAttemptsTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: "fscc_acd_bridge_attempts_total",
+			Help: "Total ACD agent bridge originate attempts, labeled by result (ok or error).",
+		}, []string{"result"}),
+		DialerOriginatesTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: "fscc_dialer_originates_total",
+			Help: "Total predictive/progressive dialer originate attempts, labeled by result (ok or error).",
+		}, []string{"result"}),
+		BotSpeaksTotal: factory.NewCounter(prometheus.CounterOpts{
+			Name: "fscc_bot_speaks_total",
+			Help: "Total AI voicebot playback commands dispatched via /v1/calls/:uuid/bot/speak.",
+		}),
+		BotInterruptsTotal: factory.NewCounter(prometheus.CounterOpts{
+			Name: "fscc_bot_interrupts_total",
+			Help: "Total AI voicebot barge-in interrupts executed via /v1/calls/:uuid/bot/interrupt.",
+		}),
+		BotHandoffsTotal: factory.NewCounter(prometheus.CounterOpts{
+			Name: "fscc_bot_handoffs_total",
+			Help: "Total AI voicebot ACD handoff transfers executed via /v1/calls/:uuid/bot/handoff.",
+		}),
+		ClusterNodesTotal: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "fscc_cluster_nodes_total",
+			Help: "Number of FreeSWITCH cluster nodes grouped by status (active, draining, offline).",
+		}, []string{"status"}),
+		ClusterActiveCallsTotal: factory.NewGauge(prometheus.GaugeOpts{
+			Name: "fscc_cluster_active_calls_total",
+			Help: "Total active calls currently tracked across FreeSWITCH cluster nodes.",
+		}),
+		ClusterCapacityTotal: factory.NewGauge(prometheus.GaugeOpts{
+			Name: "fscc_cluster_capacity_total",
+			Help: "Total concurrent call capacity across healthy active FreeSWITCH cluster nodes.",
 		}),
 	}
 }

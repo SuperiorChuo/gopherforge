@@ -15,6 +15,7 @@ import (
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
 	aidao "github.com/go-admin-kit/services/ai/internal/dao/ai"
+	localmodel "github.com/go-admin-kit/services/ai/internal/model"
 )
 
 // RerankConfig describes a standard Cohere / Jina / SiliconFlow / BGE /v1/rerank endpoint.
@@ -27,29 +28,114 @@ type RerankConfig struct {
 // ResolveRerankConfig looks for an enabled ai_models row declaring capability
 // "rerank", falling back to AI_RERANK_URL / AI_RERANK_API_KEY / AI_RERANK_MODEL.
 func (r *ModelRouter) ResolveRerankConfig(ctx context.Context) *RerankConfig {
+	cfg, _ := r.ResolveRerankConfigFiltered(ctx, "", nil)
+	return cfg
+}
+
+// ResolveRerankConfigFiltered resolves a reranker config matching an optional
+// explicit modelName and caller allowlist (for Gateway /v1/rerank).
+func (r *ModelRouter) ResolveRerankConfigFiltered(
+	ctx context.Context,
+	modelName string,
+	allow func(*localmodel.AIModel) bool,
+) (*RerankConfig, error) {
+	modelName = strings.TrimSpace(modelName)
 	if r != nil && r.models != nil {
+		if modelName != "" {
+			m, err := r.models.GetEnabledModelByName(ctx, modelName)
+			if err != nil || m == nil {
+				return nil, ErrModelNotFound
+			}
+			if !ModelHasCredentials(m) || !ModelHasCapability(m, "rerank") {
+				return nil, ErrModelUnavailable
+			}
+			if allow != nil && !allow(m) {
+				return nil, ErrModelNotAllowed
+			}
+			return &RerankConfig{
+				BaseURL: strings.TrimSpace(m.BaseURL),
+				APIKey:  strings.TrimSpace(m.APIKey),
+				Model:   strings.TrimSpace(m.Name),
+			}, nil
+		}
 		enabled, err := r.models.ListEnabledDecryptedModels(ctx)
 		if err == nil {
+			foundCapable := false
 			for _, m := range enabled {
 				if ModelHasCredentials(m) && ModelHasCapability(m, "rerank") {
+					foundCapable = true
+					if allow != nil && !allow(m) {
+						continue
+					}
 					return &RerankConfig{
 						BaseURL: strings.TrimSpace(m.BaseURL),
 						APIKey:  strings.TrimSpace(m.APIKey),
 						Model:   strings.TrimSpace(m.Name),
-					}
+					}, nil
 				}
+			}
+			if foundCapable && allow != nil {
+				return nil, ErrModelNotAllowed
 			}
 		}
 	}
+	if modelName != "" {
+		return nil, ErrModelNotFound
+	}
 	url := strings.TrimSpace(os.Getenv("AI_RERANK_URL"))
 	if url == "" {
-		return nil
+		return nil, ErrModelUnavailable
 	}
 	return &RerankConfig{
 		BaseURL: url,
 		APIKey:  strings.TrimSpace(os.Getenv("AI_RERANK_API_KEY")),
 		Model:   strings.TrimSpace(os.Getenv("AI_RERANK_MODEL")),
+	}, nil
+}
+
+// RerankDocumentItem is one scored document returned by RerankDocuments.
+type RerankDocumentItem struct {
+	Index          int     `json:"index"`
+	RelevanceScore float64 `json:"relevance_score"`
+	Document       string  `json:"document,omitempty"`
+}
+
+// RerankDocuments invokes a Cohere/Jina/SiliconFlow-compatible /v1/rerank
+// endpoint over raw document strings for the OpenAI-style Gateway /v1/rerank API.
+func RerankDocuments(ctx context.Context, cfg RerankConfig, query string, docs []string, topN int, returnDocs bool) ([]RerankDocumentItem, error) {
+	if len(docs) == 0 {
+		return []RerankDocumentItem{}, nil
 	}
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return nil, ErrModelUnavailable
+	}
+	matches := make([]aidao.ChunkMatch, len(docs))
+	for i, d := range docs {
+		matches[i] = aidao.ChunkMatch{ChunkIndex: i, Content: d}
+	}
+	if len(docs) == 1 {
+		item := RerankDocumentItem{Index: 0, RelevanceScore: 1.0}
+		if returnDocs {
+			item.Document = docs[0]
+		}
+		return []RerankDocumentItem{item}, nil
+	}
+	ranked, err := RerankMatches(ctx, cfg, query, matches, topN)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RerankDocumentItem, 0, len(ranked))
+	for _, m := range ranked {
+		item := RerankDocumentItem{
+			Index:          m.ChunkIndex,
+			RelevanceScore: m.Score,
+		}
+		if returnDocs {
+			item.Document = m.Content
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 type rerankAPIRequest struct {

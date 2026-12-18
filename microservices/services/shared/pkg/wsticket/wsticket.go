@@ -4,6 +4,7 @@
 package wsticket
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 const (
@@ -31,16 +33,22 @@ var (
 
 // Claims holds the signed identity carried by a WebSocket handshake ticket.
 type Claims struct {
-	UserID    uint64 `json:"user_id"`
-	Username  string `json:"username,omitempty"`
-	TenantID  uint64 `json:"tenant_id"`
-	TokenType string `json:"token_type"`
-	Scope     string `json:"scope"`
+	UserID     uint64 `json:"user_id"`
+	Username   string `json:"username,omitempty"`
+	TenantID   uint64 `json:"tenant_id"`
+	TokenType  string `json:"token_type"`
+	Scope      string `json:"scope"`
+	Supervisor bool   `json:"supervisor,omitempty"`
 	jwt.RegisteredClaims
 }
 
 // Mint signs a short-lived, scope-bound WebSocket handshake ticket.
 func Mint(secret, scope string, userID, tenantID uint64, username string, ttl time.Duration) (string, error) {
+	return MintWithSupervisor(secret, scope, userID, tenantID, username, ttl, false)
+}
+
+// MintWithSupervisor signs a short-lived WebSocket handshake ticket carrying optional supervisor privilege.
+func MintWithSupervisor(secret, scope string, userID, tenantID uint64, username string, ttl time.Duration, supervisor bool) (string, error) {
 	if secret == "" {
 		return "", ErrMissingSecret
 	}
@@ -55,11 +63,12 @@ func Mint(secret, scope string, userID, tenantID uint64, username string, ttl ti
 	}
 	now := time.Now()
 	claims := Claims{
-		UserID:    userID,
-		Username:  username,
-		TenantID:  tenantID,
-		TokenType: TokenType,
-		Scope:     scope,
+		UserID:     userID,
+		Username:   username,
+		TenantID:   tenantID,
+		TokenType:  TokenType,
+		Scope:      scope,
+		Supervisor: supervisor,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -71,20 +80,38 @@ func Mint(secret, scope string, userID, tenantID uint64, username string, ttl ti
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 }
 
-// Store verifies WebSocket tickets and enforces in-process single-use semantics.
-// Consumed ticket IDs are retained only until their expiry and pruned lazily.
+// Store verifies WebSocket tickets and enforces single-use semantics.
+// When backed by Redis (NewStoreWithRedis), replay protection spans all replicas via atomic SET NX PX.
+// Without Redis (or on transient Redis error), it enforces in-process single-use semantics with lazy pruning.
 type Store struct {
-	mu   sync.Mutex
-	used map[string]time.Time
-	now  func() time.Time
+	mu        sync.Mutex
+	used      map[string]time.Time
+	now       func() time.Time
+	redis     goredis.Cmdable
+	keyPrefix string
 }
 
-// NewStore creates a single-use ticket verifier.
+// NewStore creates an in-process single-use ticket verifier.
 func NewStore() *Store {
 	return &Store{
 		used: make(map[string]time.Time),
 		now:  time.Now,
 	}
+}
+
+// NewStoreWithRedis creates a cross-replica single-use ticket verifier backed by Redis SET NX PX.
+// Passing a nil client returns a standard in-process Store.
+func NewStoreWithRedis(client goredis.Cmdable, keyPrefix string) *Store {
+	s := NewStore()
+	if client != nil {
+		prefix := strings.TrimSpace(keyPrefix)
+		if prefix == "" {
+			prefix = "gak:wsticket:"
+		}
+		s.redis = client
+		s.keyPrefix = prefix
+	}
+	return s
 }
 
 // Consume validates a signed ticket for expectedScope and marks its jti used.
@@ -129,6 +156,25 @@ func (s *Store) markUsed(jti string, expiresAt time.Time) error {
 		nowFn = time.Now
 	}
 	now := nowFn()
+
+	if s.redis != nil {
+		ttl := expiresAt.Sub(now)
+		if ttl < time.Second {
+			ttl = time.Second
+		}
+		// Pad TTL slightly to cover minor clock skew across replicas.
+		ttl += 5 * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ok, err := s.redis.SetNX(ctx, s.keyPrefix+jti, "1", ttl).Result()
+		cancel()
+		if err == nil {
+			if !ok {
+				return ErrTicketUsed
+			}
+			return nil
+		}
+		// Transient Redis failure: degrade gracefully to local single-use guard.
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

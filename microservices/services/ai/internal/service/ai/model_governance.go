@@ -2,9 +2,11 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
@@ -26,36 +28,178 @@ func sameNormalizedBaseURL(a, b string) bool {
 	return normalizeModelBaseURL(a) == normalizeModelBaseURL(b)
 }
 
-// AIModelService 模型配置管理服务。
+const defaultModelCatalogCacheTTL = 30 * time.Second
+
+// AIModelService 模型配置管理服务（含短 TTL 解密目录缓存，写操作立即失效）。
 type AIModelService struct {
-	dao       *dao.AIModelDAO
-	encryptor *pkg.Encryptor
+	dao           *dao.AIModelDAO
+	encryptor     *pkg.Encryptor
+	cacheMu       sync.RWMutex
+	cacheTTL      time.Duration
+	cacheLoaded   bool
+	cacheExpiry   time.Time
+	cachedEnabled []*localmodel.AIModel
+	cachedByID    map[uint64]*localmodel.AIModel
+	cachedByName  map[string]*localmodel.AIModel
 }
 
 // AIModelUsagePricing is the non-secret model metadata needed for usage
-// attribution and cost calculation.
+// attribution and cost calculation, including prompt-cache and reasoning rates.
 type AIModelUsagePricing struct {
-	ID              uint64
-	Name            string
-	CostPer1KInput  float64
-	CostPer1KOutput float64
-	CostPerImage    float64
+	ID                   uint64
+	Name                 string
+	CostPer1KInput       float64
+	CostPer1KOutput      float64
+	CostPer1KCacheRead   float64
+	CostPer1KCacheWrite  float64
+	CostPer1KReasoning   float64
+	CostPerImage         float64
+	hasCacheReadCustom   bool
+	hasCacheWriteCustom  bool
+	hasReasoningCustom   bool
 }
 
-// CostForUsage 按 token 消耗折算费用：prompt/1000*输入单价 + completion/1000*输出单价。
+// UsagePricingFromModel constructs pricing metadata from an AIModel row, reading
+// optional cache/reasoning overrides from ModelConfig without decrypting keys.
+func UsagePricingFromModel(m *localmodel.AIModel) *AIModelUsagePricing {
+	if m == nil {
+		return nil
+	}
+	p := &AIModelUsagePricing{
+		ID:              m.ID,
+		Name:            m.Name,
+		CostPer1KInput:  m.CostPer1KInput,
+		CostPer1KOutput: m.CostPer1KOutput,
+		CostPerImage:    m.CostPerImage,
+	}
+	if m.ModelConfig != nil {
+		if v, ok := configFloat64(m.ModelConfig, "cost_per_1k_cache_read"); ok && v >= 0 {
+			p.CostPer1KCacheRead = v
+			p.hasCacheReadCustom = true
+		}
+		if v, ok := configFloat64(m.ModelConfig, "cost_per_1k_cache_write"); ok && v >= 0 {
+			p.CostPer1KCacheWrite = v
+			p.hasCacheWriteCustom = true
+		}
+		if v, ok := configFloat64(m.ModelConfig, "cost_per_1k_reasoning"); ok && v >= 0 {
+			p.CostPer1KReasoning = v
+			p.hasReasoningCustom = true
+		}
+	}
+	return p
+}
+
+func configFloat64(cfg map[string]any, key string) (float64, bool) {
+	if cfg == nil {
+		return 0, false
+	}
+	switch n := cfg[key].(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// CostForUsage 按 token 消耗折算费用，精细区分未缓存输入、Prompt Cache 命中/写入、
+// 普通输出与推理/思考输出（未配置细分单价时默认缓存读 0.1x、缓存写 1.25x、推理 1.0x）。
 func (p *AIModelUsagePricing) CostForUsage(usage *aiclient.Usage) float64 {
 	if p == nil || usage == nil {
 		return 0
 	}
-	return float64(usage.PromptTokens)/1000*p.CostPer1KInput +
-		float64(usage.CompletionTokens)/1000*p.CostPer1KOutput
+	cacheRead := usage.CacheReadTokens
+	if cacheRead < 0 {
+		cacheRead = 0
+	}
+	cacheWrite := usage.CacheWriteTokens
+	if cacheWrite < 0 {
+		cacheWrite = 0
+	}
+	uncachedPrompt := usage.PromptTokens - cacheRead - cacheWrite
+	if uncachedPrompt < 0 {
+		uncachedPrompt = 0
+	}
+
+	reasoning := usage.ReasoningTokens
+	if reasoning < 0 {
+		reasoning = 0
+	}
+	standardCompletion := usage.CompletionTokens - reasoning
+	if standardCompletion < 0 {
+		standardCompletion = 0
+	}
+
+	cacheReadRate := p.CostPer1KCacheRead
+	if !p.hasCacheReadCustom && cacheReadRate == 0 && p.CostPer1KInput > 0 {
+		cacheReadRate = p.CostPer1KInput * 0.1
+	}
+	cacheWriteRate := p.CostPer1KCacheWrite
+	if !p.hasCacheWriteCustom && cacheWriteRate == 0 && p.CostPer1KInput > 0 {
+		cacheWriteRate = p.CostPer1KInput * 1.25
+	}
+	reasoningRate := p.CostPer1KReasoning
+	if !p.hasReasoningCustom && reasoningRate == 0 {
+		reasoningRate = p.CostPer1KOutput
+	}
+
+	return float64(uncachedPrompt)/1000*p.CostPer1KInput +
+		float64(cacheRead)/1000*cacheReadRate +
+		float64(cacheWrite)/1000*cacheWriteRate +
+		float64(standardCompletion)/1000*p.CostPer1KOutput +
+		float64(reasoning)/1000*reasoningRate
 }
 
 func NewAIModelService(dao *dao.AIModelDAO, encryptor *pkg.Encryptor) *AIModelService {
 	return &AIModelService{
-		dao:       dao,
+		dao:      dao,
 		encryptor: encryptor,
+		cacheTTL: defaultModelCatalogCacheTTL,
 	}
+}
+
+// InvalidateCache clears the in-memory decrypted model catalog cache.
+func (s *AIModelService) InvalidateCache() {
+	if s == nil {
+		return
+	}
+	s.cacheMu.Lock()
+	s.cacheLoaded = false
+	s.cacheExpiry = time.Time{}
+	s.cachedEnabled = nil
+	s.cachedByID = nil
+	s.cachedByName = nil
+	s.cacheMu.Unlock()
+}
+
+func cloneAIModel(m *localmodel.AIModel) *localmodel.AIModel {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	if m.Capabilities != nil {
+		cp.Capabilities = append([]string(nil), m.Capabilities...)
+	}
+	if m.DailyLimit != nil {
+		v := *m.DailyLimit
+		cp.DailyLimit = &v
+	}
+	if m.ModelConfig != nil {
+		cfgCopy := make(map[string]any, len(m.ModelConfig))
+		for k, v := range m.ModelConfig {
+			cfgCopy[k] = v
+		}
+		cp.ModelConfig = cfgCopy
+	}
+	return &cp
 }
 
 // ListModels 分页查询模型列表。
@@ -128,32 +272,26 @@ func (s *AIModelService) GetModelByName(ctx context.Context, name string) (*loca
 // GetUsagePricingByName resolves usage metadata without decrypting or exposing
 // the model API key.
 func (s *AIModelService) GetUsagePricingByName(ctx context.Context, name string) (*AIModelUsagePricing, error) {
+	if cached := s.lookupCachedModelByName(name); cached != nil {
+		return UsagePricingFromModel(cached), nil
+	}
 	m, err := s.dao.GetByName(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	return &AIModelUsagePricing{
-		ID:              m.ID,
-		Name:            m.Name,
-		CostPer1KInput:  m.CostPer1KInput,
-		CostPer1KOutput: m.CostPer1KOutput,
-		CostPerImage:    m.CostPerImage,
-	}, nil
+	return UsagePricingFromModel(m), nil
 }
 
 // GetUsagePricingByID 按模型 ID 取价，规避名称变更导致按名查不到的问题。
 func (s *AIModelService) GetUsagePricingByID(ctx context.Context, id uint64) (*AIModelUsagePricing, error) {
+	if cached := s.lookupCachedModelByID(id); cached != nil {
+		return UsagePricingFromModel(cached), nil
+	}
 	m, err := s.dao.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return &AIModelUsagePricing{
-		ID:              m.ID,
-		Name:            m.Name,
-		CostPer1KInput:  m.CostPer1KInput,
-		CostPer1KOutput: m.CostPer1KOutput,
-		CostPerImage:    m.CostPerImage,
-	}, nil
+	return UsagePricingFromModel(m), nil
 }
 
 // CreateModel 创建模型。
@@ -181,7 +319,11 @@ func (s *AIModelService) CreateModel(ctx context.Context, m *localmodel.AIModel)
 		m.APIKeyIV = iv
 	}
 
-	return s.dao.Create(ctx, m)
+	if err := s.dao.Create(ctx, m); err != nil {
+		return err
+	}
+	s.InvalidateCache()
+	return nil
 }
 
 // AIModelUpdatePatch uses pointer fields so explicit zero values (status=0,
@@ -288,7 +430,11 @@ func (s *AIModelService) UpdateModelPatch(ctx context.Context, id uint64, patch 
 		}
 	}
 
-	return s.dao.Update(ctx, existing)
+	if err := s.dao.Update(ctx, existing); err != nil {
+		return err
+	}
+	s.InvalidateCache()
+	return nil
 }
 
 // UpdateModel 更新模型。
@@ -367,12 +513,20 @@ func (s *AIModelService) UpdateModel(ctx context.Context, id uint64, updates *lo
 		existing.APIKeyIV = iv
 	}
 
-	return s.dao.Update(ctx, existing)
+	if err := s.dao.Update(ctx, existing); err != nil {
+		return err
+	}
+	s.InvalidateCache()
+	return nil
 }
 
 // DeleteModel 删除模型。
 func (s *AIModelService) DeleteModel(ctx context.Context, id uint64) error {
-	return s.dao.Delete(ctx, id)
+	if err := s.dao.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.InvalidateCache()
+	return nil
 }
 
 // ListEnabledModels 查询所有启用的模型（用于下拉选择）。
@@ -391,24 +545,118 @@ func (s *AIModelService) ListEnabledModels(ctx context.Context) ([]*localmodel.A
 	return models, nil
 }
 
+func (s *AIModelService) lookupCachedModelByID(id uint64) *localmodel.AIModel {
+	if s == nil || id == 0 {
+		return nil
+	}
+	now := time.Now()
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	if !s.cacheLoaded || now.After(s.cacheExpiry) {
+		return nil
+	}
+	return cloneAIModel(s.cachedByID[id])
+}
+
+func (s *AIModelService) lookupCachedModelByName(name string) *localmodel.AIModel {
+	if s == nil {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(name))
+	if key == "" {
+		return nil
+	}
+	now := time.Now()
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	if !s.cacheLoaded || now.After(s.cacheExpiry) {
+		return nil
+	}
+	return cloneAIModel(s.cachedByName[key])
+}
+
+// GetEnabledModelByID resolves an enabled model with decrypted credentials from
+// the catalog cache (populating the cache on miss).
+func (s *AIModelService) GetEnabledModelByID(ctx context.Context, id uint64) (*localmodel.AIModel, error) {
+	if id == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if _, err := s.ListEnabledDecryptedModels(ctx); err != nil {
+		return nil, err
+	}
+	if m := s.lookupCachedModelByID(id); m != nil {
+		return m, nil
+	}
+	return nil, gorm.ErrRecordNotFound
+}
+
+// GetEnabledModelByName resolves an enabled model by name (case-insensitive)
+// with decrypted credentials from the catalog cache.
+func (s *AIModelService) GetEnabledModelByName(ctx context.Context, name string) (*localmodel.AIModel, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if _, err := s.ListEnabledDecryptedModels(ctx); err != nil {
+		return nil, err
+	}
+	if m := s.lookupCachedModelByName(name); m != nil {
+		return m, nil
+	}
+	return nil, gorm.ErrRecordNotFound
+}
+
 // ListEnabledDecryptedModels returns enabled models with decrypted API keys
-// for internal routing and failover selection.
+// for internal routing and failover selection, backed by a short-TTL cache
+// invalidated on any catalog mutation.
 func (s *AIModelService) ListEnabledDecryptedModels(ctx context.Context) ([]*localmodel.AIModel, error) {
+	now := time.Now()
+	s.cacheMu.RLock()
+	if s.cacheLoaded && now.Before(s.cacheExpiry) {
+		cloned := make([]*localmodel.AIModel, len(s.cachedEnabled))
+		for i, m := range s.cachedEnabled {
+			cloned[i] = cloneAIModel(m)
+		}
+		s.cacheMu.RUnlock()
+		return cloned, nil
+	}
+	s.cacheMu.RUnlock()
+
 	models, err := s.dao.ListEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*localmodel.AIModel, 0, len(models))
+	decrypted := make([]*localmodel.AIModel, 0, len(models))
+	byID := make(map[uint64]*localmodel.AIModel, len(models))
+	byName := make(map[string]*localmodel.AIModel, len(models))
 	for _, m := range models {
-		copyModel := *m
+		copyModel := cloneAIModel(m)
 		if copyModel.APIKey != "" && copyModel.APIKeyIV != "" && s.encryptor != nil {
-			decrypted, decErr := s.encryptor.Decrypt(copyModel.APIKey, copyModel.APIKeyIV)
+			plain, decErr := s.encryptor.Decrypt(copyModel.APIKey, copyModel.APIKeyIV)
 			if decErr != nil {
 				continue
 			}
-			copyModel.APIKey = decrypted
+			copyModel.APIKey = plain
 		}
-		out = append(out, &copyModel)
+		decrypted = append(decrypted, copyModel)
+		byID[copyModel.ID] = copyModel
+		byName[strings.ToLower(strings.TrimSpace(copyModel.Name))] = copyModel
+	}
+
+	ttl := s.cacheTTL
+	if ttl <= 0 {
+		ttl = defaultModelCatalogCacheTTL
+	}
+	s.cacheMu.Lock()
+	s.cachedEnabled = decrypted
+	s.cachedByID = byID
+	s.cachedByName = byName
+	s.cacheLoaded = true
+	s.cacheExpiry = time.Now().Add(ttl)
+	s.cacheMu.Unlock()
+
+	out := make([]*localmodel.AIModel, len(decrypted))
+	for i, m := range decrypted {
+		out[i] = cloneAIModel(m)
 	}
 	return out, nil
 }

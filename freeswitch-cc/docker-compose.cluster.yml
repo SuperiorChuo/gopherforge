@@ -1,0 +1,263 @@
+name: go-freeswitch-cc-cluster
+
+# Phase 3 Multi-Node Stateless FreeSWITCH Media Cluster + Kamailio SBC + rtpengine
+#
+# Topology:
+#   External SIP/TLS/WSS -> kamailio-sbc (5060/5061/5066/7443)
+#     ├─ Media anchoring / WebRTC<->SIP transcoding -> rtpengine (NG 22222, RTP 20000-30000)
+#     ├─ Active/passive SIP dispatch -> freeswitch-node-1, freeswitch-node-2 (stateless mod_xml_curl)
+#     └─ Control plane -> control-api (multi-node ESL pool, /v1/cluster/*, /v1/fs-xml)
+#
+# Optional TURN relay:
+#   docker compose -f docker-compose.cluster.yml --profile turn up -d
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fscc-cluster-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fscc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fscc123}
+      POSTGRES_DB: ${POSTGRES_DB:-fs_cc}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${POSTGRES_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - fscc_cluster_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - fscc-cluster-net
+
+  kamailio-sbc:
+    image: ${KAMAILIO_IMAGE:-ghcr.io/kamailio/kamailio:5.8-alpine}
+    container_name: fscc-kamailio-sbc
+    restart: unless-stopped
+    command: ["kamailio", "-DD", "-E", "-f", "/etc/kamailio/kamailio.cfg"]
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAMAILIO_PUBLIC_IP: ${KAMAILIO_PUBLIC_IP:-127.0.0.1}
+      TOPOH_MASK_KEY: ${TOPOH_MASK_KEY:-change-me-placeholder-topoh-mask-key}
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "5061:5061/tcp"
+      - "5066:5066/tcp"
+      - "7443:7443/tcp"
+    volumes:
+      - ./sbc/kamailio/kamailio.cfg:/etc/kamailio/kamailio.cfg:ro
+      - ./sbc/kamailio/dispatcher.list:/etc/kamailio/dispatcher.list:ro
+      - ./sbc/kamailio/tls.cfg:/etc/kamailio/tls.cfg:ro
+      # Mount production TLS cert/key outside repository when enabling TLS/WSS:
+      # - ${SIP_TLS_CERT:-/etc/go-admin-kit/kamailio/server.crt}:/etc/kamailio/tls/server.crt:ro
+      # - ${SIP_TLS_KEY:-/etc/go-admin-kit/kamailio/server.key}:/etc/kamailio/tls/server.key:ro
+    depends_on:
+      - rtpengine
+      - freeswitch-node-1
+      - freeswitch-node-2
+    healthcheck:
+      test: ["CMD-SHELL", "kamcmd core.uptime >/dev/null 2>&1 || nc -z 127.0.0.1 5060"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - fscc-cluster-net
+
+  rtpengine:
+    image: ${RTPENGINE_IMAGE:-drachtio/rtpengine:latest}
+    container_name: fscc-rtpengine
+    restart: unless-stopped
+    command:
+      - "rtpengine"
+      - "--config-file=/etc/rtpengine/rtpengine.conf"
+      - "--port-min=${RTPENGINE_PORT_MIN:-20000}"
+      - "--port-max=${RTPENGINE_PORT_MAX:-30000}"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAMAILIO_PUBLIC_IP: ${KAMAILIO_PUBLIC_IP:-127.0.0.1}
+      RTPENGINE_PORT_MIN: ${RTPENGINE_PORT_MIN:-20000}
+      RTPENGINE_PORT_MAX: ${RTPENGINE_PORT_MAX:-30000}
+    ports:
+      # Note: on macOS Docker Desktop, narrow RTPENGINE_PORT_MAX (e.g. 20200) to avoid slow range binding
+      - "${RTPENGINE_PORT_MIN:-20000}-${RTPENGINE_PORT_MAX:-30000}:${RTPENGINE_PORT_MIN:-20000}-${RTPENGINE_PORT_MAX:-30000}/udp"
+    volumes:
+      - ./sbc/rtpengine/rtpengine.conf:/etc/rtpengine/rtpengine.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pidof rtpengine >/dev/null 2>&1 || pgrep rtpengine >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - fscc-cluster-net
+
+  # Stateless FreeSWITCH media node 1: all directory/configuration/dialplan served via mod_xml_curl (no local state!)
+  freeswitch-node-1:
+    build:
+      context: ./freeswitch
+      args:
+        ENABLE_AUDIO_STREAM: ${ENABLE_AUDIO_STREAM:-0}
+    container_name: fscc-freeswitch-node-1
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      RECORD_STEREO: "true"
+      CC_NODE_NAME: fs-node-1
+      CC_CDR_URL: ${CC_CDR_URL:-}
+      CC_CDR_CRED: ${CC_CDR_CRED:-}
+      CC_XML_CURL_URL: ${CC_XML_CURL_URL:-http://fs:${CC_API_TOKEN:-dev-cc-token-change-me}@control-api:8090/v1/fs-xml}
+      CC_RTP_START_PORT: ${CC_RTP_START_PORT:-16384}
+      CC_RTP_END_PORT: ${CC_RTP_END_PORT:-16484}
+      CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
+      CC_CID_URL: ${CC_CID_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/cid}
+      CC_CID_TOKEN: ${CC_CID_TOKEN:-}
+    volumes:
+      # Shared stateless media/recording storage only — no per-node dynamic XML config state
+      - fscc_cluster_recordings:/var/lib/freeswitch/recordings
+      - fscc_cluster_early_media:/var/lib/freeswitch/early-media
+      - fscc_cluster_prompts:/etc/freeswitch/prompts
+      - fscc_cluster_moh:/etc/freeswitch/moh
+      - fscc_cluster_voicemail:/var/lib/freeswitch/storage/voicemail
+    depends_on:
+      - control-api
+    healthcheck:
+      test: ["CMD-SHELL", "fs_cli -x status | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - fscc-cluster-net
+
+  # Stateless FreeSWITCH media node 2: identical stateless configuration via mod_xml_curl
+  freeswitch-node-2:
+    build:
+      context: ./freeswitch
+      args:
+        ENABLE_AUDIO_STREAM: ${ENABLE_AUDIO_STREAM:-0}
+    container_name: fscc-freeswitch-node-2
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      RECORD_STEREO: "true"
+      CC_NODE_NAME: fs-node-2
+      CC_CDR_URL: ${CC_CDR_URL:-}
+      CC_CDR_CRED: ${CC_CDR_CRED:-}
+      CC_XML_CURL_URL: ${CC_XML_CURL_URL:-http://fs:${CC_API_TOKEN:-dev-cc-token-change-me}@control-api:8090/v1/fs-xml}
+      CC_RTP_START_PORT: ${CC_RTP_START_PORT:-16384}
+      CC_RTP_END_PORT: ${CC_RTP_END_PORT:-16484}
+      CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
+      CC_CID_URL: ${CC_CID_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/cid}
+      CC_CID_TOKEN: ${CC_CID_TOKEN:-}
+    volumes:
+      - fscc_cluster_recordings:/var/lib/freeswitch/recordings
+      - fscc_cluster_early_media:/var/lib/freeswitch/early-media
+      - fscc_cluster_prompts:/etc/freeswitch/prompts
+      - fscc_cluster_moh:/etc/freeswitch/moh
+      - fscc_cluster_voicemail:/var/lib/freeswitch/storage/voicemail
+    depends_on:
+      - control-api
+    healthcheck:
+      test: ["CMD-SHELL", "fs_cli -x status | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - fscc-cluster-net
+
+  control-api:
+    build:
+      context: ./control-api
+    container_name: fscc-cluster-control-api
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      CC_API_PORT: 8090
+      CC_API_TOKEN: ${CC_API_TOKEN:-dev-cc-token-change-me}
+      CC_FS_NODES: ${CC_FS_NODES:-fs-node-1@freeswitch-node-1:8021,fs-node-2@freeswitch-node-2:8021}
+      CC_ESL_HOST: ${CC_ESL_HOST:-freeswitch-node-1}
+      CC_ESL_PORT: ${CC_ESL_PORT:-8021}
+      CC_ESL_PASSWORD: ${CC_ESL_PASSWORD:-ClueCon}
+      CC_DB_DSN: postgres://${POSTGRES_USER:-fscc}:${POSTGRES_PASSWORD:-fscc123}@postgres:5432/${POSTGRES_DB:-fs_cc}?sslmode=disable
+      CC_WEBHOOK_URL: ${CC_WEBHOOK_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/webhook}
+      CC_WEBHOOK_SECRET: ${CC_WEBHOOK_SECRET:-dev-webhook-secret-change-me}
+      CC_RISK_URL: ${CC_RISK_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/internal/risk-check}
+      CC_EARLY_MEDIA_URL: ${CC_EARLY_MEDIA_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/internal/early-media/classify}
+      CC_EARLY_MEDIA_SECONDS: ${CC_EARLY_MEDIA_SECONDS:-4}
+      CC_EARLY_MEDIA_DIR: /data/early-media
+      CC_AUDIO_STREAM_URL: ${CC_AUDIO_STREAM_URL:-}
+      CC_AUDIO_STREAM_AUTO_START: ${CC_AUDIO_STREAM_AUTO_START:-false}
+      CC_AUDIO_STREAM_MIX: ${CC_AUDIO_STREAM_MIX:-stereo}
+      CC_AUDIO_STREAM_RATE: ${CC_AUDIO_STREAM_RATE:-8k}
+      CC_STREAMING_AMD_ENABLED: ${CC_STREAMING_AMD_ENABLED:-false}
+      CC_RECORDINGS_DIR: /data/recordings
+      CC_PROMPTS_DIR: /data/prompts
+      CC_MOH_DIR: /data/moh
+      CC_VM_DIR: /data/voicemail
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${CC_API_BIND_HOST:-127.0.0.1}:${CC_API_HOST_PORT:-8090}:8090"
+    volumes:
+      - fscc_cluster_recordings:/data/recordings
+      - fscc_cluster_early_media:/data/early-media
+      - fscc_cluster_prompts:/data/prompts
+      - fscc_cluster_moh:/data/moh
+      - fscc_cluster_voicemail:/data/voicemail
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - fscc-cluster-net
+
+  # Optional TURN/STUN relay for strict symmetric NAT / cellular WebRTC traversal
+  # Enable via: docker compose -f docker-compose.cluster.yml --profile turn up -d
+  coturn:
+    profiles: ["turn"]
+    image: coturn/coturn:4.6-alpine
+    container_name: fscc-cluster-coturn
+    restart: unless-stopped
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--listening-port=${CC_TURN_PORT:-3478}"
+      - "--min-port=${CC_TURN_MIN_PORT:-49152}"
+      - "--max-port=${CC_TURN_MAX_PORT:-49252}"
+      - "--fingerprint"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${CC_TURN_SECRET:-dev-turn-secret}"
+      - "--realm=${CC_TURN_REALM:-gopherforge.local}"
+      - "--no-multicast-peers"
+      - "--no-cli"
+      - "--no-tls"
+      - "--no-dtls"
+    ports:
+      - "${CC_TURN_PORT:-3478}:3478/udp"
+      - "${CC_TURN_PORT:-3478}:3478/tcp"
+      - "${CC_TURN_MIN_PORT:-49152}-${CC_TURN_MAX_PORT:-49252}:${CC_TURN_MIN_PORT:-49152}-${CC_TURN_MAX_PORT:-49252}/udp"
+    networks:
+      - fscc-cluster-net
+
+volumes:
+  fscc_cluster_pg_data:
+  fscc_cluster_recordings:
+  fscc_cluster_early_media:
+  fscc_cluster_prompts:
+  fscc_cluster_moh:
+  fscc_cluster_voicemail:
+
+networks:
+  fscc-cluster-net:
+    name: fscc-cluster-net

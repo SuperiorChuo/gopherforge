@@ -1,0 +1,156 @@
+# L-tier Stateless IM Logic Layer (im-service behind Centrifugo edge proxies)
+# Handles auth/ACL, seq allocation, message persistence, routing, bot/RAG, and sync.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: im-logic
+  namespace: go-admin-kit
+  labels:
+    app: im-logic
+spec:
+  replicas: 6
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 2
+  selector:
+    matchLabels:
+      app: im-logic
+  template:
+    metadata:
+      labels:
+        app: im-logic
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8088"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: im-service
+          image: ghcr.io/your-org/go-admin-kit-im-service:latest
+          ports:
+            - name: http
+              containerPort: 8088
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: APP_PORT
+              value: "8088"
+            - name: SHUTDOWN_DRAIN_SECONDS
+              value: "10"
+            - name: IM_TRANSPORT
+              value: "centrifugo"
+            - name: IM_CENTRIFUGO_API_URL
+              value: "http://im-edge-api.go-admin-kit.svc.cluster.local:8000"
+            - name: IM_CENTRIFUGO_PUBLIC_URL
+              value: "wss://im-edge.example.com/connection/websocket"
+            - name: IM_CENTRIFUGO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: api-key
+            - name: IM_CENTRIFUGO_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: token-secret
+            - name: IM_CENTRIFUGO_PROXY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: proxy-token
+            - name: IM_CENTRIFUGO_TOKEN_TTL_SEC
+              value: "900"
+            - name: IM_WRITE_MODE
+              value: "jetstream"
+            - name: IM_HOT_CACHE_SIZE
+              value: "100"
+            - name: IM_JETSTREAM_REPLICAS
+              value: "3"
+            - name: IM_JETSTREAM_BATCH_SIZE
+              value: "200"
+            - name: IM_JETSTREAM_FLUSH_MS
+              value: "50"
+            - name: IM_SEARCH_BACKEND
+              value: "opensearch"
+            - name: IM_OPENSEARCH_URL
+              value: "http://opensearch.go-admin-kit.svc.cluster.local:9200"
+            - name: IM_OPENSEARCH_INDEX
+              value: "im-messages"
+            - name: IM_TENANT_MAX_MSG_PER_SEC
+              value: "2000"
+            - name: IM_TENANT_MAX_CONNS
+              value: "200000"
+            - name: IM_SUPERVISOR_METRICS_INTERVAL_MS
+              value: "1000"
+            - name: DB_SEARCH_PATH
+              value: "im_svc,public"
+            - name: NATS_URL
+              value: "nats://nats.go-admin-kit.svc.cluster.local:4222"
+          resources:
+            requests:
+              cpu: "1"
+              memory: "512Mi"
+            limits:
+              cpu: "4"
+              memory: "2Gi"
+          readinessProbe:
+            httpGet:
+              path: /api/v1/im/health/ready
+              port: 8088
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/v1/im/health/live
+              port: 8088
+            initialDelaySeconds: 15
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: im-logic
+  namespace: go-admin-kit
+spec:
+  type: ClusterIP
+  selector:
+    app: im-logic
+  ports:
+    - name: http
+      port: 8088
+      targetPort: 8088
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: im-logic
+  namespace: go-admin-kit
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: im-logic
+  minReplicas: 4
+  maxReplicas: 24
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: im-logic
+  namespace: go-admin-kit
+spec:
+  minAvailable: 75%
+  selector:
+    matchLabels:
+      app: im-logic

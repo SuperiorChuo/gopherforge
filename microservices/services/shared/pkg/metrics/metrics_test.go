@@ -94,3 +94,15 @@ func TestUnmatchedRouteBucketsCardinality(t *testing.T) {
 		t.Error("expected unmatched bucket present")
 	}
 }
+
+func TestRegisterCollectorAppendsCustomMetrics(t *testing.T) {
+	RegisterCollector("test_custom", func(b *strings.Builder) {
+		b.WriteString("# TYPE test_custom_total counter\ntest_custom_total 7\n")
+	})
+	defer RegisterCollector("test_custom", nil)
+
+	body := Render()
+	if !strings.Contains(body, "test_custom_total 7") {
+		t.Fatalf("expected custom collector output in Render(), got:\n%s", body)
+	}
+}

@@ -256,16 +256,17 @@ test('AI Agent 工作室二期：Run Trace 瀑布图、触发器与评测集回�
 
   await page.goto('/ai/agents')
 
-  // Tab 1: Triggers + Fire -> opens RunDrawer with Trace Waterfall
-  await page.getByRole('tab', { name: '定时与 Webhook 触发' }).click()
+  // Tab 1: 高阶运维 -> 定时与自动触发 + Fire -> opens RunDrawer with Trace Waterfall
+  await page.getByRole('tab', { name: '高阶运维' }).click()
+  await page.getByText('定时与自动触发', { exact: true }).click()
   await expect(page.getByText('告警 Webhook 触发器')).toBeVisible()
   await page.getByRole('button', { name: '测试触发' }).click()
   await expect(page.getByTestId('agent-trace-waterfall')).toBeVisible()
   await expect(page.getByText('Tokens 445 (320/125)')).toBeVisible()
 
-  // Close drawer & Tab 2: Eval Regression Suites + Report Drawer
+  // Close drawer & Tab 2: 评测回归 + Report Drawer
   await page.locator('.ant-drawer-close').click()
-  await page.getByRole('tab', { name: '评测集回归' }).click()
+  await page.getByText('评测回归', { exact: true }).click()
   await expect(page.getByText('运维巡检回归集').first()).toBeVisible()
   await page.getByRole('button', { name: '详情' }).click()
   await expect(page.getByText('回归评测报告 #9')).toBeVisible()

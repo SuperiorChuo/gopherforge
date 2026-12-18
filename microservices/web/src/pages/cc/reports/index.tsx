@@ -7,6 +7,7 @@ import {
 import {
   BarChartOutlined, ReloadOutlined, PhoneOutlined,
   ClockCircleOutlined, DisconnectOutlined, TrophyOutlined, SafetyCertificateOutlined,
+  SignalFilled, ThunderboltOutlined, WarningOutlined, ApiOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs, { type Dayjs } from 'dayjs'
@@ -14,7 +15,9 @@ import { message } from '@/utils/feedback'
 import {
   CC_DISPOSITION_META,
   getCcReportOverview,
+  getCCQualityReport,
   type CcReportOverview, type CcReportAgentRow, type CcReportQueueRow, type CcReportAgentPresenceRow,
+  type CcQualityReport, type CcGatewayQualityRow,
 } from '@/api/cc'
 import TableToolbar from '@/components/common/TableToolbar'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -26,27 +29,78 @@ const { RangePicker } = DatePicker
 // 秒 → 「M分S秒 / S秒」（比 utils.formatDuration 的分钟粒度更细，通话时长要看秒）
 function fmtSec(sec: number, t: TFunction): string {
   if (!sec || sec <= 0) return t('0秒')
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
+  const rounded = Math.round(sec)
+  const m = Math.floor(rounded / 60)
+  const s = rounded % 60
   return m > 0 ? t('{{m}}分{{s}}秒', { m, s }) : t('{{s}}秒', { s })
+}
+
+// MOS 质量分配色（WCAG-AA 可读：≥4.0 #047857 绿 / 3.5–3.99 #b45309 琥珀 / <3.5 #b91c1c 红）
+function mosColorHex(mos: number): string {
+  if (mos >= 4.0) return '#047857'
+  if (mos >= 3.5) return '#b45309'
+  return '#b91c1c'
+}
+
+function mosTagStyle(mos: number): React.CSSProperties {
+  if (mos >= 4.0) {
+    return {
+      color: '#047857',
+      background: '#ecfdf5',
+      border: '1px solid rgba(4, 120, 87, 0.30)',
+      fontWeight: 600,
+      fontVariantNumeric: 'tabular-nums',
+      marginInlineEnd: 0,
+    }
+  }
+  if (mos >= 3.5) {
+    return {
+      color: '#b45309',
+      background: '#fffbeb',
+      border: '1px solid rgba(180, 83, 9, 0.32)',
+      fontWeight: 600,
+      fontVariantNumeric: 'tabular-nums',
+      marginInlineEnd: 0,
+    }
+  }
+  return {
+    color: '#b91c1c',
+    background: '#fef2f2',
+    border: '1px solid rgba(185, 28, 28, 0.32)',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    marginInlineEnd: 0,
+  }
 }
 
 export default function CcReportsPage() {
   const { t } = useTranslation()
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('day'), dayjs().startOf('day')])
   const [data, setData] = useState<CcReportOverview | null>(null)
+  const [quality, setQuality] = useState<CcQualityReport | null>(null)
   const [loading, setLoading] = useState(false)
 
   const fetchReport = useCallback(async (r: [Dayjs, Dayjs]) => {
     setLoading(true)
+    const query = {
+      from: r[0].format('YYYY-MM-DD'),
+      to: r[1].format('YYYY-MM-DD'),
+    }
     try {
-      const res = await getCcReportOverview({
-        from: r[0].format('YYYY-MM-DD'),
-        to: r[1].format('YYYY-MM-DD'),
-      })
-      setData(res)
-    } catch {
-      message.error(t('获取呼叫报表失败'))
+      const [overviewRes, qualityRes] = await Promise.allSettled([
+        getCcReportOverview(query),
+        getCCQualityReport(query),
+      ])
+      if (overviewRes.status === 'fulfilled') {
+        setData(overviewRes.value)
+      } else {
+        message.error(t('获取呼叫报表失败'))
+      }
+      if (qualityRes.status === 'fulfilled') {
+        setQuality(qualityRes.value)
+      } else {
+        setQuality(null)
+      }
     } finally {
       setLoading(false)
     }
@@ -120,6 +174,114 @@ export default function CcReportsPage() {
         ),
     },
   ]
+
+  const gatewayColumns: ColumnsType<CcGatewayQualityRow> = [
+    {
+      title: t('中继网关'),
+      dataIndex: 'gateway_name',
+      width: 160,
+      render: (v: string) => (
+        <span className="cell-mono" style={{ fontWeight: 600 }}>
+          {v || t('内线 / 直连')}
+        </span>
+      ),
+    },
+    {
+      title: t('接通 / 总量'),
+      key: 'volume',
+      width: 116,
+      render: (_, row) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {row.answered_calls} / {row.total_calls}
+        </span>
+      ),
+    },
+    {
+      title: t('平均 MOS'),
+      dataIndex: 'avg_mos',
+      width: 108,
+      render: (v: number) =>
+        v > 0 ? (
+          <Tag style={mosTagStyle(v)}>{v.toFixed(2)}</Tag>
+        ) : (
+          <span className="cell-dim">—</span>
+        ),
+    },
+    {
+      title: t('接通率 ASR'),
+      dataIndex: 'asr_pct',
+      width: 112,
+      render: (v: number) => (
+        <Tag
+          color={v >= 80 ? 'green' : v >= 50 ? 'blue' : 'orange'}
+          variant="filled"
+          style={{ marginInlineEnd: 0, fontVariantNumeric: 'tabular-nums' }}
+        >
+          {v.toFixed(1)}%
+        </Tag>
+      ),
+    },
+    {
+      title: t('平均通话时长 ACD'),
+      dataIndex: 'avg_acd_sec',
+      width: 132,
+      render: (v: number) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtSec(v, t)}</span>
+      ),
+    },
+    {
+      title: t('平均 PDD'),
+      dataIndex: 'avg_pdd_ms',
+      width: 108,
+      render: (v: number) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {v > 0 ? `${Math.round(v)} ms` : '—'}
+        </span>
+      ),
+    },
+    {
+      title: t('网络抖动'),
+      dataIndex: 'avg_jitter_ms',
+      width: 108,
+      render: (v: number) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {v > 0 ? `${v.toFixed(1)} ms` : '—'}
+        </span>
+      ),
+    },
+    {
+      title: t('丢包率'),
+      dataIndex: 'avg_packet_loss_pct',
+      width: 98,
+      render: (v: number) => (
+        <span
+          style={{
+            fontVariantNumeric: 'tabular-nums',
+            color: v >= 3 ? '#b91c1c' : v >= 1 ? '#b45309' : undefined,
+            fontWeight: v >= 1 ? 600 : undefined,
+          }}
+        >
+          {v.toFixed(2)}%
+        </span>
+      ),
+    },
+    {
+      title: t('低质通话'),
+      dataIndex: 'poor_mos_calls',
+      width: 98,
+      render: (v: number) =>
+        v > 0 ? (
+          <Tag color="red" variant="filled" style={{ marginInlineEnd: 0, fontVariantNumeric: 'tabular-nums' }}>
+            {v}
+          </Tag>
+        ) : (
+          <span className="cell-dim">0</span>
+        ),
+    },
+  ]
+
+  const qualitySummary = quality?.summary
+  const gatewayRows = quality?.by_gateway ?? []
 
   return (
     <div className="page-list cc-reports-page">
@@ -202,6 +364,143 @@ export default function CcReportsPage() {
           </Card>
         </Col>
       </Row>
+
+      {/* 通话质量与中继监控（MOS / ASR / ACD / PDD / 抖动 / 丢包率 / 按网关聚合） */}
+      <Card
+        variant="borderless"
+        title={
+          <Space size={8}>
+            <SignalFilled style={{ color: 'var(--c-primary)' }} />
+            <span>{t('通话质量与中继监控')}</span>
+          </Space>
+        }
+        extra={
+          qualitySummary && qualitySummary.total_calls > 0 ? (
+            <Space size={8} wrap>
+              {qualitySummary.avg_mos > 0 && (
+                <Tag style={mosTagStyle(qualitySummary.avg_mos)}>
+                  MOS {qualitySummary.avg_mos.toFixed(2)}
+                </Tag>
+              )}
+              <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+                {t('中继数 {{n}}', { n: gatewayRows.length })}
+              </Text>
+            </Space>
+          ) : null
+        }
+        loading={loading}
+      >
+        <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+          <Col xs={12} sm={8} lg={4}>
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(148, 163, 184, 0.08)' }}>
+              <Statistic
+                title={t('平均 MOS')}
+                value={qualitySummary && qualitySummary.avg_mos > 0 ? Number(qualitySummary.avg_mos.toFixed(2)) : '—'}
+                prefix={<SignalFilled />}
+                styles={{
+                  content: {
+                    fontSize: 22,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: qualitySummary && qualitySummary.avg_mos > 0 ? mosColorHex(qualitySummary.avg_mos) : undefined,
+                  },
+                }}
+              />
+              <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+                {t('平均抖动 {{ms}} ms', { ms: (qualitySummary?.avg_jitter_ms ?? 0).toFixed(1) })}
+              </Text>
+            </div>
+          </Col>
+          <Col xs={12} sm={8} lg={4}>
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(148, 163, 184, 0.08)' }}>
+              <Statistic
+                title={t('接通率 ASR%')}
+                value={Number((qualitySummary?.asr_pct ?? 0).toFixed(1))}
+                suffix="%"
+                prefix={<ApiOutlined />}
+                styles={{ content: { fontSize: 22, fontVariantNumeric: 'tabular-nums' } }}
+              />
+              <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+                {t('接通 {{answered}} / 总 {{total}}', {
+                  answered: qualitySummary?.answered_calls ?? 0,
+                  total: qualitySummary?.total_calls ?? 0,
+                })}
+              </Text>
+            </div>
+          </Col>
+          <Col xs={12} sm={8} lg={4}>
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(148, 163, 184, 0.08)' }}>
+              <Statistic
+                title={t('平均通话时长 ACD')}
+                value={fmtSec(qualitySummary?.avg_acd_sec ?? 0, t)}
+                prefix={<ClockCircleOutlined />}
+                styles={{ content: { fontSize: 20, fontVariantNumeric: 'tabular-nums' } }}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>{t('已接通均值')}</Text>
+            </div>
+          </Col>
+          <Col xs={12} sm={8} lg={4}>
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(148, 163, 184, 0.08)' }}>
+              <Statistic
+                title={t('平均 PDD (ms)')}
+                value={Math.round(qualitySummary?.avg_pdd_ms ?? 0)}
+                suffix="ms"
+                prefix={<ThunderboltOutlined />}
+                styles={{ content: { fontSize: 22, fontVariantNumeric: 'tabular-nums' } }}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>{t('接续延迟')}</Text>
+            </div>
+          </Col>
+          <Col xs={12} sm={8} lg={4}>
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(148, 163, 184, 0.08)' }}>
+              <Statistic
+                title={t('平均丢包率%')}
+                value={Number((qualitySummary?.avg_packet_loss_pct ?? 0).toFixed(2))}
+                suffix="%"
+                styles={{
+                  content: {
+                    fontSize: 22,
+                    fontVariantNumeric: 'tabular-nums',
+                    color:
+                      (qualitySummary?.avg_packet_loss_pct ?? 0) >= 3
+                        ? '#b91c1c'
+                        : (qualitySummary?.avg_packet_loss_pct ?? 0) >= 1
+                          ? '#b45309'
+                          : undefined,
+                  },
+                }}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>{t('RTP 音频丢包')}</Text>
+            </div>
+          </Col>
+          <Col xs={12} sm={8} lg={4}>
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(148, 163, 184, 0.08)' }}>
+              <Statistic
+                title={t('低质通话数')}
+                value={qualitySummary?.poor_mos_calls ?? 0}
+                prefix={<WarningOutlined />}
+                styles={{
+                  content: {
+                    fontSize: 22,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: (qualitySummary?.poor_mos_calls ?? 0) > 0 ? '#b91c1c' : undefined,
+                  },
+                }}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>MOS &lt; 3.5</Text>
+            </div>
+          </Col>
+        </Row>
+
+        <Table
+          rowKey={(r) => r.gateway_name || '__direct__'}
+          scroll={{ x: 'max-content' }}
+          size="small"
+          columns={gatewayColumns}
+          dataSource={gatewayRows}
+          pagination={false}
+          locale={{ emptyText: <GlassEmpty text="该时段暂无中继通话质量数据" compact /> }}
+        />
+      </Card>
 
       {/* 时段分布：24 小时横向柱条（纯 div + width%，深空玻璃风） */}
       <Card variant="borderless" title={t('时段分布（呼入量 / 接通量）')} loading={loading}>

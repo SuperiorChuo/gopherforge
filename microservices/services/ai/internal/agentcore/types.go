@@ -19,15 +19,21 @@ const (
 	DefaultMaxSteps      = 8
 	DefaultTimeoutSecond = 120
 
-	maxModelToolCalls      = 8
-	maxToolArgumentsBytes  = 16 * 1024
-	maxModelContentBytes   = 128 * 1024
-	maxCheckpointBytes     = 512 * 1024
-	maxToolResultBytes     = 64 * 1024
-	maxSessionHistoryTurns = 20
-	maxSessionHistoryBytes = 128 * 1024
-	maxSessionTitleRunes   = 80
-	maxSessionListedRuns   = 50
+	maxModelToolCalls          = 16
+	maxToolArgumentsBytes      = 16 * 1024
+	maxModelContentBytes       = 128 * 1024
+	maxCheckpointBytes         = 512 * 1024
+	maxToolResultBytes         = 64 * 1024
+	maxSessionHistoryTurns     = 20
+	maxSessionHistoryBytes     = 128 * 1024
+	maxSessionTitleRunes       = 80
+	maxSessionListedRuns       = 50
+	maxStepsUpperBound         = 64
+	maxModelTurnsUpperBound    = 64
+	maxToolCallsUpperBound     = 128
+	maxRecordedSteps           = 128
+	maxParallelReadOnlyTools   = 8
+	defaultContextWindowTokens = 128_000
 )
 
 const (
@@ -41,12 +47,14 @@ const (
 	RunRunning         = "running"
 	RunCancelling      = "cancelling"
 	RunWaitingApproval = "waiting_approval"
+	RunWaitingSubAgent = "waiting_subagent"
 	RunSucceeded       = "succeeded"
 	RunFailed          = "failed"
 	RunCancelled       = "cancelled"
 
 	StepRunning         = "running"
 	StepWaitingApproval = "waiting_approval"
+	StepWaitingSubAgent = "waiting_subagent"
 	StepSucceeded       = "succeeded"
 	StepFailed          = "failed"
 	StepCancelled       = "cancelled"
@@ -56,8 +64,10 @@ const (
 	ApprovalRejected  = "rejected"
 	ApprovalCancelled = "cancelled"
 
-	StepKindModel = "model"
-	StepKindTool  = "tool"
+	StepKindModel    = "model"
+	StepKindTool     = "tool"
+	StepKindCompact  = "compact"
+	StepKindSubAgent = "subagent"
 )
 
 // JSONValue keeps JSON fields portable across PostgreSQL and SQLite tests.
@@ -145,14 +155,35 @@ type AgentDefinition struct {
 func (AgentDefinition) TableName() string { return "agent_definitions" }
 
 // AgentSpec is the immutable, runtime-neutral publication contract.
+// Extended Kernel v4 fields use omitempty so existing published versions retain
+// their exact SpecSHA256 digests.
 type AgentSpec struct {
-	Schema         string   `json:"schema"`
-	Name           string   `json:"name"`
-	Instructions   string   `json:"instructions"`
-	ModelID        uint64   `json:"model_id"`
-	Tools          []string `json:"tools"`
-	MaxSteps       int      `json:"max_steps"`
-	TimeoutSeconds int      `json:"timeout_seconds"`
+	Schema              string    `json:"schema"`
+	Name                string    `json:"name"`
+	Instructions        string    `json:"instructions"`
+	ModelID             uint64    `json:"model_id"`
+	Tools               []string  `json:"tools"`
+	MaxSteps            int       `json:"max_steps"`
+	TimeoutSeconds      int       `json:"timeout_seconds"`
+	MaxModelTurns       int       `json:"max_model_turns,omitempty"`
+	MaxToolCalls        int       `json:"max_tool_calls,omitempty"`
+	MaxTokensBudget     int       `json:"max_tokens_budget,omitempty"`
+	MaxCostBudget       float64   `json:"max_cost_budget,omitempty"`
+	ContextWindowTokens int       `json:"context_window_tokens,omitempty"`
+	OutputSchema        JSONValue `json:"output_schema,omitempty"`
+	MemoryEnabled       bool      `json:"memory_enabled,omitempty"`
+	AllowedSubAgents    []uint64  `json:"allowed_sub_agents,omitempty"`
+	ReasoningEffort     string    `json:"reasoning_effort,omitempty"`
+	EnablePromptCache   bool      `json:"enable_prompt_cache,omitempty"`
+}
+
+// DecodeSpec unmarshals the immutable AgentSpec stored on an AgentVersion.
+func (v AgentVersion) DecodeSpec() (AgentSpec, error) {
+	var spec AgentSpec
+	if err := json.Unmarshal(v.Spec, &spec); err != nil {
+		return AgentSpec{}, err
+	}
+	return spec, nil
 }
 
 type AgentVersion struct {
@@ -228,12 +259,20 @@ func (AgentVersionTool) TableName() string { return "agent_version_tools" }
 
 // Checkpoint is committed together with every completed step.
 type Checkpoint struct {
-	Schema           string     `json:"schema"`
-	NextOrdinal      int        `json:"next_ordinal"`
-	Messages         []Message  `json:"messages"`
-	PendingToolCalls []ToolCall `json:"pending_tool_calls,omitempty"`
-	PendingToolIndex int        `json:"pending_tool_index,omitempty"`
-	PendingModelStep int        `json:"pending_model_step,omitempty"`
+	Schema              string     `json:"schema"`
+	NextOrdinal         int        `json:"next_ordinal"`
+	Messages            []Message  `json:"messages"`
+	PendingToolCalls    []ToolCall `json:"pending_tool_calls,omitempty"`
+	PendingToolIndex    int        `json:"pending_tool_index,omitempty"`
+	PendingModelStep    int        `json:"pending_model_step,omitempty"`
+	ModelTurnsUsed      int        `json:"model_turns_used,omitempty"`
+	ToolCallsUsed       int        `json:"tool_calls_used,omitempty"`
+	TokensUsed          int        `json:"tokens_used,omitempty"`
+	CostUsed            float64    `json:"cost_used,omitempty"`
+	BudgetFinalized     bool       `json:"budget_finalized,omitempty"`
+	CompactionCount     int        `json:"compaction_count,omitempty"`
+	OutputSchemaRetries int        `json:"output_schema_retries,omitempty"`
+	DryRunTools         bool       `json:"dry_run_tools,omitempty"`
 }
 
 func NewCheckpoint(input string) Checkpoint {
@@ -440,25 +479,34 @@ type ToolCall struct {
 type Message struct {
 	Role       string     `json:"role"`
 	Content    string     `json:"content,omitempty"`
+	Reasoning  string     `json:"reasoning,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 }
 
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens      int     `json:"input_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CacheReadTokens  int     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int     `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens  int     `json:"reasoning_tokens,omitempty"`
+	Cost             float64 `json:"cost,omitempty"`
 }
 
 type ModelRequest struct {
-	ModelID  uint64           `json:"model_id"`
-	ActorID  uint64           `json:"actor_id"`
-	RunID    uint64           `json:"run_id"`
-	Messages []Message        `json:"messages"`
-	Tools    []ToolDefinition `json:"tools"`
+	ModelID           uint64           `json:"model_id"`
+	ActorID           uint64           `json:"actor_id"`
+	RunID             uint64           `json:"run_id"`
+	Messages          []Message        `json:"messages"`
+	Tools             []ToolDefinition `json:"tools"`
+	OutputSchema      JSONValue        `json:"output_schema,omitempty"`
+	ReasoningEffort   string           `json:"reasoning_effort,omitempty"`
+	EnablePromptCache bool             `json:"enable_prompt_cache,omitempty"`
 }
 
 type ModelResponse struct {
 	Content    string     `json:"content"`
+	Reasoning  string     `json:"reasoning,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls"`
 	Usage      Usage      `json:"usage"`
 	StopReason string     `json:"stop_reason"`
@@ -517,9 +565,10 @@ type ToolDefinition struct {
 // ToolExecutionMeta provides execution-scoped identity to tool implementations
 // (for example, forwarding idempotency keys and human requester IDs on write tools).
 type ToolExecutionMeta struct {
-	RunID          uint64
-	ActorID        uint64
-	IdempotencyKey string
+	RunID             uint64
+	AgentDefinitionID uint64
+	ActorID           uint64
+	IdempotencyKey    string
 }
 
 type toolExecMetaKey struct{}
@@ -553,6 +602,18 @@ type SessionDetails struct {
 	Runs    []SessionRunItem `json:"runs"`
 }
 
+// ChildRunSummary summarizes a sub-agent run spawned by a parent run for Run Tree traces.
+type ChildRunSummary struct {
+	ID                uint64     `json:"id"`
+	AgentDefinitionID uint64     `json:"agent_definition_id"`
+	Status            string     `json:"status"`
+	Input             string     `json:"input"`
+	Output            string     `json:"output,omitempty"`
+	ErrorMessage      string     `json:"error_message,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	FinishedAt        *time.Time `json:"finished_at,omitempty"`
+}
+
 type RunDetails struct {
 	Run        AgentRun        `json:"run"`
 	Definition AgentDefinition `json:"definition"`
@@ -561,9 +622,13 @@ type RunDetails struct {
 	ToolCalls  []AgentToolCall `json:"tool_calls"`
 	Events     []RunEvent      `json:"events"`
 	// 事件按ID升序每批最多200条；after_id=EventsNextCursor读取下一批。
-	EventsHasMore    bool                `json:"events_has_more"`
-	EventsNextCursor uint64              `json:"events_next_cursor"`
-	Session          *AgentSession       `json:"session,omitempty"`
-	SessionRuns      []SessionRunItem    `json:"session_runs,omitempty"`
-	Approvals        []AgentToolApproval `json:"approvals,omitempty"`
+	EventsHasMore     bool                `json:"events_has_more"`
+	EventsNextCursor  uint64              `json:"events_next_cursor"`
+	Session           *AgentSession       `json:"session,omitempty"`
+	SessionRuns       []SessionRunItem    `json:"session_runs,omitempty"`
+	Approvals         []AgentToolApproval `json:"approvals,omitempty"`
+	ChildRuns         []ChildRunSummary   `json:"child_runs,omitempty"`
+	TotalInputTokens  int                 `json:"total_input_tokens,omitempty"`
+	TotalOutputTokens int                 `json:"total_output_tokens,omitempty"`
+	TotalCost         float64             `json:"total_cost,omitempty"`
 }

@@ -12,20 +12,26 @@ import (
 )
 
 type openAIToolRequest struct {
-	Model          string                 `json:"model,omitempty"`
-	Messages       []openAIToolMessage    `json:"messages"`
-	Tools          []openAIToolDefinition `json:"tools,omitempty"`
-	Stream         bool                   `json:"stream"`
-	StreamOptions  *openAIStreamOptions   `json:"stream_options,omitempty"`
-	Temperature    *float64               `json:"temperature,omitempty"`
-	TopP           *float64               `json:"top_p,omitempty"`
-	MaxTokens      *int                   `json:"max_tokens,omitempty"`
-	ResponseFormat json.RawMessage        `json:"response_format,omitempty"`
+	Model               string                 `json:"model,omitempty"`
+	Messages            []openAIToolMessage    `json:"messages"`
+	Tools               []openAIToolDefinition `json:"tools,omitempty"`
+	ToolChoice          json.RawMessage        `json:"tool_choice,omitempty"`
+	ParallelToolCalls   *bool                  `json:"parallel_tool_calls,omitempty"`
+	Stream              bool                   `json:"stream"`
+	StreamOptions       *openAIStreamOptions   `json:"stream_options,omitempty"`
+	Temperature         *float64               `json:"temperature,omitempty"`
+	TopP                *float64               `json:"top_p,omitempty"`
+	MaxTokens           *int                   `json:"max_tokens,omitempty"`
+	MaxCompletionTokens *int                   `json:"max_completion_tokens,omitempty"`
+	Stop                []string               `json:"stop,omitempty"`
+	Seed                *int                   `json:"seed,omitempty"`
+	ReasoningEffort     string                 `json:"reasoning_effort,omitempty"`
+	ResponseFormat      json.RawMessage        `json:"response_format,omitempty"`
 }
 
 type openAIToolMessage struct {
 	Role       string           `json:"role"`
-	Content    string           `json:"content,omitempty"`
+	Content    any              `json:"content,omitempty"`
 	ToolCallID string           `json:"tool_call_id,omitempty"`
 	ToolCalls  []openAIToolCall `json:"tool_calls,omitempty"`
 }
@@ -51,16 +57,14 @@ type openAIToolCall struct {
 type openAIToolResponse struct {
 	Choices []struct {
 		Message struct {
-			Content   string           `json:"content"`
-			ToolCalls []openAIToolCall `json:"tool_calls"`
+			Content          string           `json:"content"`
+			ReasoningContent string           `json:"reasoning_content"`
+			Reasoning        string           `json:"reasoning"`
+			ToolCalls        []openAIToolCall `json:"tool_calls"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage"`
+	Usage openAIUsagePayload `json:"usage"`
 }
 
 type openAIStreamToolChunk struct {
@@ -70,8 +74,10 @@ type openAIStreamToolChunk struct {
 	} `json:"error"`
 	Choices []struct {
 		Delta struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
+			Reasoning        string `json:"reasoning"`
+			ToolCalls        []struct {
 				Index    int    `json:"index"`
 				ID       string `json:"id"`
 				Type     string `json:"type"`
@@ -83,28 +89,43 @@ type openAIStreamToolChunk struct {
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage,omitempty"`
+	Usage *openAIUsagePayload `json:"usage,omitempty"`
 }
 
 func buildOpenAIToolRequest(model string, request ToolChatRequest, opts ChatOptions, stream bool) (openAIToolRequest, error) {
 	payload := openAIToolRequest{
-		Model:          model,
-		Stream:         stream,
-		Temperature:    opts.Temperature,
-		TopP:           opts.TopP,
-		MaxTokens:      opts.MaxTokens,
-		ResponseFormat: opts.ResponseFormat,
+		Model:           model,
+		Stream:          stream,
+		Stop:            opts.Stop,
+		Seed:            opts.Seed,
+		ReasoningEffort: opts.ReasoningEffort,
+		ResponseFormat:  opts.ResponseFormat,
+	}
+	if !isStrictOSeriesModel(model) {
+		payload.Temperature = opts.Temperature
+		payload.TopP = opts.TopP
+	}
+	if opts.MaxTokens != nil && *opts.MaxTokens > 0 {
+		if isOpenAIReasoningModel(model) || opts.ReasoningEffort != "" {
+			payload.MaxCompletionTokens = opts.MaxTokens
+		} else {
+			payload.MaxTokens = opts.MaxTokens
+		}
 	}
 	if stream {
 		payload.StreamOptions = &openAIStreamOptions{IncludeUsage: true}
 	}
 	for _, message := range request.Messages {
 		converted := openAIToolMessage{
-			Role: message.Role, Content: message.Content, ToolCallID: message.ToolCallID,
+			Role:       message.Role,
+			ToolCallID: message.ToolCallID,
+		}
+		if message.Role == RoleTool {
+			converted.Content = message.Content
+		} else if len(message.Images) > 0 || len(message.Parts) > 0 {
+			converted.Content = buildOpenAIRichMessageContent(message.Content, message.Images, message.Parts)
+		} else if message.Content != "" {
+			converted.Content = message.Content
 		}
 		for _, call := range message.ToolCalls {
 			providerCall := openAIToolCall{ID: call.ID, Type: "function"}
@@ -123,6 +144,12 @@ func buildOpenAIToolRequest(model string, request ToolChatRequest, opts ChatOpti
 		definition.Function.Description = tool.Description
 		definition.Function.Parameters = tool.InputSchema
 		payload.Tools = append(payload.Tools, definition)
+	}
+	if len(payload.Tools) > 0 {
+		if len(opts.ToolChoice) > 0 && json.Valid(opts.ToolChoice) {
+			payload.ToolChoice = opts.ToolChoice
+		}
+		payload.ParallelToolCalls = opts.ParallelToolCalls
 	}
 	return payload, nil
 }
@@ -162,9 +189,15 @@ func (p *OpenAICompatProvider) CompleteTools(ctx context.Context, request ToolCh
 		return ToolChatResponse{}, fmt.Errorf("openai tool response choices = %d, want 1", len(decoded.Choices))
 	}
 	choice := decoded.Choices[0]
+	reasoning := choice.Message.ReasoningContent
+	if reasoning == "" {
+		reasoning = choice.Message.Reasoning
+	}
 	result := ToolChatResponse{
-		Content: choice.Message.Content, StopReason: choice.FinishReason,
-		Usage: Usage{PromptTokens: decoded.Usage.PromptTokens, CompletionTokens: decoded.Usage.CompletionTokens, TotalTokens: decoded.Usage.TotalTokens},
+		Content:    choice.Message.Content,
+		Reasoning:  reasoning,
+		StopReason: choice.FinishReason,
+		Usage:      decoded.Usage.toUsage(),
 	}
 	for _, call := range choice.Message.ToolCalls {
 		arguments := json.RawMessage(call.Function.Arguments)
@@ -215,6 +248,7 @@ func (p *OpenAICompatProvider) StreamTools(
 		args strings.Builder
 	}
 	var content strings.Builder
+	var reasoning strings.Builder
 	var usage Usage
 	finishReason := ""
 	sawSSEFrame := false
@@ -239,15 +273,25 @@ func (p *OpenAICompatProvider) StreamTools(
 				streamErrorText(chunk.Error.Message, "no message"))
 		}
 		if chunk.Usage != nil {
-			usage = Usage{
-				PromptTokens:     chunk.Usage.PromptTokens,
-				CompletionTokens: chunk.Usage.CompletionTokens,
-				TotalTokens:      chunk.Usage.TotalTokens,
-			}
+			usage = chunk.Usage.toUsage()
 		}
 		for _, choice := range chunk.Choices {
 			if choice.FinishReason != nil && *choice.FinishReason != "" {
 				finishReason = *choice.FinishReason
+			}
+			reasoningDelta := choice.Delta.ReasoningContent
+			if reasoningDelta == "" {
+				reasoningDelta = choice.Delta.Reasoning
+			}
+			if reasoningDelta != "" {
+				if reasoning.Len()+len(reasoningDelta) <= 256*1024 {
+					reasoning.WriteString(reasoningDelta)
+				}
+				if onDelta != nil {
+					if err := onDelta(ToolChatDelta{Reasoning: reasoningDelta}); err != nil {
+						return err
+					}
+				}
 			}
 			if choice.Delta.Content != "" {
 				if content.Len()+len(choice.Delta.Content) > 256*1024 {
@@ -282,6 +326,18 @@ func (p *OpenAICompatProvider) StreamTools(
 					}
 					acc.args.WriteString(tc.Function.Arguments)
 				}
+				if onDelta != nil && (tc.ID != "" || tc.Function.Name != "" || tc.Function.Arguments != "") {
+					if err := onDelta(ToolChatDelta{
+						ToolCall: &ToolCallDelta{
+							Index:     tc.Index,
+							ID:        tc.ID,
+							Name:      tc.Function.Name,
+							Arguments: tc.Function.Arguments,
+						},
+					}); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		return nil
@@ -298,6 +354,7 @@ func (p *OpenAICompatProvider) StreamTools(
 
 	result := ToolChatResponse{
 		Content:    content.String(),
+		Reasoning:  reasoning.String(),
 		StopReason: finishReason,
 		Usage:      usage,
 	}

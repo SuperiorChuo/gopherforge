@@ -8,7 +8,7 @@
 
 ## 通用升级步骤
 
-升级时，源码和镜像使用同一版本标签。本例使用 [v2.3.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0)。
+升级时，源码和镜像使用同一版本标签。本例使用 [v2.4.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0)。
 
 **使用镜像部署 / 升级（v0.2.0 起）**
 
@@ -16,7 +16,7 @@
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -25,6 +25,26 @@ docker compose --profile compose-fallback ps
 应用回退不等于数据库回退。先验证 schema 兼容性；不兼容时按演练方案恢复匹配的数据库备份与应用，不能仅切旧镜像。
 
 从源码构建时，先检出目标版本标签，再运行 `make compose-up`。
+
+## 从 2.3.0 升级到 2.4.0
+
+无破坏性变更，100% 向后兼容 `v2.0.0`–`v2.3.0` 冻结数据库基线（`000001`–`000018`）、12 微服务拓扑与双模 `allinone-core`：
+
+- **7 份前向增量迁移（`000098`–`000104`）**：升级前务必先做 PostgreSQL 备份并在隔离副本演练，由独立 `migrator` 按序执行：
+  - `000098_cc_quality_recording_compliance.sql`：呼叫中心逐通话 MOS/抖动/丢包/PDD 质量指标、隐私录音与 MinIO/S3 归档元数据。
+  - `000099_cc_realtime_voice_ai.sql`：实时语音 AI 流、坐席副驾驶转写/话术建议与情绪合规告警表。
+  - `000100_cc_acd_predictive_dialer.sql`：自研分布式 ACD 技能矩阵、路由策略、预测外呼与外显号码池表。
+  - `000101_cc_ai_voicebot.sql`：AI 语音机器人配置、对话日志、工具调用轨迹与转人工交接记录表。
+  - `000102_ai_agent_foundation_upgrade.sql`：AI Agent Kernel v4 长期记忆、发布通道、RAG v2 中文分词/多维向量异步入库任务（`ai_kb_ingest_jobs`）与可视化 DAG 工作流（`ai_workflows` / `ai_workflow_runs`）。
+  - `000103_cc_sip_cluster_domains.sql`：多节点无状态 FreeSWITCH 集群、SBC 拓扑与多租户 SIP 域并发配额表。
+  - `000104_im_million_scale_rich_and_push.sql`：IM 富消息列（引用/编辑/表情/`@`）、双端送达游标（`agent_last_delivered_seq` / `visitor_last_delivered_seq`）与离线推送设备表 `im_push_devices`。
+- **呼叫中心与 IM 升级说明**：
+  - 启用呼叫中心模块时，先升级 `freeswitch-cc`（含 `control-api`、`voicegw` 与可选 Kamailio/`rtpengine` SBC 栈），再运行迁移 `000098`–`000104` 并升级 `cc-service`；未启用 SBC 集群的既有单机拓扑保持零改动兼容。
+  - IM 默认继续使用 `embedded` 内置 WebSocket 传输与直写模式（零配置升级）；需要 L 档百万级接入或零停机切流时，可按需配置 `IM_TRANSPORT_MODE=hybrid|centrifugo` 与 `IM_WRITE_MODE=jetstream`（配合独立 `imsink`）。
+- **OpenAPI 3.1 与 AI / 租户边界收口**：
+  - OpenAPI 3.1 扩展至 **697 条路径 / 864 个端点 / 13 个分组 / 1,452 个组件 Schema**（100% 强类型契约），同步更新 `schema.d.ts`。
+  - 全服务完成 `dbscope` 租户隔离收口，请核对任何自定义后台任务是否显式传入租户上下文。
+- **升级后验收**：确认 `migrator` 到达 `000104`，检查 `/api/v1/health/ready`、`/system/api-docs`、AI 助手与 Agent Studio、IM 协议 v2 连接及呼叫中心工作台与质量报表正常。
 
 ## 从 2.2.0 升级到 2.3.0
 

@@ -23,7 +23,9 @@
     "erasableSyntaxOnly": false,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@gopherforge/im-sdk-core": ["./src/lib/im-sdk/core/index.ts"],
+      "@gopherforge/im-sdk-react": ["./src/lib/im-sdk/react/index.ts"]
     }
   },
   "include": ["src"]

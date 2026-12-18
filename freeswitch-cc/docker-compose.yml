@@ -28,6 +28,8 @@ services:
   freeswitch:
     build:
       context: ./freeswitch
+      args:
+        ENABLE_AUDIO_STREAM: ${ENABLE_AUDIO_STREAM:-0}
     container_name: fscc-freeswitch
     restart: unless-stopped
     ports:
@@ -61,9 +63,12 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
       CC_CDR_URL: ${CC_CDR_URL:-}
       CC_CDR_CRED: ${CC_CDR_CRED:-}
-      # mod_xml_curl 动态目录：directory 查询问 control-api（compose 网络走服务名）。
+      # mod_xml_curl 无状态配置服务（directory / configuration / dialplan，compose 网络走服务名）。
       # BasicAuth user 固定 fs、口令与 CC_API_TOKEN 同源；空值风险见 README。
       CC_XML_CURL_URL: ${CC_XML_CURL_URL:-http://fs:${CC_API_TOKEN:-dev-cc-token-change-me}@control-api:8090/v1/fs-xml}
+      # bridge 模式 RTP 端口池与上方 16384-16484/udp 映射严格对齐，防止分配未映射端口导致单通/无声。
+      CC_RTP_START_PORT: ${CC_RTP_START_PORT:-16384}
+      CC_RTP_END_PORT: ${CC_RTP_END_PORT:-16484}
       # 全局呼入并发上限（mod_hash 后端 limit）：0/空=不限，正整数=最多 N 路并发呼入。
       CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
       # 来显归属（mod_cidlookup）反查端点"基址"——只放基址，不要带 query 占位！
@@ -83,6 +88,8 @@ services:
     profiles: ["hostnet"]
     build:
       context: ./freeswitch
+      args:
+        ENABLE_AUDIO_STREAM: ${ENABLE_AUDIO_STREAM:-0}
     container_name: fscc-freeswitch-host
     restart: unless-stopped
     network_mode: host
@@ -106,9 +113,12 @@ services:
       # mod_json_cdr 话单投递（挂机即 POST，Basic 认证）
       CC_CDR_URL: ${CC_CDR_URL:-}
       CC_CDR_CRED: ${CC_CDR_CRED:-}
-      # mod_xml_curl 动态目录：host 网络下 control-api 在宿主机 CC_API_HOST_PORT。
+      # mod_xml_curl 无状态配置服务：host 网络下 control-api 在宿主机 CC_API_HOST_PORT。
       # BasicAuth user 固定 fs、口令与 CC_API_TOKEN 同源；空值风险见 README。
       CC_XML_CURL_URL: ${CC_XML_CURL_URL:-http://fs:${CC_API_TOKEN:-dev-cc-token-change-me}@127.0.0.1:${CC_API_HOST_PORT:-8090}/v1/fs-xml}
+      # hostnet 模式直接占用宿主机网络栈，可使用完整 FreeSWITCH 默认 RTP 端口池（16384-32768）。
+      CC_RTP_START_PORT: ${CC_HOST_RTP_START_PORT:-16384}
+      CC_RTP_END_PORT: ${CC_HOST_RTP_END_PORT:-32768}
       # 全局呼入并发上限（mod_hash 后端 limit）：0/空=不限，正整数=最多 N 路并发呼入。
       CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
       # 来显归属（mod_cidlookup）反查端点"基址"——只放基址，不要带 query 占位！
@@ -144,6 +154,12 @@ services:
       CC_EARLY_MEDIA_URL: ${CC_EARLY_MEDIA_URL:-${GAK_GATEWAY_URL:-http://host.docker.internal:18100}/api/v1/cc/internal/early-media/classify}
       CC_EARLY_MEDIA_SECONDS: ${CC_EARLY_MEDIA_SECONDS:-4}
       CC_EARLY_MEDIA_DIR: /data/early-media
+      # Phase 1: mod_audio_stream 实时语音流与亚秒级流式 AMD（默认关闭）
+      CC_AUDIO_STREAM_URL: ${CC_AUDIO_STREAM_URL:-}
+      CC_AUDIO_STREAM_AUTO_START: ${CC_AUDIO_STREAM_AUTO_START:-false}
+      CC_AUDIO_STREAM_MIX: ${CC_AUDIO_STREAM_MIX:-stereo}
+      CC_AUDIO_STREAM_RATE: ${CC_AUDIO_STREAM_RATE:-8k}
+      CC_STREAMING_AMD_ENABLED: ${CC_STREAMING_AMD_ENABLED:-false}
       CC_EXT_DIR: /data/extensions
       CC_RECORDINGS_DIR: /data/recordings
       CC_VM_DIR: /data/voicemail
@@ -171,6 +187,34 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - fscc-net
+
+  # 可选 TURN/STUN 中继服务（严苛 NAT / 4G 移动网络 WebRTC 媒体穿透）：
+  # 启用方式：docker compose --profile turn up -d
+  coturn:
+    profiles: ["turn"]
+    image: coturn/coturn:4.6-alpine
+    container_name: fscc-coturn
+    restart: unless-stopped
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--listening-port=${CC_TURN_PORT:-3478}"
+      - "--min-port=${CC_TURN_MIN_PORT:-49152}"
+      - "--max-port=${CC_TURN_MAX_PORT:-49252}"
+      - "--fingerprint"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${CC_TURN_SECRET:-dev-turn-secret}"
+      - "--realm=${CC_TURN_REALM:-gopherforge.local}"
+      - "--no-multicast-peers"
+      - "--no-cli"
+      - "--no-tls"
+      - "--no-dtls"
+    ports:
+      - "${CC_TURN_PORT:-3478}:3478/udp"
+      - "${CC_TURN_PORT:-3478}:3478/tcp"
+      - "${CC_TURN_MIN_PORT:-49152}-${CC_TURN_MAX_PORT:-49252}:${CC_TURN_MIN_PORT:-49152}-${CC_TURN_MAX_PORT:-49252}/udp"
     networks:
       - fscc-net
 

@@ -1,128 +1,140 @@
 ---
 title: "IM 实时消息"
-description: "GopherForge im-service 架构指南：可嵌入访客浮窗与站点鉴权、坐席实时 WebSocket 与心跳保活、技能组路由、附件防 XSS 沙箱、统一 AI 知识库检索与有界并发信号量、无截断 SLA 计时及全渠道闭环。"
+description: "GopherForge im-service 架构指南：Protocol v2 与 Redis 防重放票据、S/M/L 三档百万级实时底座（内置 WS / Centrifugo / NATS JetStream+Sink）、企业富消息与 WebRTC 通话升级、离线推送设备管理（000104）、SLO 告警与六端 IM SDK Monorepo。"
 ---
 
 # IM 实时消息
 
-**`im-service`**（默认端口 `8088`）是 GopherForge 的实时在线客服与消息引擎，内置可嵌入访客浮窗（`/im/widget`）、访客独立页（`/im/visitor`）与坐席实时工作台（`/im/desk`），打通站点嵌入治理、技能组排队、实时双工 WebSocket、附件防 XSS 安全交付、统一 AI 知识库检索与质检闭环。
+**`im-service`**（默认端口 `8088`）是 GopherForge 的百万级实时客服与消息引擎，内置访客嵌入组件（`/im/widget`）、访客独立页（`/im/visitor`）与全面基于统一 SDK 构建的坐席工作台（`/im/desk`）。在 `v2.4.0`（迁移 `000104`）中落地 **Protocol v2 零丢消息补偿、无状态多副本 HA、Centrifugo 边缘接入与 NATS JetStream/Sink 异步写路径、企业富消息与音视频通话升级、离线推送与全渠道 Webhook**，并配套六端 **IM SDK Monorepo** 与三档编排/SLO 监控体系。
 
 ## 架构与实时通信链路
 
 ```text
-  外部网站 (widget.js / /im/visitor)              控制台坐席 (/im/desk · ⌘K)
-     │ guest token + Origin 白名单                  │ 60s 一次性 WS 票据 + auth /internal/verify
-     └──────────────┬───────────────────────────────┘
-                    ▼
-        ┌───────────────────────────────────────────────────┐
-        │  im-service (:8088)                               │
-        │  · /im/ws (Ping 54s / Pong 60s + 会话鉴权缓存)     │
-        │  · NATS 多副本 WS 扇出 (NATS_URL)                  │
-        │  · 技能组路由 / 排队 / 转接 / 主管接管 / 敏感词过滤 │
-        │  · 附件安全交付 (nosniff + sandbox CSP)           │
-        │  · 有界异步池：Bot/QA 信号量 cap=16, 45s 超时      │
-        └──────────┬─────────────────────┬──────────────────┘
-                   │                     │
-      ai-service (AI_INTERNAL_TOKEN)   notify-service / ticket / cc
-      KBVector 混合检索 + Bot/QA 补全   转人工深链 / TicketDetailDrawer / 外呼
+  全端 IM SDK (Web / React / Widget / 小程序 / iOS / Android)        全渠道 Webhook (企微/公众号/钉钉/飞书)
+       │ Protocol v2 (?v=2&ticket=) · Redis 防重放票据 · Cell 路由                  │ HMAC-SHA256 验签
+       └──────────────────────────────┬────────────────────────────────────────────┘
+                                      ▼
+        ┌─────────────────────────────────────────────────────────────────────────┐
+        │ 接入层：S/M 档内置 /im/ws  │  L 档 Centrifugo 边缘 (/internal/im/centrifugo/*) │
+        └─────────────────────────────┬───────────────────────────────────────────┘
+                                      ▼
+        ┌─────────────────────────────────────────────────────────────────────────┐
+        │  im-service (im-logic :8088 · 无状态多副本 HA · 单实例选主)              │
+        │  · 协议 v2 (sync(after_seq) 补偿 / 慢消费者 resync / Ping 54s·Pong 60s)  │
+        │  · 写路径：sync (默认 S/M) | jetstream (L 档 Redis Lua seq + R3 + 热缓存)│
+        │  · 治理：多租户配额限流 / Cell 路由目录 / 主管 1s 合帧 / 附件防 XSS 沙箱 │
+        │  · 能力：富消息(引用/编辑/表情/@提及/送达游标) / WebRTC 通话 / 离线推送  │
+        └───────────┬──────────────────────────┬────────────────────────┬─────────┘
+                    │                          │                        │
+            Redis + PostgreSQL        NATS JetStream → imsink    ai / notify / ticket / cc
+          HotCache + singleflight     PG 批量落库 / OpenSearch /   Hybrid RAG / 工单 / 软电话
+          防重放票据 / 在线计数 / 配额       ClickHouse 分析
 ```
 
 | 边界 | 安全与高可用机制 | 说明 |
 |------|------------------|------|
-| 访客鉴权 | 站点 `app_key` + HMAC Secret + `allowed_origins` 白名单 | 访客签发独立 guest token（非控制台 JWT），仅能访问本人会话；公开写入/上传端点全部限流 |
-| 坐席鉴权 | 60 秒一次性 `wsticket` + `auth-service /internal/verify` 核验 | 强校验吊销状态与 `im:agent:access` / `im:admin:manage` 权限，生产缺失验证器 fail-closed，伪造 `X-Auth-*` 头无效 |
-| 实时保活与扇出 | `wsPongWait=60s` / `wsPingPeriod=54s` + NATS 广播 | 自动断开僵尸连接并清理活跃坐席计数；配置 `NATS_URL` 后支持多副本跨实例实时同步 |
-| 租户隔离 | `dbscope.Tenant` vs `dbscope.Worker` | 全部访客与坐席查询按站点/操作者 `tenant_id` 强制隔离；空闲超时关闭与过期清理走受控后台路径 |
+| 访客与全渠道鉴权 | 站点 `app_key` + HMAC Secret + `allowed_origins` 白名单 + 一次性访客票据（`/visitor/ws/ticket`） | 访客使用独立 guest token（非控制台 JWT）且受限于本人会话；全渠道回调按站点 `AppSecret` 做 HMAC-SHA256 验签 |
+| 坐席鉴权与防重放 | 60 秒一次性 `wsticket`（Redis 跨副本防重放）+ `auth-service /internal/verify` | 强校验吊销状态与 `im:agent:access` / `im:admin:manage` 权限，生产缺失验证器 fail-closed，伪造 `X-Auth-*` 头无效 |
+| 三档接入与无状态 HA | `embedded` / `centrifugo` / `hybrid` + Redis 跨副本在线计数与单实例选主 | 滚动发布支持 `SHUTDOWN_DRAIN_SECONDS` 优雅排空；`hybrid` 模式双写实现 M 档向 L 档零停机切流 |
+| 租户隔离与配额 | `dbscope.Tenant` vs `dbscope.Worker` + Redis Lua 租户限流 | 全部读写按 `tenant_id` 强隔离；L 档支持按租户限制每秒消息吞吐与并发长连接，防范噪声邻居 |
 
 ## 核心能力
 
-### 1. 站点管理与可嵌入访客组件
+### 1. Protocol v2、无状态 HA 与企业富消息（迁移 `000104`）
 
-- **零侵入站点接入**：管理台维护 `im_sites`（`app_key`、通过独立接口 `GET /api/v1/im/admin/sites/:id/secret` 按需查看 HMAC 密钥、允许来源白名单、欢迎语、主题色/浮窗位置/快捷提问/留资表单、机器人开关与营业时间），复制嵌入代码即可上线。
-- **访客名片、历史与禁言**：坐席侧栏支持实时编辑访客备注（`visitor-note`）、联系方式（`visitor-contact`）、标签（`visitor-tags`），调阅同一访客全部历史会话（`visitor-history`），并对恶意访客一键禁言/封禁（`visitor-ban`）。
-
-### 2. 坐席工作台、技能组与主管协同
-
-- **技能组与排队路由**：管理台通过 `useUserNameMap` 驱动的可搜索用户 `<Select>` 配置技能组（`im_skill_groups`）与坐席权重/上限（`im_agent_skills`），支持访客自动分配、排队接入（`accept`）、转接指定坐席/技能组（`transfer`）、主管实时监控总览（`supervisor/overview`）与**主管强行接管**（`takeover`）。
-- **消息语义与内部备注**：支持文本/图片/文件消息、`client_msg_id` 幂等去重、已读回执、消息撤回、坐席内部协同备注（`visibility=internal`，访客不可见）、`/` 斜杠快捷回复（`im_quick_replies`）及实时文本翻译（`POST /api/v1/im/agent/translate`）。
-- **WebSocket 协议帧与心跳**：`/im/ws` 使用统一 JSON 帧（`type` / `request_id` / `payload`），发送载荷包含 `conversation_public_id`、`client_msg_id`、`msg_type`、`visibility` 与 `content`，同时支持输入中提示（`typing` + `preview`）；服务端按 `54s` 发送 Ping、超过 `60s` 未收 Pong 即主动断链并回收会话鉴权缓存与在线计数。
-- **热生效敏感词库**：`im_sensitive_words` 支持按租户配置 `mask`（星号脱敏）与 `block`（直接拦截）规则并提供在线测试端点（`/sensitive-words/test`），进程内缓存热生效。
+- **Protocol v2 统一信封与断线零丢消息**：`/im/ws` 与 Centrifugo 代理共用 Protocol v2 信封（`{ v: 2, type, id, request_id, conv, seq, ts, data }`）并 100% 向后兼容 v1；断线重连后客户端发起 `sync(after_seq)` 增量补洞，服务端按 `54s` Ping / `60s` Pong 清理僵尸连接，并对慢消费者丢帧自动触发 `server.resync`。
+- **企业富消息与送达回执**：迁移 `000104_im_million_scale_rich_and_push.sql` 为 `im_messages` 补充引用回复（`reply_to_seq`）、消息编辑时间（`edited_at`）与表情回应（`reactions`），为 `im_conversations` 补充送达游标（`agent_last_delivered_seq`、`visitor_last_delivered_seq`）；同时支持坐席 `@`提及（`agent.mention`）、内部协同备注（`visibility=internal`）、消息撤回、点赞/点踩反馈、`/` 快捷回复与实时文本翻译。
+- **WebRTC 语音/视频通话升级**：支持在文本会话内一键升级至实时音视频通话（`POST /api/v1/im/conversations/:public_id/call/invite` 及信令帧 `call.{invite,accept,reject,hangup,signal}`），复用 `IM_ICE_SERVERS_JSON` / `CC_ICE_SERVERS_JSON`（coturn TURN）穿透 NAT。
+- **离线移动推送与全渠道 Webhook**：迁移 `000104` 新增 `im_push_devices` 表记录设备令牌，支持 `POST /api/v1/im/push/devices` 与 `DELETE /api/v1/im/push/devices/:token` 管理 **APNs / FCM / Harmony / Webhook** 推送通道；新增 `POST /api/v1/im/channels/:channel/webhook` 统一接入企业微信、微信公众号、钉钉、飞书与通用 Webhook。
 
 ```json
 {
-  "type": "send",
-  "request_id": "req-1001",
-  "payload": {
-    "conversation_public_id": "conv_9f2a1c",
+  "v": 2,
+  "type": "message.send",
+  "request_id": "req-2048",
+  "conv": "conv_9f2a1c",
+  "data": {
     "client_msg_id": "cli-8841a",
     "msg_type": "text",
-    "visibility": "internal",
-    "content": { "text": "已核对订单状态，建议转售后工单跟进" }
+    "visibility": "public",
+    "reply_to_seq": 42,
+    "content": { "text": "已核对订单状态，可点击上方通话按钮直接语音沟通" }
   }
 }
 ```
 
-### 3. 附件防存储型 XSS 安全交付
+### 2. 百万级三档扩展架构、异步写路径与 SLO 监控
 
-`GET /im/uploads/*key` 对所有访客与坐席上传附件实施纵深防御（`attachments.go`）：
+| 档位 | 目标连接规模 | `IM_TRANSPORT` / `IM_WRITE_MODE` | 编排入口 |
+|------|--------------|----------------------------------|----------|
+| **S 单机档** | ≤ 1 万连接 | `embedded` / `sync`（默认，零额外依赖） | `microservices/docker-compose.yml` |
+| **M 集群档** | ≤ 10 万连接 | `embedded` / `sync`（多副本 + Redis + NATS 按兴趣订阅） | `microservices/docker-stack.yml` |
+| **L 企业百万档** | **≥ 100 万连接** | `centrifugo`（切流期 `hybrid`）/ `jetstream` | Swarm：`docker-stack.im-edge.yml`<br>K8s：`platform/deploy/k8s/im-edge/{centrifugo,im-logic,im-sink}.yaml` |
 
-- 强制响应 `X-Content-Type-Options: nosniff` 与 **`Content-Security-Policy: default-src 'none'; sandbox`**；
-- 按文件扩展名白名单推导 MIME，**仅对安全光栅图片与音视频放行 `inline`**，HTML/SVG/脚本/文档等其余类型一律强制 **`Content-Disposition: attachment`**，杜绝存储型 XSS 风险；
-- 支持本地磁盘与 MinIO 对象存储（`IM_STORAGE_TYPE=minio`），并保留旧本地目录的平滑读回退。
+- **JetStream 异步写路径与热缓存防打穿**：L 档开启 `IM_WRITE_MODE=jetstream` 后，由 Redis Lua 原子分配单调 `seq` 与 52 位 JS 安全 ID，同步落盘 NATS JetStream R3 即刻 `ack` 并刷新 Redis `HotCache`（配合 `singleflight` 合并重连风暴查询，热窗内 `sync(after_seq)` 零 DB 压力）；Redis/JetStream 瞬断自动回退同步 PG 写入。
+- **独立 `imsink` 与存储/检索蓝图**：独立 `imsink` Worker（或中规模下 `IM_SINK_IN_PROCESS=true`）消费 `IM_EVENTS` 批量幂等写入 PostgreSQL、OpenSearch（`IM_SEARCH_BACKEND=opensearch`，不可用自动降级 PG）与 ClickHouse；配套提供 `platform/deploy/im-storage/{pg-partitioning.sql,clickhouse-schema.sql,opensearch-mapping.json}`。
+- **多租户治理、Cell 路由与 SLO 观测**：支持按租户配置消息速率与并发连接上限，超大规模或出海租户通过 `IM_CELL_DIRECTORY_JSON` 与 `GET /api/v1/im/routing/cell` 路由至独立 Cell；主管看板高频事件以 `1000ms` 合帧推送 `supervisor.metrics`；内置 `im_realtime_slo` Prometheus 告警组（监控 P99 延迟 `>200ms`、慢消费者丢帧、`sync` 错误率、JetStream 降级、热缓存命中率与租户拒流）、Grafana 实时大盘（`im-realtime.json`，UID `gak-im-realtime`）及 `imbench` 压测工具。
 
-### 4. AI 统一检索、有界并发信号量与无截断 SLA 计时
+### 3. 全端 IM SDK Monorepo
 
-- **统一 `KBVector` 检索与补全**：IM 不再维护独立向量库，机器人问答、坐席智能回复建议（`suggest-reply`）、会话摘要（`summary`）与自动质检（`qa`）统一经 `KBVector` 调用 `ai-service` 的 `/api/v1/ai/internal/{kb/search,bot/complete}`（`AI_INTERNAL_TOKEN` 鉴权）；未命中问题自动沉淀至 `im_kb_misses` 供运营回流补库。
-- **有界并发与视觉图体积保护**：后台异步机器人回复、自动 AI 质检与转人工通知均受独立**信号量并发上限 `16`** 与 **`45s` 上下文超时**保护（饱和时快速降级不拖垮主进程）；传入多模态视觉模型的图片强制实施 **`2 MiB` 上限**（`maxBotVisionImageBytes = 2 << 20`）。
-- **低分与 AI 质检中心**：汇聚访客低分评价（`/low-ratings`）与 AI 质检报告（`/qa-reports`），高风险会话异步推送告警通知。
-- **消除 SLA 截断的精确等待计时**：`LastVisitorWaitingTimes` 在 PostgreSQL 上使用 **`SELECT DISTINCT ON (conversation_id)`**（在 SQLite 上自动回退窗口函数 **`ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY seq DESC)`**），批量准确获取每条会话最新未回复访客消息时间，彻底消除旧版全表限行带来的 SLA 计时截断问题。
+仓库新建统一 SDK 工作区 `microservices/sdk/im/`，坐席工作台（`/im/desk`）与访客嵌入组件均已切换至统一 SDK，共用 Protocol v2、`AutoRealtimeTransport`（内置 WS 与 Centrifugo 自动透明切换）、指数退避全抖动重连、`MessageOutbox` 幂等发件箱与 `ConversationStore`：
+
+| 包 / 目录 | 目标端 | 核心能力 |
+|-----------|--------|----------|
+| `packages/core` (`@gopherforge/im-sdk-core`) | 全平台 TS/JS | `AutoRealtimeTransport`、`MessageOutbox`、`ConversationStore`、富消息/送达回执/`@`提及、WebRTC 信令 |
+| `packages/react` (`@gopherforge/im-sdk-react`) | 坐席台 / Web React | `useImClient` / `useConversation` Hooks，驱动 `/im/desk` 实时工作台 |
+| `packages/widget` (`@gopherforge/im-widget`) | 官网嵌入访客组件 | 零依赖构建至 `web-widget/widget-frame.js`，支持引用、编辑、表情、双勾与通话升级 |
+| `packages/miniprogram` (`@gopherforge/im-sdk-miniprogram`) | 微信 / 支付宝 / UniApp 小程序 | 桥接 `wx.connectSocket`、本地存储与前后台/网络状态事件 |
+| `native/ios` (`GopherForgeIM`) | iOS 15+ (Swift SPM) | 零三方依赖 `URLSessionWebSocketTask` Protocol v2 客户端 + APNs 设备注册 |
+| `native/android` (`com.gopherforge.im`) | Android API 24+ (Kotlin) | OkHttp WebSocket Protocol v2 客户端 + FCM 设备注册 |
+
+### 4. 站点治理、附件防 XSS 与统一 AI / SLA 闭环
+
+- **站点接入与坐席协同**：`im_sites` 管理 `app_key`、按需查看 HMAC 密钥（`/:id/secret`）、`allowed_origins` 白名单、主题色/留资表单/营业时间与热生效敏感词库（`mask` / `block`）；坐席侧栏支持技能组排队、转接、主管强行接管（`takeover`）、访客备注/标签/历史/禁言。
+- **附件防存储型 XSS 沙箱**：`GET /im/uploads/*key` 强制下发 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: default-src 'none'; sandbox`，仅安全光栅图片与音视频放行 `inline`，HTML/SVG/文档一律强制 `attachment`；支持 MinIO 与本地平滑回退。
+- **统一 AI 检索、有界并发与无截断 SLA**：机器人问答、坐席回复建议（`suggest-reply`）、会话摘要与自动质检统一经 `AI_INTERNAL_TOKEN` 复用 `ai-service` Hybrid RAG，受信号量上限 `16` 与 `45s` 超时保护（视觉图上限 `2 MiB`），未命中问题自动沉淀至 `im_kb_misses`；`LastVisitorWaitingTimes` 使用 `SELECT DISTINCT ON (conversation_id)` 消除 SLA 计时截断。
 
 ## 数据模型
 
-| 数据表 | 用途 | 关键字段与说明 |
-|--------|------|----------------|
-| `im_sites` | 嵌入站点与组件配置 | `tenant_id`、`app_key`、HMAC secret、`allowed_origins`、机器人与浮窗配置 |
-| `im_visitors` | 访客档案与风控状态 | 匿名访客标识、联系方式、备注、标签、禁言标记 |
-| `im_skill_groups` / `im_agent_skills` / `im_agent_presence` | 技能组、坐席技能与在线状态 | 技能组路由权重、坐席活跃 WS 计数自动维护在线/离线 |
-| `im_conversations` / `im_messages` | 会话主表与消息流水 | `public_id`、排队/接入/关闭状态、满意度评分、`client_msg_id` 幂等键、单调 `seq`、`visibility` |
-| `im_quick_replies` / `im_sensitive_words` | 快捷回复与敏感词词库 | 团队/个人话术、热生效 `mask` / `block` 规则 |
-| `im_kb_misses` / `im_kb_daily_stats` | 知识库未命中回流与日统计 | 追踪问答缺口与 RAG 命中率 |
+| 数据表（`im_svc` schema） | 用途 | 关键字段与说明 |
+|---------------------------|------|----------------|
+| `im_sites` / `im_visitors` | 嵌入站点配置与访客档案 | `app_key`、HMAC secret、`allowed_origins`、备注/标签/禁言 |
+| `im_skill_groups` / `im_agent_skills` / `im_agent_presence` | 技能组路由与在线状态 | 技能组权重、Redis 跨副本活跃连接计数 |
+| `im_conversations` | 会话主表与游标状态 | `public_id`、状态、满意度、`000104` 新增 `agent_last_delivered_seq` / `visitor_last_delivered_seq` |
+| `im_messages` | 消息流水与富消息字段 | `client_msg_id` 幂等键、单调 `seq`、`visibility`、`000104` 新增 `reply_to_seq` / `edited_at` / `reactions` |
+| `im_push_devices` | 离线推送设备令牌（`000104`） | `actor_type`/`actor_id`、`platform`（`apns`/`fcm`/`harmony`/`webhook`）、唯一 `device_token` |
+| `im_quick_replies` / `im_sensitive_words` / `im_kb_misses` / `im_kb_daily_stats` | 话术、敏感词与知识回流 | 热生效过滤规则、RAG 未命中缺口与日统计 |
 
 ## 核心接口与 RBAC 权限
 
 | 分组 | 代表端点 | 权限 / 鉴权 |
 |------|----------|-------------|
-| 访客与组件 | `GET /api/v1/im/widget/config` · `POST /visitor/session` · `POST /conversations` · `GET/POST /conversations/:public_id/messages` · `POST /attachments` · `POST /conversations/:public_id/{transfer_human,read,rating}` | 站点 Origin 白名单 + Guest Token + 限流 |
-| 坐席实时工作台 | `POST /api/v1/im/ws/ticket` · `GET /im/ws` · `GET /api/v1/im/agent/{me,conversations,queue,online}` · `POST /conversations/:public_id/{accept,transfer,takeover,close,read}` | `im:agent:access` 或 `im:admin:manage` |
-| 坐席 AI 与访客 360 | `POST /api/v1/im/agent/conversations/:public_id/{summary,qa,suggest-reply}` · `GET/PUT /conversations/:public_id/{visitor,visitor-note,visitor-contact,visitor-tags,visitor-ban,visitor-history}` · `GET /messages/search` | `im:agent:access` 或 `im:admin:manage` |
-| 统计、质检与回流 | `GET /api/v1/im/agent/{stats,stats/export,low-ratings,qa-reports,supervisor/overview,kb-misses,kb-stats}` · `/quick-replies` | `im:agent:access` 或 `im:admin:manage` |
-| 管理面配置 | `/api/v1/im/admin/sites`（含 `/:id/secret`）· `/admin/sensitive-words`（含 `/test`）· `/admin/skill-groups` · `/admin/agent-skills` | `im:admin:manage` |
+| 访客、富消息与通话 | `GET /api/v1/im/{routing/cell,widget/config}` · `POST /visitor/{session,ws/ticket}` · `/conversations/:public_id/{messages,read,delivered,call/invite,transfer_human,rating}` · `PUT /messages/:id` · `POST /messages/:id/{reactions,recall,feedback}` · `POST /attachments` | Origin 白名单 + Guest Token + 限流 |
+| 全渠道与离线推送 | `POST /api/v1/im/channels/:channel/webhook` · `POST /api/v1/im/push/devices` · `DELETE /api/v1/im/push/devices/:token` | 站点 HMAC 验签 / 访客或坐席身份 |
+| 坐席实时工作台 | `POST /api/v1/im/ws/ticket` · `GET /im/ws` · `GET /api/v1/im/agent/{me,conversations,queue,online}` · `PUT /agent/presence` · `POST /conversations/:public_id/{accept,transfer,takeover,close,read}` | `im:agent:access` 或 `im:admin:manage` |
+| AI、质检与访客 360 | `POST /api/v1/im/agent/conversations/:public_id/{summary,qa,suggest-reply}` · `/agent/translate` · `/conversations/:public_id/{visitor,visitor-note,visitor-contact,visitor-tags,visitor-ban,visitor-history}` · `/agent/{stats,stats/export,low-ratings,qa-reports,supervisor/overview,kb-misses,kb-stats,messages/search,quick-replies}` | `im:agent:access` 或 `im:admin:manage` |
+| 管理面与边缘代理 | `/api/v1/im/admin/{sites,sites/:id/secret,sensitive-words,skill-groups,agent-skills}` · `POST /internal/im/centrifugo/{connect,subscribe,rpc,disconnect}` | `im:admin:manage` / `X-IM-Proxy-Token`（内网隔离） |
 
-## 站点嵌入与上线走查
+## 站点嵌入与跨模块闭环
 
-1. **新建站点与 Origin 白名单**：在控制台「IM 客服 → 站点管理」创建站点，填写业务网站域名到 `allowed_origins`，按需配置欢迎语、机器人开关与浮窗主题。
-2. **一行代码埋码嵌入**：将生成的脚本插入业务站点页面底部（聊天窗口运行于隔离 iframe，不污染宿主样式）：
+- **一行代码接入官网**：在「IM 客服 → 站点管理」配置 `allowed_origins` 后粘贴脚本（隔离 iframe 渲染，底层由 `@gopherforge/im-widget` 驱动）：
 
 ```html
 <script src="https://your-gateway/im/widget/widget.js" data-app-key="your-app-key" async></script>
 ```
 
-3. **技能组与坐席就绪**：在「技能组管理」中绑定客服账号，坐席打开 `/im/desk` 后前端自动调用 `POST /api/v1/im/ws/ticket` 换取 60 秒一次性票据并建立 `/im/ws` 长连接；最后一条连接断开时服务端自动将坐席状态置为离线。
-4. **人机协同与质检闭环**：访客消息先经机器人调用 `ai-service` Hybrid RAG 应答；转人工后按技能组排队接入，结束会话自动触发有界并发 AI 质检，未命中问题沉淀到 `im_kb_misses` 闭环优化知识库。
-
-## 跨模块闭环
-
-- **客户 360 ↔ 工单 ↔ 呼叫中心**：坐席在 `/im/desk` 侧栏内直接打开共享 `TicketDetailDrawer` 查阅或为访客一键建单（关联 `conversation_public_id` 与 `im_visitor_id`），并可对访客手机号一键拉起[呼叫中心](/modules/cc)软电话外呼。
-- **通知中心深链**：访客转人工时经 `NOTIFY_INTERNAL_TOKEN` 推送 `im.transfer_human` 通知，携带 `/im/desk?cid={{public_id}}` 深链直达对应会话（见[通知中心](/modules/notify)）。
-- **`⌘K` 全局检索**：拥有 `im:agent:access` 权限的坐席可在桌面端 `⌘K` 命令面板中实时检索会话并跳转工作台。
+- **客户 360 ↔ 工单 ↔ 呼叫中心 ↔ 通知**：坐席在 `/im/desk` 内可直接打开 `TicketDetailDrawer` 建单、对访客手机号一键拉起[呼叫中心](/modules/cc)软电话或直接在聊天窗口发起 WebRTC 通话升级；转人工通过 `NOTIFY_INTERNAL_TOKEN` 推送 `/im/desk?cid={{public_id}}` 深链通知（见[通知中心](/modules/notify)）；桌面端 `⌘K` 支持实时检索会话。
 
 ## 配置与运维要点
 
 | 环境变量 | 默认值 | 说明 |
 |----------|--------|------|
-| `APP_PORT` | `8088` | HTTP 与 WebSocket 端口；提供 `/api/v1/im/health/{live,ready}` |
-| `AUTH_API_BASE` | 空 | 内网 `auth-service` 基址，供 `/im/ws` 与混合端点核验 JWT 吊销与 RBAC（生产必填） |
-| `NATS_URL` | 空 | 配置后启用多副本跨实例 WebSocket 事件广播 |
-| `IM_STORAGE_TYPE` / `UPLOAD_MINIO_*` | `local` | 附件存储引擎，生产建议切换 `minio` 并替换默认凭据 |
-| `AI_SERVICE_URL` / `AI_INTERNAL_TOKEN` | `http://ai-service:8087` / 空 | 启用统一 Hybrid RAG 知识库检索与机器人/质检 LLM 补全 |
-| `IM_IDLE_CLOSE_MINUTES` / `IM_RETENTION_DAYS` | `30` / `180` | 空闲自动关单时长（分）与已关闭会话硬清理保留天数（`0` 关闭） |
+| `APP_PORT` / `SHUTDOWN_DRAIN_SECONDS` | `8088` / `5` | 服务端口、健康探针 `/api/v1/im/health/{live,ready}` 与优雅排空时长 |
+| `AUTH_API_BASE` | 空 | 内网 `auth-service` 基址，供 `/im/ws` 与坐席端点核验 JWT 吊销与 RBAC（生产必填） |
+| `REDIS_HOST` / `REDIS_PORT` / `NATS_URL` | 空 | 配置后启用跨副本 WS 票据防重放、在线计数、选主、热缓存与 NATS 多副本事件扇出 |
+| `IM_TRANSPORT` / `IM_CENTRIFUGO_*` | `embedded` / 空 | 接入传输档位：`embedded`（S/M）\| `centrifugo`（L 档百万连接）\| `hybrid`（零停机双写切流） |
+| `IM_WRITE_MODE` / `IM_HOT_CACHE_SIZE` / `IM_SINK_IN_PROCESS` | `sync` / `100` / `false` | `jetstream` 开启异步写路径与热缓存；独立部署 `imsink` 或中小规模启用进程内 Sink |
+| `IM_SEARCH_BACKEND` / `IM_OPENSEARCH_URL` / `IM_CLICKHOUSE_URL` | `pg` / 空 / 空 | 可选 OpenSearch 检索与 ClickHouse 统计分析（不可用自动降级 PG） |
+| `IM_TENANT_MAX_MSG_PER_SEC` / `IM_TENANT_MAX_CONNS` / `IM_CELL_DIRECTORY_JSON` | `0` / `0` / 空 | 多租户速率与并发连接配额限流及超大租户 Cell 路由目录 |
+| `IM_PUSH_WEBHOOK_URL` / `IM_FCM_SERVER_KEY` / `IM_APNS_ENDPOINT` / `IM_ICE_SERVERS_JSON` | 空 | 离线移动推送通道与 WebRTC 通话升级 TURN/STUN 配置 |
+| `IM_STORAGE_TYPE` / `AI_INTERNAL_TOKEN` / `IM_IDLE_CLOSE_MINUTES` / `IM_RETENTION_DAYS` | `local` / 空 / `30` / `180` | 附件存储（生产建议 `minio`）、统一 AI 知识检索与会话空闲关闭/清理周期 |

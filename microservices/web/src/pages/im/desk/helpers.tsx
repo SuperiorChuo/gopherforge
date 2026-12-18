@@ -226,6 +226,11 @@ export function renderContent(
   try {
     const o = JSON.parse(content)
     if (o.event === 'recalled') return t('（消息已撤回）')
+    if (o.event === 'call_invite') {
+      const mLabel = o.media === 'video' ? t('视频通话') : t('语音通话')
+      const who = o.caller_role === 'visitor' ? t('访客') : t('坐席')
+      return `📞 ${who}${t('发起了')}${mLabel}`
+    }
     if (o.event === 'offline_notice') {
       return t('[系统] {{text}}', { text: o.text || t('坐席离线，欢迎留言') })
     }

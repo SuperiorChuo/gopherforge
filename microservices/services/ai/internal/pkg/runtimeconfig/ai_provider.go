@@ -146,7 +146,70 @@ func (r *CachedAIProviderReader) applyTenantOverride(ctx context.Context, settin
 	if err != nil || setting == nil {
 		return settings
 	}
-	return applyAIProviderSetting(settings, setting.ValueJSON)
+	return applyTenantAIProviderSetting(settings, setting.ValueJSON)
+}
+
+// applyTenantAIProviderSetting 在租户级覆盖边界强制凭据与端点绑定：
+// 租户若未同时提供自有 api_key，不得改写 base_url/provider（防止把平台密钥发往租户控制地址）；
+// embed 凭据组同理；且当租户切走主端点且未提供 embed_api_key 时，若平台未显式固定
+// embed_base_url，必须清掉平台 embed_api_key，避免 factory 回退主 base_url 时把平台
+// embed_api_key 外泄到租户主端点。
+func applyTenantAIProviderSetting(platform AIProviderSettings, value map[string]any) AIProviderSettings {
+	if value == nil {
+		return platform
+	}
+	settings := platform
+
+	tenantProvider, hasTenantProvider := normalizedProviderName(value["provider"])
+	tenantBaseURL := stringSetting(value, "base_url", "")
+	tenantAPIKey := stringSetting(value, "api_key", "")
+	primaryURLChanged := tenantBaseURL != "" && !sameEndpointURL(tenantBaseURL, platform.BaseURL)
+	primaryProviderChanged := hasTenantProvider && !strings.EqualFold(tenantProvider, strings.TrimSpace(platform.Provider))
+	primarySwitched := false
+
+	if tenantAPIKey != "" {
+		settings.APIKey = tenantAPIKey
+		if hasTenantProvider {
+			settings.Provider = tenantProvider
+		}
+		if tenantBaseURL != "" {
+			settings.BaseURL = tenantBaseURL
+		}
+		primarySwitched = primaryURLChanged || primaryProviderChanged
+	}
+
+	settings.ChatModel = stringSetting(value, "chat_model", settings.ChatModel)
+	settings.EmbedModel = stringSetting(value, "embed_model", settings.EmbedModel)
+	settings.ImageModel = stringSetting(value, "image_model", settings.ImageModel)
+
+	tenantEmbedProvider, hasTenantEmbedProvider := normalizedProviderName(value["embed_provider"])
+	tenantEmbedBaseURL := stringSetting(value, "embed_base_url", "")
+	tenantEmbedAPIKey := stringSetting(value, "embed_api_key", "")
+
+	if tenantEmbedAPIKey != "" {
+		settings.EmbedAPIKey = tenantEmbedAPIKey
+		if hasTenantEmbedProvider {
+			settings.EmbedProvider = tenantEmbedProvider
+		}
+		if tenantEmbedBaseURL != "" {
+			settings.EmbedBaseURL = tenantEmbedBaseURL
+		}
+	} else if primarySwitched && strings.TrimSpace(platform.EmbedBaseURL) == "" {
+		// 平台未单独固定 embed_base_url 时，ai.NewProviders 会把 embed_base_url 回退为
+		// 主 BaseURL（已被租户接管）。清空继承来的平台 EmbedAPIKey/EmbedProvider，
+		// 令 embedding 改用租户自己的主端点与主密钥，杜绝跨组泄露平台 embed_api_key。
+		settings.EmbedAPIKey = ""
+		settings.EmbedProvider = ""
+	}
+
+	return settings
+}
+
+func sameEndpointURL(a, b string) bool {
+	return strings.EqualFold(
+		strings.TrimRight(strings.TrimSpace(a), "/"),
+		strings.TrimRight(strings.TrimSpace(b), "/"),
+	)
 }
 
 func (r *CachedAIProviderReader) Refresh(ctx context.Context) error {
@@ -200,10 +263,12 @@ func normalizedProviderName(value any) (string, bool) {
 		return "", false
 	}
 	name := strings.ToLower(strings.TrimSpace(raw))
-	if name == "openai" || name == "anthropic" {
+	switch name {
+	case "openai", "openai_responses", "anthropic", "gemini", "azure":
 		return name, true
+	default:
+		return "", false
 	}
-	return "", false
 }
 
 func stringSetting(value map[string]any, key, fallback string) string {

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +17,7 @@ import (
 	aihandler "github.com/go-admin-kit/services/ai/internal/api/ai"
 	"github.com/go-admin-kit/services/ai/internal/config"
 	"github.com/go-admin-kit/services/ai/internal/dao"
+	aidao "github.com/go-admin-kit/services/ai/internal/dao/ai"
 	authDAO "github.com/go-admin-kit/services/ai/internal/dao/auth"
 	systemDAO "github.com/go-admin-kit/services/ai/internal/dao/system"
 	"github.com/go-admin-kit/services/ai/internal/middleware"
@@ -232,11 +234,13 @@ func run(ctx context.Context) error {
 	}
 	providers := aiclient.NewDynamicProviders(resolveAIOptions)
 	modelRouter := aisvc.NewModelRouter(modelService, providers)
+	modelRouter.SetRedis(redis.Client)
 	configuredFunc := func(ctx context.Context) bool {
 		return aiSettingsReader.AIProviderSettings(ctx).Configured() || modelRouter.HasConfiguredModel(ctx, "")
 	}
 	knowledgeSvc := aisvc.NewKnowledgeServiceWithDB(database.DB, providers)
 	knowledgeSvc.SetModelRouter(modelRouter)
+	knowledgeSvc.SetUsageService(usageService)
 	insightSvc := aisvc.NewInsightServiceWithDB(database.DB, providers)
 	insightSvc.SetModelRouter(modelRouter)
 	configureSchema, err := dbschema.StartupDDL(database.DB)
@@ -246,11 +250,21 @@ func run(ctx context.Context) error {
 	if configureSchema {
 		if err := database.DB.AutoMigrate(
 			&localmodel.AIGeneratedImage{},
+			&localmodel.AIMessageFeedback{},
 			&localmodel.AIAgentTrigger{},
 			&localmodel.AIAgentEvalSuite{},
 			&localmodel.AIAgentEvalRun{},
+			&localmodel.AgentMemory{},
+			&localmodel.AIDocumentChunk{},
+			&localmodel.AIKBIngestJob{},
+			&localmodel.AIWorkflow{},
+			&localmodel.AIWorkflowRun{},
+			&agentcore.AgentReleaseChannel{},
 		); err != nil {
 			logger.Warn("ai studio automigrate failed", logger.Err(err))
+		}
+		if err := aidao.EnsureKBV2SchemaIndexes(database.DB); err != nil {
+			logger.Warn("kb v2 index ensure failed", logger.Err(err))
 		}
 	}
 	imageStore := aisvc.NewImageStore(database.DB)
@@ -286,6 +300,7 @@ func run(ctx context.Context) error {
 	handler.SetModelService(modelService)
 	handler.SetGatewayService(aisvc.NewGatewayService(database.DB, redis.Client))
 	toolsService := aisvc.NewToolsService(database.DB, encryptor)
+	defer toolsService.Close()
 	handler.SetToolsService(toolsService)
 
 	modelHandler := aihandler.NewAIModelHandler(modelService)
@@ -317,6 +332,18 @@ func run(ctx context.Context) error {
 		}, nil
 	}); err != nil {
 		return fmt.Errorf("agent knowledge tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterKnowledgeAgenticSearch(agentTools, func(ctx context.Context, in agentadapter.KnowledgeAgenticSearchInput) (any, error) {
+		return knowledgeSvc.AgenticSearch(ctx, aisvc.AgenticSearchRequest{
+			Query:        in.Query,
+			TopK:         in.TopK,
+			CollectionID: in.CollectionID,
+			Tags:         in.Tags,
+			MinScore:     in.MinScore,
+			MaxHops:      in.MaxHops,
+		})
+	}); err != nil {
+		return fmt.Errorf("agent kb_agentic_search tool registration failed: %w", err)
 	}
 	if err := agentadapter.RegisterKnowledgeListDocuments(agentTools, func(ctx context.Context, page, pageSize int) ([]agentadapter.KnowledgeDocumentSummary, int64, error) {
 		docs, total, err := knowledgeSvc.ListDocuments(ctx, pagination.PageRequest{Page: page, PageSize: pageSize})
@@ -368,7 +395,18 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("agent calculate tool registration failed: %w", err)
 	}
 	if err := agentadapter.RegisterKnowledgeSaveDocument(agentTools, func(ctx context.Context, title, content string, uploaderID uint) (*agentadapter.KnowledgeDocumentSaveResult, error) {
-		res, err := knowledgeSvc.CreateDocument(ctx, title, content, uploaderID)
+		var (
+			res *aisvc.CreateDocumentResult
+			err error
+		)
+		if execMeta, ok := agentcore.ToolExecutionMetaFromContext(ctx); ok && strings.TrimSpace(execMeta.IdempotencyKey) != "" {
+			res, err = knowledgeSvc.CreateDocumentIdempotent(
+				ctx, title, content, uploaderID,
+				"agent_tool", "agent-tool:"+strings.TrimSpace(execMeta.IdempotencyKey),
+			)
+		} else {
+			res, err = knowledgeSvc.CreateDocument(ctx, title, content, uploaderID)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -426,6 +464,16 @@ func run(ctx context.Context) error {
 	if err := agentadapter.RegisterGenerateImage(agentTools, generateAndPersistImage); err != nil {
 		return fmt.Errorf("agent generate_image tool registration failed: %w", err)
 	}
+	memoryService := aisvc.NewMemoryService(database.DB, modelRouter)
+	if err := agentadapter.RegisterMemoryTools(agentTools, memoryService); err != nil {
+		return fmt.Errorf("agent memory tool registration failed: %w", err)
+	}
+	if err := agentadapter.RegisterMCPReadResource(agentTools, func(ctx context.Context, serverID uint, uri string) (any, error) {
+		return toolsService.ReadMCPResource(ctx, serverID, uri)
+	}); err != nil {
+		return fmt.Errorf("agent mcp_read_resource tool registration failed: %w", err)
+	}
+	handler.SetMemoryService(memoryService)
 	agentTools.SetDynamicProvider(toolsService)
 	handler.SetToolRegistry(agentTools)
 	handler.SetChatImageGenerator(generateAndPersistImage)
@@ -459,12 +507,27 @@ func run(ctx context.Context) error {
 		func(err error) { logger.Warn("agent usage record failed", logger.Err(err)) },
 	)
 	agentStreamHub := agentcore.NewRunStreamHubWithRedis(lifecycleCtx, redis.Client)
+	agentWorkNotifier := agentcore.NewRedisWorkNotifier(lifecycleCtx, redis.Client)
 	agentRepository := agentcore.NewRepository(database.DB)
 	agentService := agentcore.NewService(agentRepository, agentModels, agentTools)
 	agentService.SetStreamHub(agentStreamHub)
+	agentService.SetWorkNotifier(agentWorkNotifier)
+	agentService.SetMemoryProvider(memoryService)
 	handler.SetAgentService(agentService)
 	studioService := aisvc.NewAgentStudioService(database.DB, agentService)
+	studioService.SetModelRouter(modelRouter)
 	handler.SetAgentStudioService(studioService)
+	workflowService := aisvc.NewWorkflowService(database.DB, agentService, agentTools, modelRouter)
+	handler.SetWorkflowService(workflowService)
+
+	// Background loop: durable KB ingestion / embedding-migration worker
+	kbIngestWorker := aisvc.NewKBIngestWorker(&knowledgeSvc, aisvc.KBIngestWorkerConfig{
+		PollInterval:  2 * time.Second,
+		LeaseDuration: 2 * time.Minute,
+		URLPolicy:     webhookx.Policy{AllowHTTP: true, AllowPrivate: false},
+		OnError:       func(err error) { logger.Warn("kb ingest worker job failed", logger.Err(err)) },
+	})
+	go kbIngestWorker.Run(lifecycleCtx)
 
 	// Background loop: periodic URL document incremental sync (every 5m)
 	go func() {
@@ -484,8 +547,11 @@ func run(ctx context.Context) error {
 		}
 	}()
 
-	// Background loop: Agent scheduled triggers (every 60s, optimistic fencing prevents duplicate fire across replicas)
+	// Background loop: Agent scheduled triggers & stale eval run reaper
 	go func() {
+		if reaped, err := studioService.ReapStaleEvalRuns(lifecycleCtx, 15*time.Minute); err == nil && reaped > 0 {
+			logger.Warn("reaped stale agent eval runs on startup", logger.Int("count", int(reaped)))
+		}
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -495,6 +561,9 @@ func run(ctx context.Context) error {
 			case <-ticker.C:
 				if fired := studioService.FireDueScheduledTriggers(lifecycleCtx, 20); fired > 0 {
 					logger.Info("agent scheduled triggers fired", logger.Int("fired", fired))
+				}
+				if reaped, err := studioService.ReapStaleEvalRuns(lifecycleCtx, 15*time.Minute); err == nil && reaped > 0 {
+					logger.Warn("reaped stale agent eval runs", logger.Int("count", int(reaped)))
 				}
 			}
 		}
@@ -507,7 +576,8 @@ func run(ctx context.Context) error {
 	}
 	for i := 0; i < workerConcurrency; i++ {
 		agentWorker := agentcore.NewWorker(agentRepository, agentModels, agentTools, agentcore.WorkerConfig{
-			PollInterval: 2 * time.Second, LeaseDuration: 30 * time.Second, StreamHub: agentStreamHub,
+			PollInterval: 2 * time.Second, LeaseDuration: 30 * time.Second,
+			StreamHub: agentStreamHub, WorkNotifier: agentWorkNotifier,
 			OnError: func(err error) { logger.Warn("agent worker iteration failed", logger.Err(err)) },
 		})
 		go agentWorker.Run(lifecycleCtx)

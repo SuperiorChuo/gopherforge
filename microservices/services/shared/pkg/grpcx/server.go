@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	defaultKeepAliveTime    = 30 * time.Second
-	defaultKeepAliveTimeout = 10 * time.Second
+	defaultKeepAliveTime         = 30 * time.Second
+	defaultKeepAliveTimeout      = 10 * time.Second
+	defaultMaxConnectionAge      = 5 * time.Minute
+	defaultMaxConnectionAgeGrace = 15 * time.Second
 )
 
 // grpcWriter 用于 gRPC 拦截器日志输出，默认写 stderr，可由调用方覆盖。
@@ -81,6 +83,13 @@ func newServer(applyEnvTLS bool, opts ...grpc.ServerOption) *grpc.Server {
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 			MinTime:             15 * time.Second,
 			PermitWithoutStream: true,
+		}),
+		// Periodically rotate long-lived HTTP/2 connections with graceful GOAWAY
+		// (gRPC adds ±10% jitter automatically) so ConnPool clients rebalance across
+		// replicas behind L4 VIP / ClusterIP and during rolling updates without dropping RPCs.
+		grpc.KeepaliveParams(keepalive.ServerParameters{
+			MaxConnectionAge:      defaultMaxConnectionAge,
+			MaxConnectionAgeGrace: defaultMaxConnectionAgeGrace,
 		}),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(

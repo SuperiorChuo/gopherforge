@@ -26,8 +26,9 @@ func ringGroupFile(dir, name string) string {
 	return filepath.Join(dir, "45_rg-"+name+".xml")
 }
 
-// renderRingGroup 生成单个响铃组的拨号计划。
-func renderRingGroup(g store.CCRingGroup) string {
+// RenderRingGroupExtension renders a single ring-group <extension> fragment
+// without an <include> wrapper (shared with mod_xml_curl dialplan).
+func RenderRingGroupExtension(g store.CCRingGroup) string {
 	timeout := g.RingTimeout
 	if timeout <= 0 {
 		timeout = 20
@@ -45,22 +46,27 @@ func renderRingGroup(g store.CCRingGroup) string {
 	bridgeData := strings.Join(dials, sep)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<!-- 响铃组 %s：拨 %s %s一组分机 -->
-<include>
-  <extension name="rg_%s">
+	fmt.Fprintf(&b, `  <extension name="rg_%s">
     <condition field="destination_number" expression="^%s$">
+      <action application="set" data="RECORD_STEREO=true"/>
       <action application="set" data="call_timeout=%d"/>
       <action application="set" data="continue_on_fail=true"/>
       <action application="set" data="hangup_after_bridge=true"/>
       <action application="bridge" data="%s"/>
-`, xmlEscaper.Replace(g.Name), g.AccessNumber, strategyLabel(g.Strategy), g.Name, g.AccessNumber, timeout, xmlEscaper.Replace(bridgeData))
+`, xmlEscaper.Replace(g.Name), xmlEscaper.Replace(g.AccessNumber), timeout, xmlEscaper.Replace(bridgeData))
 	if g.FailoverTarget != "" {
 		fmt.Fprintf(&b, "      <action application=\"transfer\" data=\"%s XML default\"/>\n", xmlEscaper.Replace(g.FailoverTarget))
 	} else {
 		b.WriteString("      <action application=\"hangup\"/>\n")
 	}
-	b.WriteString("    </condition>\n  </extension>\n</include>\n")
+	b.WriteString("    </condition>\n  </extension>\n")
 	return b.String()
+}
+
+// renderRingGroup 生成单个响铃组的拨号计划。
+func renderRingGroup(g store.CCRingGroup) string {
+	return fmt.Sprintf("<!-- 响铃组 %s：拨 %s %s一组分机 -->\n<include>\n%s</include>\n",
+		xmlEscaper.Replace(g.Name), g.AccessNumber, strategyLabel(g.Strategy), RenderRingGroupExtension(g))
 }
 
 // strategyLabel 注释里给的人话说明（同振/顺振）。

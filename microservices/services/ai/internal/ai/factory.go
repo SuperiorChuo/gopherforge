@@ -54,12 +54,24 @@ func NewProviders(opts Options) Providers {
 // newProvider maps a provider name onto an implementation, defaulting to the
 // OpenAI-compatible client for unknown or empty names.
 func newProvider(name, baseURL, apiKey, chatModel, embedModel, imageModel string, chatOpts ChatOptions) Provider {
+	proto := strings.ToLower(strings.TrimSpace(chatOpts.Protocol))
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "anthropic":
 		return NewAnthropicProvider(baseURL, apiKey, chatModel).WithDefaultChatOptions(chatOpts)
+	case "gemini", "google":
+		return NewGeminiProvider(baseURL, apiKey, chatModel, embedModel).WithDefaultChatOptions(chatOpts)
 	case "azure":
-		return NewAzureOpenAIProvider(baseURL, apiKey, chatModel, embedModel, imageModel, chatOpts)
+		base := NewAzureOpenAIProvider(baseURL, apiKey, chatModel, embedModel, imageModel, chatOpts)
+		if proto == "responses" {
+			return &OpenAIResponsesProvider{OpenAICompatProvider: base}
+		}
+		return base
+	case "openai_responses":
+		return NewOpenAIResponsesProvider(baseURL, apiKey, chatModel, embedModel, imageModel).WithDefaultChatOptions(chatOpts)
 	default:
+		if proto == "responses" {
+			return NewOpenAIResponsesProvider(baseURL, apiKey, chatModel, embedModel, imageModel).WithDefaultChatOptions(chatOpts)
+		}
 		return NewOpenAICompatProvider(baseURL, apiKey, chatModel, embedModel, imageModel).WithDefaultChatOptions(chatOpts)
 	}
 }

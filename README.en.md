@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/release-v2.3.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.3.0" /></a>
+  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/release-v2.4.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.4.0" /></a>
   <img src="https://img.shields.io/badge/Go-1.27.5-087F98?style=flat&amp;labelColor=474E58" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/React-19-1878B5?style=flat&amp;labelColor=474E58" alt="React 19" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228053?style=flat&amp;labelColor=474E58" alt="MIT License" /></a>
@@ -35,7 +35,7 @@
 Use an isolated Linux test environment with Git, Make, Docker Engine 24+ and Docker Compose v2. Start with a fresh data volume. Compose sets up PostgreSQL and runs migrations on first launch.
 
 ```bash
-git clone --depth 1 --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 # Check ports and secrets in microservices/.env before starting.
@@ -105,13 +105,13 @@ docker compose --profile compose-fallback up -d --build
 <details>
 <summary>Pull prebuilt images from GHCR</summary>
 
-The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0) for image and platform availability.
+The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0) for image and platform availability.
 
 ```bash
 make -C microservices compose-infra
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -126,7 +126,7 @@ This command deploys just two replicas of `allinone-core`. Set up Swarm, the sha
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core
@@ -225,8 +225,8 @@ flowchart LR
 
 - **Dual-mode gateway identity**: In the default 12-service mode, Traefik verifies JWT/sessions centrally via `ForwardAuth` and injects trusted `X-Auth-*` headers. In optional high-density `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache (eliminating the `ForwardAuth` hop) while continuing to serve `:8082/internal/verify` for the remaining 6 external services (`notify`, `ai`, `bpm`, `cc`, `im`, `ticket`).
 - **Consul-free native DNS gRPC**: Internal gRPC discovery (`:9081` monitor, `:9082` audit, `:9083` identity) defaults to native `dns:///` resolution (`CONSUL_ADDR=disabled`), removing the runtime Consul dependency.
-- **Database migrations** run through `migrator`. The [SQL directory](microservices/services/monitor/migrations) contains the four v2.0.0 baseline files (`000001`–`000004`, nine schemas including `public` and 73 tables). Forward-only migrations `000005`–`000018` cover personal access tokens, AI Wave 2 and Agent Studio, the HR org chart, **Auth v2 SSO/OTP/OIDC/Passkey/Step-Up**, and v2.2.0 updates across the 12 modules; `000093`–`000097` add atomic call-center settlement, audit event receipts, AI schedule deduplication, runtime schema convergence, and legacy schema parity.
-- **Decoupled media plane**: `freeswitch-cc/` runs FreeSWITCH + Go `control-api` in its own Compose stack, controlled over HTTP with HMAC CDR webhooks.
+- **Database migrations** run through `migrator`. The [SQL directory](microservices/services/monitor/migrations) contains the four v2.0.0 baseline files (`000001`–`000004`, nine schemas including `public` and 73 tables). Forward-only migrations `000005`–`000018` cover personal access tokens, AI Wave 2 and Agent Studio, the HR org chart, **Auth v2 SSO/OTP/OIDC/Passkey/Step-Up**, and v2.2.0 updates across the 12 modules; `000093`–`000097` add atomic call-center settlement, audit event receipts, AI schedule deduplication, runtime schema convergence, and legacy schema parity; `000098`–`000104` deliver the `v2.4.0` 5-phase FreeSWITCH call-center upgrade, AI Agent Foundation Waves 1–4, and IM million-scale rich messaging & offline push.
+- **Decoupled media plane**: `freeswitch-cc/` runs a stateless multi-node FreeSWITCH media cluster with Kamailio SBC, `rtpengine`, `coturn`, Go `control-api` (JSON ESL pool + `mod_xml_curl`), and `voicegw` real-time voice AI, reporting signed HMAC CDRs and call-quality telemetry.
 
 ---
 
@@ -246,10 +246,10 @@ flowchart LR
 
 | Engine | Scope |
 |---|---|
-| **AI Agent Infra (`ai`)** | AES-GCM encrypted multi-model routing, upstream discovery & circuit breaker, **OpenAI-compatible `/v1/chat/completions` gateway (`sk-gf-*` keys)**, Hybrid RAG (collections, document chunking, files + web URL sync, 3-way recall debug drawer, RRF + citations), multimodal image generation & sandboxed preview workbench, **MCP (Streamable HTTP/SSE) & custom HTTP tools**, Agent Kernel (multi-turn sessions and streaming), **Agent Studio (Run Trace waterfall, triggers, automated evals, HITL approvals)** & quotas |
+| **AI Agent Infra (`ai`)** | **Model Fabric multi-provider routing (OpenAI Responses / Gemini / Anthropic Cache & Thinking + circuit breaker)**, multi-protocol gateway (`/v1/{chat/completions,responses,messages,embeddings,rerank,a2a}` + `sk-gf-*`), **RAG v2 (zero-CGO CJK + multi-dim HNSW + chunk-diff async ingest/OCR + Agentic RAG)**, **Agent Kernel v4 (parallel read tools, HITL write barriers, JSON Schema self-heal, 75% context compaction, long-term memory, sub-agents, official MCP Go SDK, OTel)**, **visual AI DAG Workflow Canvas**, direct agent chat & template-driven Studio (release channels / Playground / LLM-as-Judge) |
 | **Workflow & Form Engine (`bpm`)** | Visual approval designer (**Parallel Fork/Join**, **SSRF-safe Webhook & AI pre-review nodes**, conditional routing), dynamic forms (subtables, `visibleWhen` rules, 3-state field permissions), **time-window delegation rules, timeout escalation, batch approvals, A4 print archive & bottleneck analytics**, in-approval editing, return to previous steps, rate-limited reminders, suspend and resume |
-| **FreeSWITCH Call Center (`cc` + `freeswitch-cc`)** | **Persistent cross-page WebPhone (one-click online + global call bar)**, IVR flow graph, queues/ring groups, HTTP `Range/206` audio seeking, multi-tenant isolation, **call wrap-up, outbound lead campaigns (`SKIP LOCKED`), speaker diarization & 4D human/LLM QC review + appeals**, agent status telemetry, voice notifications & risk controls |
-| **IM Real-Time Messaging (`im`)** | **Customizable theme/position/pre-chat visitor widget**, live agent desk (`/` quick replies, **AI reply suggestions**, **Customer 360, whisper notes, rich cards, live translation**, linked tickets), **AI auto-QC scorecards, supervisor live board & KB-miss AI draft-to-KB**, WebSocket + NATS multi-replica hub, skill-group queueing, vector RAG pre-answers and MinIO attachments |
+| **FreeSWITCH Call Center (`cc` + `freeswitch-cc`)** | **5-phase FreeSWITCH upgrade**: full-event JSON ESL / stateless `mod_xml_curl` / per-call MOS & `coturn` / dual-channel privacy-pause recording with MinIO archiving; **live AI voice copilot (`voicegw` streaming ASR, KB script hints, compliance/sentiment alerts & sub-second streaming AMD)**; **Go+Redis distributed ACD, voice+IM omnichannel agent capacity, predictive dialer & caller-ID pool**; **AI voicebot (`<50ms` barge-in + auto-summary/ticket handoff)**; **Kamailio 5.8 SBC / `rtpengine` stateless multi-node cluster & per-tenant SIP domains** |
+| **IM Real-Time Messaging (`im`)** | **Million-scale real-time core (Protocol v2 `sync(after_seq)`, Redis anti-replay tickets, 3-tier embedded WS / Centrifugo edge / JetStream+Sink writes & SLO monitoring)**, **enterprise rich messages (replies, edits, reactions, `@`mentions, delivery cursors)**, **WebRTC voice/video call upgrade**, omnichannel webhooks & offline push devices, **6-platform IM SDK Monorepo (Core / React / Widget / Miniprogram / iOS / Android)**, SDK-powered agent desk & unified AI RAG/QA loop |
 | **Ticket & SLA Engine (`ticket`)** | State machine, **drag-and-drop Kanban, templates, quick macros & bulk actions**, **AI copilot triage/summary, CSAT ratings & analytics**, **multi-tenant business-hours SLA (FRT + resolution + overdue escalation)**, auto-routing rules, internal notes, multi-file attachments, one-click escalation from IM — also serves as a clean reference microservice template |
 
 > **v2.0.0 major-version scope**: `v2.0.0` refocuses GopherForge into a clean **12-microservice platform & horizontal engines scaffold**, removing the 4 vertical business domains (`crm`, `mp`, `pay`, `visibility`) and decommissioned legacy Hermes, and resetting SQL migrations to a clean 4-file `v2.0.0` baseline for fresh deployments. For the historical full-business snapshot, check out tag [`v1.1.0`](https://github.com/SuperiorChuo/gopherforge/releases/tag/v1.1.0). See [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html).
@@ -354,7 +354,7 @@ flowchart LR
 |---|---|
 | **Backend & Data** | Go 1.27 · Gin 1.12 · GORM 1.31 / pgx · PostgreSQL 18 (pgvector) · Redis 8 · goose |
 | **Frontend & Mobile** | React 19 · TypeScript · Vite 8 · Ant Design 6 · Redux Toolkit · React Router 7 · i18next · Capacitor 8 |
-| **Gateway & Messaging** | Traefik (ForwardAuth & dynamic policies) · NATS JetStream · gRPC / Protobuf · OpenAPI 3.1 · SIP.js |
+| **Gateway & Messaging** | Traefik (ForwardAuth & dynamic policies) · NATS JetStream · Centrifugo · Kamailio SBC / rtpengine · gRPC / Protobuf · OpenAPI 3.1 (697 paths / 864 ops / 1,452 schemas) · SIP.js |
 | **Observability & Storage** | Prometheus · Grafana · Alertmanager · Loki / Promtail · OpenTelemetry / Jaeger · MinIO S3 |
 | **Delivery & CI** | Docker Compose · Docker Swarm (`start-first`) · GitHub Actions · Playwright E2E |
 

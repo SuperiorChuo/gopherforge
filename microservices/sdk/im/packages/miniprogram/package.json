@@ -1,0 +1,13 @@
+{
+  "name": "@gopherforge/im-sdk-miniprogram",
+  "version": "1.0.0",
+  "description": "WeChat / Alipay / UniApp Mini-Program adapter for @gopherforge/im-sdk-core (supports both embedded WS and Centrifugo edge).",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "@gopherforge/im-sdk-core": "^1.0.0"
+  }
+}

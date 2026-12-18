@@ -49,6 +49,20 @@ func (d *DocumentDAO) GetContext(ctx context.Context, id uint) (*localmodel.AIDo
 	return &document, result.Error
 }
 
+// GetBySourceContext looks up a document by tenant + (source_type, source_uri),
+// used to deduplicate idempotent tool-created documents across worker retries.
+func (d *DocumentDAO) GetBySourceContext(ctx context.Context, sourceType, sourceURI string) (*localmodel.AIDocument, error) {
+	var document localmodel.AIDocument
+	result := d.dbWithContext(ctx).
+		Where("tenant_id = ? AND source_type = ? AND source_uri = ?", tenant.FromContextOrDefault(ctx), sourceType, sourceURI).
+		Order("id ASC").
+		First(&document)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return &document, nil
+}
+
 // UpdateChunkCountContext stores the final chunk count of a document within
 // the tenant.
 func (d *DocumentDAO) UpdateChunkCountContext(ctx context.Context, documentID uint, chunkCount int) error {
@@ -219,19 +233,83 @@ func (d *DocumentDAO) ListChunksContext(ctx context.Context, documentID uint) ([
 // InsertChunkContext inserts one chunk with its embedding via raw SQL. A nil
 // embedding stores SQL NULL so the chunk is excluded from similarity search.
 func (d *DocumentDAO) InsertChunkContext(ctx context.Context, chunk *localmodel.AIDocumentChunk, embedding []float32) error {
-	if d.db.Name() != "postgres" {
-		return d.dbWithContext(ctx).Create(chunk).Error
+	return insertChunkOnDB(d.dbWithContext(ctx), chunk, embedding)
+}
+
+func insertChunkOnDB(tx *gorm.DB, chunk *localmodel.AIDocumentChunk, embedding []float32) error {
+	if tx.Name() != "postgres" {
+		return tx.Create(chunk).Error
 	}
 	if embedding == nil {
-		return d.dbWithContext(ctx).Exec(
+		return tx.Exec(
 			`INSERT INTO ai_document_chunks (document_id, chunk_index, content, embedding) VALUES ($1, $2, $3, NULL)`,
 			chunk.DocumentID, chunk.ChunkIndex, chunk.Content,
 		).Error
 	}
-	return d.dbWithContext(ctx).Exec(
+	return tx.Exec(
 		`INSERT INTO ai_document_chunks (document_id, chunk_index, content, embedding) VALUES ($1, $2, $3, $4::vector)`,
 		chunk.DocumentID, chunk.ChunkIndex, chunk.Content, EncodeVector(embedding),
 	).Error
+}
+
+// ReplaceDocumentChunksContext atomically updates a document's metadata/status
+// and replaces all of its chunks with precomputed embeddings inside a single DB
+// transaction. If any write fails, the transaction rolls back and preserves the
+// previous chunks and vectors intact (never reinserting NULL vectors).
+func (d *DocumentDAO) ReplaceDocumentChunksContext(
+	ctx context.Context,
+	document *localmodel.AIDocument,
+	updateExtended bool,
+	chunks []string,
+	vectors [][]float32,
+) error {
+	if len(chunks) != len(vectors) {
+		return fmt.Errorf("chunk/vector count mismatch: %d vs %d", len(chunks), len(vectors))
+	}
+	return d.dbWithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		document.Status = localmodel.AIDocStatusReady
+		document.ErrorMsg = ""
+		document.ChunkCount = len(chunks)
+		if updateExtended {
+			if err := tx.Model(&localmodel.AIDocument{}).
+				Where("id = ? AND tenant_id = ?", document.ID, document.TenantID).
+				Select("title", "content", "collection_id", "tags", "chunk_size", "chunk_overlap", "status", "error_msg", "chunk_count", "uploader_id", "updated_at").
+				Updates(document).Error; err != nil {
+				return err
+			}
+		} else {
+			if err := tx.Model(&localmodel.AIDocument{}).
+				Where("id = ? AND tenant_id = ?", document.ID, document.TenantID).
+				Select("title", "content", "chunk_size", "chunk_overlap", "status", "error_msg", "chunk_count", "uploader_id", "updated_at").
+				Updates(map[string]any{
+					"title":         document.Title,
+					"content":       document.Content,
+					"chunk_size":    document.ChunkSize,
+					"chunk_overlap": document.ChunkOverlap,
+					"status":        document.Status,
+					"error_msg":     document.ErrorMsg,
+					"chunk_count":   document.ChunkCount,
+					"uploader_id":   document.UploaderID,
+					"updated_at":    document.UpdatedAt,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("document_id = ?", document.ID).Delete(&localmodel.AIDocumentChunk{}).Error; err != nil {
+			return err
+		}
+		for i, chunkContent := range chunks {
+			chunk := &localmodel.AIDocumentChunk{
+				DocumentID: document.ID,
+				ChunkIndex: i,
+				Content:    chunkContent,
+			}
+			if err := insertChunkOnDB(tx, chunk, vectors[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Search mode & match type constants shared by RAG DAO/Service/API layers.

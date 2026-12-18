@@ -1,21 +1,21 @@
 ---
-title: API Reference & OpenAPI 3.1 Specification
-description: GopherForge aggregated OpenAPI 3.1.0 contract (615 paths, 767 operations, 1,251 schemas), Traefik auth-chain gateway headers, public/Bearer/PAT/Step-Up routes, response envelopes, error codes, and SDK contract workflow.
+title: "API Reference & OpenAPI 3.1 Specification"
+description: "GopherForge v2.4.0 aggregated OpenAPI 3.1.0 contract (697 paths, 864 operations, 13 tags, 1,452 schemas), Traefik auth-chain gateway headers, public/Bearer/PAT/Step-Up routes, new v2.4.0 CC/AI/IM endpoint groups, response envelopes, error codes, and SDK contract workflow."
 ---
 
 # API Reference & OpenAPI 3.1 Specification
 
-All 12 GopherForge microservices are exposed exclusively through the **Traefik gateway** (`http://localhost:8000/api/v1/...` locally, or port `18100` in standard Swarm setups) — clients must never call individual service ports directly. This reference covers the **v2.3.0 aggregated OpenAPI 3.1.0 contract**, Traefik `auth-chain` headers, four-tier route security, unified envelopes and error codes, and the strongly typed SDK/contract workflow.
+All 12 GopherForge microservices are exposed exclusively through the **Traefik gateway** (`http://localhost:8000/api/v1/...` locally, or port `18100` in standard Swarm setups) — clients must never call individual service ports directly. This reference covers the **`v2.4.0` aggregated OpenAPI 3.1.0 contract**, Traefik `auth-chain` headers, four-tier route security, the new `v2.4.0` CC / AI / IM endpoint groups, unified envelopes and error codes, and the strongly typed SDK/contract workflow.
 
-## OpenAPI 3.1 Coverage Overview (`v2.3.0`)
+## OpenAPI 3.1 Coverage Overview (`v2.4.0`)
 
 | Metric | Verified Value (`openapi.json`) | Enforcement & Notes |
 |---|---:|---|
-| Specification & Version | OpenAPI `3.1.0` / `v2.3.0` | `GopherForge Platform API`, aggregating all 12 microservices |
-| Paths / Operations | **`615` paths / `767` operations** | `62` public operations (`security` omitted) + `705` `BearerAuth`-protected operations |
-| Domain Tags & Schemas | **`13` tags / `1,251` component schemas** | Covers all 6 core modules + 6 standalone business/notify engines + `common` |
-| Typing Completeness | **100% typed `200` responses / 100% typed request bodies / `0` dangling `$ref`** | Asserted on every run by `openapi-contract.test.mjs` and Go `coverage_test.go` |
-| Wire Footprint | `2.14 MiB` uncompressed → **`92.9 KiB` gzipped** | `Accept-Encoding: gzip` cuts payload by 95.8% (see [Benchmarks](/en/reference/benchmarks)) |
+| Specification & Version | OpenAPI `3.1.0` / `v2.4.0` | `GopherForge Platform API`, aggregating all 12 microservices |
+| Paths / Operations | **`697` paths / `864` operations** | `63` public operations (`security` omitted) + `801` `BearerAuth`-protected operations |
+| Domain Tags & Schemas | **`13` tags / `1,452` component schemas** | Covers all 6 core modules + 6 standalone business/notify engines + `common` |
+| Typing Completeness | **100% typed `200` responses / `0` untyped request bodies / `0` dangling `$ref`** | Asserted on every run by `openapi-contract.test.mjs` and Go `coverage_test.go` |
+| Wire Footprint | `2.47 MiB` uncompressed → **`96.4 KiB` gzipped** | `Accept-Encoding: gzip` cuts payload by 96.2% (see [Benchmarks](/en/reference/benchmarks)) |
 
 **Interactive Viewers & Live Contract**:
 
@@ -59,8 +59,8 @@ These **6 headers** are stripped on ingress by `auth-sanitize` and injected upst
 
 | Security Tier | Credential Requirement | Coverage & Representative Endpoints |
 |---|---|---|
-| **Public Routes** (62 ops) | Unauthenticated (`security` omitted in OpenAPI) | Auth v2 entry (`/api/v1/login`, `/api/v1/auth/login`, `/api/v1/login/2fa/verify`, `/api/v1/register`, `/api/v1/refresh`, `/api/v1/captcha*`, `/api/v1/password/forgot\|reset`, `/api/v1/auth/otp/*`, `/api/v1/auth/passkeys/status\|login/*\|2fa/*`, `/api/v1/auth/sso/providers\|{slug}/authorize\|callback`, `/api/v1/oauth/providers\|github/*\|wechat/*`), OIDC/OAuth2 discovery & token endpoints (`/api/v1/oauth2/.well-known/openid-configuration`, `jwks`, `token`, `introspect`, `revoke`, `logout`, `device_authorization`), probes/docs/ACME (`/api/v1/health*`, per-engine `/health/*`, `/api/v1/metrics*`, `/api/v1/openapi.json`, `/api/v1/docs`, `/.well-known/acme-challenge/{token}`), IM visitor/widget (`/api/v1/im/widget/config`, `/api/v1/im/visitor/*`), and CC external callbacks (`/api/v1/cc/webhook` HMAC, `/api/v1/cc/cdr` and `/api/v1/cc/cid` Basic/Token) |
-| **Protected Business Routes** (705 ops) | `BearerAuth` (JWT access token or active console cookie) | All management and business APIs; authenticated by `auth-chain` and authorized per endpoint via RBAC permission codes, role data scopes, and tenant isolation |
+| **Public Routes** (63 ops) | Unauthenticated (`security` omitted in OpenAPI) | Auth v2 entry (`/api/v1/login`, `/api/v1/auth/login`, `/api/v1/login/2fa/verify`, `/api/v1/register`, `/api/v1/refresh`, `/api/v1/captcha*`, `/api/v1/password/forgot\|reset`, `/api/v1/auth/otp/*`, `/api/v1/auth/passkeys/status\|login/*\|2fa/*`, `/api/v1/auth/sso/providers\|{slug}/authorize\|callback`, `/api/v1/oauth/providers\|github/*\|wechat/*`), OIDC/OAuth2 discovery & token endpoints (`/api/v1/oauth2/.well-known/openid-configuration`, `jwks`, `token`, `introspect`, `revoke`, `logout`, `device_authorization`), probes/docs/ACME (`/api/v1/health*`, per-engine `/health/*`, `/api/v1/metrics*`, `/api/v1/openapi.json`, `/api/v1/docs`, `/.well-known/acme-challenge/{token}`), IM visitor/widget & Protocol v2 tickets (`/api/v1/im/widget/config`, `/api/v1/im/visitor/*`, `/api/v1/im/visitor/ws/ticket`), and CC external callbacks (`/api/v1/cc/webhook` HMAC, `/api/v1/cc/cdr` and `/api/v1/cc/cid` Basic/Token) |
+| **Protected Business Routes** (801 ops) | `BearerAuth` (JWT access token or active console cookie) | All management and business APIs; authenticated by `auth-chain` and authorized per endpoint via RBAC permission codes, role data scopes, and tenant isolation |
 | **Personal Access Tokens** (`gf_pat_*`) | `Authorization: Bearer gf_pat_...` | Designed for automation and CI; effective permissions are `user_permissions ∩ pat_scopes`; scoped PATs cannot use `X-Act-Tenant-ID` or satisfy role-based middleware. **Strictly blocked (`403`) at both ForwardAuth and `RejectPATMiddleware` on account-security endpoints**: `/user/password`, `/user/2fa/*`, `/user/tokens*`, mutating `/user/sessions/*`, `/oauth/bind\|unbind`, `/auth/step-up/*`, `/auth/passkeys/*`, `/auth/sso/admin/*`, mutating `/auth/oauth2/consents/*`, `/oauth2/authorize`, `/oauth2/jwks/rotate`, `/oauth2/device/*`, `/oauth2/clients/*/reset-secret`, `/users/*/password\|reset-password` |
 | **Step-Up Protected Routes** | `BearerAuth` + single-use `X-Step-Up-Token` | Query factors via `GET /api/v1/auth/step-up/methods`, then verify via `POST /api/v1/auth/step-up/verify` (password + optional TOTP) or Passkey (`POST /api/v1/auth/step-up/passkey/begin\|finish`) for a `120s` single-use token (consumed atomically via Redis `GETDEL`). Missing, expired, or scope-mismatched tokens return `HTTP 403` with `error_code: "AUTH_STEP_UP_REQUIRED"`. Five defined scopes: `edge-cert-export` (export edge TLS private key), `totp.disable` (disable 2FA), `oauth2.client.rotate_secret` (reset OAuth2 client secret), `pat.create.privileged` (create wildcard/admin/mutating PAT), `sso.provider.manage` (manage enterprise SSO providers) |
 
@@ -75,7 +75,7 @@ Every JSON API returns the unified `ApiResponse` envelope. Paginated list endpoi
 // Paginated list success (HTTP 200)
 { "code": 200, "message": "success", "data": { "list": [], "total": 42, "page": 1, "page_size": 10 } }
 
-// Structured error (HTTP 401 / 403 / 400 / 404 / 429 / 500)
+// Structured error (HTTP 401 / 403 / 400 / 404 / 409 / 429 / 500)
 { "code": 401, "message": "Token has been revoked", "error_code": "AUTH_TOKEN_REVOKED" }
 ```
 
@@ -89,12 +89,13 @@ Display copy can be customized live in the console's Error Code Management UI; p
 | `401` | `UNAUTHORIZED` | `AUTH_HEADER_MISSING`, `AUTH_HEADER_INVALID`, `AUTH_TOKEN_EXPIRED`, `AUTH_TOKEN_INVALID`, `AUTH_TOKEN_REVOKED`, `AUTH_INVALID_CREDENTIALS`, `AUTH_TOTP_INVALID`, `CONSOLE_LOGIN_REQUIRED` | Rotate via `/api/v1/refresh` on expiry; re-authenticate on revocation/invalid token |
 | `403` | `FORBIDDEN` | `AUTH_STEP_UP_REQUIRED`, `AUTH_USER_DISABLED`, `FILE_NOT_FOUND_OR_PERMISSION_DENIED` | Launch Step-Up flow on `AUTH_STEP_UP_REQUIRED`; otherwise verify RBAC grants or PAT restrictions |
 | `404` | `NOT_FOUND` | `USER_NOT_FOUND`, `ROLE_NOT_FOUND`, `MENU_NOT_FOUND`, `AI_CONVERSATION_NOT_FOUND`, `AI_DOCUMENT_NOT_FOUND` | Verify resource ID and active tenant context |
-| `429` | `TOO_MANY_REQUESTS` | `RATE_LIMITED`, `LOGIN_LOCKED` | Back off per `Retry-After` (Traefik defaults to 100 req/s per IP, burst 200) |
+| `409` | `CONFLICT` | Omnichannel ACD slot saturation, duplicate code/extension/SIP domain, inactive Voicebot session state | Inspect agent slot state or resource uniqueness before retrying |
+| `429` | `TOO_MANY_REQUESTS` | `RATE_LIMITED`, `LOGIN_LOCKED`, CC multi-tenant SIP concurrency limit, IM tenant message quota | Back off per `Retry-After` (Traefik defaults to 100 req/s per IP, burst 200) |
 | `500` / `503` | `INTERNAL_SERVER_ERROR` / `SERVICE_UNAVAILABLE` | `AI_NOT_CONFIGURED`, `AI_PROVIDER_ERROR` | Correlate `X-Trace-Id` in Loki/Jaeger or check upstream provider settings |
 
 ## All 13 Domain Tags Directory
 
-Counts match `microservices/services/monitor/docs/openapi.json` (`v2.3.0`) exactly, totaling **615 paths / 767 operations**. Follow the module links for permission-annotated endpoint tables:
+Counts match `microservices/services/monitor/docs/openapi.json` (`v2.4.0`) exactly, totaling **697 paths / 864 operations**. Follow the module links for permission-annotated endpoint tables:
 
 | OpenAPI Tag | Paths | Operations | Primary Path Prefixes | Module Documentation |
 |---|---:|---:|---|---|
@@ -105,23 +106,43 @@ Counts match `microservices/services/monitor/docs/openapi.json` (`v2.3.0`) exact
 | `file` | 22 | 23 | `/api/v1/files*` (chunked uploads, presigned transfer, avatars, generic export) | [File Storage](/en/modules/file) · [Excel Import/Export](/en/modules/excel) |
 | `monitor` | 44 | 53 | `/api/v1/monitor/*` (host/DB/Redis telemetry, gateway policies, alert rules, scheduled jobs) | [Observability & Gateway](/en/modules/observability) |
 | `notify` | 25 | 30 | `/api/v1/notify/*` (inbox, multi-channel templates, DND preferences, outbox & delivery analytics) | [Notification Center](/en/modules/notify) |
-| `ai` | 71 | 92 | `/api/v1/ai/*` (models, quotas, Hybrid RAG knowledge base, chat, Agent Kernel & evals) | [AI Agent Infra](/en/modules/ai) |
+| `ai` | **103** | **129** | `/api/v1/ai/*` (Model Fabric gateway, A2A, Agent Kernel v4 memories/channels/evals, RAG v2, MCP prompts/resources & visual workflows) | [AI Agent Infra](/en/modules/ai) |
 | `bpm` | 37 | 43 | `/api/v1/bpm/*` (definitions, instances, approval tasks, delegation, timeout escalation & CC) | [Workflow BPM](/en/modules/bpm) |
-| `im` | 60 | 68 | `/api/v1/im/*`, `/im/ws` (visitor widget, agent desk, customer 360, QA & knowledge gaps) | [IM Messaging](/en/modules/im) |
+| `im` | **69** | **77** | `/api/v1/im/*`, `/im/ws` (Protocol v2, cell routing, channel webhooks, rich messages/reactions/receipts, call invite & push devices) | [IM Messaging](/en/modules/im) |
 | `ticket` | 27 | 35 | `/api/v1/ticket/*` (state machine, kanban, macros/templates, business-hour SLA & CSAT) | [Ticket & SLA](/en/modules/ticket) |
-| `cc` | 97 | 126 | `/api/v1/cc/*` (WebPhone, FreeSWITCH control, billing, outbound risk control & 4D QA) | [Call Center](/en/modules/cc) |
+| `cc` | **138** | **177** | `/api/v1/cc/*` (quality & privacy recording, live VoiceGW/ASR/alerts, distributed ACD, predictive dialer/caller IDs, AI Voicebots, cluster & multi-tenant SIP domains) | [Call Center](/en/modules/cc) |
 | `common` | 11 | 11 | `/api/v1/health*`, `/api/v1/metrics*`, `/api/v1/openapi.json`, `/api/v1/docs`, `/api/v1/ip/*` | [Observability & Gateway](/en/modules/observability) |
+
+## New v2.4.0 Endpoint Groups
+
+`v2.4.0` adds **82 net new paths / 97 strongly typed operations / 201 component schemas** across Call Center (`cc`), AI Agent Foundation (`ai`), and IM Realtime (`im`):
+
+| Domain | Capability Group | Added Endpoints |
+|---|---|---|
+| **CC** (+41 paths / +51 ops) | Call Quality & Privacy Recording (Phase 0) | `GET /api/v1/cc/reports/quality` · `POST /api/v1/cc/calls/{uuid}/recording/{pause,resume}` |
+| | Real-Time Voice Stream & Copilot (Phase 1) | `GET /api/v1/cc/internal/voice-stream` · `POST /api/v1/cc/calls/{uuid}/voice-stream/{start,stop}` · `GET /api/v1/cc/calls/{uuid}/live-transcript` · `GET /api/v1/cc/live-alerts` · `POST /api/v1/cc/live-alerts/{id}/ack` |
+| | Distributed ACD & Omnichannel Gate (Phase 2) | `GET/POST /api/v1/cc/acd/queues` · `PUT/DELETE /api/v1/cc/acd/queues/{id}` · `GET /api/v1/cc/acd/queues/{id}/stats` · `GET/POST/DELETE /api/v1/cc/acd/skills*` · `GET/PUT /api/v1/cc/acd/agents/{skills,{user_id}/skills,capacity,me/state}` · `POST /api/v1/cc/acd/{omnichannel/slot,enqueue}` · `GET /api/v1/cc/acd/wallboard` |
+| | Predictive Dialer & Caller-ID Pool (Phase 2) | `POST /api/v1/cc/campaigns/{id}/dialer/{start,pause}` · `GET /api/v1/cc/campaigns/{id}/dialer/stats` · `GET/POST/PUT/DELETE /api/v1/cc/caller-ids*` |
+| | AI Voicebot (Phase 4) | `GET/POST/PUT/DELETE /api/v1/cc/voicebots*` · `POST /api/v1/cc/calls/{uuid}/voicebot/{start,stop,handoff,turn}` · `GET /api/v1/cc/calls/{uuid}/voicebot/session` · `GET /api/v1/cc/voicebot/sessions*` |
+| | Media Cluster & Multi-Tenant SIP Domains (Phase 3) | `GET/POST/PUT/DELETE /api/v1/cc/cluster/nodes*` · `POST /api/v1/cc/cluster/nodes/{id}/drain` · `GET /api/v1/cc/cluster/{topology,sip-domains}` · `GET/PUT /api/v1/cc/sip-domain` |
+| **AI Wave 1–4** (+32 paths / +37 ops) | Model Fabric & A2A Gateway | `POST /api/v1/ai/gateway/v1/{responses,messages,rerank}` · `GET/POST /api/v1/ai/gateway/v1/a2a/agents/{id}*` · `GET /api/v1/ai/a2a/agents/{id}/agent-card.json` |
+| | Agent Kernel v4 Memories, Channels & Evals | `GET/POST/DELETE /api/v1/ai/agent-kernel/memories*` · `GET/PUT /api/v1/ai/agent-kernel/agents/{id}/channels` · `GET /api/v1/ai/agent-kernel/agents/{id}/versions/diff` · `GET /api/v1/ai/agent-kernel/eval-runs/compare` · `POST /api/v1/ai/agent-kernel/{playground,triggers/dispatch-event}` |
+| | RAG v2 & MCP Prompts/Resources | `POST /api/v1/ai/kb/{agentic-search,eval,migrate-embeddings}` · `GET /api/v1/ai/kb/ingest-jobs*` · `GET/POST /api/v1/ai/mcp-servers/{id}/{prompts*,resources*}` |
+| | Visual Workflows & Chat Feedback | `GET/POST/PUT/DELETE /api/v1/ai/workflows*` · `POST /api/v1/ai/workflows/{id}/runs` · `GET /api/v1/ai/workflow-runs*` · `POST /api/v1/ai/workflow-runs/{run_id}/{cancel,resume}` · `POST /api/v1/ai/conversations/{id}/{regenerate,messages/{msg_id}/edit,messages/{msg_id}/feedback}` |
+| **IM v2** (+9 paths / +9 ops) | Protocol v2, Cell Routing & Channel Webhooks | `POST /api/v1/im/visitor/ws/ticket` (public) · `GET /api/v1/im/routing/cell` · `POST /api/v1/im/channels/{channel}/webhook` |
+| | Rich Messages, Call Upgrade & Push Devices | `PUT /api/v1/im/conversations/{public_id}/messages/{id}` · `POST /api/v1/im/conversations/{public_id}/messages/{id}/reactions` · `POST /api/v1/im/conversations/{public_id}/{delivered,call/invite}` · `POST/DELETE /api/v1/im/push/devices*` |
 
 ## Real-Time Protocols (WebSocket / SSE) & AI Gateway
 
-Beyond REST JSON APIs, the Traefik gateway exposes three real-time and compatibility channels:
+Beyond REST JSON APIs, the Traefik gateway exposes the following real-time and protocol-compatible channels:
 
 | Channel | Ticket / Auth Mechanism | Representative Endpoints |
 |---|---|---|
 | **Notification WebSocket** | Exchange Bearer auth for a short-lived one-shot ticket first (never leak long-lived JWTs in WS query strings) | `POST /api/v1/ws/notifications/ticket` → `GET /api/v1/ws/notifications` |
-| **IM Support WebSocket** | Agents and visitors mint one-shot tickets before upgrading (annotated with `x-websocket: true` in OpenAPI) | `POST /api/v1/im/agent/ws/ticket`, `POST /api/v1/im/ws/ticket` → `GET /im/ws` |
-| **Call Center WebSocket** | Agents mint one-shot tickets for real-time screen-pop and agent state sync (`x-websocket: true`) | `POST /api/v1/cc/ws/ticket` → `GET /api/v1/cc/ws` |
-| **AI SSE & OpenAI-Compatible Gateway** | Console chat/Agent streams use `BearerAuth`; external OpenAI-compatible SDKs call the dedicated `ai-gateway` route with API keys | `/v1/chat/completions`, `/v1/embeddings`, `/v1/models`, `/v1/agents/*`, `/api/v1/ai/gateway/*` |
+| **IM Support WebSocket (Protocol v2)** | Agents and visitors mint Redis anti-replay one-shot tickets before connecting with `?v=2&ticket=` (supports optional Centrifugo fan-out) | `POST /api/v1/im/agent/ws/ticket`, `POST /api/v1/im/visitor/ws/ticket` → `GET /im/ws` |
+| **Call Center Screen-Pop WebSocket** | Agents mint 60s one-shot tickets for real-time screen-pop, live captions, copilot cards, and alerts (`x-websocket: true`) | `POST /api/v1/cc/ws/ticket` → `GET /api/v1/cc/ws` |
+| **Call Center Internal Audio Stream WS** | FreeSWITCH `mod_audio_stream` connects into `cc/internal/voicegw` using HMAC-SHA256 signed query parameters | `GET /api/v1/cc/internal/voice-stream` |
+| **AI SSE & Model Fabric Gateway** | Console chat/Agent streams use `BearerAuth`; external compatible SDKs call `ai-gateway` with API keys (OpenAI/Anthropic/Rerank/A2A) | `/v1/chat/completions`, `/v1/embeddings`, `/v1/models`, `/api/v1/ai/gateway/v1/{responses,messages,rerank,a2a/agents/*}` |
 
 ## End-to-End Call Recipes (Login, Pagination, Step-Up & PAT)
 
@@ -185,5 +206,5 @@ type ListUsersResponse = paths['/api/v1/users']['get']['responses']['200']['cont
 ```
 
 ::: tip Production Consumption Tip
-Always send `Accept-Encoding: gzip` when fetching `/api/v1/openapi.json` (reducing wire transfer from `2.14 MiB` to `92.9 KiB`). For high-concurrency portals or SDK generators, cache behind a CDN or fetch the pinned release tag's static `openapi.json` directly from the repository.
+Always send `Accept-Encoding: gzip` when fetching `/api/v1/openapi.json` (reducing wire transfer from `2.47 MiB` to `96.4 KiB`). For high-concurrency portals or SDK generators, cache behind a CDN or fetch the pinned release tag's static `openapi.json` directly from the repository.
 :::

@@ -12,6 +12,8 @@
       <action application="set" data="hangup_after_bridge=true"/>
       <action application="set" data="continue_on_fail=true"/>
       <action application="set" data="call_timeout=25"/>
+      <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="cc_record_path=$${recordings_dir}/queue-${uuid}.wav"/>
       <action application="export" data="execute_on_answer=record_session $${recordings_dir}/queue-${uuid}.wav"/>
       <!-- 依次尝试 1000-1003 -->
       <action application="bridge" data="user/1000@${domain_name},user/1001@${domain_name},user/1002@${domain_name},user/1003@${domain_name}"/>

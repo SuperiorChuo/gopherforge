@@ -19,12 +19,17 @@ type ToolCall struct {
 	Arguments json.RawMessage
 }
 
-// ToolChatMessage supports assistant tool calls and matching tool results.
+// ToolChatMessage supports assistant tool calls, matching tool results,
+// multimodal images/parts, reasoning traces, and prompt cache breakpoints.
 type ToolChatMessage struct {
-	Role       string
-	Content    string
-	ToolCallID string
-	ToolCalls  []ToolCall
+	Role         string
+	Content      string
+	Images       []string
+	Parts        []ContentPart
+	Reasoning    string
+	CacheControl string
+	ToolCallID   string
+	ToolCalls    []ToolCall
 }
 
 type ToolChatRequest struct {
@@ -35,6 +40,7 @@ type ToolChatRequest struct {
 
 type ToolChatResponse struct {
 	Content    string
+	Reasoning  string
 	ToolCalls  []ToolCall
 	Usage      Usage
 	StopReason string
@@ -46,10 +52,20 @@ type ToolCallingProvider interface {
 	CompleteTools(ctx context.Context, request ToolChatRequest) (ToolChatResponse, error)
 }
 
-// ToolChatDelta is one incremental text fragment emitted during streaming
-// tool-capable completion.
+// ToolCallDelta is an incremental streamed fragment of a structured tool call.
+type ToolCallDelta struct {
+	Index     int
+	ID        string
+	Name      string
+	Arguments string
+}
+
+// ToolChatDelta is one incremental text, reasoning, or tool-call fragment
+// emitted during streaming tool-capable completion.
 type ToolChatDelta struct {
-	Content string
+	Content   string
+	Reasoning string
+	ToolCall  *ToolCallDelta
 }
 
 // StreamingToolCallingProvider is an optional capability implemented by

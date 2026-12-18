@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	aiclient "github.com/go-admin-kit/services/ai/internal/ai"
 	aidao "github.com/go-admin-kit/services/ai/internal/dao/ai"
@@ -26,12 +28,14 @@ import (
 
 // documentRequest is the POST/PUT /ai/kb/documents body.
 type documentRequest struct {
-	Title        string   `json:"title" binding:"required"`
-	Content      string   `json:"content" binding:"required"`
-	CollectionID *uint    `json:"collection_id"`
-	Tags         []string `json:"tags"`
-	ChunkSize    int      `json:"chunk_size"`
-	ChunkOverlap int      `json:"chunk_overlap"`
+	Title               string   `json:"title" binding:"required"`
+	Content             string   `json:"content" binding:"required"`
+	CollectionID        *uint    `json:"collection_id"`
+	Tags                []string `json:"tags"`
+	ChunkSize           int      `json:"chunk_size"`
+	ChunkOverlap        int      `json:"chunk_overlap"`
+	ContextualRetrieval bool     `json:"contextual_retrieval"`
+	Async               bool     `json:"async"`
 }
 
 // CreateDocument ingests a knowledge-base document: chunk, embed, persist.
@@ -52,14 +56,16 @@ func (h *Handler) CreateDocument(c *gin.Context) {
 
 	startedAt := time.Now()
 	result, err := h.knowledge.CreateDocumentWithOptions(c.Request.Context(), aisvc.CreateDocumentOptions{
-		Title:        req.Title,
-		Content:      req.Content,
-		UploaderID:   userID,
-		CollectionID: req.CollectionID,
-		SourceType:   localmodel.AIDocSourceText,
-		Tags:         req.Tags,
-		ChunkSize:    req.ChunkSize,
-		ChunkOverlap: req.ChunkOverlap,
+		Title:               req.Title,
+		Content:             req.Content,
+		UploaderID:          userID,
+		CollectionID:        req.CollectionID,
+		SourceType:          localmodel.AIDocSourceText,
+		Tags:                req.Tags,
+		ChunkSize:           req.ChunkSize,
+		ChunkOverlap:        req.ChunkOverlap,
+		ContextualRetrieval: req.ContextualRetrieval,
+		Async:               req.Async,
 	})
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
@@ -101,7 +107,9 @@ func (h *Handler) UploadDocumentFile(c *gin.Context) {
 		response.BadRequest(c, "failed to read uploaded file")
 		return
 	}
-	parsed, err := aisvc.ParseDocumentFile(fileHeader.Filename, data)
+	parsed, err := aisvc.ParseDocumentFileWithContext(c.Request.Context(), fileHeader.Filename, data, aisvc.DocumentParserOptions{
+		ModelRouter: h.router,
+	})
 	if err != nil {
 		writeAIServiceError(c, "parse uploaded file failed", err)
 		return
@@ -129,17 +137,22 @@ func (h *Handler) UploadDocumentFile(c *gin.Context) {
 		}
 	}
 
+	contextualRetrieval := strings.EqualFold(strings.TrimSpace(c.PostForm("contextual_retrieval")), "true")
+	asyncMode := strings.EqualFold(strings.TrimSpace(c.PostForm("async")), "true")
+
 	startedAt := time.Now()
 	result, err := h.knowledge.CreateDocumentWithOptions(c.Request.Context(), aisvc.CreateDocumentOptions{
-		Title:        title,
-		Content:      parsed.Content,
-		UploaderID:   userID,
-		CollectionID: collectionID,
-		SourceType:   localmodel.AIDocSourceFile,
-		SourceURI:    fileHeader.Filename,
-		Tags:         tags,
-		ChunkSize:    chunkSize,
-		ChunkOverlap: chunkOverlap,
+		Title:               title,
+		Content:             parsed.Content,
+		UploaderID:          userID,
+		CollectionID:        collectionID,
+		SourceType:          localmodel.AIDocSourceFile,
+		SourceURI:           fileHeader.Filename,
+		Tags:                tags,
+		ChunkSize:           chunkSize,
+		ChunkOverlap:        chunkOverlap,
+		ContextualRetrieval: contextualRetrieval,
+		Async:               asyncMode,
 	})
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
@@ -158,6 +171,8 @@ type importURLRequest struct {
 	ChunkSize           int      `json:"chunk_size"`
 	ChunkOverlap        int      `json:"chunk_overlap"`
 	SyncIntervalMinutes int      `json:"sync_interval_minutes"`
+	ContextualRetrieval bool     `json:"contextual_retrieval"`
+	Async               bool     `json:"async"`
 }
 
 // ImportDocumentURL fetches a public web page with SSRF guards and ingests it.
@@ -198,6 +213,8 @@ func (h *Handler) ImportDocumentURL(c *gin.Context) {
 		ChunkSize:           req.ChunkSize,
 		ChunkOverlap:        req.ChunkOverlap,
 		SyncIntervalMinutes: req.SyncIntervalMinutes,
+		ContextualRetrieval: req.ContextualRetrieval,
+		Async:               req.Async,
 	})
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
@@ -392,13 +409,14 @@ func (h *Handler) UpdateDocument(c *gin.Context) {
 
 	startedAt := time.Now()
 	result, err := h.knowledge.UpdateDocumentWithOptions(c.Request.Context(), documentID, aisvc.CreateDocumentOptions{
-		Title:        req.Title,
-		Content:      req.Content,
-		UploaderID:   userID,
-		CollectionID: req.CollectionID,
-		Tags:         req.Tags,
-		ChunkSize:    req.ChunkSize,
-		ChunkOverlap: req.ChunkOverlap,
+		Title:               req.Title,
+		Content:             req.Content,
+		UploaderID:          userID,
+		CollectionID:        req.CollectionID,
+		Tags:                req.Tags,
+		ChunkSize:           req.ChunkSize,
+		ChunkOverlap:        req.ChunkOverlap,
+		ContextualRetrieval: req.ContextualRetrieval,
 	}, true)
 	latencyMs := int(time.Since(startedAt).Milliseconds())
 	h.recordUsageOp(c, userID, localmodel.AIOperationEmbed, "", nil, 0, latencyMs, err)
@@ -439,11 +457,13 @@ func (h *Handler) ListDocumentChunks(c *gin.Context) {
 
 // searchRequest is the POST /ai/kb/search body.
 type searchRequest struct {
-	Query        string `json:"query" binding:"required"`
-	TopK         int    `json:"top_k"`
-	Mode         string `json:"mode"`
-	CollectionID *uint  `json:"collection_id"`
-	UseReranker  *bool  `json:"use_reranker"`
+	Query        string   `json:"query" binding:"required"`
+	TopK         int      `json:"top_k"`
+	Mode         string   `json:"mode"`
+	CollectionID *uint    `json:"collection_id"`
+	Tags         []string `json:"tags"`
+	MinScore     float64  `json:"min_score"`
+	UseReranker  *bool    `json:"use_reranker"`
 }
 
 // SearchDocuments runs hybrid (pgvector + keyword RRF), vector, or keyword
@@ -474,6 +494,8 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 		Mode:         req.Mode,
 		SkipVector:   skipVector,
 		CollectionID: req.CollectionID,
+		Tags:         req.Tags,
+		MinScore:     req.MinScore,
 		UseReranker:  req.UseReranker,
 	})
 	if !skipVector && mode != "keyword" {
@@ -489,11 +511,13 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 
 // internalSearchRequest is the body for service-to-service KB search (IM bot RAG).
 type internalSearchRequest struct {
-	Query        string `json:"query" binding:"required"`
-	TopK         int    `json:"top_k"`
-	TenantID     uint   `json:"tenant_id"`
-	Mode         string `json:"mode"`
-	CollectionID *uint  `json:"collection_id"`
+	Query        string   `json:"query" binding:"required"`
+	TopK         int      `json:"top_k"`
+	TenantID     uint     `json:"tenant_id"`
+	Mode         string   `json:"mode"`
+	CollectionID *uint    `json:"collection_id"`
+	Tags         []string `json:"tags"`
+	MinScore     float64  `json:"min_score"`
 }
 
 // InternalSearchDocuments is called by im-service over the docker network.
@@ -504,7 +528,7 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 		response.Error(c, http.StatusServiceUnavailable, "internal kb search not configured")
 		return
 	}
-	if c.GetHeader("X-Internal-Token") != expected {
+	if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(expected)) != 1 {
 		response.Unauthorized(c, "invalid internal token")
 		return
 	}
@@ -542,6 +566,8 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 		Mode:         req.Mode,
 		SkipVector:   skipVector,
 		CollectionID: req.CollectionID,
+		Tags:         req.Tags,
+		MinScore:     req.MinScore,
 	})
 	if err != nil {
 		writeAIServiceError(c, "knowledge base search failed", err)
@@ -812,4 +838,92 @@ func (h *Handler) SyncDocumentURL(c *gin.Context) {
 		return
 	}
 	response.Success(c, res)
+}
+
+// ListKBIngestJobs returns paginated durable KB ingestion / migration jobs.
+func (h *Handler) ListKBIngestJobs(c *gin.Context) {
+	req := paginationFromQuery(c)
+	var docID uint
+	if raw := strings.TrimSpace(c.Query("document_id")); raw != "" {
+		if parsed, err := strconv.ParseUint(raw, 10, 32); err == nil {
+			docID = uint(parsed)
+		}
+	}
+	items, total, err := h.knowledge.ListIngestJobs(c.Request.Context(), c.Query("status"), docID, req.Page, req.PageSize)
+	if err != nil {
+		writeAIServiceError(c, "list kb ingest jobs failed", err)
+		return
+	}
+	response.PageSuccess(c, items, total, req.Page, req.PageSize)
+}
+
+// GetKBIngestJob loads one durable KB ingestion job by ID.
+func (h *Handler) GetKBIngestJob(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		response.BadRequest(c, "invalid ingest job id")
+		return
+	}
+	job, err := h.knowledge.GetIngestJob(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			response.NotFound(c, "ingest job not found")
+			return
+		}
+		writeAIServiceError(c, "get kb ingest job failed", err)
+		return
+	}
+	response.Success(c, job)
+}
+
+// MigrateKBEmbeddings scans documents embedded under an outdated model/dimension
+// and enqueues durable migrate_embeddings re-embedding jobs.
+func (h *Handler) MigrateKBEmbeddings(c *gin.Context) {
+	if !h.requireConfigured(c) {
+		return
+	}
+	var req aisvc.MigrateEmbeddingsRequest
+	_ = c.ShouldBindJSON(&req)
+	res, err := h.knowledge.MigrateEmbeddings(c.Request.Context(), req)
+	if err != nil {
+		writeAIServiceError(c, "migrate kb embeddings failed", err)
+		return
+	}
+	response.SuccessWithMessage(c, "向量模型迁移任务已创建", res)
+}
+
+// AgenticSearchDocuments runs Wave 3 query rewriting + multi-hop iterative RAG retrieval.
+func (h *Handler) AgenticSearchDocuments(c *gin.Context) {
+	var req aisvc.AgenticSearchRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Query) == "" {
+		response.BadRequest(c, "query is required")
+		return
+	}
+	if !h.hasProviderConfigured(c.Request.Context()) {
+		req.SkipVector = true
+	}
+	res, err := h.knowledge.AgenticSearch(c.Request.Context(), req)
+	if err != nil {
+		writeAIServiceError(c, "agentic kb search failed", err)
+		return
+	}
+	response.Success(c, res)
+}
+
+// EvaluateKnowledgeBase runs Recall@K, Precision@K, MRR, NDCG@K, and Faithfulness benchmarks.
+func (h *Handler) EvaluateKnowledgeBase(c *gin.Context) {
+	var req aisvc.RAGEvalRequest
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.Cases) == 0 {
+		response.BadRequest(c, "cases are required")
+		return
+	}
+	if !h.hasProviderConfigured(c.Request.Context()) {
+		req.SkipVector = true
+	}
+	report, err := h.knowledge.EvaluateRAG(c.Request.Context(), req)
+	if err != nil {
+		writeAIServiceError(c, "evaluate knowledge base failed", err)
+		return
+	}
+	response.Success(c, report)
 }

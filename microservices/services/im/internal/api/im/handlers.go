@@ -3,11 +3,25 @@ package api
 import (
 	"context"
 	"errors"
+	"math/rand"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/im/internal/authjwt"
 	"github.com/go-admin-kit/services/im/internal/bot"
+	"github.com/go-admin-kit/services/im/internal/edge"
+	"github.com/go-admin-kit/services/im/internal/enterprise"
 	"github.com/go-admin-kit/services/im/internal/hub"
 	"github.com/go-admin-kit/services/im/internal/kbclient"
+	"github.com/go-admin-kit/services/im/internal/pipeline"
+	"github.com/go-admin-kit/services/im/internal/realtime"
+	"github.com/go-admin-kit/services/im/internal/search"
 	"github.com/go-admin-kit/services/im/internal/sensitive"
 	"github.com/go-admin-kit/services/im/internal/storage"
 	"github.com/go-admin-kit/services/im/internal/store/im"
@@ -16,12 +30,6 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
 	"github.com/go-admin-kit/services/shared/pkg/wsticket"
 	"gorm.io/gorm"
-	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
 )
 
 const (
@@ -38,11 +46,34 @@ type botCancelEntry struct {
 	cancel context.CancelFunc
 }
 
+type activeWSConn struct {
+	drainCh chan int
+}
+
 type Server struct {
 	Store    *store.Store
 	Hub      *hub.Hub
 	AgentHub *hub.AgentHub
-	Secret   string
+	// Edge 可插拔实时扇出适配器（embedded / centrifugo / hybrid）；nil 时自动回落内置 Hub/AgentHub。
+	Edge       edge.Publisher
+	edgeOnce   sync.Once
+	Centrifugo *edge.CentrifugoPublisher
+	// CentrifugoProxyToken 保护 /internal/im/centrifugo/* 代理回调（空则 fail-closed 拒绝）。
+	CentrifugoProxyToken string
+	// Pipeline 可插拔消息写入管线与热缓存（sync | jetstream）；nil 时自动回落同步 DB 模式。
+	Pipeline     *pipeline.WritePipeline
+	pipelineOnce sync.Once
+	// Searcher 可插拔全文检索后端（pg | opensearch）；nil 时自动回落 PGSearcher。
+	Searcher     search.Searcher
+	searcherOnce sync.Once
+	// Quotas / Cells / SupervisorAgg / Push / Omnichannel / ICEServers 提供 Milestone 5 企业级能力。
+	Quotas         *enterprise.QuotaManager
+	Cells          *enterprise.CellDirectory
+	SupervisorAgg  *enterprise.SupervisorAggregator
+	Push           *enterprise.PushDispatcher
+	Omnichannel    *enterprise.OmnichannelRelay
+	ICEServersJSON string
+	Secret         string
 	// Bot 是可选的 AI / stub 客户端（M4）。
 	Bot             bot.Client
 	BotSystemPrompt string
@@ -72,9 +103,15 @@ type Server struct {
 	// ProductionMode 为 true 且未配置 AuthVerifier 时，拒绝回退至仅验签的本地 ParseAgent。
 	ProductionMode bool
 
-	// activeAgentConns 跟踪每个坐席当前活跃 WS 连接数；最后一条断开时自动置 offline。
-	agentConnMu      sync.Mutex
-	activeAgentConns map[uint64]int
+	// AgentConns 跟踪坐席跨实例活跃 WS 连接；配置 Redis 时跨副本共享计数，未配置时退回进程内 map。
+	AgentConns     *realtime.AgentConnTracker
+	agentConnsOnce sync.Once
+
+	// BotCancelPublish 可选的跨实例机器人任务抢占取消广播钩子（由 NATSBridge 注入）。
+	BotCancelPublish func(convID uint64, token string) error
+
+	// DrainMaxJitterMs 控制优雅排空时 server.reconnect.after_ms 的最大随机抖动（默认 2500ms）。
+	DrainMaxJitterMs int
 
 	// BotMaxConcurrent / QAMaxConcurrent 限制异步机器人回复与 AI 质检的最大并发 worker 数（默认 16）。
 	// AsyncSemWait 为槽位饱和时的短暂等待上限（默认 50ms，负数表示不等待直接丢弃）；
@@ -91,6 +128,11 @@ type Server struct {
 	notifySem   chan struct{}
 	botCancelMu sync.Mutex
 	botCancels  map[uint64]botCancelEntry
+
+	draining  atomic.Bool
+	wsConnsMu sync.Mutex
+	wsConns   map[*activeWSConn]struct{}
+	wsDrainWG sync.WaitGroup
 }
 
 func (s *Server) initAsyncControls() {
@@ -178,6 +220,27 @@ func (s *Server) registerBotWorker(convID uint64, token string, cancel context.C
 	if exists && prev.cancel != nil {
 		prev.cancel()
 	}
+	if s.BotCancelPublish != nil {
+		_ = s.BotCancelPublish(convID, token)
+	}
+}
+
+// CancelLocalBotWorkerIfOther cancels an in-flight local bot worker for convID when another replica
+// starts a newer worker with a different run token.
+func (s *Server) CancelLocalBotWorkerIfOther(convID uint64, token string) {
+	if convID == 0 || token == "" {
+		return
+	}
+	var toCancel context.CancelFunc
+	s.botCancelMu.Lock()
+	if cur, ok := s.botCancels[convID]; ok && cur.token != token {
+		toCancel = cur.cancel
+		delete(s.botCancels, convID)
+	}
+	s.botCancelMu.Unlock()
+	if toCancel != nil {
+		toCancel()
+	}
 }
 
 func (s *Server) finishBotWorker(convID uint64, token string, cancel context.CancelFunc) {
@@ -189,33 +252,118 @@ func (s *Server) finishBotWorker(convID uint64, token string, cancel context.Can
 	s.botCancelMu.Unlock()
 }
 
-func (s *Server) trackAgentWSConnect(agentID uint64) {
-	if agentID == 0 {
-		return
-	}
-	s.agentConnMu.Lock()
-	if s.activeAgentConns == nil {
-		s.activeAgentConns = make(map[uint64]int)
-	}
-	s.activeAgentConns[agentID]++
-	s.agentConnMu.Unlock()
+func (s *Server) agentConnTracker() *realtime.AgentConnTracker {
+	s.agentConnsOnce.Do(func() {
+		if s.AgentConns == nil {
+			s.AgentConns = realtime.NewAgentConnTracker(nil, "", 0)
+		}
+	})
+	return s.AgentConns
 }
 
-func (s *Server) trackAgentWSDisconnect(agentID uint64) bool {
-	if agentID == 0 {
-		return false
+func (s *Server) edgePublisher() edge.Publisher {
+	s.edgeOnce.Do(func() {
+		if s.Edge == nil {
+			s.Edge = &edge.EmbeddedPublisher{Hub: s.Hub, AgentHub: s.AgentHub}
+		}
+	})
+	return s.Edge
+}
+
+func (s *Server) writePipeline() *pipeline.WritePipeline {
+	s.pipelineOnce.Do(func() {
+		if s.Pipeline == nil {
+			s.Pipeline = pipeline.NewWritePipeline(pipeline.Config{
+				WriteMode: pipeline.WriteModeSync,
+				Store:     s.Store,
+			})
+		}
+	})
+	return s.Pipeline
+}
+
+func (s *Server) messageSearcher() search.Searcher {
+	s.searcherOnce.Do(func() {
+		if s.Searcher == nil {
+			s.Searcher = &search.PGSearcher{Store: s.Store}
+		}
+	})
+	return s.Searcher
+}
+
+func (s *Server) registerActiveWSConn() (*activeWSConn, bool) {
+	ac := &activeWSConn{drainCh: make(chan int, 1)}
+	s.wsConnsMu.Lock()
+	if s.draining.Load() {
+		s.wsConnsMu.Unlock()
+		return nil, false
 	}
-	s.agentConnMu.Lock()
-	defer s.agentConnMu.Unlock()
-	if s.activeAgentConns == nil {
-		return false
+	if s.wsConns == nil {
+		s.wsConns = make(map[*activeWSConn]struct{})
 	}
-	if s.activeAgentConns[agentID] > 1 {
-		s.activeAgentConns[agentID]--
-		return false
+	s.wsConns[ac] = struct{}{}
+	s.wsDrainWG.Add(1)
+	s.wsConnsMu.Unlock()
+	return ac, true
+}
+
+func (s *Server) unregisterActiveWSConn(ac *activeWSConn) {
+	if ac == nil {
+		return
 	}
-	delete(s.activeAgentConns, agentID)
-	return true
+	s.wsConnsMu.Lock()
+	_, existed := s.wsConns[ac]
+	delete(s.wsConns, ac)
+	s.wsConnsMu.Unlock()
+	if existed {
+		s.wsDrainWG.Done()
+	}
+}
+
+// DrainWebSockets enters draining mode (rejecting new WS upgrades and marking /health/ready 503),
+// sends server.reconnect {after_ms: jitter} + 1001 GoingAway to all open WebSocket connections,
+// and waits for them to close until ctx expires.
+func (s *Server) DrainWebSockets(ctx context.Context) error {
+	s.draining.Store(true)
+	maxJitter := s.DrainMaxJitterMs
+	if maxJitter <= 0 {
+		maxJitter = 2500
+	}
+	minJitter := 100
+	if minJitter > maxJitter {
+		minJitter = 0
+	}
+
+	s.wsConnsMu.Lock()
+	conns := make([]*activeWSConn, 0, len(s.wsConns))
+	for c := range s.wsConns {
+		conns = append(conns, c)
+	}
+	s.wsConnsMu.Unlock()
+
+	for _, c := range conns {
+		afterMs := minJitter
+		if span := maxJitter - minJitter; span > 0 {
+			afterMs += rand.Intn(span + 1)
+		}
+		select {
+		case c.drainCh <- afterMs:
+		default:
+		}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		s.wsDrainWG.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *Server) wsTicketStore() *wsticket.Store {
@@ -320,6 +468,16 @@ func (s *Server) verifyAgentToken(c *gin.Context, tok string, fromCookie bool, f
 	return claims, true
 }
 
+func hasIMAdminGatewayPermission(c *gin.Context) bool {
+	if allowed, _ := gatewayauth.HasAnyPermission(c.GetHeader(gatewayauth.HeaderPermissions), "im:admin:manage"); allowed {
+		return true
+	}
+	if id, ok := gatewayauth.IdentityFromGinContext(c); ok && id.PlatformAdmin {
+		return true
+	}
+	return false
+}
+
 func (s *Server) requireAgent(c *gin.Context) (*authjwt.AgentClaims, bool) {
 	// 优先使用网关 ForwardAuth 注入的身份与权限头（若存在）
 	if id, ok := gatewayauth.IdentityFromGinContext(c); ok {
@@ -332,6 +490,7 @@ func (s *Server) requireAgent(c *gin.Context) (*authjwt.AgentClaims, bool) {
 			Username:      id.Username,
 			TenantID:      authjwt.NormalizeTenantID(uint64(id.TenantID)),
 			PlatformAdmin: id.PlatformAdmin,
+			IsSupervisor:  hasIMAdminGatewayPermission(c),
 			TokenType:     "access",
 		}, true
 	}
@@ -389,6 +548,10 @@ func parentOrigin(c *gin.Context, bodyOrigin string) string {
 func (s *Server) HealthLive(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) }
 
 func (s *Server) HealthReady(c *gin.Context) {
+	if s.draining.Load() {
+		Fail(c, http.StatusServiceUnavailable, "server draining")
+		return
+	}
 	if s.Store == nil || s.Store.Ping(c.Request.Context()) != nil {
 		Fail(c, http.StatusServiceUnavailable, "database unavailable")
 		return

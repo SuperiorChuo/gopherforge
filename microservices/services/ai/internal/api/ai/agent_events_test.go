@@ -42,6 +42,7 @@ func TestAgentDetailsEventCursor(t *testing.T) {
 			router := gin.New()
 			router.GET("/runs/:id", func(c *gin.Context) {
 				c.Request = c.Request.WithContext(tenant.WithContext(ctx, test.tenant))
+				c.Set("user_id", uint(9))
 				handler.GetAgentRun(c)
 			})
 			recorder := httptest.NewRecorder()

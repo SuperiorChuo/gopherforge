@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Space, Tag, Tooltip, Typography } from 'antd'
-import { FieldTimeOutlined } from '@ant-design/icons'
-import type { AgentRun, AgentStep, AgentToolCall } from '@/api/ai/agent'
+import { BranchesOutlined, FieldTimeOutlined } from '@ant-design/icons'
+import type { AgentChildRunSummary, AgentRun, AgentStep, AgentToolCall } from '@/api/ai/agent'
 
 const { Text } = Typography
 
@@ -10,6 +10,9 @@ interface RunTraceWaterfallProps {
   run: AgentRun
   steps: AgentStep[]
   toolCalls: AgentToolCall[]
+  totalCost?: number
+  childRuns?: AgentChildRunSummary[]
+  onSelectRun?: (runId: number) => void
 }
 
 function fmtMs(ms: number): string {
@@ -18,7 +21,14 @@ function fmtMs(ms: number): string {
   return `${(ms / 1000).toFixed(2)}s`
 }
 
-export default function RunTraceWaterfall({ run, steps, toolCalls }: RunTraceWaterfallProps) {
+export default function RunTraceWaterfall({
+  run,
+  steps,
+  toolCalls,
+  totalCost,
+  childRuns,
+  onSelectRun,
+}: RunTraceWaterfallProps) {
   const { t } = useTranslation()
 
   const trace = useMemo(() => {
@@ -85,38 +95,78 @@ export default function RunTraceWaterfall({ run, steps, toolCalls }: RunTraceWat
           <Tag color="purple" variant="filled">
             Tokens {trace.inputTokens + trace.outputTokens} ({trace.inputTokens}/{trace.outputTokens})
           </Tag>
+          {typeof totalCost === 'number' && totalCost > 0 && (
+            <Tag color="gold" variant="filled">
+              ${totalCost.toFixed(4)}
+            </Tag>
+          )}
         </Space>
       </Space>
 
       <div>
-        {trace.spans.map((sp) => (
-          <div key={sp.id} className="agent-trace-row">
-            <Space size={4} style={{ overflow: 'hidden' }}>
-              <Tag
-                color={sp.status === 'failed' ? 'red' : sp.kind === 'model' ? 'blue' : 'green'}
-                variant="filled"
-                style={{ marginInlineEnd: 0, fontSize: 11 }}
-              >
-                #{sp.ordinal} {sp.kind === 'model' ? t('模型') : t('工具')}
-              </Tag>
-              <Text ellipsis style={{ fontSize: 12, maxWidth: 96 }} title={sp.label}>
-                {sp.label}
+        {trace.spans.map((sp) => {
+          const kindColor = sp.status === 'failed'
+            ? 'red'
+            : sp.kind === 'model'
+              ? 'blue'
+              : sp.kind === 'compact'
+                ? 'purple'
+                : sp.kind === 'subagent'
+                  ? 'cyan'
+                  : 'green'
+          const kindLabel = sp.kind === 'model'
+            ? t('模型')
+            : sp.kind === 'compact'
+              ? t('压缩')
+              : sp.kind === 'subagent'
+                ? t('子Agent')
+                : t('工具')
+          return (
+            <div key={sp.id} className="agent-trace-row">
+              <Space size={4} style={{ overflow: 'hidden' }}>
+                <Tag color={kindColor} variant="filled" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                  #{sp.ordinal} {kindLabel}
+                </Tag>
+                <Text ellipsis style={{ fontSize: 12, maxWidth: 96 }} title={sp.label}>
+                  {sp.label}
+                </Text>
+              </Space>
+              <Tooltip title={`${sp.label} · ${fmtMs(sp.durationMs)}${sp.tokens > 0 ? ` · ${sp.tokens} tokens` : ''}`}>
+                <div className="agent-trace-track">
+                  <div
+                    className={`agent-trace-span ${sp.status === 'failed' ? 'is-failed' : sp.kind === 'model' ? 'is-model' : 'is-tool'}`}
+                    style={{ left: `${sp.leftPct}%`, width: `${sp.widthPct}%` }}
+                  />
+                </div>
+              </Tooltip>
+              <Text type="secondary" style={{ textAlign: 'right', fontSize: 11.5 }}>
+                {fmtMs(sp.durationMs)}
               </Text>
-            </Space>
-            <Tooltip title={`${sp.label} · ${fmtMs(sp.durationMs)}${sp.tokens > 0 ? ` · ${sp.tokens} tokens` : ''}`}>
-              <div className="agent-trace-track">
-                <div
-                  className={`agent-trace-span ${sp.status === 'failed' ? 'is-failed' : sp.kind === 'model' ? 'is-model' : 'is-tool'}`}
-                  style={{ left: `${sp.leftPct}%`, width: `${sp.widthPct}%` }}
-                />
-              </div>
-            </Tooltip>
-            <Text type="secondary" style={{ textAlign: 'right', fontSize: 11.5 }}>
-              {fmtMs(sp.durationMs)}
-            </Text>
-          </div>
-        ))}
+            </div>
+          )
+        })}
       </div>
+
+      {childRuns && childRuns.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed var(--border-subtle, rgba(148,163,184,0.22))' }}>
+          <Space size={6} style={{ marginBottom: 6 }}>
+            <BranchesOutlined style={{ color: 'var(--c-primary)' }} />
+            <Text strong style={{ fontSize: 12.5 }}>{t('子 Agent 调用树 (Run Tree · {{n}})', { n: childRuns.length })}</Text>
+          </Space>
+          <Space size={[6, 6]} wrap>
+            {childRuns.map((cr) => (
+              <Tag
+                key={cr.id}
+                color={cr.status === 'succeeded' ? 'success' : cr.status === 'failed' ? 'error' : 'processing'}
+                style={{ cursor: onSelectRun ? 'pointer' : 'default', marginInlineEnd: 0 }}
+                onClick={() => onSelectRun?.(cr.id)}
+              >
+                Run #{cr.id} (Agent #{cr.agent_definition_id}) · {cr.status}
+              </Tag>
+            ))}
+          </Space>
+        </div>
+      )}
     </div>
   )
 }

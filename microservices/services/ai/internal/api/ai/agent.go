@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
+	"github.com/go-admin-kit/services/ai/internal/middleware"
+	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
@@ -29,6 +32,40 @@ func (h *Handler) requireAgentService(c *gin.Context) bool {
 	}
 	response.Error(c, http.StatusServiceUnavailable, agentUnavailableMessage)
 	return false
+}
+
+// resolveAgentAccessScope resolves intra-tenant owner/department isolation for
+// Agent runs, sessions, and approvals from the authenticated Gin context.
+// Any resolution failure fails closed to DataScopeSelf (never fails open).
+func resolveAgentAccessScope(c *gin.Context, allowApproverQueue bool) (context.Context, uint, agentcore.AccessScope, bool) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return nil, 0, agentcore.AccessScope{}, false
+	}
+	baseCtx := c.Request.Context()
+	uid64 := uint64(userID)
+	scope := agentcore.AccessScope{
+		Enforced: true,
+		UserID:   uid64,
+	}
+	if isPlatformAdmin(c) {
+		scope.All = true
+	} else if ds, err := authz.ResolveUserDataScopeFromContext(c); err == nil {
+		switch ds.Scope {
+		case authz.DataScopeAll:
+			scope.All = true
+		case authz.DataScopeDepartment, authz.DataScopeDepartmentTree, authz.DataScopeCustom:
+			scope.DepartmentIDs = ds.DepartmentIDs
+		case authz.DataScopeSelf:
+			scope.UserID = uid64
+		default:
+			scope.UserID = 0
+		}
+	}
+	if allowApproverQueue && !scope.All && middleware.HasPermissionContext(baseCtx, userID, "ai:agent:approve") {
+		scope.All = true
+	}
+	return agentcore.WithAccessScope(baseCtx, scope), userID, scope, true
 }
 
 func parseAgentID(c *gin.Context, name string) (uint64, bool) {
@@ -277,7 +314,7 @@ func (h *Handler) CreateAgentRun(c *gin.Context) {
 	if !ok {
 		return
 	}
-	userID, ok := requireUserID(c)
+	scopedCtx, userID, _, ok := resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -287,7 +324,7 @@ func (h *Handler) CreateAgentRun(c *gin.Context) {
 		return
 	}
 	input.IdempotencyKey = c.GetHeader("Idempotency-Key")
-	result, err := h.agents.CreateRun(c.Request.Context(), definitionID, uint64(userID), input)
+	result, err := h.agents.CreateRun(scopedCtx, definitionID, uint64(userID), input)
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -299,12 +336,16 @@ func (h *Handler) ListAgentSessions(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
+	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	if !ok {
+		return
+	}
 	page, pageSize := parseAgentPagination(c)
 	definitionID, valid := parseOptionalQueryID(c, "agent_id", "invalid agent filter id")
 	if !valid {
 		return
 	}
-	items, total, err := h.agents.ListSessions(c.Request.Context(), definitionID, page, pageSize)
+	items, total, err := h.agents.ListSessions(scopedCtx, definitionID, page, pageSize)
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -316,11 +357,15 @@ func (h *Handler) GetAgentSession(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
+	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	if !ok {
+		return
+	}
 	id, ok := parseAgentID(c, "id")
 	if !ok {
 		return
 	}
-	details, err := h.agents.GetSessionDetails(c.Request.Context(), id)
+	details, err := h.agents.GetSessionDetails(scopedCtx, id)
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -332,6 +377,10 @@ func (h *Handler) ListAgentRuns(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
+	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	if !ok {
+		return
+	}
 	page, pageSize := parseAgentPagination(c)
 	definitionID, valid := parseOptionalQueryID(c, "agent_id", "invalid agent filter id")
 	if !valid {
@@ -341,7 +390,7 @@ func (h *Handler) ListAgentRuns(c *gin.Context) {
 	if !valid {
 		return
 	}
-	items, total, err := h.agents.ListRunsFiltered(c.Request.Context(), agentcore.RunListFilter{
+	items, total, err := h.agents.ListRunsFiltered(scopedCtx, agentcore.RunListFilter{
 		DefinitionID: definitionID,
 		SessionID:    sessionID,
 		Status:       c.Query("status"),
@@ -366,7 +415,16 @@ func (h *Handler) GetAgentRun(c *gin.Context) {
 	if !valid {
 		return
 	}
-	details, err := h.agents.GetRunDetailsAfter(c.Request.Context(), id, afterID)
+	scopedCtx, userID, scope, ok := resolveAgentAccessScope(c, false)
+	if !ok {
+		return
+	}
+	details, err := h.agents.GetRunDetailsAfter(scopedCtx, id, afterID)
+	if errors.Is(err, agentcore.ErrNotFound) && !scope.All && middleware.HasPermissionContext(c.Request.Context(), userID, "ai:agent:approve") {
+		if hasApprovals, appErr := h.agents.HasRunApprovals(c.Request.Context(), id); appErr == nil && hasApprovals {
+			details, err = h.agents.GetRunDetailsAfter(c.Request.Context(), id, afterID)
+		}
+	}
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -378,11 +436,15 @@ func (h *Handler) CancelAgentRun(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
+	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	if !ok {
+		return
+	}
 	id, ok := parseAgentID(c, "id")
 	if !ok {
 		return
 	}
-	run, err := h.agents.CancelRun(c.Request.Context(), id)
+	run, err := h.agents.CancelRun(scopedCtx, id)
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -399,8 +461,12 @@ func (h *Handler) ListAgentApprovals(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
+	scopedCtx, _, _, ok := resolveAgentAccessScope(c, true)
+	if !ok {
+		return
+	}
 	page, pageSize := parseAgentPagination(c)
-	items, total, err := h.agents.ListApprovals(c.Request.Context(), strings.TrimSpace(c.Query("status")), page, pageSize)
+	items, total, err := h.agents.ListApprovals(scopedCtx, strings.TrimSpace(c.Query("status")), page, pageSize)
 	if err != nil {
 		writeAgentError(c, err)
 		return
@@ -471,10 +537,22 @@ func (h *Handler) StreamAgentRunEvents(c *gin.Context) {
 	if !valid {
 		return
 	}
-	// Authorize ownership before committing SSE headers.
-	if _, _, err := h.agents.ListEventsAfter(c.Request.Context(), runID, afterID, 1); err != nil {
-		writeAgentError(c, err)
+	streamCtx, userID, scope, ok := resolveAgentAccessScope(c, false)
+	if !ok {
 		return
+	}
+	// Authorize ownership before committing SSE headers.
+	if _, _, err := h.agents.ListEventsAfter(streamCtx, runID, afterID, 1); err != nil {
+		if errors.Is(err, agentcore.ErrNotFound) && !scope.All && middleware.HasPermissionContext(c.Request.Context(), userID, "ai:agent:approve") {
+			if hasApprovals, appErr := h.agents.HasRunApprovals(c.Request.Context(), runID); appErr == nil && hasApprovals {
+				streamCtx = c.Request.Context()
+				_, _, err = h.agents.ListEventsAfter(streamCtx, runID, afterID, 1)
+			}
+		}
+		if err != nil {
+			writeAgentError(c, err)
+			return
+		}
 	}
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
 	c.Header("Cache-Control", "no-cache, no-transform")
@@ -504,7 +582,7 @@ func (h *Handler) StreamAgentRunEvents(c *gin.Context) {
 	keepAlive := time.NewTicker(sseKeepAliveInterval)
 	defer keepAlive.Stop()
 	for {
-		events, terminal, err := h.agents.ListEventsAfter(c.Request.Context(), runID, afterID, 200)
+		events, terminal, err := h.agents.ListEventsAfter(streamCtx, runID, afterID, 200)
 		if err != nil {
 			writeSSE(c, "error", 0, gin.H{"message": "event stream unavailable"})
 			flusher.Flush()

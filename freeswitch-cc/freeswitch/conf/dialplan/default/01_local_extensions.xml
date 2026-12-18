@@ -22,6 +22,7 @@
       <action application="set" data="continue_on_fail=true"/>
       <!-- 录音（双方接通后自动录） -->
       <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="cc_record_path=$${recordings_dir}/${uuid}.wav"/>
       <action application="set" data="media_bug_answer_req=true"/>
       <action application="export" data="execute_on_answer=record_session $${recordings_dir}/${uuid}.wav"/>
       <!-- 被叫未注册（离线）：立即中文提示挂断，不干等 25 秒振铃 + 英文

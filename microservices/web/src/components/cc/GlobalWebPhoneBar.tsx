@@ -1,16 +1,20 @@
+import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Button, Space, Tag } from 'antd'
+import { Button, Space, Tag, Tooltip } from 'antd'
 import {
   AudioMutedOutlined,
   AudioOutlined,
   CloseCircleOutlined,
+  LockOutlined,
   LogoutOutlined,
   PauseCircleOutlined,
   PhoneFilled,
   PhoneOutlined,
   PlayCircleOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons'
+import { listFsChannels } from '@/api/cc'
 import { useWebPhone, webPhoneStore } from './webPhoneStore'
 
 /**
@@ -23,6 +27,31 @@ export default function GlobalWebPhoneBar() {
   const location = useLocation()
   const navigate = useNavigate()
   const phone = useWebPhone()
+
+  // 通话建立后若尚未从 WS/SIP 头拿到 FS 通道 UUID，补拉一次活动通道用于录音隐私控制。
+  useEffect(() => {
+    if (phone.state !== 'incall' || phone.activeCallId || !phone.ext) return
+    let cancelled = false
+    void listFsChannels()
+      .then((res) => {
+        if (cancelled) return
+        const matched = (res.list ?? []).find(
+          (ch) =>
+            ch.cid_num === phone.ext ||
+            ch.dest === phone.ext ||
+            (phone.peer && (ch.cid_num === phone.peer || ch.dest === phone.peer)),
+        )
+        if (matched?.uuid) {
+          webPhoneStore.setActiveCall(matched.uuid, matched.recording_paused)
+        }
+      })
+      .catch(() => {
+        /* 通道查询不可用时保持静默，等待 WS 事件同步 */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [phone.state, phone.activeCallId, phone.ext, phone.peer])
 
   if (phone.state === 'unregistered' || location.pathname === '/cc/console') {
     return null
@@ -55,6 +84,19 @@ export default function GlobalWebPhoneBar() {
         {phone.state === 'incall' && `${phone.held ? t('保持中') : t('通话中')} · ${phone.peer}`}
       </Tag>
 
+      {phone.state === 'incall' && phone.recordingPaused && (
+        <Tooltip title={t('PCI/PII 隐私保护：当前通话录音已静音遮蔽')}>
+          <Tag
+            color="warning"
+            icon={<LockOutlined />}
+            variant="filled"
+            style={{ margin: 0, fontWeight: 600 }}
+          >
+            {t('隐私暂停录音')}
+          </Tag>
+        </Tooltip>
+      )}
+
       <Space size={6}>
         {phone.state === 'ringing' && (
           <>
@@ -83,6 +125,20 @@ export default function GlobalWebPhoneBar() {
               onClick={() => void webPhoneStore.toggleHold()}
               title={phone.held ? t('恢复通话') : t('保持')}
             />
+            {phone.activeCallId && (
+              <Tooltip title={phone.recordingPaused ? t('恢复录音') : t('暂停录音（隐私保护）')}>
+                <Button
+                  size="small"
+                  icon={phone.recordingPaused ? <UnlockOutlined /> : <LockOutlined />}
+                  type={phone.recordingPaused ? 'primary' : 'default'}
+                  danger={phone.recordingPaused}
+                  loading={phone.recordingBusy}
+                  onClick={() => void webPhoneStore.toggleRecordingPause()}
+                >
+                  {phone.recordingPaused ? t('恢复录音') : t('暂停录音')}
+                </Button>
+              </Tooltip>
+            )}
             <Button size="small" danger icon={<CloseCircleOutlined />} onClick={() => void webPhoneStore.hangup()}>
               {t('挂断')}
             </Button>

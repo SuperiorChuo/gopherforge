@@ -7,6 +7,35 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-18
+
+### 新增
+
+- **呼叫中心全面架构升级（FreeSWITCH Phase 0–4，迁移 `000098`–`000101`、`000103`）**：
+  - **控制面与通话质量加固（迁移 `000098`）**：升级全事件 JSON ESL 与异步 `BgAPI` 控制通道，引入 `Core-UUID` 重启对账与全量无状态 `mod_xml_curl` 动态配置；新增逐通话 MOS、抖动、丢包与 PDD 质量指标采集、中继通话质量报表与低 MOS 告警；统一双声道录音并支持隐私暂停/恢复、MinIO/S3 异步合规归档与 HTTP `Range` 拖动播放；新增临时 `coturn` TURN 凭据签发并接入 WebPhone。
+  - **实时 AI 语音流与副驾驶（迁移 `000099`）**：接入 `mod_audio_stream` 签名实时音频流及隐私暂停联动；落地 `voicegw` 实时语音网关（实时分轨/VAD 与三家可插拔流式 ASR）、坐席实时 AI 语音副驾驶与知识库话术推荐、实时合规与情绪告警流（含组长监控视图），以及亚秒级流式 AMD 人声/语音信箱识别。
+  - **自研分布式 ACD 与预测式外呼（迁移 `000100`）**：新增基于 Go + Redis 分布式队列与选主的 ACD 路由引擎，打通电话与 IM 全渠道统一坐席并发门控；支持技能矩阵、VIP 优先、熟客路由、溢出策略与实时 SLA 看板；上线预览/渐进/预测三模式外呼（含 3% 放弃率红线自动降速）及加权 LRU 外显号码池治理。
+  - **AI 语音机器人与无缝转人工（迁移 `000101`）**：新增 FreeSWITCH 播报、打断与转人工执行原语及拨号计划；AI 语音机器人接入 Agent Kernel 流式工具调用与分句流式 TTS，实现 `<50ms` 客户打断抢占；提供机器人管理、会话工具调用日志、在线模拟器及工作台交接卡片，转人工时自动生成对话摘要并创建工单，携完整上下文转入 ACD 人工工作台。
+  - **SBC 边缘、无状态多节点媒体集群与多租户 SIP 域（迁移 `000103`）**：落地 Kamailio 5.8 SBC（防扫号、拓扑隐藏、`dispatcher` 健康探测与故障转移）及 `rtpengine` 媒体锚定与 WebRTC/SIP 互通；补齐多节点无状态集群编排、节点排空控制与演练脚本、多节点 ESL 连接池，并支持租户独立 SIP 域隔离与并发配额限流。
+- **AI Agent 基座全面升级（Wave 1–4，迁移 `000102`）**：
+  - **Model Fabric 多厂商协议与路由**：新增 OpenAI Responses、Gemini 原生与 Anthropic Prompt Cache / Extended Thinking 协议适配，支持流式 `ToolCallDelta` 与深度思考输出；强化熔断重试与权重/延迟多活路由，扩展外部 AI 网关 `/v1/{responses,messages,rerank}`，收敛 BPM/IM 推理链路与多维配额治理。
+  - **Agent Kernel v4 与官方 MCP SDK**：支持只读工具并行批执行与写工具 HITL 审批屏障、递归 JSON Schema 校验与参数自愈重试、75% 窗口自动上下文压缩（上下文引擎）、`user`/`agent`/`tenant` 分域持久化长期记忆与记忆工具、可恢复子 Agent Run Tree（`delegate_agent` / `handoff_agent`）、发布通道（`stable`/`canary`/`draft` 灰度路由）、官方 MCP Go SDK（Streamable HTTP / SSE / OAuth2 / Resources / Prompts）、OpenTelemetry GenAI 语义链路追踪与 `WorkNotifier` 低延迟唤醒。
+  - **RAG v2 混合检索与异步入库**：新增零 CGO 中文分词 `search_tokens` + GIN 索引、多维度 pgvector HNSW 索引（768 / 1024 / 1536 维）、Markdown/标题感知分块与 Contextual Retrieval；支持 Chunk 级 Diff 增量更新、可恢复异步入库与跨模型向量迁移队列（`ai_kb_ingest_jobs`）、外置文档解析 Sidecar + Vision OCR 兜底、RAG 不可信内容隔离与统一引用编号，以及多跳 Agentic RAG 与检索评测。
+  - **可视化工作流画布与直连 Agent 对话/模板体验**：新增独立 AI DAG 工作流引擎（`ai_workflows` / `ai_workflow_runs`，支持 Agent / 工具 / 条件 / 人工审批 / 子流程节点）与前端可视化画布；AI 助手新增深度思考流、赞踩反馈、编辑重发、附件上传与直连已发布智能体切换对话；Agent Studio 新增场景模板一步创建并发布首版、结构化版本 Diff、无副作用 Prompt Playground、5 位 Cron 与事件触发器、Dry-Run 写工具拦截与 LLM-as-Judge 评测对比，以及 A2A Agent Card 与 JSON-RPC 2.0 端点。
+- **IM 百万级实时底座与全端 SDK（迁移 `000104`）**：
+  - **协议 v2、无状态高可用与三档扩展架构**：升级 WebSocket Protocol v2 信封与断线 `sync(after_seq)` 零丢消息补偿，新增基于 Redis 的一次性票据防重放、跨副本在线计数与单实例选主；支持 `embedded`（S/M 档内置 WS）、`centrifugo`（L 档百万级边缘接入）与 `hybrid`（双写零停机平滑切流）三档传输，以及 `IM_WRITE_MODE=jetstream`（Redis Lua 原子 `seq` + NATS JetStream R3 + 热缓存防重连风暴 + 独立 `imsink` 异步批量落库与 OpenSearch/ClickHouse 同步）；同步补齐三档部署编排、多租户配额、大租户 Cell 路由目录、主管 1s 合帧指标以及 Prometheus `im_realtime_slo` 告警与 Grafana 看板。
+  - **企业富消息、全渠道与离线推送**：新增引用回复、消息编辑、表情回应、`@`提及、消息送达游标（`agent_last_delivered_seq` / `visitor_last_delivered_seq`）、WebRTC 语音/视频通话升级信令、全渠道 Webhook（企微/公众号/钉钉/飞书/通用回调）及离线推送设备管理表 `im_push_devices`（APNs / FCM / Harmony / Webhook）。
+  - **全端 IM SDK Monorepo**：新建六端统一 SDK（Core / React / Widget / 小程序 / iOS Swift / Android Kotlin），共享 Protocol v2、幂等发件箱与双传输透明切换，坐席工作台与访客组件全面接入统一 SDK。
+- **OpenAPI 3.1 规范扩展与双语文档完善**：
+  - 全平台聚合 OpenAPI 3.1 规范扩展至 **697 条路径 / 864 个端点 / 13 个分组 / 1,452 个组件 Schema**（100% 强类型响应与请求体、零悬空引用），同步更新前端类型定义（`schema.d.ts`）与静态演示模拟器。
+  - 全面补齐中英文开发指南、核心模块文档与生产运维参考，新增基准压测与实测 SLO 基线文档。
+
+### 优化与修复
+
+- **平台租户隔离收口与底座安全加固**：全服务严格收口 `dbscope` 租户隔离（无租户查询默认拒绝并显式化跨租户后台任务入口）与受限运行账号边界；AI 与系统配置完成防密钥外泄、Webhook 凭证脱敏、网关白名单校验、Agent Owner 隔离、幂等键冲突防护与评测/索引重建原子化加固。
+- **高可用灾备实战验证与性能基准建设**：修复发布标签快照校验并完成 PostgreSQL 全量恢复、物理备库提升、Redis Sentinel 故障切换与 PITR 时间点恢复四项隔离演练；补齐 8 组热点微基准与 HTTP/k6 压测套件，输出关键接口实测 SLO 基线。
+- **前端构建性能、认证恢复与交互细节修复**：生产构建启用 React Compiler 优化界面渲染性能；恢复跨标签页令牌刷新锁并优化首次强制改密首屏优先加载，收窄登录提交交互以兼容通行密钥登录；统一英文监控菜单标题，适配 IM WebSocket Protocol v2 连接鉴权参数，并补齐工单、审批与呼叫中心分页及审计回归校验。
+
 ## [2.3.0] - 2026-12-16
 
 ### 新增

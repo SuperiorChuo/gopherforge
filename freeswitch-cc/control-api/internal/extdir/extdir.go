@@ -67,7 +67,8 @@ func render(e store.Extension) string {
       <variable name="user_context" value="default"/>
       <variable name="effective_caller_id_name" value="%s"/>
       <variable name="effective_caller_id_number" value="%s"/>
-      <variable name="callgroup" value="default"/>%s
+      <variable name="callgroup" value="default"/>
+      <variable name="RECORD_STEREO" value="true"/>%s
     </variables>
   </user>
 </include>

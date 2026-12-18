@@ -37,6 +37,60 @@ type Config struct {
 	// NATSURL 开启跨实例 WS 扇出；为空则仅进程内分发。
 	NATSURL string
 
+	// Redis 可选配置：多副本部署时提供跨实例 WS 票据防重放、坐席连接计数与领导者租约；
+	// 未配置时优雅降级为单实例内存模式（保留单机 Compose 可用性）。
+	RedisHost     string
+	RedisPort     int
+	RedisPassword string
+	RedisDB       int
+
+	// ShutdownDrainSeconds 优雅关闭期间等待存量 WS/HTTP 排空的秒数。
+	ShutdownDrainSeconds int
+
+	// 实时接入层传输档位：embedded（默认 S/M 档）| centrifugo（L 档百万连接）| hybrid（双写平滑迁移）
+	IMTransport           string
+	CentrifugoAPIURL      string
+	CentrifugoPublicURL   string
+	CentrifugoAPIKey      string
+	CentrifugoTokenSecret string
+	CentrifugoProxyToken  string
+	CentrifugoTokenTTLSec int
+
+	// Milestone 4 写入解耦、热缓存与可插拔检索配置：
+	// IM_WRITE_MODE: sync（默认 S/M 档）| jetstream（L 档 Redis seq + JetStream R3 + 批量落库）
+	IMWriteMode        string
+	HotCacheSize       int
+	JetStreamReplicas  int
+	JetStreamBatchSize int
+	JetStreamFlushMs   int
+	IMSearchBackend    string // pg（默认）| opensearch
+	OpenSearchURL      string
+	OpenSearchIndex    string
+	OpenSearchAPIKey   string
+
+	// Milestone 5 企业级租户配额、Cell 路由目录与主管合帧配置：
+	// 默认 0 / 空，确保单机 Compose 零门槛可用；L 档百万并发按需开启。
+	TenantMaxMsgPerSec          int
+	TenantMaxConns              int
+	TenantQuotasJSON            string
+	CellDirectoryJSON           string
+	SupervisorMetricsIntervalMs int
+
+	// 离线移动推送、全渠道 Webhook、WebRTC 通话升级与内置 Sink 配置（均可选）：
+	PushWebhookURL           string
+	PushWebhookToken         string
+	FCMEndpoint              string
+	FCMServerKey             string
+	APNSEndpoint             string
+	APNSAuthToken            string
+	OmnichannelCallbacksJSON string
+	ICEServersJSON           string
+	ClickHouseURL            string
+	ClickHouseDB             string
+	ClickHouseUser           string
+	ClickHousePassword       string
+	SinkInProcess            bool
+
 	// RetentionDays 在会话关闭满该天数后硬删除（含消息和
 	// 附件对象）。0 表示永久保留。
 	RetentionDays int
@@ -103,6 +157,50 @@ func build() Config {
 		MinIOUseSSL:    EnvBool("UPLOAD_MINIO_USE_SSL", false),
 
 		NATSURL: getenv("NATS_URL", ""),
+
+		RedisHost:            getenv("REDIS_HOST", ""),
+		RedisPort:            EnvInt("REDIS_PORT", 6379),
+		RedisPassword:        getSecret("REDIS_PASSWORD", ""),
+		RedisDB:              EnvInt("REDIS_DB", 0),
+		ShutdownDrainSeconds: EnvInt("SHUTDOWN_DRAIN_SECONDS", 5),
+
+		IMTransport:           strings.ToLower(getenv("IM_TRANSPORT", "embedded")),
+		CentrifugoAPIURL:      strings.TrimRight(getenv("IM_CENTRIFUGO_API_URL", ""), "/"),
+		CentrifugoPublicURL:   getenv("IM_CENTRIFUGO_PUBLIC_URL", "/im/edge/connection/websocket"),
+		CentrifugoAPIKey:      getSecret("IM_CENTRIFUGO_API_KEY", ""),
+		CentrifugoTokenSecret: getSecret("IM_CENTRIFUGO_TOKEN_SECRET", ""),
+		CentrifugoProxyToken:  getSecret("IM_CENTRIFUGO_PROXY_TOKEN", ""),
+		CentrifugoTokenTTLSec: EnvInt("IM_CENTRIFUGO_TOKEN_TTL_SEC", 900),
+
+		IMWriteMode:        strings.ToLower(getenv("IM_WRITE_MODE", "sync")),
+		HotCacheSize:       EnvInt("IM_HOT_CACHE_SIZE", 100),
+		JetStreamReplicas:  EnvInt("IM_JETSTREAM_REPLICAS", 1),
+		JetStreamBatchSize: EnvInt("IM_JETSTREAM_BATCH_SIZE", 100),
+		JetStreamFlushMs:   EnvInt("IM_JETSTREAM_FLUSH_MS", 50),
+		IMSearchBackend:    strings.ToLower(getenv("IM_SEARCH_BACKEND", "pg")),
+		OpenSearchURL:      strings.TrimRight(getenv("IM_OPENSEARCH_URL", ""), "/"),
+		OpenSearchIndex:    getenv("IM_OPENSEARCH_INDEX", "im-messages"),
+		OpenSearchAPIKey:   getSecret("IM_OPENSEARCH_API_KEY", ""),
+
+		TenantMaxMsgPerSec:          EnvInt("IM_TENANT_MAX_MSG_PER_SEC", 0),
+		TenantMaxConns:              EnvInt("IM_TENANT_MAX_CONNS", 0),
+		TenantQuotasJSON:            getenv("IM_TENANT_QUOTAS_JSON", ""),
+		CellDirectoryJSON:           getenv("IM_CELL_DIRECTORY_JSON", ""),
+		SupervisorMetricsIntervalMs: EnvInt("IM_SUPERVISOR_METRICS_INTERVAL_MS", 1000),
+
+		PushWebhookURL:           getenv("IM_PUSH_WEBHOOK_URL", ""),
+		PushWebhookToken:         getSecret("IM_PUSH_WEBHOOK_TOKEN", ""),
+		FCMEndpoint:              getenv("IM_FCM_ENDPOINT", ""),
+		FCMServerKey:             getSecret("IM_FCM_SERVER_KEY", ""),
+		APNSEndpoint:             getenv("IM_APNS_ENDPOINT", ""),
+		APNSAuthToken:            getSecret("IM_APNS_AUTH_TOKEN", ""),
+		OmnichannelCallbacksJSON: getenv("IM_OMNICHANNEL_CALLBACKS_JSON", ""),
+		ICEServersJSON:           getenv("IM_ICE_SERVERS_JSON", getenv("CC_ICE_SERVERS_JSON", "")),
+		ClickHouseURL:            strings.TrimRight(getenv("IM_CLICKHOUSE_URL", ""), "/"),
+		ClickHouseDB:             getenv("IM_CLICKHOUSE_DB", "im_analytics"),
+		ClickHouseUser:           getenv("IM_CLICKHOUSE_USER", ""),
+		ClickHousePassword:       getSecret("IM_CLICKHOUSE_PASSWORD", ""),
+		SinkInProcess:            EnvBool("IM_SINK_IN_PROCESS", false),
 
 		RetentionDays:    EnvInt("IM_RETENTION_DAYS", 180),
 		IdleCloseMinutes: EnvInt("IM_IDLE_CLOSE_MINUTES", 30),

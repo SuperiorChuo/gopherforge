@@ -106,7 +106,7 @@ func (s *Server) originateCall(c *gin.Context) {
 		}
 		extraVars += ",origination_uuid=" + req.CallID
 	}
-	extraVars += ",cc_risk_checked=1"
+	extraVars += ",cc_risk_checked=1,RECORD_STEREO=true"
 	var cmd string
 	if req.Gateway != "" {
 		if !gatewayRe.MatchString(req.Gateway) {
@@ -115,8 +115,8 @@ func (s *Server) originateCall(c *gin.Context) {
 		}
 		// 指定线路：坐席接起后经 sofia 网关桥接被叫
 		cmd = fmt.Sprintf(
-			"originate {origination_caller_id_number=%s,origination_caller_id_name=cc-crm,originate_timeout=30%s}user/%s &bridge([cc_early_media=1]sofia/gateway/%s/%s)",
-			req.To, extraVars, req.FromExt, req.Gateway, req.To)
+			"originate {origination_caller_id_number=%s,origination_caller_id_name=cc-crm,originate_timeout=30,cc_gateway=%s%s}user/%s &bridge([cc_early_media=1]sofia/gateway/%s/%s)",
+			req.To, req.Gateway, extraVars, req.FromExt, req.Gateway, req.To)
 	} else {
 		cmd = fmt.Sprintf(
 			"originate {origination_caller_id_number=%s,origination_caller_id_name=cc-console,originate_timeout=30%s}user/%s %s XML default",
@@ -203,8 +203,8 @@ func (s *Server) announceCall(c *gin.Context) {
 		extra += fmt.Sprintf(",cc_voice_id=%d", req.VoiceID)
 	}
 	cmd := fmt.Sprintf(
-		"originate {ignore_early_media=true,origination_caller_id_number=%s,origination_caller_id_name=cc-notify,originate_timeout=45,cc_announce=1,cc_early_media=1%s}sofia/gateway/%s/%s &playback(/etc/freeswitch/prompts/%s)",
-		cid, extra, g.Name, dest, req.File)
+		"originate {ignore_early_media=true,origination_caller_id_number=%s,origination_caller_id_name=cc-notify,originate_timeout=45,cc_announce=1,cc_early_media=1,cc_gateway=%s%s}sofia/gateway/%s/%s &playback(/etc/freeswitch/prompts/%s)",
+		cid, g.Name, extra, g.Name, dest, req.File)
 	reply, err := s.ESL.Bgapi(cmd)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})

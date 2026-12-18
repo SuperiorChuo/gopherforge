@@ -199,46 +199,187 @@ func (h *Handler) GatewayListModels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"object": "list", "data": list})
 }
 
-type gatewayChatMessage struct {
-	Role       string          `json:"role"`
-	Content    json.RawMessage `json:"content"`
-	ToolCallID string          `json:"tool_call_id,omitempty"`
+type gatewayToolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
-func extractContentString(raw json.RawMessage) string {
+type gatewayChatMessage struct {
+	Role       string            `json:"role"`
+	Content    json.RawMessage   `json:"content"`
+	ToolCallID string            `json:"tool_call_id,omitempty"`
+	ToolCalls  []gatewayToolCall `json:"tool_calls,omitempty"`
+}
+
+func extractGatewayContent(raw json.RawMessage) (string, []string, []aiclient.ContentPart) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
-		return ""
+		return "", nil, nil
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
+		return s, nil, nil
 	}
-	var parts []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+	var rawParts []struct {
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		ImageURL json.RawMessage `json:"image_url"`
 	}
-	if err := json.Unmarshal(raw, &parts); err == nil {
-		var out []string
-		for _, p := range parts {
-			if p.Text != "" {
-				out = append(out, p.Text)
+	if err := json.Unmarshal(raw, &rawParts); err == nil && len(rawParts) > 0 {
+		var texts []string
+		var images []string
+		parts := make([]aiclient.ContentPart, 0, len(rawParts))
+		for _, p := range rawParts {
+			switch p.Type {
+			case "image_url", "input_image":
+				u := extractImageURLValue(p.ImageURL)
+				if u != "" {
+					images = append(images, u)
+					parts = append(parts, aiclient.ContentPart{Type: aiclient.ContentPartImageURL, ImageURL: u})
+				}
+			default:
+				if p.Text != "" {
+					texts = append(texts, p.Text)
+					parts = append(parts, aiclient.ContentPart{Type: aiclient.ContentPartText, Text: p.Text})
+				}
 			}
 		}
-		return strings.Join(out, "\n")
+		return strings.Join(texts, "\n"), images, parts
 	}
-	return trimmed
+	return trimmed, nil, nil
+}
+
+func extractImageURLValue(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var direct string
+	if err := json.Unmarshal(raw, &direct); err == nil {
+		return strings.TrimSpace(direct)
+	}
+	var obj struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		return strings.TrimSpace(obj.URL)
+	}
+	return ""
+}
+
+func parseGatewayStopSequences(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		if single != "" {
+			return []string{single}
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil && len(list) > 0 {
+		out := make([]string, 0, len(list))
+		for _, s := range list {
+			if s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func buildOpenAIUsageMap(u *aiclient.Usage) gin.H {
+	if u == nil {
+		return gin.H{
+			"prompt_tokens":     0,
+			"completion_tokens": 0,
+			"total_tokens":      0,
+		}
+	}
+	total := u.TotalTokens
+	if total == 0 {
+		total = u.PromptTokens + u.CompletionTokens
+	}
+	out := gin.H{
+		"prompt_tokens":     u.PromptTokens,
+		"completion_tokens": u.CompletionTokens,
+		"total_tokens":      total,
+	}
+	if u.CacheReadTokens > 0 {
+		out["prompt_tokens_details"] = gin.H{"cached_tokens": u.CacheReadTokens}
+	}
+	if u.ReasoningTokens > 0 {
+		out["completion_tokens_details"] = gin.H{"reasoning_tokens": u.ReasoningTokens}
+	}
+	return out
+}
+
+func ensureEstimatedUsage(u *aiclient.Usage, estPromptTokens int, completionText string) *aiclient.Usage {
+	if u != nil && (u.PromptTokens > 0 || u.CompletionTokens > 0 || u.TotalTokens > 0) {
+		if u.TotalTokens == 0 {
+			u.TotalTokens = u.PromptTokens + u.CompletionTokens
+		}
+		return u
+	}
+	compTok := aiclient.EstimateTextTokens(completionText)
+	if estPromptTokens == 0 && compTok == 0 {
+		return nil
+	}
+	return &aiclient.Usage{
+		PromptTokens:     estPromptTokens,
+		CompletionTokens: compTok,
+		TotalTokens:      estPromptTokens + compTok,
+		Estimated:        true,
+	}
+}
+
+func handleGatewayReserveError(c *gin.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case errors.Is(err, aisvc.ErrGatewayBudgetExceeded):
+		openAIError(c, http.StatusTooManyRequests, "insufficient_quota", "budget_exceeded", err.Error())
+	case errors.Is(err, aisvc.ErrGatewayConcurrencyLimited):
+		openAIError(c, http.StatusTooManyRequests, "rate_limit_error", "concurrency_limit_exceeded", err.Error())
+	default:
+		openAIError(c, http.StatusTooManyRequests, "rate_limit_error", "rate_limit_exceeded", err.Error())
+	}
+	return true
+}
+
+func handleGatewayResolveError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, aisvc.ErrModelNotAllowed):
+		openAIError(c, http.StatusForbidden, "permission_error", "model_not_allowed", aisvc.ErrGatewayModelDenied.Error())
+	case errors.Is(err, aisvc.ErrModelDailyLimitExceeded):
+		openAIError(c, http.StatusTooManyRequests, "rate_limit_error", "model_daily_limit_exceeded", err.Error())
+	default:
+		openAIError(c, http.StatusBadRequest, "invalid_request_error", "model_not_found", err.Error())
+	}
 }
 
 type gatewayChatCompletionsRequest struct {
-	Model          string               `json:"model"`
-	Messages       []gatewayChatMessage `json:"messages" binding:"required"`
-	Stream         bool                 `json:"stream"`
-	Temperature    *float64             `json:"temperature"`
-	TopP           *float64             `json:"top_p"`
-	MaxTokens      *int                 `json:"max_tokens"`
-	ResponseFormat json.RawMessage      `json:"response_format"`
-	Tools          []struct {
+	Model               string               `json:"model"`
+	Messages            []gatewayChatMessage `json:"messages" binding:"required"`
+	Stream              bool                 `json:"stream"`
+	Temperature         *float64             `json:"temperature"`
+	TopP                *float64             `json:"top_p"`
+	MaxTokens           *int                 `json:"max_tokens"`
+	MaxCompletionTokens *int                 `json:"max_completion_tokens"`
+	Stop                json.RawMessage      `json:"stop"`
+	Seed                *int                 `json:"seed"`
+	ToolChoice          json.RawMessage      `json:"tool_choice"`
+	ParallelToolCalls   *bool                `json:"parallel_tool_calls"`
+	ReasoningEffort     string               `json:"reasoning_effort"`
+	ResponseFormat      json.RawMessage      `json:"response_format"`
+	Tools               []struct {
 		Type     string `json:"type"`
 		Function struct {
 			Name        string          `json:"name"`
@@ -248,8 +389,47 @@ type gatewayChatCompletionsRequest struct {
 	} `json:"tools"`
 }
 
+func buildGatewayToolChatRequest(req gatewayChatCompletionsRequest, opts aiclient.ChatOptions) aiclient.ToolChatRequest {
+	toolReq := aiclient.ToolChatRequest{Options: opts}
+	for _, m := range req.Messages {
+		text, images, parts := extractGatewayContent(m.Content)
+		msg := aiclient.ToolChatMessage{
+			Role:       m.Role,
+			Content:    text,
+			Images:     images,
+			Parts:      parts,
+			ToolCallID: m.ToolCallID,
+		}
+		for _, tc := range m.ToolCalls {
+			rawArgs := strings.TrimSpace(tc.Function.Arguments)
+			if rawArgs == "" {
+				rawArgs = "{}"
+			}
+			msg.ToolCalls = append(msg.ToolCalls, aiclient.ToolCall{
+				ID:        tc.ID,
+				Name:      tc.Function.Name,
+				Arguments: json.RawMessage(rawArgs),
+			})
+		}
+		toolReq.Messages = append(toolReq.Messages, msg)
+	}
+	for _, t := range req.Tools {
+		schema := t.Function.Parameters
+		if len(schema) == 0 {
+			schema = json.RawMessage(`{"type":"object","properties":{}}`)
+		}
+		toolReq.Tools = append(toolReq.Tools, aiclient.ToolDefinition{
+			Name:        t.Function.Name,
+			Description: t.Function.Description,
+			InputSchema: schema,
+		})
+	}
+	return toolReq
+}
+
 // GatewayChatCompletions serves OpenAI-compatible POST /v1/chat/completions
-// (both streaming SSE and non-streaming JSON).
+// (streaming & non-streaming, vision parts, reasoning_content, streaming tool calls,
+// pre-call TPM/budget reservation, and failover-attributed usage billing).
 func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 	key, ctx, ok := h.authenticateGateway(c, "chat")
 	if !ok {
@@ -269,64 +449,176 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 		return
 	}
 
-	provider, modelMeta, err := h.router.ResolveProvider(ctx, 0, req.Model, localmodel.AIOperationChat)
+	allowModel := func(m *localmodel.AIModel) bool {
+		return m != nil && h.gateway.CheckResolvedModelAllowed(key, m.Name) == nil
+	}
+	provider, modelMeta, err := h.router.ResolveProviderFiltered(ctx, 0, req.Model, localmodel.AIOperationChat, allowModel)
 	if err != nil {
-		openAIError(c, http.StatusBadRequest, "invalid_request_error", "model_not_found", err.Error())
+		handleGatewayResolveError(c, err)
 		return
 	}
 	resolvedModel := req.Model
 	if modelMeta != nil {
 		resolvedModel = modelMeta.Name
-		if err := h.gateway.CheckModelAllowed(key, resolvedModel); err != nil {
-			openAIError(c, http.StatusForbidden, "permission_error", "model_not_allowed", err.Error())
-			return
-		}
 	} else if resolvedModel == "" {
 		resolvedModel = h.status(ctx).ChatModel
 	}
-
-	opts := aiclient.ChatOptions{
-		Temperature:    req.Temperature,
-		TopP:           req.TopP,
-		MaxTokens:      req.MaxTokens,
-		ResponseFormat: req.ResponseFormat,
+	if err := h.gateway.CheckResolvedModelAllowed(key, resolvedModel); err != nil {
+		openAIError(c, http.StatusForbidden, "permission_error", "model_not_allowed", err.Error())
+		return
 	}
-	callCtx := aiclient.WithChatOptions(ctx, opts)
+
+	maxTok := req.MaxTokens
+	if maxTok == nil {
+		maxTok = req.MaxCompletionTokens
+	}
+	opts := aiclient.ChatOptions{
+		Temperature:       req.Temperature,
+		TopP:              req.TopP,
+		MaxTokens:         maxTok,
+		Stop:              parseGatewayStopSequences(req.Stop),
+		Seed:              req.Seed,
+		ToolChoice:        req.ToolChoice,
+		ParallelToolCalls: req.ParallelToolCalls,
+		ReasoningEffort:   strings.ToLower(strings.TrimSpace(req.ReasoningEffort)),
+		ResponseFormat:    req.ResponseFormat,
+	}
+
+	hasToolHistory := len(req.Tools) > 0
+	for _, m := range req.Messages {
+		if len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Role == aiclient.RoleTool {
+			hasToolHistory = true
+			break
+		}
+	}
+
+	toolReq := buildGatewayToolChatRequest(req, opts)
+	estPromptTokens := aiclient.EstimateToolRequestTokens(toolReq)
+	var estCost float64
+	if modelMeta != nil {
+		estCost = aisvc.UsagePricingFromModel(modelMeta).CostForUsage(&aiclient.Usage{PromptTokens: estPromptTokens})
+	}
+	reservation, reserveErr := h.gateway.ReserveRequest(ctx, key, estPromptTokens, estCost)
+	if handleGatewayReserveError(c, reserveErr) {
+		return
+	}
+	defer reservation.Release()
+
+	callCtx, attr := aiclient.WithRouteAttribution(aiclient.WithChatOptions(ctx, opts))
 	completionID := "chatcmpl-" + shortRandomHex(12)
 	created := time.Now().Unix()
 	started := time.Now()
 
-	// Non-streaming tool calling path when caller supplies OpenAI tools.
-	if !req.Stream && len(req.Tools) > 0 {
-		if tp, canTool := provider.(aiclient.ToolCallingProvider); canTool {
-			toolReq := aiclient.ToolChatRequest{Options: opts}
-			for _, m := range req.Messages {
-				toolReq.Messages = append(toolReq.Messages, aiclient.ToolChatMessage{
-					Role:       m.Role,
-					Content:    extractContentString(m.Content),
-					ToolCallID: m.ToolCallID,
-				})
-			}
-			for _, t := range req.Tools {
-				schema := t.Function.Parameters
-				if len(schema) == 0 {
-					schema = json.RawMessage(`{"type":"object","properties":{}}`)
+	// Tool-calling path (both streaming and non-streaming) whenever tools or tool history are present.
+	if hasToolHistory {
+		if req.Stream {
+			if stp, canStreamTools := provider.(aiclient.StreamingToolCallingProvider); canStreamTools {
+				flusher, ok := c.Writer.(http.Flusher)
+				if !ok {
+					openAIError(c, http.StatusInternalServerError, "server_error", "stream_unsupported", "streaming unsupported")
+					return
 				}
-				toolReq.Tools = append(toolReq.Tools, aiclient.ToolDefinition{
-					Name:        t.Function.Name,
-					Description: t.Function.Description,
-					InputSchema: schema,
+				c.Header("Content-Type", "text/event-stream")
+				c.Header("Cache-Control", "no-cache")
+				c.Header("Connection", "keep-alive")
+				c.Header("X-Accel-Buffering", "no")
+				c.Writer.WriteHeader(http.StatusOK)
+				flusher.Flush()
+
+				var streamedOut strings.Builder
+				sentRole := false
+				resp, callErr := stp.StreamTools(callCtx, toolReq, func(delta aiclient.ToolChatDelta) error {
+					deltaObj := gin.H{}
+					if !sentRole {
+						deltaObj["role"] = "assistant"
+						sentRole = true
+					}
+					if delta.Reasoning != "" {
+						deltaObj["reasoning_content"] = delta.Reasoning
+						streamedOut.WriteString(delta.Reasoning)
+					}
+					if delta.Content != "" {
+						deltaObj["content"] = delta.Content
+						streamedOut.WriteString(delta.Content)
+					}
+					if delta.ToolCall != nil {
+						fnObj := gin.H{}
+						if delta.ToolCall.Name != "" {
+							fnObj["name"] = delta.ToolCall.Name
+							streamedOut.WriteString(delta.ToolCall.Name)
+						}
+						if delta.ToolCall.Arguments != "" {
+							fnObj["arguments"] = delta.ToolCall.Arguments
+							streamedOut.WriteString(delta.ToolCall.Arguments)
+						}
+						tcObj := gin.H{"index": delta.ToolCall.Index, "function": fnObj}
+						if delta.ToolCall.ID != "" {
+							tcObj["id"] = delta.ToolCall.ID
+							tcObj["type"] = "function"
+						}
+						deltaObj["tool_calls"] = []gin.H{tcObj}
+					}
+					if len(deltaObj) == 0 || (len(deltaObj) == 1 && deltaObj["role"] != nil) {
+						return nil
+					}
+					chunk := gin.H{
+						"id":      completionID,
+						"object":  "chat.completion.chunk",
+						"created": created,
+						"model":   h.servedModelName(resolvedModel, attr),
+						"choices": []gin.H{{"index": 0, "delta": deltaObj, "finish_reason": nil}},
+					}
+					b, _ := json.Marshal(chunk)
+					if _, werr := c.Writer.WriteString("data: " + string(b) + "\n\n"); werr != nil {
+						return werr
+					}
+					flusher.Flush()
+					return nil
 				})
+				latency := int(time.Since(started).Milliseconds())
+				usagePtr := ensureEstimatedUsage(&resp.Usage, estPromptTokens, streamedOut.String())
+				servedName := h.finishGatewayUsageWithReservation(c, key, reservation, attr, localmodel.AIOperationChat, resolvedModel, modelMeta, usagePtr, latency, callErr)
+				if callErr != nil {
+					errChunk, _ := json.Marshal(gin.H{"error": gin.H{"message": "upstream provider call failed", "type": "upstream_error"}})
+					_, _ = c.Writer.WriteString("data: " + string(errChunk) + "\n\n")
+					flusher.Flush()
+					return
+				}
+				finishReason := resp.StopReason
+				if finishReason == "" {
+					if len(resp.ToolCalls) > 0 {
+						finishReason = "tool_calls"
+					} else {
+						finishReason = "stop"
+					}
+				}
+				finalChunk := gin.H{
+					"id":      completionID,
+					"object":  "chat.completion.chunk",
+					"created": created,
+					"model":   servedName,
+					"choices": []gin.H{{"index": 0, "delta": gin.H{}, "finish_reason": finishReason}},
+					"usage":   buildOpenAIUsageMap(usagePtr),
+				}
+				b, _ := json.Marshal(finalChunk)
+				_, _ = c.Writer.WriteString("data: " + string(b) + "\n\n")
+				_, _ = c.Writer.WriteString("data: [DONE]\n\n")
+				flusher.Flush()
+				return
 			}
+		} else if tp, canTool := provider.(aiclient.ToolCallingProvider); canTool {
 			resp, callErr := tp.CompleteTools(callCtx, toolReq)
 			latency := int(time.Since(started).Milliseconds())
-			usage := &resp.Usage
-			h.finishGatewayUsage(c, key, localmodel.AIOperationChat, resolvedModel, modelMeta, usage, latency, callErr)
+			usagePtr := ensureEstimatedUsage(&resp.Usage, estPromptTokens, resp.Content+resp.Reasoning)
+			servedName := h.finishGatewayUsageWithReservation(c, key, reservation, attr, localmodel.AIOperationChat, resolvedModel, modelMeta, usagePtr, latency, callErr)
 			if callErr != nil {
 				openAIError(c, http.StatusBadGateway, "upstream_error", "provider_error", "upstream provider call failed")
 				return
 			}
 			msg := gin.H{"role": "assistant", "content": resp.Content}
+			if resp.Reasoning != "" {
+				msg["reasoning_content"] = resp.Reasoning
+			}
 			if len(resp.ToolCalls) > 0 {
 				var oaiCalls []gin.H
 				for _, tc := range resp.ToolCalls {
@@ -353,13 +645,9 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 				"id":      completionID,
 				"object":  "chat.completion",
 				"created": created,
-				"model":   resolvedModel,
+				"model":   servedName,
 				"choices": []gin.H{{"index": 0, "message": msg, "finish_reason": finishReason}},
-				"usage": gin.H{
-					"prompt_tokens":     resp.Usage.PromptTokens,
-					"completion_tokens": resp.Usage.CompletionTokens,
-					"total_tokens":      resp.Usage.TotalTokens,
-				},
+				"usage":   buildOpenAIUsageMap(usagePtr),
 			})
 			return
 		}
@@ -367,7 +655,13 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 
 	msgs := make([]aiclient.ChatMessage, 0, len(req.Messages))
 	for _, m := range req.Messages {
-		msgs = append(msgs, aiclient.ChatMessage{Role: m.Role, Content: extractContentString(m.Content)})
+		text, images, parts := extractGatewayContent(m.Content)
+		msgs = append(msgs, aiclient.ChatMessage{
+			Role:    m.Role,
+			Content: text,
+			Images:  images,
+			Parts:   parts,
+		})
 	}
 
 	if req.Stream {
@@ -384,25 +678,27 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 		flusher.Flush()
 
 		var usage *aiclient.Usage
+		var streamedOut strings.Builder
+		finishReason := "stop"
 		callErr := provider.Chat(callCtx, msgs, func(delta aiclient.ChatDelta) error {
 			if delta.Done {
 				if delta.Usage != nil {
 					u := *delta.Usage
 					usage = &u
 				}
+				if delta.FinishReason != "" {
+					finishReason = delta.FinishReason
+				}
+				finalUsage := ensureEstimatedUsage(usage, estPromptTokens, streamedOut.String())
 				chunk := gin.H{
 					"id":      completionID,
 					"object":  "chat.completion.chunk",
 					"created": created,
-					"model":   resolvedModel,
-					"choices": []gin.H{{"index": 0, "delta": gin.H{}, "finish_reason": "stop"}},
+					"model":   h.servedModelName(resolvedModel, attr),
+					"choices": []gin.H{{"index": 0, "delta": gin.H{}, "finish_reason": finishReason}},
 				}
-				if usage != nil {
-					chunk["usage"] = gin.H{
-						"prompt_tokens":     usage.PromptTokens,
-						"completion_tokens": usage.CompletionTokens,
-						"total_tokens":      usage.TotalTokens,
-					}
+				if finalUsage != nil {
+					chunk["usage"] = buildOpenAIUsageMap(finalUsage)
 				}
 				b, _ := json.Marshal(chunk)
 				_, _ = c.Writer.WriteString("data: " + string(b) + "\n\n")
@@ -410,15 +706,24 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 				flusher.Flush()
 				return nil
 			}
-			if delta.Content == "" {
+			if delta.Content == "" && delta.Reasoning == "" {
 				return nil
+			}
+			deltaObj := gin.H{"role": "assistant"}
+			if delta.Reasoning != "" {
+				deltaObj["reasoning_content"] = delta.Reasoning
+				streamedOut.WriteString(delta.Reasoning)
+			}
+			if delta.Content != "" {
+				deltaObj["content"] = delta.Content
+				streamedOut.WriteString(delta.Content)
 			}
 			chunk := gin.H{
 				"id":      completionID,
 				"object":  "chat.completion.chunk",
 				"created": created,
-				"model":   resolvedModel,
-				"choices": []gin.H{{"index": 0, "delta": gin.H{"role": "assistant", "content": delta.Content}, "finish_reason": nil}},
+				"model":   h.servedModelName(resolvedModel, attr),
+				"choices": []gin.H{{"index": 0, "delta": deltaObj, "finish_reason": nil}},
 			}
 			b, _ := json.Marshal(chunk)
 			if _, werr := c.Writer.WriteString("data: " + string(b) + "\n\n"); werr != nil {
@@ -428,7 +733,8 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 			return nil
 		})
 		latency := int(time.Since(started).Milliseconds())
-		h.finishGatewayUsage(c, key, localmodel.AIOperationChat, resolvedModel, modelMeta, usage, latency, callErr)
+		finalUsage := ensureEstimatedUsage(usage, estPromptTokens, streamedOut.String())
+		h.finishGatewayUsageWithReservation(c, key, reservation, attr, localmodel.AIOperationChat, resolvedModel, modelMeta, finalUsage, latency, callErr)
 		if callErr != nil {
 			errChunk, _ := json.Marshal(gin.H{"error": gin.H{"message": "upstream provider call failed", "type": "upstream_error"}})
 			_, _ = c.Writer.WriteString("data: " + string(errChunk) + "\n\n")
@@ -438,43 +744,48 @@ func (h *Handler) GatewayChatCompletions(c *gin.Context) {
 	}
 
 	var reply strings.Builder
+	var reasoning strings.Builder
 	var usage *aiclient.Usage
+	finishReason := "stop"
 	callErr := provider.Chat(callCtx, msgs, func(delta aiclient.ChatDelta) error {
 		if delta.Done {
 			if delta.Usage != nil {
 				u := *delta.Usage
 				usage = &u
 			}
+			if delta.FinishReason != "" {
+				finishReason = delta.FinishReason
+			}
 			return nil
+		}
+		if delta.Reasoning != "" {
+			reasoning.WriteString(delta.Reasoning)
 		}
 		reply.WriteString(delta.Content)
 		return nil
 	})
 	latency := int(time.Since(started).Milliseconds())
-	h.finishGatewayUsage(c, key, localmodel.AIOperationChat, resolvedModel, modelMeta, usage, latency, callErr)
+	finalUsage := ensureEstimatedUsage(usage, estPromptTokens, reply.String()+reasoning.String())
+	servedName := h.finishGatewayUsageWithReservation(c, key, reservation, attr, localmodel.AIOperationChat, resolvedModel, modelMeta, finalUsage, latency, callErr)
 	if callErr != nil {
 		openAIError(c, http.StatusBadGateway, "upstream_error", "provider_error", "upstream provider call failed")
 		return
 	}
-	var promptTokens, completionTokens, totalTokens int
-	if usage != nil {
-		promptTokens, completionTokens, totalTokens = usage.PromptTokens, usage.CompletionTokens, usage.TotalTokens
+	msg := gin.H{"role": "assistant", "content": reply.String()}
+	if reasoning.Len() > 0 {
+		msg["reasoning_content"] = reasoning.String()
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"id":      completionID,
 		"object":  "chat.completion",
 		"created": created,
-		"model":   resolvedModel,
+		"model":   servedName,
 		"choices": []gin.H{{
 			"index":         0,
-			"message":       gin.H{"role": "assistant", "content": reply.String()},
-			"finish_reason": "stop",
+			"message":       msg,
+			"finish_reason": finishReason,
 		}},
-		"usage": gin.H{
-			"prompt_tokens":     promptTokens,
-			"completion_tokens": completionTokens,
-			"total_tokens":      totalTokens,
-		},
+		"usage": buildOpenAIUsageMap(finalUsage),
 	})
 }
 
@@ -509,8 +820,15 @@ func (h *Handler) GatewayEmbeddings(c *gin.Context) {
 		return
 	}
 
-	provider, modelMeta, err := h.router.ResolveProvider(ctx, 0, req.Model, localmodel.AIOperationEmbed)
+	allowModel := func(m *localmodel.AIModel) bool {
+		return m != nil && h.gateway.CheckResolvedModelAllowed(key, m.Name) == nil
+	}
+	provider, modelMeta, err := h.router.ResolveProviderFiltered(ctx, 0, req.Model, localmodel.AIOperationEmbed, allowModel)
 	if err != nil {
+		if errors.Is(err, aisvc.ErrModelNotAllowed) {
+			openAIError(c, http.StatusForbidden, "permission_error", "model_not_allowed", aisvc.ErrGatewayModelDenied.Error())
+			return
+		}
 		openAIError(c, http.StatusBadRequest, "invalid_request_error", "model_not_found", err.Error())
 		return
 	}
@@ -520,11 +838,44 @@ func (h *Handler) GatewayEmbeddings(c *gin.Context) {
 	} else if resolvedModel == "" {
 		resolvedModel = h.status(ctx).EmbedModel
 	}
+	if err := h.gateway.CheckResolvedModelAllowed(key, resolvedModel); err != nil {
+		openAIError(c, http.StatusForbidden, "permission_error", "model_not_allowed", err.Error())
+		return
+	}
 
+	estTokens := aiclient.EstimateEmbeddingTokens(inputs)
+	var estCost float64
+	if modelMeta != nil {
+		estCost = aisvc.UsagePricingFromModel(modelMeta).CostForUsage(&aiclient.Usage{PromptTokens: estTokens})
+	}
+	reservation, reserveErr := h.gateway.ReserveRequest(ctx, key, estTokens, estCost)
+	if handleGatewayReserveError(c, reserveErr) {
+		return
+	}
+	defer reservation.Release()
+
+	attrCtx, attr := aiclient.WithRouteAttribution(ctx)
 	started := time.Now()
-	vecs, callErr := provider.Embed(ctx, inputs)
+	var vecs [][]float32
+	var embedUsage aiclient.Usage
+	var callErr error
+	if up, ok := provider.(aiclient.UsageEmbeddingProvider); ok {
+		vecs, embedUsage, callErr = up.EmbedWithUsage(attrCtx, inputs)
+	} else {
+		vecs, callErr = provider.Embed(attrCtx, inputs)
+		if callErr == nil {
+			embedUsage = aiclient.Usage{PromptTokens: estTokens, TotalTokens: estTokens, Estimated: true}
+		}
+	}
 	latency := int(time.Since(started).Milliseconds())
-	h.finishGatewayUsage(c, key, localmodel.AIOperationEmbed, resolvedModel, modelMeta, nil, latency, callErr)
+	var usagePtr *aiclient.Usage
+	if callErr == nil {
+		if embedUsage.PromptTokens == 0 && embedUsage.TotalTokens == 0 {
+			embedUsage = aiclient.Usage{PromptTokens: estTokens, TotalTokens: estTokens, Estimated: true}
+		}
+		usagePtr = &embedUsage
+	}
+	servedName := h.finishGatewayUsageWithReservation(c, key, reservation, attr, localmodel.AIOperationEmbed, resolvedModel, modelMeta, usagePtr, latency, callErr)
 	if callErr != nil {
 		openAIError(c, http.StatusBadGateway, "upstream_error", "provider_error", "embedding provider call failed")
 		return
@@ -536,8 +887,8 @@ func (h *Handler) GatewayEmbeddings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"object": "list",
 		"data":   data,
-		"model":  resolvedModel,
-		"usage":  gin.H{"prompt_tokens": 0, "total_tokens": 0},
+		"model":  servedName,
+		"usage":  gin.H{"prompt_tokens": embedUsage.PromptTokens, "total_tokens": embedUsage.TotalTokens},
 	})
 }
 
@@ -580,10 +931,11 @@ func (h *Handler) GatewayCreateAgentRun(c *gin.Context) {
 		v := req.SessionID
 		sessionIDPtr = &v
 	}
-	actorID := uint64(key.UserID)
-	if actorID == 0 {
-		actorID = 1
+	if key.UserID == 0 {
+		openAIError(c, http.StatusForbidden, "permission_error", "invalid_key_owner", "API key has no valid owner")
+		return
 	}
+	actorID := uint64(key.UserID)
 	res, err := h.agents.CreateRun(ctx, agentID, actorID, agentcore.CreateRunInput{
 		SessionID:      sessionIDPtr,
 		Input:          req.Input,
@@ -614,12 +966,16 @@ func (h *Handler) GatewayCreateAgentRun(c *gin.Context) {
 
 // GatewayGetAgentRun serves programmatic GET /v1/agents/runs/:run_id.
 func (h *Handler) GatewayGetAgentRun(c *gin.Context) {
-	_, ctx, ok := h.authenticateGateway(c, "agents")
+	key, ctx, ok := h.authenticateGateway(c, "agents")
 	if !ok {
 		return
 	}
 	if h.agents == nil {
 		openAIError(c, http.StatusServiceUnavailable, "server_error", "agents_unavailable", "agent runtime is not enabled")
+		return
+	}
+	if key.UserID == 0 {
+		openAIError(c, http.StatusForbidden, "permission_error", "invalid_key_owner", "API key has no valid owner")
 		return
 	}
 	runID, err := strconv.ParseUint(c.Param("run_id"), 10, 64)
@@ -630,6 +986,14 @@ func (h *Handler) GatewayGetAgentRun(c *gin.Context) {
 	detail, err := h.agents.GetRunDetails(ctx, runID)
 	if err != nil {
 		openAIError(c, http.StatusNotFound, "invalid_request_error", "run_not_found", "agent run not found")
+		return
+	}
+	if detail.Run.RequestedBy != uint64(key.UserID) {
+		openAIError(c, http.StatusNotFound, "invalid_request_error", "run_not_found", "agent run not found")
+		return
+	}
+	if err := h.gateway.CheckAgentAllowed(key, detail.Run.AgentDefinitionID); err != nil {
+		openAIError(c, http.StatusForbidden, "permission_error", "agent_not_allowed", err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, detail)
@@ -668,6 +1032,67 @@ func (h *Handler) watchAndDeliverAgentWebhook(ctx context.Context, runID uint64,
 	}
 }
 
+func (h *Handler) servedModelName(fallback string, attr *aiclient.RouteAttribution) string {
+	if attr != nil {
+		if name := attr.Snapshot().ModelName; name != "" {
+			return name
+		}
+	}
+	return fallback
+}
+
+func (h *Handler) finishGatewayUsageWithReservation(
+	c *gin.Context,
+	key *localmodel.AIApiKey,
+	reservation *aisvc.GatewayReservation,
+	attr *aiclient.RouteAttribution,
+	operation string,
+	modelName string,
+	modelMeta *localmodel.AIModel,
+	usage *aiclient.Usage,
+	latencyMs int,
+	callErr error,
+) string {
+	recordBaseCtx := context.WithoutCancel(c.Request.Context())
+	var pricing *aisvc.AIModelUsagePricing
+	servedName := modelName
+	if h.router != nil {
+		p, _, resolvedName := h.router.ResolveServedPricing(recordBaseCtx, attr, modelMeta)
+		if p != nil {
+			pricing = p
+		}
+		if resolvedName != "" {
+			servedName = resolvedName
+		}
+	}
+	if pricing == nil && modelMeta != nil {
+		pricing = aisvc.UsagePricingFromModel(modelMeta)
+	}
+	var cost float64
+	var totalTokens int
+	if usage != nil {
+		totalTokens = usage.TotalTokens
+		if totalTokens == 0 {
+			totalTokens = usage.PromptTokens + usage.CompletionTokens
+		}
+		if pricing != nil {
+			cost = pricing.CostForUsage(usage)
+		}
+	}
+	if reservation != nil {
+		if callErr != nil && totalTokens == 0 {
+			reservation.Release()
+		} else {
+			reservation.Settle(recordBaseCtx, totalTokens, cost)
+		}
+	} else {
+		h.gateway.RecordUsage(recordBaseCtx, key, totalTokens, cost)
+	}
+	c.Set("username", fmt.Sprintf("apikey:%s", key.Name))
+	h.recordUsageOp(c, key.UserID, operation, servedName, usage, 0, latencyMs, callErr)
+	return servedName
+}
+
 func (h *Handler) finishGatewayUsage(
 	c *gin.Context,
 	key *localmodel.AIApiKey,
@@ -678,21 +1103,7 @@ func (h *Handler) finishGatewayUsage(
 	latencyMs int,
 	callErr error,
 ) {
-	var cost float64
-	var totalTokens int
-	if usage != nil {
-		totalTokens = usage.TotalTokens
-		if totalTokens == 0 {
-			totalTokens = usage.PromptTokens + usage.CompletionTokens
-		}
-		if modelMeta != nil {
-			cost = float64(usage.PromptTokens)/1000*modelMeta.CostPer1KInput +
-				float64(usage.CompletionTokens)/1000*modelMeta.CostPer1KOutput
-		}
-	}
-	h.gateway.RecordUsage(c.Request.Context(), key, totalTokens, cost)
-	c.Set("username", fmt.Sprintf("apikey:%s", key.Name))
-	h.recordUsageOp(c, key.UserID, operation, modelName, usage, 0, latencyMs, callErr)
+	h.finishGatewayUsageWithReservation(c, key, nil, nil, operation, modelName, modelMeta, usage, latencyMs, callErr)
 }
 
 func shortRandomHex(n int) string {

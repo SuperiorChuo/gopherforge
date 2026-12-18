@@ -1,0 +1,9 @@
+{
+  "name": "@gopherforge/im-sdk-monorepo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test --experimental-strip-types packages/core/src/*.test.mjs packages/miniprogram/src/*.test.mjs"
+  }
+}

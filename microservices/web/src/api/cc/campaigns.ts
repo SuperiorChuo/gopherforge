@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import type { CcDialMode } from './acd'
 
 export type CcCampaignStatus = 'draft' | 'running' | 'paused' | 'completed'
 
@@ -13,6 +14,17 @@ export type CcCampaign = {
   total_leads: number
   dialed_count: number
   connected_count: number
+  dial_mode?: CcDialMode | string
+  acd_queue_id?: number
+  max_concurrency?: number
+  pacing_ratio?: number
+  target_abandon_rate?: number
+  enable_amd?: boolean
+  call_window_start?: string
+  call_window_end?: string
+  max_attempts_per_lead?: number
+  retry_interval_min?: number
+  dialer_running?: boolean
   created_by: number
   created_at: string
   updated_at: string
@@ -55,26 +67,29 @@ export function listCcCampaigns(params?: { status?: string; page?: number; page_
   }>
 }
 
-export function createCcCampaign(payload: {
-  name: string
+export type CcCampaignSavePayload = {
+  name?: string
   description?: string
   script?: string
   caller_ext?: string
   status?: CcCampaignStatus
-}) {
+  dial_mode?: CcDialMode
+  acd_queue_id?: number
+  max_concurrency?: number
+  pacing_ratio?: number
+  target_abandon_rate?: number
+  enable_amd?: boolean
+  call_window_start?: string
+  call_window_end?: string
+  max_attempts_per_lead?: number
+  retry_interval_min?: number
+}
+
+export function createCcCampaign(payload: CcCampaignSavePayload & { name: string }) {
   return request.post('/api/v1/cc/campaigns', payload) as Promise<CcCampaign>
 }
 
-export function updateCcCampaign(
-  id: number,
-  payload: {
-    name?: string
-    description?: string
-    script?: string
-    caller_ext?: string
-    status?: CcCampaignStatus
-  },
-) {
+export function updateCcCampaign(id: number, payload: CcCampaignSavePayload) {
   return request.put(`/api/v1/cc/campaigns/${id}`, payload) as Promise<CcCampaign>
 }
 

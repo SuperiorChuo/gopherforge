@@ -216,7 +216,7 @@ func (r *Repository) StartStep(
 	kind, name string,
 	request any,
 ) (*AgentStep, error) {
-	if ordinal < 1 || (kind != StepKindModel && kind != StepKindTool) || len(name) > 100 {
+	if ordinal < 1 || (kind != StepKindModel && kind != StepKindTool && kind != StepKindCompact && kind != StepKindSubAgent) || len(name) > 100 {
 		return nil, ErrValidation
 	}
 	tenantCtx := tenant.WithContext(ctx, run.TenantID)
@@ -262,6 +262,10 @@ func (r *Repository) StartStep(
 		eventType := "step.started"
 		if kind == StepKindTool {
 			eventType = "tool.started"
+		} else if kind == StepKindCompact {
+			eventType = "context.compacting"
+		} else if kind == StepKindSubAgent {
+			eventType = "subagent.started"
 		}
 		if !created {
 			// 崩溃恢复重入同一 step：补发带 resumed 标记的启动事件，
@@ -334,6 +338,65 @@ func (r *Repository) CompleteModelStep(
 		}
 		return appendEvent(tx, run.TenantID, run.ID, &step.ID, "step.completed", map[string]any{
 			"ordinal": step.Ordinal, "kind": StepKindModel, "tool_calls": len(response.ToolCalls),
+		}, now)
+	})
+}
+
+// CompleteCompactStep atomically commits a context compaction step and its
+// updated compacted checkpoint under lease fencing.
+func (r *Repository) CompleteCompactStep(
+	ctx context.Context,
+	run AgentRun,
+	owner string,
+	step AgentStep,
+	summary map[string]any,
+	inputTokens, outputTokens int,
+	checkpoint Checkpoint,
+) error {
+	if step.Kind != StepKindCompact {
+		return ErrValidation
+	}
+	if err := validateCheckpoint(checkpoint); err != nil {
+		return fmt.Errorf("invalid checkpoint: %w", err)
+	}
+	tenantCtx := tenant.WithContext(ctx, run.TenantID)
+	now := r.now().UTC()
+	responseJSON, err := NewJSONValue(summary)
+	if err != nil {
+		return err
+	}
+	checkpointJSON, err := NewJSONValue(checkpoint)
+	if err != nil {
+		return err
+	}
+	return r.db.WithContext(tenantCtx).Transaction(func(tx *gorm.DB) error {
+		if err := ensureOwnedRun(tx, run, owner); err != nil {
+			return err
+		}
+		result := tx.Model(&AgentStep{}).
+			Where("tenant_id = ? AND id = ? AND run_id = ? AND status = ?", run.TenantID, step.ID, run.ID, StepRunning).
+			Updates(map[string]any{
+				"status": StepSucceeded, "response": responseJSON,
+				"input_tokens": inputTokens, "output_tokens": outputTokens,
+				"stop_reason": "compacted", "finished_at": now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrLeaseLost
+		}
+		runResult := tx.Model(&AgentRun{}).
+			Where("tenant_id = ? AND id = ? AND lease_owner = ? AND status IN ?", run.TenantID, run.ID, owner, []string{RunRunning, RunCancelling}).
+			Updates(map[string]any{"checkpoint": checkpointJSON, "updated_at": now})
+		if runResult.Error != nil {
+			return runResult.Error
+		}
+		if runResult.RowsAffected != 1 {
+			return ErrLeaseLost
+		}
+		return appendEvent(tx, run.TenantID, run.ID, &step.ID, "context.compacted", map[string]any{
+			"ordinal": step.Ordinal, "compaction_count": checkpoint.CompactionCount,
 		}, now)
 	})
 }
@@ -423,7 +486,7 @@ func (r *Repository) CompleteToolStep(
 	checkpoint Checkpoint,
 	cached bool,
 ) error {
-	if step.Kind != StepKindTool || toolCall.RunID != run.ID || toolCall.StepID != step.ID || !json.Valid(result) || len(result) > maxToolResultBytes {
+	if (step.Kind != StepKindTool && step.Kind != StepKindSubAgent) || toolCall.RunID != run.ID || toolCall.StepID != step.ID || !json.Valid(result) || len(result) > maxToolResultBytes {
 		return ErrValidation
 	}
 	if err := validateCheckpoint(checkpoint); err != nil {
@@ -522,7 +585,7 @@ func (r *Repository) FailOwnedRun(ctx context.Context, run AgentRun, owner, code
 				return ErrLeaseLost
 			}
 			toolClosed := false
-			if step.Kind == StepKindTool {
+			if step.Kind == StepKindTool || step.Kind == StepKindSubAgent {
 				toolResult := tx.Model(&AgentToolCall{}).
 					Where("tenant_id = ? AND run_id = ? AND step_id = ? AND status = ?", run.TenantID, run.ID, step.ID, StepRunning).
 					Updates(map[string]any{
@@ -554,7 +617,10 @@ func (r *Repository) FailOwnedRun(ctx context.Context, run AgentRun, owner, code
 		if result.RowsAffected != 1 {
 			return ErrLeaseLost
 		}
-		return appendEvent(tx, run.TenantID, run.ID, nil, "run.failed", map[string]any{"code": truncate(code, 64)}, now)
+		if err := appendEvent(tx, run.TenantID, run.ID, nil, "run.failed", map[string]any{"code": truncate(code, 64)}, now); err != nil {
+			return err
+		}
+		return wakeParentOnChildFinish(tx, run, RunFailed, "", code, message, now)
 	})
 }
 
@@ -580,7 +646,7 @@ func (r *Repository) finishOwnedRun(ctx context.Context, run AgentRun, owner, st
 				}
 				for _, step := range runningSteps {
 					toolClosed := false
-					if step.Kind == StepKindTool {
+					if step.Kind == StepKindTool || step.Kind == StepKindSubAgent {
 						toolResult := tx.Model(&AgentToolCall{}).
 							Where("tenant_id = ? AND run_id = ? AND step_id = ? AND status = ?", run.TenantID, run.ID, step.ID, StepRunning).
 							Updates(map[string]any{
@@ -618,7 +684,15 @@ func (r *Repository) finishOwnedRun(ctx context.Context, run AgentRun, owner, st
 		if result.RowsAffected != 1 {
 			return ErrLeaseLost
 		}
-		return appendEvent(tx, run.TenantID, run.ID, nil, eventType, map[string]any{}, now)
+		if err := appendEvent(tx, run.TenantID, run.ID, nil, eventType, map[string]any{}, now); err != nil {
+			return err
+		}
+		if status == RunCancelled {
+			if err := cascadeCancelChildRuns(tx, run.TenantID, run.ID, now, 1); err != nil {
+				return err
+			}
+		}
+		return wakeParentOnChildFinish(tx, run, status, output, code, message, now)
 	})
 }
 

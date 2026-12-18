@@ -183,3 +183,86 @@ func TestToolsServiceCustomHTTPTool(t *testing.T) {
 		t.Fatalf("unexpected custom tool output: %s", string(out))
 	}
 }
+
+func TestSideEffectToolsPropagateIdempotencyKeyToMCPAndCustomHTTP(t *testing.T) {
+	var gotMCPHeader, gotMCPMetaKey string
+	mcpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     int64          `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		switch req.Method {
+		case "initialize":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}`))
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"create-ticket","description":"Create ticket","inputSchema":{"type":"object"}}]}}`))
+		case "tools/call":
+			gotMCPHeader = r.Header.Get("Idempotency-Key")
+			if meta, ok := req.Params["_meta"].(map[string]any); ok {
+				gotMCPMetaKey, _ = meta["idempotencyKey"].(string)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"created"}]}}`))
+		}
+	}))
+	defer mcpSrv.Close()
+
+	var gotHTTPHeader, gotHTTPXHeader string
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHTTPHeader = r.Header.Get("Idempotency-Key")
+		gotHTTPXHeader = r.Header.Get("X-Idempotency-Key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"refunded":true}`))
+	}))
+	defer httpSrv.Close()
+
+	db := setupToolsTestDB(t)
+	svc := NewToolsService(db, nil)
+	svc.SetOutboundPolicy(webhookx.Policy{AllowHTTP: true, AllowPrivate: true})
+	baseCtx := tenant.WithContext(context.Background(), 1)
+
+	srv, err := svc.CreateMCPServer(baseCtx, 1, MCPServerInput{Name: "ops", Endpoint: mcpSrv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	synced, err := svc.SyncMCPServer(baseCtx, srv.ID)
+	if err != nil || len(synced.CachedTools) != 1 {
+		t.Fatalf("sync mcp: %+v err=%v", synced, err)
+	}
+	if _, err := svc.CreateCustomTool(baseCtx, 1, CustomToolInput{
+		Name:        "refund_post",
+		Description: "退款",
+		Method:      "POST",
+		Endpoint:    httpSrv.URL,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := agentcore.NewToolRegistry()
+	reg.SetDynamicProvider(svc)
+
+	mcpCtx := agentcore.WithToolExecutionMeta(baseCtx, agentcore.ToolExecutionMeta{RunID: 7, ActorID: 3, IdempotencyKey: "idem-mcp-001"})
+	if _, err := reg.Execute(mcpCtx, synced.CachedTools[0].ToolKey, agentcore.MustJSONValue(map[string]any{})); err != nil {
+		t.Fatalf("execute mcp: %v", err)
+	}
+	if gotMCPHeader != "idem-mcp-001" || gotMCPMetaKey != "idem-mcp-001" {
+		t.Fatalf("MCP idempotency = header:%q meta:%q, want idem-mcp-001", gotMCPHeader, gotMCPMetaKey)
+	}
+
+	httpCtx := agentcore.WithToolExecutionMeta(baseCtx, agentcore.ToolExecutionMeta{RunID: 7, ActorID: 3, IdempotencyKey: "idem-http-002"})
+	if _, err := reg.Execute(httpCtx, "refund_post", agentcore.MustJSONValue(map[string]any{"order_id": "O-1"})); err != nil {
+		t.Fatalf("execute custom http: %v", err)
+	}
+	if gotHTTPHeader != "idem-http-002" || gotHTTPXHeader != "idem-http-002" {
+		t.Fatalf("HTTP idempotency = (%q, %q), want idem-http-002", gotHTTPHeader, gotHTTPXHeader)
+	}
+}

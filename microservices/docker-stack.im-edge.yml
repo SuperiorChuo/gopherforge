@@ -1,0 +1,78 @@
+# Opt-in Swarm L-tier IM edge overlay (Centrifugo v6 multi-replica edge cluster).
+# Deploy alongside docker-stack.yml:
+#   docker stack deploy -c docker-stack.yml -c docker-stack.im-edge.yml gak
+# Supports IM_TRANSPORT=hybrid for zero-downtime migration from embedded WS to Centrifugo.
+
+services:
+  im-edge:
+    image: ${CENTRIFUGO_IMAGE:-centrifugo/centrifugo:v6}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    volumes:
+      - ../platform/deploy/centrifugo/config.json:/centrifugo/config.json:ro
+    environment:
+      CENTRIFUGO_ENGINE_REDIS_ADDRESS: ${REDIS_HOST:-go-admin-kit-redis}:${REDIS_PORT:-6379}
+      CENTRIFUGO_ENGINE_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CENTRIFUGO_HTTP_API_KEY: ${IM_CENTRIFUGO_API_KEY:?set IM_CENTRIFUGO_API_KEY}
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${IM_CENTRIFUGO_TOKEN_SECRET:?set IM_CENTRIFUGO_TOKEN_SECRET}
+      CENTRIFUGO_PROXIES_0_HTTP_HEADERS_X-IM-PROXY-TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+      CENTRIFUGO_PROXIES_1_HTTP_HEADERS_X-IM-PROXY-TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+      CENTRIFUGO_PROXIES_2_HTTP_HEADERS_X-IM-PROXY-TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- http://127.0.0.1:8000/health >/dev/null || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      go-admin-kit-net:
+        aliases:
+          - go-admin-kit-im-edge
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 2G
+        reservations:
+          cpus: '0.50'
+          memory: 256M
+      update_config:
+        order: start-first
+        parallelism: 1
+        delay: 5s
+        monitor: 10s
+        failure_action: rollback
+      rollback_config:
+        order: start-first
+        parallelism: 1
+      restart_policy:
+        condition: any
+        delay: 3s
+      labels:
+        traefik.enable: 'true'
+        traefik.http.routers.im-edge.rule: PathPrefix(`/im/edge`)
+        traefik.http.routers.im-edge.entrypoints: web,websecure
+        traefik.http.routers.im-edge.priority: '120'
+        traefik.http.routers.im-edge.middlewares: im-edge-strip@docker
+        traefik.http.middlewares.im-edge-strip.stripprefix.prefixes: /im/edge
+        traefik.http.services.im-edge.loadbalancer.server.port: '8000'
+        traefik.http.services.im-edge.loadbalancer.healthcheck.path: /health
+        traefik.http.services.im-edge.loadbalancer.healthcheck.interval: 2s
+        traefik.http.services.im-edge.loadbalancer.healthcheck.timeout: 1s
+
+  im-service:
+    environment:
+      IM_TRANSPORT: ${IM_TRANSPORT:-centrifugo}
+      IM_CENTRIFUGO_API_URL: ${IM_CENTRIFUGO_API_URL:-http://go-admin-kit-im-edge:8000}
+      IM_CENTRIFUGO_PUBLIC_URL: ${IM_CENTRIFUGO_PUBLIC_URL:-/im/edge/connection/websocket}
+      IM_CENTRIFUGO_API_KEY: ${IM_CENTRIFUGO_API_KEY:?set IM_CENTRIFUGO_API_KEY}
+      IM_CENTRIFUGO_TOKEN_SECRET: ${IM_CENTRIFUGO_TOKEN_SECRET:?set IM_CENTRIFUGO_TOKEN_SECRET}
+      IM_CENTRIFUGO_PROXY_TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+      IM_CENTRIFUGO_TOKEN_TTL_SEC: ${IM_CENTRIFUGO_TOKEN_TTL_SEC:-900}

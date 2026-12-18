@@ -2,6 +2,7 @@ package grpcx
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -46,4 +47,51 @@ func TestDNSResolverMode(t *testing.T) {
 		t.Fatalf("Register disabled failed: %v", err)
 	}
 	deregister()
+}
+
+func TestDNSResolverAutoPrefix(t *testing.T) {
+	t.Setenv("GRPC_DISCOVERY_MODE", "dns")
+	t.Setenv("GRPC_DNS_PREFIX", "auto")
+
+	origLookup := dnsLookupHost
+	t.Cleanup(func() { dnsLookupHost = origLookup })
+
+	r, err := NewResolver("")
+	if err != nil {
+		t.Fatalf("NewResolver auto mode failed: %v", err)
+	}
+
+	// When Swarm resolves tasks.<alias> to task IPs, auto selects tasks.<alias>.
+	dnsLookupHost = func(_ context.Context, host string) ([]string, error) {
+		if host == "tasks.go-admin-kit-identity" {
+			return []string{"10.0.1.10", "10.0.1.11"}, nil
+		}
+		return nil, errors.New("nxdomain")
+	}
+	addr, err := r.Resolve(context.Background(), "identity-service")
+	if err != nil {
+		t.Fatalf("Resolve identity-service failed: %v", err)
+	}
+	if addr != "dns:///tasks.go-admin-kit-identity:9083" {
+		t.Fatalf("auto mode should prefer tasks.<alias> when resolvable, got %s", addr)
+	}
+
+	// When tasks.<alias> is unresolvable (e.g. Compose / K8s / non-aliased task DNS), fall back safely to VIP/alias.
+	addr, err = r.Resolve(context.Background(), "ai-service")
+	if err != nil {
+		t.Fatalf("Resolve ai-service failed: %v", err)
+	}
+	if addr != "dns:///go-admin-kit-ai:9087" {
+		t.Fatalf("auto mode should fall back to alias when tasks.<alias> fails, got %s", addr)
+	}
+
+	// Explicit per-service target still takes precedence over auto probing.
+	t.Setenv("GRPC_DNS_TARGET_AI_SERVICE", "tasks.gak_ai-service:9087")
+	addr, err = r.Resolve(context.Background(), "ai-service")
+	if err != nil {
+		t.Fatalf("Resolve overridden ai-service failed: %v", err)
+	}
+	if addr != "dns:///tasks.gak_ai-service:9087" {
+		t.Fatalf("explicit override should beat auto mode, got %s", addr)
+	}
 }

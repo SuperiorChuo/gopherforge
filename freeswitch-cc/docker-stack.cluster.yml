@@ -1,0 +1,292 @@
+version: "3.8"
+
+# Phase 3 Docker Swarm Production Stack: Kamailio SBC + rtpengine + Stateless FreeSWITCH Cluster
+#
+# Deploy example:
+#   docker stack deploy -c docker-stack.cluster.yml fscc
+# Enable optional coturn relay:
+#   CC_COTURN_REPLICAS=1 docker stack deploy -c docker-stack.cluster.yml fscc
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fscc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-placeholder}
+      POSTGRES_DB: ${POSTGRES_DB:-fs_cc}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - fscc_stack_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+    networks:
+      - fscc-cluster-overlay
+
+  kamailio-sbc:
+    image: ${KAMAILIO_IMAGE:-ghcr.io/kamailio/kamailio:5.8-alpine}
+    command: ["kamailio", "-DD", "-E", "-f", "/etc/kamailio/kamailio.cfg"]
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAMAILIO_PUBLIC_IP: ${KAMAILIO_PUBLIC_IP:-127.0.0.1}
+      TOPOH_MASK_KEY: ${TOPOH_MASK_KEY:-change-me-placeholder-topoh-mask-key}
+    ports:
+      - target: 5060
+        published: 5060
+        protocol: udp
+        mode: host
+      - target: 5060
+        published: 5060
+        protocol: tcp
+        mode: host
+      - target: 5061
+        published: 5061
+        protocol: tcp
+        mode: host
+      - target: 5066
+        published: 5066
+        protocol: tcp
+        mode: host
+      - target: 7443
+        published: 7443
+        protocol: tcp
+        mode: host
+    configs:
+      - source: kamailio_cfg
+        target: /etc/kamailio/kamailio.cfg
+      - source: kamailio_dispatcher
+        target: /etc/kamailio/dispatcher.list
+      - source: kamailio_tls_cfg
+        target: /etc/kamailio/tls.cfg
+    healthcheck:
+      test: ["CMD-SHELL", "kamcmd core.uptime >/dev/null 2>&1 || nc -z 127.0.0.1 5060"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      replicas: ${KAMAILIO_REPLICAS:-1}
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+    networks:
+      - fscc-cluster-overlay
+
+  rtpengine:
+    image: ${RTPENGINE_IMAGE:-drachtio/rtpengine:latest}
+    command:
+      - "rtpengine"
+      - "--config-file=/etc/rtpengine/rtpengine.conf"
+      - "--port-min=${RTPENGINE_PORT_MIN:-20000}"
+      - "--port-max=${RTPENGINE_PORT_MAX:-30000}"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAMAILIO_PUBLIC_IP: ${KAMAILIO_PUBLIC_IP:-127.0.0.1}
+      RTPENGINE_PORT_MIN: ${RTPENGINE_PORT_MIN:-20000}
+      RTPENGINE_PORT_MAX: ${RTPENGINE_PORT_MAX:-30000}
+    configs:
+      - source: rtpengine_conf
+        target: /etc/rtpengine/rtpengine.conf
+    healthcheck:
+      test: ["CMD-SHELL", "pidof rtpengine >/dev/null 2>&1 || pgrep rtpengine >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      replicas: ${RTPENGINE_REPLICAS:-1}
+      restart_policy:
+        condition: on-failure
+    networks:
+      - fscc-cluster-overlay
+
+  # Stateless FreeSWITCH media node 1 (mod_xml_curl backed by control-api, no local XML state)
+  freeswitch-node-1:
+    image: ${FSCC_FREESWITCH_IMAGE:-go-freeswitch-cc-freeswitch:latest}
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      RECORD_STEREO: "true"
+      CC_NODE_NAME: fs-node-1
+      CC_CDR_URL: ${CC_CDR_URL:-}
+      CC_CDR_CRED: ${CC_CDR_CRED:-}
+      CC_XML_CURL_URL: ${CC_XML_CURL_URL:-http://fs:${CC_API_TOKEN:-change-me-placeholder}@control-api:8090/v1/fs-xml}
+      CC_RTP_START_PORT: ${CC_RTP_START_PORT:-16384}
+      CC_RTP_END_PORT: ${CC_RTP_END_PORT:-16484}
+      CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
+      CC_CID_URL: ${CC_CID_URL:-}
+      CC_CID_TOKEN: ${CC_CID_TOKEN:-}
+    volumes:
+      - fscc_stack_recordings:/var/lib/freeswitch/recordings
+      - fscc_stack_early_media:/var/lib/freeswitch/early-media
+      - fscc_stack_prompts:/etc/freeswitch/prompts
+      - fscc_stack_moh:/etc/freeswitch/moh
+      - fscc_stack_voicemail:/var/lib/freeswitch/storage/voicemail
+    healthcheck:
+      test: ["CMD-SHELL", "fs_cli -x status | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 15s
+    networks:
+      - fscc-cluster-overlay
+
+  # Stateless FreeSWITCH media node 2
+  freeswitch-node-2:
+    image: ${FSCC_FREESWITCH_IMAGE:-go-freeswitch-cc-freeswitch:latest}
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      RECORD_STEREO: "true"
+      CC_NODE_NAME: fs-node-2
+      CC_CDR_URL: ${CC_CDR_URL:-}
+      CC_CDR_CRED: ${CC_CDR_CRED:-}
+      CC_XML_CURL_URL: ${CC_XML_CURL_URL:-http://fs:${CC_API_TOKEN:-change-me-placeholder}@control-api:8090/v1/fs-xml}
+      CC_RTP_START_PORT: ${CC_RTP_START_PORT:-16384}
+      CC_RTP_END_PORT: ${CC_RTP_END_PORT:-16484}
+      CC_MAX_INBOUND: ${CC_MAX_INBOUND:-0}
+      CC_CID_URL: ${CC_CID_URL:-}
+      CC_CID_TOKEN: ${CC_CID_TOKEN:-}
+    volumes:
+      - fscc_stack_recordings:/var/lib/freeswitch/recordings
+      - fscc_stack_early_media:/var/lib/freeswitch/early-media
+      - fscc_stack_prompts:/etc/freeswitch/prompts
+      - fscc_stack_moh:/etc/freeswitch/moh
+      - fscc_stack_voicemail:/var/lib/freeswitch/storage/voicemail
+    healthcheck:
+      test: ["CMD-SHELL", "fs_cli -x status | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 15s
+    networks:
+      - fscc-cluster-overlay
+
+  control-api:
+    image: ${FSCC_CONTROL_API_IMAGE:-go-freeswitch-cc-control-api:latest}
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      CC_API_PORT: 8090
+      CC_API_TOKEN: ${CC_API_TOKEN:-change-me-placeholder}
+      CC_FS_NODES: ${CC_FS_NODES:-fs-node-1@freeswitch-node-1:8021,fs-node-2@freeswitch-node-2:8021}
+      CC_ESL_HOST: ${CC_ESL_HOST:-freeswitch-node-1}
+      CC_ESL_PORT: ${CC_ESL_PORT:-8021}
+      CC_ESL_PASSWORD: ${CC_ESL_PASSWORD:-change-me-placeholder}
+      CC_DB_DSN: postgres://${POSTGRES_USER:-fscc}:${POSTGRES_PASSWORD:-change-me-placeholder}@postgres:5432/${POSTGRES_DB:-fs_cc}?sslmode=disable
+      CC_WEBHOOK_URL: ${CC_WEBHOOK_URL:-}
+      CC_WEBHOOK_SECRET: ${CC_WEBHOOK_SECRET:-change-me-placeholder}
+      CC_RISK_URL: ${CC_RISK_URL:-}
+      CC_EARLY_MEDIA_URL: ${CC_EARLY_MEDIA_URL:-}
+      CC_EARLY_MEDIA_SECONDS: ${CC_EARLY_MEDIA_SECONDS:-4}
+      CC_EARLY_MEDIA_DIR: /data/early-media
+      CC_AUDIO_STREAM_URL: ${CC_AUDIO_STREAM_URL:-}
+      CC_AUDIO_STREAM_AUTO_START: ${CC_AUDIO_STREAM_AUTO_START:-false}
+      CC_AUDIO_STREAM_MIX: ${CC_AUDIO_STREAM_MIX:-stereo}
+      CC_AUDIO_STREAM_RATE: ${CC_AUDIO_STREAM_RATE:-8k}
+      CC_STREAMING_AMD_ENABLED: ${CC_STREAMING_AMD_ENABLED:-false}
+      CC_RECORDINGS_DIR: /data/recordings
+      CC_PROMPTS_DIR: /data/prompts
+      CC_MOH_DIR: /data/moh
+      CC_VM_DIR: /data/voicemail
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - target: 8090
+        published: ${CC_API_HOST_PORT:-8090}
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - fscc_stack_recordings:/data/recordings
+      - fscc_stack_early_media:/data/early-media
+      - fscc_stack_prompts:/data/prompts
+      - fscc_stack_moh:/data/moh
+      - fscc_stack_voicemail:/data/voicemail
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      replicas: ${CONTROL_API_REPLICAS:-1}
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+    networks:
+      - fscc-cluster-overlay
+
+  # Opt-in TURN/STUN relay (set CC_COTURN_REPLICAS=1 to enable in Swarm)
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--listening-port=${CC_TURN_PORT:-3478}"
+      - "--min-port=${CC_TURN_MIN_PORT:-49152}"
+      - "--max-port=${CC_TURN_MAX_PORT:-49252}"
+      - "--fingerprint"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${CC_TURN_SECRET:-change-me-placeholder}"
+      - "--realm=${CC_TURN_REALM:-gopherforge.local}"
+      - "--no-multicast-peers"
+      - "--no-cli"
+      - "--no-tls"
+      - "--no-dtls"
+    ports:
+      - target: 3478
+        published: ${CC_TURN_PORT:-3478}
+        protocol: udp
+        mode: host
+      - target: 3478
+        published: ${CC_TURN_PORT:-3478}
+        protocol: tcp
+        mode: host
+    deploy:
+      replicas: ${CC_COTURN_REPLICAS:-0}
+      restart_policy:
+        condition: on-failure
+    networks:
+      - fscc-cluster-overlay
+
+configs:
+  kamailio_cfg:
+    file: ./sbc/kamailio/kamailio.cfg
+  kamailio_dispatcher:
+    file: ./sbc/kamailio/dispatcher.list
+  kamailio_tls_cfg:
+    file: ./sbc/kamailio/tls.cfg
+  rtpengine_conf:
+    file: ./sbc/rtpengine/rtpengine.conf
+
+volumes:
+  fscc_stack_pg_data:
+  fscc_stack_recordings:
+  fscc_stack_early_media:
+  fscc_stack_prompts:
+  fscc_stack_moh:
+  fscc_stack_voicemail:
+
+networks:
+  fscc-cluster-overlay:
+    driver: overlay
+    attachable: true

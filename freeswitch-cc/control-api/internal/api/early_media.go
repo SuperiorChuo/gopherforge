@@ -35,9 +35,17 @@ type earlyMediaState struct {
 }
 
 // HandleEarlyMedia 只消费拨号侧显式导出的 cc_early_media=1。
-// CHANNEL_ANSWER/HANGUP 会取消 ASR 请求，确保接通后音频不送识别。
+// 当 CC_STREAMING_AMD_ENABLED=true 且配置了 CC_AUDIO_STREAM_URL 时，改用亚秒级
+// mod_audio_stream 流式 AMD（mode=amd, mix_type=mono），在 CHANNEL_ANSWER 时自动停流
+// （若开启 CC_AUDIO_STREAM_AUTO_START 则无缝切到 mode=live）或在挂断时清理。
+// 否则保留 100% 既有 4s WAV 批处理兜底；CHANNEL_ANSWER/HANGUP 会取消 ASR 请求。
 func (s *Server) HandleEarlyMedia(ev map[string]string) {
-	if s == nil || strings.TrimSpace(s.Cfg.EarlyMediaURL) == "" {
+	if s == nil {
+		return
+	}
+	streamingAMD := s.Cfg.StreamingAMDEnabled && strings.TrimSpace(s.Cfg.AudioStreamURL) != ""
+	batchEarly := strings.TrimSpace(s.Cfg.EarlyMediaURL) != ""
+	if !streamingAMD && !batchEarly {
 		return
 	}
 	uuid := ev["Unique-ID"]
@@ -45,6 +53,10 @@ func (s *Server) HandleEarlyMedia(ev map[string]string) {
 		return
 	}
 	s.ensureEarlyState()
+	if streamingAMD {
+		s.handleStreamingAMD(ev, uuid)
+		return
+	}
 	switch ev["Event-Name"] {
 	case "CHANNEL_ANSWER":
 		s.cancelEarlyMedia(uuid, false)
@@ -78,10 +90,68 @@ func (s *Server) HandleEarlyMedia(ev map[string]string) {
 	go s.sampleEarlyMedia(ctx, uuid, job)
 }
 
+func (s *Server) handleStreamingAMD(ev map[string]string, uuid string) {
+	st := s.earlyMedia
+	switch ev["Event-Name"] {
+	case "CHANNEL_PROGRESS_MEDIA":
+		if ev["variable_cc_early_media"] != "1" {
+			return
+		}
+		st.mu.Lock()
+		if _, ok := st.seen[uuid]; ok {
+			st.mu.Unlock()
+			return
+		}
+		st.seen[uuid] = struct{}{}
+		st.mu.Unlock()
+
+		time.AfterFunc(2*time.Minute, func() {
+			st.mu.Lock()
+			delete(st.seen, uuid)
+			st.mu.Unlock()
+		})
+
+		rootID := resolveEventRootCallID(uuid, ev)
+		req := buildAudioStreamReqFromEvent(ev, AudioStreamModeAMD, AudioStreamMixMono, s.Cfg.AudioStreamRate, rootID)
+		if req.Direction == "" {
+			req.Direction = "out"
+		}
+		if _, err := s.AudioStreams().Start(uuid, req); err != nil {
+			log.Printf("early media: streaming amd start uuid=%s: %v", uuid, err)
+		}
+
+	case "CHANNEL_ANSWER":
+		mgr := s.AudioStreams()
+		if !mgr.IsMode(uuid, AudioStreamModeAMD) {
+			return
+		}
+		if err := mgr.Stop(uuid); err != nil {
+			log.Printf("early media: streaming amd stop on answer uuid=%s: %v", uuid, err)
+		}
+		if s.Cfg.AudioStreamAutoStart && strings.TrimSpace(s.Cfg.AudioStreamURL) != "" {
+			rootID := resolveEventRootCallID(uuid, ev)
+			if !mgr.HasActiveRoot(rootID, AudioStreamModeLive) {
+				req := buildAudioStreamReqFromEvent(ev, AudioStreamModeLive, s.Cfg.AudioStreamMix, s.Cfg.AudioStreamRate, rootID)
+				if _, err := mgr.Start(uuid, req); err != nil {
+					log.Printf("early media: switch amd->live on answer uuid=%s: %v", uuid, err)
+				}
+			}
+		}
+
+	case "CHANNEL_HANGUP_COMPLETE":
+		st.mu.Lock()
+		delete(st.seen, uuid)
+		st.mu.Unlock()
+		s.AudioStreams().CleanupOnHangup(uuid)
+	}
+}
+
 func (s *Server) ensureEarlyState() {
+	s.earlyMediaMu.Lock()
 	if s.earlyMedia == nil {
 		s.earlyMedia = &earlyMediaState{jobs: map[string]*earlyMediaJob{}, seen: map[string]struct{}{}}
 	}
+	s.earlyMediaMu.Unlock()
 }
 
 func (s *Server) cancelEarlyMedia(uuid string, forget bool) {

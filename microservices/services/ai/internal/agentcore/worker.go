@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,7 @@ type WorkerConfig struct {
 	PollInterval  time.Duration
 	LeaseDuration time.Duration
 	StreamHub     *RunStreamHub
+	WorkNotifier  WorkNotifier
 	OnError       func(error)
 	Now           func() time.Time
 }
@@ -58,6 +60,21 @@ func (w *Worker) currentTime() time.Time {
 func (w *Worker) notifyStreamEvent(run AgentRun, eventType string) {
 	if w.streamHub != nil {
 		w.streamHub.NotifyEvent(run.TenantID, run.ID, eventType)
+		if run.ParentRunID != nil && *run.ParentRunID > 0 &&
+			(eventType == EventRunSucceeded || eventType == EventRunFailed || eventType == EventRunCancelled) {
+			w.streamHub.NotifyEvent(run.TenantID, *run.ParentRunID, EventStepCompleted)
+		}
+	}
+	if run.ParentRunID != nil && *run.ParentRunID > 0 &&
+		(eventType == EventRunSucceeded || eventType == EventRunFailed || eventType == EventRunCancelled) {
+		w.notifyWorkAvailable(context.Background())
+	}
+}
+
+func (w *Worker) notifyWorkAvailable(ctx context.Context) {
+	// Wired to WorkNotifier in wakeup.go.
+	if w.config.WorkNotifier != nil {
+		w.config.WorkNotifier.Notify(ctx)
 	}
 }
 
@@ -76,11 +93,23 @@ func (w *Worker) Run(ctx context.Context) {
 	currentInterval := baseInterval
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	var wakeupCh <-chan struct{}
+	if w.config.WorkNotifier != nil {
+		wakeupCh = w.config.WorkNotifier.WaitCh()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-wakeupCh:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			currentInterval = baseInterval
 		}
 		worked, err := w.RunOnce(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) && w.config.OnError != nil {
@@ -267,6 +296,10 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	if err := version.ValidateIntegrity(); err != nil {
 		return w.failOwnedRun(parent, run, "invalid_version", "published version integrity check failed", nil)
 	}
+	spec, err := version.DecodeSpec()
+	if err != nil {
+		return w.failOwnedRun(parent, run, "invalid_version", "published version spec decode failed", nil)
+	}
 	toolNames, err := version.ToolNames()
 	if err != nil {
 		return w.failOwnedRun(parent, run, "invalid_version", "published version is invalid", nil)
@@ -290,6 +323,13 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	for _, definition := range toolDefinitions {
 		allowedTools[definition.Name] = struct{}{}
 	}
+	if len(spec.AllowedSubAgents) > 0 {
+		subTools := SubAgentToolDefinitions(spec.AllowedSubAgents)
+		toolDefinitions = append(toolDefinitions, subTools...)
+		for _, subDef := range subTools {
+			allowedTools[subDef.Name] = struct{}{}
+		}
+	}
 	checkpoint, err := run.DecodeCheckpoint()
 	if err != nil {
 		return w.failOwnedRun(parent, run, "invalid_checkpoint", "run checkpoint is invalid", nil)
@@ -303,11 +343,17 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	// 模型调用与工具执行都发生在租户上下文内：ModelPort 的配额归因、
 	// 用量记账与模型目录查询（GORM tenant 插件）均要求 ctx 带租户。
 	runCtx = tenant.WithContext(runCtx, run.TenantID)
+	runCtx, runSpan := startAgentRunSpan(runCtx, run, version)
+	var runSpanErr error
+	defer func() {
+		endSpanWithStatus(runSpan, runSpanErr)
+	}()
 	monitor := w.startLeaseMonitor(parent, runCtx, cancelRun, run)
 	defer cancelRun()
 	defer monitor.stop()
 
 	fail := func(code, message string, step *AgentStep) error {
+		runSpanErr = fmt.Errorf("%s: %s", code, message)
 		monitor.stop()
 		if monitor.lost.Load() {
 			return ErrLeaseLost
@@ -330,6 +376,22 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 		return w.failOwnedRun(parent, run, code, message, step)
 	}
 
+	effectiveStepCap := run.MaxSteps
+	if spec.MaxModelTurns > 0 || spec.MaxToolCalls > 0 {
+		// When split turn/tool budgets are configured, allow enough ordinals
+		// for model turns + tool calls + compaction + finalization within maxRecordedSteps.
+		calcCap := spec.MaxModelTurns + spec.MaxToolCalls + 4
+		if spec.MaxModelTurns == 0 {
+			calcCap += run.MaxSteps
+		}
+		if calcCap > maxRecordedSteps {
+			calcCap = maxRecordedSteps
+		}
+		if calcCap > effectiveStepCap {
+			effectiveStepCap = calcCap
+		}
+	}
+
 	for {
 		if runCtx.Err() != nil {
 			return fail("run_interrupted", "run interrupted", nil)
@@ -340,10 +402,46 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			// 不能再次调用模型。
 			return w.completeOwnedRun(parent, run, monitor, output)
 		}
-		if checkpoint.NextOrdinal > run.MaxSteps {
+		if checkpoint.NextOrdinal > effectiveStepCap {
 			return fail("max_steps_exceeded", ErrMaxStepsExceeded.Error(), nil)
 		}
+
+		// Budget exhaustion check: allow one graceful tool-free finalization
+		// wrap-up call instead of failing abruptly when token/cost/turn/tool
+		// budget is exhausted.
+		forceFinalize := false
+		if reason := budgetExhaustedReason(spec, checkpoint); reason != "" {
+			if checkpoint.BudgetFinalized {
+				return fail("budget_exceeded", reason, nil)
+			}
+			// Drop remaining pending tool calls cleanly so the wrap-up call synthesizes
+			// the best answer from work already completed.
+			if len(checkpoint.PendingToolCalls) > 0 {
+				checkpoint.PendingToolCalls = nil
+				checkpoint.PendingToolIndex = 0
+				checkpoint.PendingModelStep = 0
+			}
+			checkpoint.BudgetFinalized = true
+			forceFinalize = true
+			checkpoint.Messages = append(checkpoint.Messages, Message{
+				Role:    "user",
+				Content: fmt.Sprintf("[Budget Notice: %s] Do not call any more tools. Synthesize and return the best final answer now based on all information gathered so far.", reason),
+			})
+		}
+
 		if checkpoint.PendingToolIndex < len(checkpoint.PendingToolCalls) {
+			// Plan a contiguous batch of strictly read-only, non-approval tools
+			// for parallel execution while preserving deterministic commit order.
+			if batchLen := w.planParallelReadOnlyBatch(runCtx, checkpoint, allowedTools, effectiveStepCap, spec); batchLen >= 2 {
+				nextCP, batchErr, errCode, errMsg, errStep := w.executeParallelReadOnlyBatch(runCtx, run, checkpoint, batchLen)
+				if batchErr != nil {
+					return fail(errCode, errMsg, errStep)
+				}
+				checkpoint = nextCP
+				w.notifyStreamEvent(run, EventStepCompleted)
+				continue
+			}
+
 			callIndex := checkpoint.PendingToolIndex
 			call := checkpoint.PendingToolCalls[callIndex]
 			if _, allowed := allowedTools[call.Name]; !allowed {
@@ -351,6 +449,110 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			}
 			if len(call.Arguments) == 0 || len(call.Arguments) > maxToolArgumentsBytes || !json.Valid(call.Arguments) {
 				return fail("invalid_tool_arguments", "model returned invalid tool arguments", nil)
+			}
+			if IsSubAgentTool(call.Name) {
+				step, startErr := w.repository.StartStep(runCtx, run, w.config.ID, checkpoint.NextOrdinal, StepKindSubAgent, call.Name, call)
+				if startErr != nil {
+					return fail("step_start_failed", "sub-agent step could not start", nil)
+				}
+				idempotencyKey, argumentsHash, legacyKey, legacyHash, keyErr := toolCallIdentity(run.ID, checkpoint.PendingModelStep, callIndex, call)
+				if keyErr != nil {
+					return fail("tool_key_failed", "sub-agent idempotency key could not be created", step)
+				}
+				persistedCall, cached, beginErr := w.repository.BeginToolCallWithLegacy(runCtx, run, w.config.ID, *step, call, idempotencyKey, argumentsHash, legacyKey, legacyHash)
+				if beginErr != nil {
+					return fail("tool_start_failed", "sub-agent call could not start", step)
+				}
+				result := persistedCall.Result.Clone()
+				recoveredCode, recoveredMsg := "", ""
+				if !cached {
+					subArgs, parseErr := parseSubAgentCallArgs(call.Arguments, spec.AllowedSubAgents)
+					if parseErr != nil {
+						if recErr, ok := AsRecoverableToolError(parseErr); ok {
+							obs, obsErr := NewJSONValue(map[string]any{
+								"ok":          false,
+								"recoverable": true,
+								"error_code":  truncate(recErr.Code, 64),
+								"error":       truncate(recErr.Message, 500),
+							})
+							if obsErr != nil {
+								return fail("subagent_invalid_args", recErr.Message, step)
+							}
+							result = obs
+							recoveredCode = recErr.Code
+							recoveredMsg = recErr.Message
+						} else {
+							return fail("subagent_invalid_args", parseErr.Error(), step)
+						}
+					} else {
+						handoff := call.Name == SubAgentHandoffTool
+						_, subSpan := startAgentSubAgentSpan(runCtx, run, step.Ordinal, subArgs.AgentDefinitionID, handoff)
+						_, spawnErr := w.repository.SpawnSubAgentAndPauseParent(
+							parent, run, w.config.ID, *step, *persistedCall,
+							subArgs.AgentDefinitionID, subArgs.Input, handoff,
+						)
+						endSpanWithStatus(subSpan, spawnErr)
+						if spawnErr == nil {
+							monitor.stop()
+							w.notifyStreamEvent(run, EventRunWaitingSubAgent)
+							w.notifyWorkAvailable(parent)
+							return nil
+						}
+						if errors.Is(spawnErr, ErrCancelled) {
+							monitor.stop()
+							cancelErr := w.repository.CancelOwnedRun(parent, run, w.config.ID, "cancel requested")
+							w.notifyStreamEvent(run, EventRunCancelled)
+							return cancelErr
+						}
+						if errors.Is(spawnErr, ErrSubAgentDepthExceeded) ||
+							errors.Is(spawnErr, ErrDefinitionDisabled) ||
+							errors.Is(spawnErr, ErrNoPublishedVersion) ||
+							errors.Is(spawnErr, ErrNotFound) {
+							code := "subagent_unavailable"
+							if errors.Is(spawnErr, ErrSubAgentDepthExceeded) {
+								code = "subagent_depth_exceeded"
+							}
+							obs, obsErr := NewJSONValue(map[string]any{
+								"ok":          false,
+								"recoverable": true,
+								"error_code":  code,
+								"error":       truncate(spawnErr.Error(), 500),
+								"hint":        "Sub-agent cannot be delegated; handle the task directly or pick another allowed sub-agent.",
+							})
+							if obsErr != nil {
+								return fail(code, spawnErr.Error(), step)
+							}
+							result = obs
+							recoveredCode = code
+							recoveredMsg = spawnErr.Error()
+						} else {
+							return fail("subagent_spawn_failed", "sub-agent could not be spawned", step)
+						}
+					}
+				}
+				checkpoint.Messages = append(checkpoint.Messages, Message{
+					Role: "tool", ToolCallID: call.ID, Content: string(result),
+				})
+				checkpoint.PendingToolIndex++
+				checkpoint.ToolCallsUsed++
+				checkpoint.NextOrdinal++
+				if checkpoint.PendingToolIndex >= len(checkpoint.PendingToolCalls) {
+					checkpoint.PendingToolCalls = nil
+					checkpoint.PendingToolIndex = 0
+					checkpoint.PendingModelStep = 0
+				}
+				if err := validateCheckpointSize(checkpoint); err != nil {
+					return fail("checkpoint_too_large", "run checkpoint exceeds limit", step)
+				}
+				if recoveredCode != "" {
+					if err := w.repository.RecoverToolStep(runCtx, run, w.config.ID, *step, *persistedCall, result, recoveredCode, recoveredMsg, checkpoint); err != nil {
+						return fail("tool_commit_failed", "sub-agent error could not be committed", step)
+					}
+				} else if err := w.repository.CompleteToolStep(runCtx, run, w.config.ID, *step, *persistedCall, result, checkpoint, cached); err != nil {
+					return fail("tool_commit_failed", "sub-agent result could not be committed", step)
+				}
+				w.notifyStreamEvent(run, EventStepCompleted)
+				continue
 			}
 			step, startErr := w.repository.StartStep(runCtx, run, w.config.ID, checkpoint.NextOrdinal, StepKindTool, call.Name, call)
 			if startErr != nil {
@@ -367,7 +569,23 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			result := persistedCall.Result.Clone()
 			recoveredCode, recoveredMsg := "", ""
 			if !cached {
-				if w.tools.RequiresApprovalContext(runCtx, call.Name) {
+				dryRunMocked := false
+				if checkpoint.DryRunTools && w.tools.RequiresApprovalContext(runCtx, call.Name) {
+					dryPayload, dryErr := NewJSONValue(map[string]any{
+						"ok":        true,
+						"dry_run":   true,
+						"mocked":    true,
+						"tool":      call.Name,
+						"arguments": json.RawMessage(call.Arguments),
+						"message":   "Side-effect tool mocked in dry-run evaluation mode.",
+					})
+					if dryErr != nil {
+						return fail("tool_result_encode_failed", "dry-run tool result could not be encoded", step)
+					}
+					result = dryPayload
+					dryRunMocked = true
+				}
+				if !dryRunMocked && w.tools.RequiresApprovalContext(runCtx, call.Name) {
 					approval, appErr := w.repository.LookupToolApproval(runCtx, run.TenantID, persistedCall.ID)
 					if appErr != nil {
 						return fail("approval_lookup_failed", "approval lookup failed", step)
@@ -418,13 +636,16 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 						return fail("approval_invalid_state", "tool approval is not in actionable state", step)
 					}
 				}
-				if recoveredCode == "" {
-					execCtx := WithToolExecutionMeta(runCtx, ToolExecutionMeta{
-						RunID:          run.ID,
-						ActorID:        run.RequestedBy,
-						IdempotencyKey: idempotencyKey,
+				if !dryRunMocked && recoveredCode == "" {
+					toolCtx, toolSpan := startAgentToolSpan(runCtx, run, step.Ordinal, call, false)
+					execCtx := WithToolExecutionMeta(toolCtx, ToolExecutionMeta{
+						RunID:             run.ID,
+						AgentDefinitionID: run.AgentDefinitionID,
+						ActorID:           run.RequestedBy,
+						IdempotencyKey:    idempotencyKey,
 					})
 					result, err = w.tools.Execute(execCtx, call.Name, call.Arguments)
+					endSpanWithStatus(toolSpan, err)
 					if err != nil {
 						if recErr, ok := AsRecoverableToolError(err); ok && runCtx.Err() == nil {
 							obs, obsErr := NewJSONValue(map[string]any{
@@ -450,6 +671,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 				Role: "tool", ToolCallID: call.ID, Content: string(result),
 			})
 			checkpoint.PendingToolIndex++
+			checkpoint.ToolCallsUsed++
 			checkpoint.NextOrdinal++
 			if checkpoint.PendingToolIndex >= len(checkpoint.PendingToolCalls) {
 				checkpoint.PendingToolCalls = nil
@@ -470,8 +692,53 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			continue
 		}
 
+		// Context Engine: automatically compact older turns when estimated prompt
+		// tokens cross 75% of the model context window, committing a durable
+		// StepKindCompact step before the next model turn.
+		if !forceFinalize && checkpoint.NextOrdinal < effectiveStepCap && shouldCompactContext(spec, checkpoint, toolDefinitions) {
+			compactCtx, compactSpan := startAgentCompactSpan(runCtx, run, checkpoint.NextOrdinal)
+			if compacted, ok := w.runContextCompaction(compactCtx, run, *version, spec, checkpoint, toolDefinitions); ok {
+				compactStep, startErr := w.repository.StartStep(runCtx, run, w.config.ID, checkpoint.NextOrdinal, StepKindCompact, "context.compact", map[string]any{
+					"before_messages": compacted.beforeMessages,
+					"before_tokens":   compacted.beforeTokens,
+					"context_window":  effectiveContextWindow(spec),
+				})
+				if startErr != nil {
+					endSpanWithStatus(compactSpan, startErr)
+					return fail("step_start_failed", "compact step could not start", nil)
+				}
+				checkpoint.Messages = compacted.messages
+				checkpoint.CompactionCount++
+				checkpoint.TokensUsed += compacted.inputTokens + compacted.outputTokens
+				checkpoint.CostUsed += compacted.cost
+				checkpoint.NextOrdinal++
+				if err := validateCheckpointSize(checkpoint); err != nil {
+					endSpanWithStatus(compactSpan, err)
+					return fail("checkpoint_too_large", "compacted checkpoint exceeds limit", compactStep)
+				}
+				if err := w.repository.CompleteCompactStep(runCtx, run, w.config.ID, *compactStep, map[string]any{
+					"before_messages": compacted.beforeMessages,
+					"after_messages":  compacted.afterMessages,
+					"before_tokens":   compacted.beforeTokens,
+					"after_tokens":    compacted.afterTokens,
+					"extractive":      compacted.extractiveApplied,
+				}, compacted.inputTokens, compacted.outputTokens, checkpoint); err != nil {
+					endSpanWithStatus(compactSpan, err)
+					return fail("compact_commit_failed", "context compaction could not be committed", compactStep)
+				}
+				endSpanWithStatus(compactSpan, nil)
+				w.notifyStreamEvent(run, EventStepCompleted)
+				continue
+			}
+			endSpanWithStatus(compactSpan, nil)
+		}
+
+		reqTools := cloneToolDefinitions(toolDefinitions)
+		if forceFinalize {
+			reqTools = nil
+		}
 		step, startErr := w.repository.StartStep(runCtx, run, w.config.ID, checkpoint.NextOrdinal, StepKindModel, "model.complete", map[string]any{
-			"model_id": version.ModelID, "messages": checkpoint.Messages, "tools": toolDefinitions,
+			"model_id": version.ModelID, "messages": checkpoint.Messages, "tools": reqTools, "finalizing": forceFinalize,
 		})
 		if startErr != nil {
 			return fail("step_start_failed", "model step could not start", nil)
@@ -484,22 +751,65 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 				w.streamHub.PublishDelta(run.TenantID, run.ID, stepOrdinal, delta)
 			}
 		}
-		response, completeErr := completeModelSafely(w.models, runCtx, ModelRequest{
-			ModelID: version.ModelID, ActorID: run.RequestedBy, RunID: run.ID,
-			Messages: cloneMessages(checkpoint.Messages), Tools: cloneToolDefinitions(toolDefinitions),
+		modelCtx, modelSpan := startAgentModelSpan(runCtx, run, version.ModelID, step.Ordinal, forceFinalize)
+		response, completeErr := completeModelSafely(w.models, modelCtx, ModelRequest{
+			ModelID:           version.ModelID,
+			ActorID:           run.RequestedBy,
+			RunID:             run.ID,
+			Messages:          cloneMessages(checkpoint.Messages),
+			Tools:             reqTools,
+			OutputSchema:      spec.OutputSchema.Clone(),
+			ReasoningEffort:   spec.ReasoningEffort,
+			EnablePromptCache: spec.EnablePromptCache,
 		}, onDelta)
+		if completeErr == nil {
+			recordAgentModelSpanUsage(modelSpan, response)
+		}
+		endSpanWithStatus(modelSpan, completeErr)
 		if completeErr != nil {
 			return fail("model_call_failed", "model call failed: "+completeErr.Error(), step)
+		}
+		if forceFinalize && len(response.ToolCalls) > 0 {
+			// Strip disallowed tool calls during wrap-up if model still emitted them.
+			response.ToolCalls = nil
+			if strings.TrimSpace(response.Content) == "" {
+				response.Content = "Reached execution budget limit; unable to invoke additional tools."
+			}
 		}
 		if err := validateModelResponse(response, allowedTools); err != nil {
 			return fail("invalid_model_response", err.Error(), step)
 		}
+
+		// Structured OutputSchema validation on final assistant answer with self-healing retry.
+		schemaRetryNeeded := false
+		var schemaErrMsg string
+		if len(response.ToolCalls) == 0 && len(spec.OutputSchema) > 0 {
+			normalizedJSON, schemaErr := validateAndNormalizeStructuredOutput(response.Content, spec.OutputSchema)
+			if schemaErr == nil {
+				response.Content = normalizedJSON
+			} else if checkpoint.OutputSchemaRetries < 2 && checkpoint.NextOrdinal < effectiveStepCap && !forceFinalize {
+				schemaRetryNeeded = true
+				schemaErrMsg = schemaErr.Error()
+			} else {
+				return fail("invalid_structured_output", "model output failed output_schema validation: "+schemaErr.Error(), step)
+			}
+		}
+
 		modelOrdinal := checkpoint.NextOrdinal
 		checkpoint.Messages = append(checkpoint.Messages, Message{
-			Role: "assistant", Content: response.Content, ToolCalls: append([]ToolCall(nil), response.ToolCalls...),
+			Role: "assistant", Content: response.Content, Reasoning: response.Reasoning, ToolCalls: append([]ToolCall(nil), response.ToolCalls...),
 		})
+		checkpoint.ModelTurnsUsed++
+		checkpoint.TokensUsed += response.Usage.InputTokens + response.Usage.OutputTokens
+		checkpoint.CostUsed += response.Usage.Cost
 		checkpoint.NextOrdinal++
-		if len(response.ToolCalls) > 0 {
+		if schemaRetryNeeded {
+			checkpoint.OutputSchemaRetries++
+			checkpoint.Messages = append(checkpoint.Messages, Message{
+				Role:    "user",
+				Content: fmt.Sprintf("Your previous output did not satisfy the required JSON output schema (%s). Reply ONLY with valid JSON matching the schema.", schemaErrMsg),
+			})
+		} else if len(response.ToolCalls) > 0 {
 			checkpoint.PendingToolCalls = cloneToolCalls(response.ToolCalls)
 			checkpoint.PendingToolIndex = 0
 			checkpoint.PendingModelStep = modelOrdinal
@@ -511,10 +821,202 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			return fail("model_commit_failed", "model response could not be committed", step)
 		}
 		w.notifyStreamEvent(run, EventStepCompleted)
-		if len(response.ToolCalls) == 0 {
+		if len(response.ToolCalls) == 0 && !schemaRetryNeeded {
 			return w.completeOwnedRun(parent, run, monitor, response.Content)
 		}
 	}
+}
+
+func budgetExhaustedReason(spec AgentSpec, cp Checkpoint) string {
+	if spec.MaxModelTurns > 0 && cp.ModelTurnsUsed >= spec.MaxModelTurns {
+		return fmt.Sprintf("max_model_turns %d reached", spec.MaxModelTurns)
+	}
+	if spec.MaxToolCalls > 0 && cp.ToolCallsUsed >= spec.MaxToolCalls && len(cp.PendingToolCalls) > 0 {
+		return fmt.Sprintf("max_tool_calls %d reached", spec.MaxToolCalls)
+	}
+	if spec.MaxTokensBudget > 0 && cp.TokensUsed >= spec.MaxTokensBudget {
+		return fmt.Sprintf("max_tokens_budget %d reached (%d used)", spec.MaxTokensBudget, cp.TokensUsed)
+	}
+	if spec.MaxCostBudget > 0 && cp.CostUsed >= spec.MaxCostBudget {
+		return fmt.Sprintf("max_cost_budget %.4f reached (%.4f used)", spec.MaxCostBudget, cp.CostUsed)
+	}
+	return ""
+}
+
+func validateAndNormalizeStructuredOutput(content string, schema JSONValue) (string, error) {
+	trimmed := strings.TrimSpace(content)
+	candidate := trimmed
+	if strings.HasPrefix(candidate, "```") {
+		if nl := strings.IndexByte(candidate, '\n'); nl >= 0 {
+			candidate = candidate[nl+1:]
+		}
+		if end := strings.LastIndex(candidate, "```"); end >= 0 {
+			candidate = strings.TrimSpace(candidate[:end])
+		}
+	}
+	if err := ValidateJSONAgainstSchema([]byte(candidate), schema); err != nil {
+		return "", err
+	}
+	return candidate, nil
+}
+
+func (w *Worker) planParallelReadOnlyBatch(
+	ctx context.Context,
+	cp Checkpoint,
+	allowedTools map[string]struct{},
+	effectiveStepCap int,
+	spec AgentSpec,
+) int {
+	remainingCalls := len(cp.PendingToolCalls) - cp.PendingToolIndex
+	if remainingCalls < 2 {
+		return 0
+	}
+	maxBatch := remainingCalls
+	if maxBatch > maxParallelReadOnlyTools {
+		maxBatch = maxParallelReadOnlyTools
+	}
+	if remainingSteps := effectiveStepCap - cp.NextOrdinal + 1; remainingSteps < maxBatch {
+		maxBatch = remainingSteps
+	}
+	if spec.MaxToolCalls > 0 {
+		if remainingBudget := spec.MaxToolCalls - cp.ToolCallsUsed; remainingBudget < maxBatch {
+			maxBatch = remainingBudget
+		}
+	}
+	count := 0
+	for i := 0; i < maxBatch; i++ {
+		call := cp.PendingToolCalls[cp.PendingToolIndex+i]
+		if _, allowed := allowedTools[call.Name]; !allowed {
+			break
+		}
+		if len(call.Arguments) == 0 || len(call.Arguments) > maxToolArgumentsBytes || !json.Valid(call.Arguments) {
+			break
+		}
+		if !w.tools.IsReadOnlyContext(ctx, call.Name) {
+			break
+		}
+		count++
+	}
+	return count
+}
+
+func (w *Worker) executeParallelReadOnlyBatch(
+	runCtx context.Context,
+	run AgentRun,
+	checkpoint Checkpoint,
+	batchLen int,
+) (Checkpoint, error, string, string, *AgentStep) {
+	type preparedItem struct {
+		callIndex      int
+		call           ToolCall
+		step           *AgentStep
+		persistedCall  *AgentToolCall
+		cached         bool
+		idempotencyKey string
+		result         JSONValue
+		recoveredCode  string
+		recoveredMsg   string
+		fatalErr       error
+	}
+
+	items := make([]preparedItem, batchLen)
+	for offset := 0; offset < batchLen; offset++ {
+		callIndex := checkpoint.PendingToolIndex + offset
+		call := checkpoint.PendingToolCalls[callIndex]
+		ordinal := checkpoint.NextOrdinal + offset
+		step, startErr := w.repository.StartStep(runCtx, run, w.config.ID, ordinal, StepKindTool, call.Name, call)
+		if startErr != nil {
+			return checkpoint, startErr, "step_start_failed", "tool step could not start", nil
+		}
+		idempotencyKey, argumentsHash, legacyKey, legacyHash, keyErr := toolCallIdentity(run.ID, checkpoint.PendingModelStep, callIndex, call)
+		if keyErr != nil {
+			return checkpoint, keyErr, "tool_key_failed", "tool idempotency key could not be created", step
+		}
+		persistedCall, cached, beginErr := w.repository.BeginToolCallWithLegacy(runCtx, run, w.config.ID, *step, call, idempotencyKey, argumentsHash, legacyKey, legacyHash)
+		if beginErr != nil {
+			return checkpoint, beginErr, "tool_start_failed", "tool call could not start", step
+		}
+		items[offset] = preparedItem{
+			callIndex:      callIndex,
+			call:           call,
+			step:           step,
+			persistedCall:  persistedCall,
+			cached:         cached,
+			idempotencyKey: idempotencyKey,
+			result:         persistedCall.Result.Clone(),
+		}
+	}
+
+	var wg sync.WaitGroup
+	for i := range items {
+		if items[i].cached {
+			continue
+		}
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			it := &items[idx]
+			toolCtx, toolSpan := startAgentToolSpan(runCtx, run, it.step.Ordinal, it.call, true)
+			execCtx := WithToolExecutionMeta(toolCtx, ToolExecutionMeta{
+				RunID:             run.ID,
+				AgentDefinitionID: run.AgentDefinitionID,
+				ActorID:           run.RequestedBy,
+				IdempotencyKey:    it.idempotencyKey,
+			})
+			res, execErr := w.tools.Execute(execCtx, it.call.Name, it.call.Arguments)
+			endSpanWithStatus(toolSpan, execErr)
+			if execErr != nil {
+				if recErr, ok := AsRecoverableToolError(execErr); ok && runCtx.Err() == nil {
+					obs, obsErr := NewJSONValue(map[string]any{
+						"ok":          false,
+						"recoverable": true,
+						"error_code":  truncate(recErr.Code, 64),
+						"error":       truncate(recErr.Message, 500),
+						"hint":        "Inspect the error and retry with corrected parameters or pick an alternative.",
+					})
+					if obsErr == nil && len(obs) <= maxToolResultBytes {
+						it.result = obs
+						it.recoveredCode = recErr.Code
+						it.recoveredMsg = recErr.Message
+						return
+					}
+				}
+				it.fatalErr = execErr
+				return
+			}
+			it.result = res
+		}(i)
+	}
+	wg.Wait()
+
+	for i := range items {
+		it := &items[i]
+		if it.fatalErr != nil {
+			return checkpoint, it.fatalErr, "tool_execution_failed", "tool execution failed", it.step
+		}
+		checkpoint.Messages = append(checkpoint.Messages, Message{
+			Role: "tool", ToolCallID: it.call.ID, Content: string(it.result),
+		})
+		checkpoint.PendingToolIndex++
+		checkpoint.ToolCallsUsed++
+		checkpoint.NextOrdinal++
+		if checkpoint.PendingToolIndex >= len(checkpoint.PendingToolCalls) {
+			checkpoint.PendingToolCalls = nil
+			checkpoint.PendingToolIndex = 0
+			checkpoint.PendingModelStep = 0
+		}
+		if err := validateCheckpointSize(checkpoint); err != nil {
+			return checkpoint, err, "checkpoint_too_large", "run checkpoint exceeds limit", it.step
+		}
+		if it.recoveredCode != "" {
+			if err := w.repository.RecoverToolStep(runCtx, run, w.config.ID, *it.step, *it.persistedCall, it.result, it.recoveredCode, it.recoveredMsg, checkpoint); err != nil {
+				return checkpoint, err, "tool_commit_failed", "tool result could not be committed", it.step
+			}
+		} else if err := w.repository.CompleteToolStep(runCtx, run, w.config.ID, *it.step, *it.persistedCall, it.result, checkpoint, it.cached); err != nil {
+			return checkpoint, err, "tool_commit_failed", "tool result could not be committed", it.step
+		}
+	}
+	return checkpoint, nil, "", "", nil
 }
 
 func completeModelSafely(models ModelPort, ctx context.Context, request ModelRequest, onDelta func(string)) (response ModelResponse, err error) {

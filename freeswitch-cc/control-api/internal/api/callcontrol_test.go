@@ -135,7 +135,7 @@ func TestOriginateValidatesInput(t *testing.T) {
 
 func TestOriginateHappyPath(t *testing.T) {
 	eslc := fakeESL(t, func(cmd string) string {
-		want := "bgapi originate {origination_caller_id_number=9196,origination_caller_id_name=cc-console,originate_timeout=30,cc_risk_checked=1}user/1000 9196 XML default"
+		want := "bgapi originate {origination_caller_id_number=9196,origination_caller_id_name=cc-console,originate_timeout=30,cc_risk_checked=1,RECORD_STEREO=true}user/1000 9196 XML default"
 		if cmd != want {
 			t.Errorf("cmd = %q", cmd)
 		}
@@ -153,7 +153,7 @@ func TestOriginateHappyPath(t *testing.T) {
 
 func TestOriginateNamedGatewayMarksOutboundLegForEarlyMedia(t *testing.T) {
 	eslc := fakeESL(t, func(cmd string) string {
-		want := "bgapi originate {origination_caller_id_number=13800138000,origination_caller_id_name=cc-crm,originate_timeout=30,cc_risk_checked=1}user/1000 &bridge([cc_early_media=1]sofia/gateway/gw1/13800138000)"
+		want := "bgapi originate {origination_caller_id_number=13800138000,origination_caller_id_name=cc-crm,originate_timeout=30,cc_gateway=gw1,cc_risk_checked=1,RECORD_STEREO=true}user/1000 &bridge([cc_early_media=1]sofia/gateway/gw1/13800138000)"
 		if cmd != want {
 			t.Errorf("cmd = %q", cmd)
 		}
@@ -199,7 +199,7 @@ func TestHangup(t *testing.T) {
 
 func TestOriginateInjectsTenantVar(t *testing.T) {
 	eslc := fakeESL(t, func(cmd string) string {
-		want := "bgapi originate {origination_caller_id_number=9196,origination_caller_id_name=cc-console,originate_timeout=30,cc_tenant_id=2,origination_uuid=550e8400-e29b-41d4-a716-446655440000,cc_risk_checked=1}user/1000 9196 XML default"
+		want := "bgapi originate {origination_caller_id_number=9196,origination_caller_id_name=cc-console,originate_timeout=30,cc_tenant_id=2,origination_uuid=550e8400-e29b-41d4-a716-446655440000,cc_risk_checked=1,RECORD_STEREO=true}user/1000 9196 XML default"
 		if cmd != want {
 			t.Errorf("cmd = %q", cmd)
 		}
@@ -218,7 +218,7 @@ func TestOriginateInjectsTenantVar(t *testing.T) {
 
 func TestAnnounceHappyPathRewritesDest(t *testing.T) {
 	eslc := fakeESL(t, func(cmd string) string {
-		want := "bgapi originate {ignore_early_media=true,origination_caller_id_number=0211000,origination_caller_id_name=cc-notify,originate_timeout=45,cc_announce=1,cc_early_media=1,cc_tenant_id=2}sofia/gateway/gw1/86138001 &playback(/etc/freeswitch/prompts/vn1.wav)"
+		want := "bgapi originate {ignore_early_media=true,origination_caller_id_number=0211000,origination_caller_id_name=cc-notify,originate_timeout=45,cc_announce=1,cc_early_media=1,cc_gateway=gw1,cc_tenant_id=2}sofia/gateway/gw1/86138001 &playback(/etc/freeswitch/prompts/vn1.wav)"
 		if cmd != want {
 			t.Errorf("cmd = %q", cmd)
 		}

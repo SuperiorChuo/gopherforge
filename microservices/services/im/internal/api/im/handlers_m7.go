@@ -71,7 +71,7 @@ func (s *Server) AgentSearchMessages(c *gin.Context) {
 		return
 	}
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
-	hits, err := s.Store.SearchMessages(agent.TenantID, c.Query("keyword"), limit)
+	hits, err := s.messageSearcher().Search(c.Request.Context(), agent.TenantID, c.Query("keyword"), limit)
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return

@@ -39,11 +39,13 @@ var (
 	ErrEmptyExtractedText  = errors.New("could not extract readable text from document")
 )
 
-// ParsedDocument holds the extracted title and normalized UTF-8 text from an
-// uploaded file or fetched web page.
+// ParsedDocument holds the extracted title, normalized UTF-8 text, and parser
+// engine attribution ("builtin" | "sidecar" | "vision_ocr") from an uploaded
+// file or fetched web page.
 type ParsedDocument struct {
-	Title   string
-	Content string
+	Title        string
+	Content      string
+	ParserEngine string
 }
 
 // ParseDocumentFile extracts readable UTF-8 text from an uploaded file based on

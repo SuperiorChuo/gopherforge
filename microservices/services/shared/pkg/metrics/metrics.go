@@ -71,9 +71,23 @@ type metricsStore struct {
 var globalMetrics = &metricsStore{latencyBuckets: make([]atomic.Uint64, len(latencyBucketSeconds))}
 
 var (
-	dbStatsMu sync.RWMutex
-	dbStatsFn func() sql.DBStats
+	dbStatsMu    sync.RWMutex
+	dbStatsFn    func() sql.DBStats
+	collectorsMu sync.RWMutex
+	collectors   = map[string]func(*strings.Builder){}
 )
+
+// RegisterCollector 注册额外的 Prometheus 文本指标收集器（按 name 排序输出）；
+// 传入 nil 等价于注销。用于各业务服务在同一 GET /metrics 端点暴露领域指标。
+func RegisterCollector(name string, fn func(*strings.Builder)) {
+	collectorsMu.Lock()
+	defer collectorsMu.Unlock()
+	if fn == nil {
+		delete(collectors, name)
+		return
+	}
+	collectors[name] = fn
+}
 
 // SetDBStats 接入数据库连接池指标（传 (*sql.DB).Stats）；不设置则输出中省略 db 段。
 func SetDBStats(fn func() sql.DBStats) {
@@ -219,7 +233,29 @@ func Render() string {
 
 	writeRuntimePrometheusMetrics(&b)
 	writeDatabasePoolPrometheusMetrics(&b)
+	writeCustomCollectors(&b)
 	return b.String()
+}
+
+func writeCustomCollectors(b *strings.Builder) {
+	collectorsMu.RLock()
+	if len(collectors) == 0 {
+		collectorsMu.RUnlock()
+		return
+	}
+	names := make([]string, 0, len(collectors))
+	fns := make(map[string]func(*strings.Builder), len(collectors))
+	for name, fn := range collectors {
+		names = append(names, name)
+		fns[name] = fn
+	}
+	collectorsMu.RUnlock()
+	sort.Strings(names)
+	for _, name := range names {
+		if fn := fns[name]; fn != nil {
+			fn(b)
+		}
+	}
 }
 
 func metricCounter(counters *sync.Map, key any) *atomic.Uint64 {

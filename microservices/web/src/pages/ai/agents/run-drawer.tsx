@@ -676,7 +676,14 @@ export default function RunDrawer({ runId, open, onClose, onChanged, onSelectRun
 
           <AgentCitationsPanel summary={extractRunCitations(details.tool_calls, run.output)} />
 
-          <RunTraceWaterfall run={run} steps={details.steps} toolCalls={details.tool_calls} />
+          <RunTraceWaterfall
+            run={run}
+            steps={details.steps}
+            toolCalls={details.tool_calls}
+            totalCost={details.total_cost}
+            childRuns={details.child_runs}
+            onSelectRun={selectRun}
+          />
 
           {canFollowUp && (
             <div style={{ marginBottom: 20 }}>

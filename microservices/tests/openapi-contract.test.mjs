@@ -30,6 +30,47 @@ test('platform OpenAPI aggregates all core and horizontal domains', async () => 
     '/api/v1/im/agent/conversations',
     '/api/v1/ticket/tickets',
     '/api/v1/cc/calls',
+    '/api/v1/cc/calls/{uuid}/recording/pause',
+    '/api/v1/cc/calls/{uuid}/recording/resume',
+    '/api/v1/cc/calls/{uuid}/voice-stream/start',
+    '/api/v1/cc/calls/{uuid}/voice-stream/stop',
+    '/api/v1/cc/calls/{uuid}/live-transcript',
+    '/api/v1/cc/internal/voice-stream',
+    '/api/v1/cc/live-alerts',
+    '/api/v1/cc/live-alerts/{id}/ack',
+    '/api/v1/cc/reports/quality',
+    '/api/v1/cc/acd/queues',
+    '/api/v1/cc/acd/queues/{id}',
+    '/api/v1/cc/acd/queues/{id}/stats',
+    '/api/v1/cc/acd/skills',
+    '/api/v1/cc/acd/skills/{id}',
+    '/api/v1/cc/acd/agents/skills',
+    '/api/v1/cc/acd/agents/{user_id}/skills',
+    '/api/v1/cc/acd/agents/capacity',
+    '/api/v1/cc/acd/agents/me/state',
+    '/api/v1/cc/acd/omnichannel/slot',
+    '/api/v1/cc/acd/wallboard',
+    '/api/v1/cc/acd/enqueue',
+    '/api/v1/cc/caller-ids',
+    '/api/v1/cc/caller-ids/{id}',
+    '/api/v1/cc/campaigns/{id}/dialer/start',
+    '/api/v1/cc/campaigns/{id}/dialer/pause',
+    '/api/v1/cc/campaigns/{id}/dialer/stats',
+    '/api/v1/cc/cluster/nodes',
+    '/api/v1/cc/cluster/nodes/{id}',
+    '/api/v1/cc/cluster/nodes/{id}/drain',
+    '/api/v1/cc/cluster/topology',
+    '/api/v1/cc/cluster/sip-domains',
+    '/api/v1/cc/sip-domain',
+    '/api/v1/cc/voicebots',
+    '/api/v1/cc/voicebots/{id}',
+    '/api/v1/cc/calls/{uuid}/voicebot/start',
+    '/api/v1/cc/calls/{uuid}/voicebot/stop',
+    '/api/v1/cc/calls/{uuid}/voicebot/handoff',
+    '/api/v1/cc/calls/{uuid}/voicebot/turn',
+    '/api/v1/cc/calls/{uuid}/voicebot/session',
+    '/api/v1/cc/voicebot/sessions',
+    '/api/v1/cc/voicebot/sessions/{id}',
   ];
   for (const p of requiredPaths) {
     assert.ok(spec.paths[p], `missing OpenAPI path: ${p}`);
@@ -89,6 +130,69 @@ test('platform OpenAPI has zero dangling refs and full domain DTO typing', async
   assert.ok(totalOps >= 700, `expected >= 700 total operations, got ${totalOps}`);
   assert.equal(typedResp, totalOps, `expected 100% typed 200 responses, got ${typedResp}/${totalOps}`);
   assert.equal(untypedReq, 0, `expected 0 untyped request bodies, got ${untypedReq}`);
+
+  const voicebotOps = [
+    ['get', '/api/v1/cc/voicebots', null, '#/components/schemas/CcVoicebotListResponseEnvelope'],
+    ['post', '/api/v1/cc/voicebots', '#/components/schemas/CcVoicebotSaveRequest', '#/components/schemas/CcVoicebotResponseEnvelope'],
+    ['put', '/api/v1/cc/voicebots/{id}', '#/components/schemas/CcVoicebotUpdateRequest', '#/components/schemas/CcVoicebotResponseEnvelope'],
+    ['delete', '/api/v1/cc/voicebots/{id}', null, '#/components/schemas/DeletedResultEnvelope'],
+    ['post', '/api/v1/cc/calls/{uuid}/voicebot/start', '#/components/schemas/CcVoicebotStartRequest', '#/components/schemas/CcVoicebotSessionResponseEnvelope'],
+    ['post', '/api/v1/cc/calls/{uuid}/voicebot/stop', '#/components/schemas/CcVoicebotStopRequest', '#/components/schemas/CcVoicebotSessionResponseEnvelope'],
+    ['post', '/api/v1/cc/calls/{uuid}/voicebot/handoff', '#/components/schemas/CcVoicebotHandoffRequest', '#/components/schemas/CcVoicebotHandoffResponseEnvelope'],
+    ['post', '/api/v1/cc/calls/{uuid}/voicebot/turn', '#/components/schemas/CcVoicebotTurnRequest', '#/components/schemas/CcVoicebotTurnResponseEnvelope'],
+    ['get', '/api/v1/cc/calls/{uuid}/voicebot/session', null, '#/components/schemas/CcVoicebotCallSessionResponseEnvelope'],
+    ['get', '/api/v1/cc/voicebot/sessions', null, '#/components/schemas/CcVoicebotSessionListResponseEnvelope'],
+    ['get', '/api/v1/cc/voicebot/sessions/{id}', null, '#/components/schemas/CcVoicebotSessionResponseEnvelope'],
+  ];
+  for (const [method, routePath, wantReqRef, wantResRef] of voicebotOps) {
+    const op = spec.paths?.[routePath]?.[method];
+    assert.ok(op, `missing Phase 4 voicebot operation: ${method.toUpperCase()} ${routePath}`);
+    assert.ok(Array.isArray(op.security) && op.security.length > 0, `missing BearerAuth on ${method.toUpperCase()} ${routePath}`);
+    assert.equal(op.responses?.['200']?.content?.['application/json']?.schema?.$ref, wantResRef);
+    if (wantReqRef) {
+      assert.equal(op.requestBody?.content?.['application/json']?.schema?.$ref, wantReqRef);
+    } else {
+      assert.equal(op.requestBody, undefined);
+    }
+  }
+  assert.deepEqual(schemas.CcVoiceStreamStartRequest?.properties?.mode?.enum, ['live', 'amd', 'bot']);
+  assert.deepEqual(schemas.CcVoicebotCallSessionResponse?.properties?.session?.anyOf, [
+    { $ref: '#/components/schemas/CcVoicebotSession' },
+    { type: 'null' },
+  ]);
+
+  const clusterSipDomainOps = [
+    ['get', '/api/v1/cc/cluster/nodes', null, false, '#/components/schemas/CcFsNodeListResponseEnvelope'],
+    ['post', '/api/v1/cc/cluster/nodes', '#/components/schemas/CcFsNodeSaveRequest', true, '#/components/schemas/CcFsNodeResponseEnvelope'],
+    ['put', '/api/v1/cc/cluster/nodes/{id}', '#/components/schemas/CcFsNodeSaveRequest', true, '#/components/schemas/CcFsNodeResponseEnvelope'],
+    ['delete', '/api/v1/cc/cluster/nodes/{id}', null, false, '#/components/schemas/DeletedResultEnvelope'],
+    ['post', '/api/v1/cc/cluster/nodes/{id}/drain', '#/components/schemas/CcFsNodeDrainRequest', false, '#/components/schemas/CcFsNodeResponseEnvelope'],
+    ['get', '/api/v1/cc/cluster/topology', null, false, '#/components/schemas/CcClusterTopologyResponseEnvelope'],
+    ['get', '/api/v1/cc/cluster/sip-domains', null, false, '#/components/schemas/CcSipDomainListResponseEnvelope'],
+    ['get', '/api/v1/cc/sip-domain', null, false, '#/components/schemas/CcTenantSipDomainResponseEnvelope'],
+    ['put', '/api/v1/cc/sip-domain', '#/components/schemas/CcSipDomainSaveRequest', true, '#/components/schemas/CcSipDomainResponseEnvelope'],
+  ];
+  for (const [method, routePath, wantReqRef, wantReqRequired, wantResRef] of clusterSipDomainOps) {
+    const op = spec.paths?.[routePath]?.[method];
+    assert.ok(op, `missing Phase 3 cluster/SIP domain operation: ${method.toUpperCase()} ${routePath}`);
+    assert.ok(Array.isArray(op.security) && op.security.length > 0, `missing BearerAuth on ${method.toUpperCase()} ${routePath}`);
+    assert.equal(op.responses?.['200']?.content?.['application/json']?.schema?.$ref, wantResRef);
+    if (wantReqRef) {
+      assert.equal(op.requestBody?.content?.['application/json']?.schema?.$ref, wantReqRef);
+      assert.equal(Boolean(op.requestBody?.required), wantReqRequired);
+    } else {
+      assert.equal(op.requestBody, undefined);
+    }
+  }
+  assert.deepEqual(schemas.CcFsNode?.properties?.status?.enum, ['active', 'draining', 'offline']);
+  assert.deepEqual(schemas.CcSipDomain?.properties?.rtp_profile?.enum, ['rtpengine', 'direct', 'coturn']);
+  assert.deepEqual(schemas.CcTenantSipDomainResponse?.properties?.domain?.anyOf, [
+    { $ref: '#/components/schemas/CcSipDomain' },
+    { type: 'null' },
+  ]);
+  assert.equal(schemas.CcTenantSipDomainResponse?.properties?.active_calls?.type, 'integer');
+  assert.equal(schemas.CcClusterTopologyResponse?.properties?.topology?.$ref, '#/components/schemas/CcClusterTopology');
+  assert.equal(schemas.CcClusterTopology?.properties?.nodes?.items?.$ref, '#/components/schemas/CcFsNode');
 });
 
 test('optional web generated types file is schema-shaped when present', async () => {
@@ -112,6 +216,76 @@ test('optional web generated types file is schema-shaped when present', async ()
     'AgentRun',
     'ImConversation',
     'CcCall',
+    'CcICEServer',
+    'CcRecordingPrivacyResult',
+    'CcVoiceStreamStartRequest',
+    'CcVoiceStreamStateResult',
+    'CcLiveTranscriptSegment',
+    'CcLiveAlert',
+    'CcLiveAlertPage',
+    'CcCallLiveTranscript',
+    'CcLiveAlertAckResult',
+    'CcQualitySummary',
+    'CcGatewayQualityRow',
+    'CcReportQuality',
+    'CcCampaign',
+    'CcCampaignSaveRequest',
+    'CcDialerControlResult',
+    'CcDialerPacingStats',
+    'CcACDQueue',
+    'CcACDQueueList',
+    'CcACDQueueCreateRequest',
+    'CcACDQueueUpdateRequest',
+    'CcACDQueueStats',
+    'CcACDSkill',
+    'CcACDSkillList',
+    'CcACDSkillCreateRequest',
+    'CcACDAgentSkill',
+    'CcACDAgentSkillList',
+    'CcACDAgentSkillInput',
+    'CcACDAgentSkillsSetRequest',
+    'CcACDAgentSkillsResult',
+    'CcACDAgentCapacity',
+    'CcACDAgentCapacityList',
+    'CcACDAgentStateUpdateRequest',
+    'CcACDOmnichannelSlotRequest',
+    'CcACDWallboardSummary',
+    'CcACDWallboard',
+    'CcACDEnqueueRequest',
+    'CcACDEnqueueResult',
+    'CcCallerID',
+    'CcCallerIDList',
+    'CcCallerIDCreateRequest',
+    'CcCallerIDUpdateRequest',
+    'CcFsNode',
+    'CcFsNodeSaveRequest',
+    'CcFsNodeListResponse',
+    'CcFsNodeResponse',
+    'CcFsNodeDrainRequest',
+    'CcClusterTopology',
+    'CcClusterTopologyResponse',
+    'CcSipDomain',
+    'CcSipDomainListResponse',
+    'CcTenantSipDomainResponse',
+    'CcSipDomainSaveRequest',
+    'CcSipDomainResponse',
+    'CcVoicebot',
+    'CcVoicebotSaveRequest',
+    'CcVoicebotUpdateRequest',
+    'CcVoicebotListResponse',
+    'CcVoicebotResponse',
+    'CcVoicebotToolCall',
+    'CcVoicebotTurn',
+    'CcVoicebotSession',
+    'CcVoicebotSessionResponse',
+    'CcVoicebotCallSessionResponse',
+    'CcVoicebotSessionListResponse',
+    'CcVoicebotStartRequest',
+    'CcVoicebotStopRequest',
+    'CcVoicebotHandoffRequest',
+    'CcVoicebotHandoffResponse',
+    'CcVoicebotTurnRequest',
+    'CcVoicebotTurnResponse',
     'NotifyMessage',
   ]) {
     assert.ok(types.includes(`${schemaName}:`), `missing generated TS DTO schema: ${schemaName}`);

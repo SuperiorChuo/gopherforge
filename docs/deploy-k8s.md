@@ -51,6 +51,8 @@ spec:
 
 每个服务照此办理：`go-admin-kit-postgres`(5432)、`go-admin-kit-redis`(6379)、`go-admin-kit-nats`(4222)、`go-admin-kit-minio`(9000)、`go-admin-kit-auth`(8082)、`go-admin-kit-identity`(8083)、`go-admin-kit-system`(8084)、`go-admin-kit-audit`(8085)、`go-admin-kit-file`(8086)、`go-admin-kit-ai`(8087)、`go-admin-kit-im`(8088)、`go-admin-kit-cc`(8089)、`go-admin-kit-ticket`(8094)、`go-admin-kit-notify`(8095)、`go-admin-kit-bpm`(8096)、`go-admin-kit-monitor`(8081)、`go-admin-kit-frontend`(80)。
 
+> **多副本内部 gRPC 负载均衡提示**：gRPC 复用 HTTP/2 长连接，走普通 ClusterIP Service 时单条连接会固定落在一个 Pod 上。本项目 gRPC 服务端（`grpcx.NewServer`）已默认启用 `MaxConnectionAge=5m` 优雅轮转（自动触发客户端重连再均衡，零丢请求）；若高频内部 gRPC 服务（如 `identity-service:9083`、`ai-service:9087`）开启多副本且需要严格按请求 `round_robin`，可额外创建一个 Headless Service（`clusterIP: None`），并通过 `GRPC_DNS_TARGET_IDENTITY_SERVICE=go-admin-kit-identity-headless:9083` 指向它，并确保 Pod 环境变量设置 `GRPC_DISCOVERY_MODE=dns`、`CONSUL_ADDR=disabled`。
+
 ## 4. k3s 快速开始（单机起步）
 
 ```bash
@@ -160,6 +162,8 @@ spec:
         env:
         - { name: APP_ENV, value: production }
         - { name: APP_PORT, value: "8082" }
+        - { name: CONSUL_ADDR, value: disabled }
+        - { name: GRPC_DISCOVERY_MODE, value: dns }
         - { name: DB_HOST, value: go-admin-kit-postgres }
         - { name: REDIS_HOST, value: go-admin-kit-redis }
         - { name: NATS_URL, value: "nats://go-admin-kit-nats:4222" }
@@ -264,3 +268,68 @@ Prometheus + Grafana 用 `kube-prometheus-stack` Helm chart 替代 compose 的 m
 ## 13. 与 Swarm 路线的关系
 
 两条路线共享全部前置（本仓已完成：双栈拆分、服务无状态化、对象存储、overlay 网络）。Swarm 是「compose 平滑升级」，K8s 是「生态与托管」——**1~3 台内网机器用 Swarm/compose 够用；要上云托管、要 HPA/operator 生态、要给客户做私有化交付时再走本文**。两者不必都做。
+
+---
+
+## 附：IM 实时消息三档接入层与百万级 K8s 部署（Centrifugo）
+
+IM 模块通过 `IM_TRANSPORT` 在同一套 SDK（`@gopherforge/im-sdk-core`）与业务代码下支持三档切换：
+
+| 档位 | 目标规模 | `IM_TRANSPORT` | 编排入口 |
+| :--- | :--- | :--- | :--- |
+| **S 单机** | ≤ 1 万连接 | `embedded`（默认） | `microservices/docker-compose.yml` |
+| **M 集群** | ≤ 10 万连接 | `embedded` | `microservices/docker-stack.yml`（`im-service` 多副本 + Redis + NATS 按兴趣订阅） |
+| **L 企业** | **≥ 100 万连接** | `centrifugo`（迁移期可用 `hybrid`） | Swarm：`docker-stack.yml` + `docker-stack.im-edge.yml`<br>K8s：`platform/deploy/k8s/im-edge/{centrifugo,im-logic}.yaml` |
+
+### 零停机从 M 档升级到 L 档
+
+1. 部署 Centrifugo 集群（`platform/deploy/k8s/im-edge/centrifugo.yaml` 或 Swarm `docker-stack.im-edge.yml`），创建 `im-edge-secrets`。
+2. 先以 `IM_TRANSPORT=hybrid` 滚动更新 `im-service`：业务事件同时扇出至内置 WS 与 Centrifugo，旧连接与新连接在同一会话内互通；新签发票据自动引导 SDK 切换 `CentrifugoTransport`。
+3. 观察 `/metrics` 确认内置 WS 连接归零后，将 `IM_TRANSPORT` 切为 `centrifugo` 完成切流。
+
+### 百万长连接节点内核调优（Centrifugo Worker 节点）
+
+单台 8C16G 节点承载 10 万并发 WebSocket 需在宿主机配置以下 `sysctl` 参数（每条空闲连接约 15–25 KB 内核+应用内存）：
+
+```ini
+fs.file-max = 2097152
+fs.nr_open = 2097152
+net.core.somaxconn = 65535
+net.core.netdev_max_backlog = 65535
+net.ipv4.ip_local_port_range = 1024 65535
+net.ipv4.tcp_max_syn_backlog = 65535
+net.ipv4.tcp_tw_reuse = 1
+net.ipv4.tcp_fin_timeout = 15
+net.ipv4.tcp_keepalive_time = 600
+net.ipv4.tcp_keepalive_intvl = 30
+net.ipv4.tcp_keepalive_probes = 3
+net.ipv4.tcp_rmem = 4096 16384 16777216
+net.ipv4.tcp_wmem = 4096 16384 16777216
+```
+
+同时确保容器运行时的 `LimitNOFILE=1048576`，公网入口通过云 NLB / LVS 四层负载均衡直连 `im-edge-public`（避免 L7 Ingress 持有百万长连接内存），并通过 `imbench` 验证重连风暴与端到端 p99 延迟。
+
+### 写入吞吐、热缓存与存储/检索扩展（M4）
+
+- **异步写入解耦**：在 L 档设置 `IM_WRITE_MODE=jetstream`（默认 `sync` 保持单机 Compose 零依赖），`im-logic` 通过 Redis Lua 原子分配 `seq` 与 52 位 JS 安全 ID、同步等待 NATS JetStream R3 落盘后即刻 `ack` 并刷新 Redis 最近消息热缓存，后台批量消费者按 `(conversation_id, seq)` 幂等批量 upsert 入库；Redis 或 JetStream 瞬断自动回落同步 DB 写。
+- **重连风暴防打穿 DB**：只要连上 Redis 即自动开启 `HotCache` + `singleflight` 合并，`sync(after_seq)` 在热窗内直接命中 Redis 零 DB 查询。
+- **存储、OLAP 与检索蓝图**：见 `platform/deploy/im-storage/`：
+  - `pg-partitioning.sql`：`pg_trgm` GIN 索引、按月 `RANGE(created_at)` 分区及 Citus 按 `conversation_id` 分布式建表脚本；
+  - `clickhouse-schema.sql`：消费 JetStream `IM_EVENTS`（`im.evt.message.created`、`conversation.closed`、`conversation.rated`、`qa.scored`）的 ClickHouse `MergeTree` + 物化视图，将重型统计从 OLTP 剥离；
+  - `opensearch-mapping.json`：IK 中文分词模板，配合 `IM_SEARCH_BACKEND=opensearch` + `IM_OPENSEARCH_URL`（不可用时自动降级 PG）。
+
+### 企业级多租户加固、Cell 路由与 SLO 观测（M5）
+
+- **多租户防噪声邻居配额**：通过 `IM_TENANT_MAX_MSG_PER_SEC`、`IM_TENANT_MAX_CONNS` 及按租户覆盖项 `IM_TENANT_QUOTAS_JSON` 限制单租户每秒消息吞吐与并发长连接数（Redis Lua 跨副本共享，无 Redis 时回落内存限流），防止单个异常租户打垮共享集群。
+- **百万级大租户 Cell 路由目录**：配置 `IM_CELL_DIRECTORY_JSON` 将超大租户或海外区域站点映射至独立 Centrifugo + `im-logic` Cell；SDK / Widget / 小程序调用 `GET /api/v1/im/routing/cell?app_key=...` 或 `GET /api/v1/im/widget/config` / `POST /api/v1/im/ws/ticket` 自动获取目标 Cell 端点。
+- **主管看板 1s 合帧**：高频消息、排队、@提及与配额拒流事件按租户聚合后，以 `IM_SUPERVISOR_METRICS_INTERVAL_MS`（默认 1000ms）单帧推送 `supervisor.metrics` 到主管频道，消除管理端扇出风暴。
+- **Prometheus SLO 告警与 Grafana 面板**：
+  - 告警组 `im_realtime_slo`（`platform/deploy/prometheus/rules/alerts.yml`）：监控 P99 延迟 `> 200ms`、慢消费者丢帧、`sync(after_seq)` 错误率、JetStream 降级、热缓存命中率与租户配额拒流；
+  - Grafana 面板：`platform/deploy/grafana/provisioning/dashboards/im-realtime.json`（UID `gak-im-realtime`，自动加载）。
+- **小程序端接入**：`@gopherforge/im-sdk-miniprogram` 将 `wx.connectSocket` / `wx.getStorageSync` / `wx.onAppShow` / `wx.onNetworkStatusChange` 桥接至 `@gopherforge/im-sdk-core`，同时兼容内置 WS 与 Centrifugo 边缘节点。
+- **原生 iOS / Android SDK**：`microservices/sdk/im/native/{ios,android}` 提供 Swift SPM 与 Kotlin OkHttp Protocol v2 客户端，支持 APNs / FCM 离线设备令牌注册（`POST /api/v1/im/push/devices`）。
+- **离线推送、全渠道与音视频升级**：
+  - 离线移动推送：配置 `IM_PUSH_WEBHOOK_URL` / `IM_FCM_SERVER_KEY` / `IM_APNS_ENDPOINT`，坐席/访客离线时异步推送；
+  - 全渠道 Webhook：`POST /api/v1/im/channels/:channel/webhook`（支持 `wecom` / `wechat_mp` / `dingtalk` / `feishu` / `generic_webhook`，按站点 `AppSecret` 做 HMAC-SHA256 验签）配合 `IM_OMNICHANNEL_CALLBACKS_JSON` 实现双向收发；
+  - WebRTC 音视频通话升级：`POST /api/v1/im/conversations/:public_id/call/invite` 及 WS/RPC `call.{invite,accept,reject,hangup,signal}`；
+  - JetStream 下游同步 Worker：独立部署 `platform/deploy/k8s/im-edge/im-sink.yaml`（运行 `imsink` 二进制消费 `IM_EVENTS` 批量写入 OpenSearch 与 ClickHouse），或在中小规模直接启用 `IM_SINK_IN_PROCESS=true`。

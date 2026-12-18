@@ -1,0 +1,5 @@
+# Kamailio dispatcher destination list for stateless FreeSWITCH media cluster
+# Format: setid(int) destination(sip uri) flags(int,opt) priority(int,opt) attrs(str,opt)
+# Updated dynamically via control-api GET /v1/cluster/dispatcher
+1 sip:freeswitch-node-1:5060 0 0 weight=50;maxload=300
+1 sip:freeswitch-node-2:5060 0 0 weight=50;maxload=300

@@ -5,7 +5,7 @@ description: GopherForge 生产部署拓扑（Compose / Swarm 双模 / 多节点
 
 # 生产部署与高可用运维指南
 
-本手册面向生产环境部署与日常运维，覆盖 **12 个 API 微服务**（7 核心平台 + 5 横向引擎）、独立迁移器 `migrator`、内嵌于 `ai-service` 的 AI Worker、React 管理前端，以及可选的**双模高密度核心（`allinone-core`）**。呼叫中心媒体栈（`freeswitch-cc/`）另行独立部署。对应发布提交与镜像清单见 [v2.3.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0) 与仓库 [完整部署文档](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md)。
+本手册面向生产环境部署与日常运维，覆盖 **12 个 API 微服务**（7 核心平台 + 5 横向引擎）、独立迁移器 `migrator`、内嵌于 `ai-service` 的 AI Worker、React 管理前端，以及可选的**双模高密度核心（`allinone-core`）**。呼叫中心媒体栈（`freeswitch-cc/`）另行独立部署。对应发布提交与镜像清单见 [v2.4.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0) 与仓库 [完整部署文档](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md)。
 
 ## 生产前置条件
 
@@ -28,7 +28,7 @@ description: GopherForge 生产部署拓扑（Compose / Swarm 双模 / 多节点
 
 ```bash
 # 方式 A：源码构建启动（自动建网 → 起独立 infra → 以 compose-fallback 起应用）
-git clone --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge
 cp microservices/.env.example microservices/.env && chmod 600 microservices/.env
 # 编辑安全配置后启动
@@ -40,7 +40,7 @@ docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
   docker network create --subnet 172.28.0.0/16 go-admin-kit-net
 docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -56,7 +56,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 
 # 1) 部署 2×HA 双模核心栈（独立栈名 gak-core）
 docker compose -f docker-stack.allinone.yml config \
@@ -140,7 +140,7 @@ bash scripts/swarm-redeploy.sh --repair-gateway allinone-core  # 入口故障修
 ```
 
 - **自动发布校验与留痕**：`swarm-redeploy.sh` 在滚动前后自动运行 `swarm-ha.py probe`（默认单次收敛上限 `GAK_ROLLOUT_TIMEOUT=900` 秒），完成后调用 `scripts/verify-deployment.py` 逐一核对 `BUILD_INFO.json` 的 `source_sha256`、网关与静态端口 `/version.json` 及全部运行副本的镜像 Digest，全部一致后追加写入 `deploy-log.jsonl`。
-- **回滚边界**：应用镜像回滚**不等于**数据库 Schema 回退。`v2.0.0` 起采用 4 份干净基线 SQL（`000001`–`000004`）与不可逆前向迁移（`v2.3.0` 到达 `000097`）；如目标旧版本与当前表结构不兼容，必须使用演练通过的匹配数据库备份整体恢复，详见 [升级指南](/reference/upgrade)。
+- **回滚边界**：应用镜像回滚**不等于**数据库 Schema 回退。`v2.0.0` 起采用 4 份干净基线 SQL（`000001`–`000004`）与不可逆前向迁移（`v2.4.0` 到达 `000104`）；如目标旧版本与当前表结构不兼容，必须使用演练通过的匹配数据库备份整体恢复，详见 [升级指南](/reference/upgrade)。
 
 ## 高可用、备份与灾备演练
 

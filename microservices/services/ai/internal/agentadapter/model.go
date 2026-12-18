@@ -123,10 +123,28 @@ func (p *ModelPort) complete(
 	// providerErr 是 provider 调用失败；callErr 还额外承载本地响应校验错误。
 	// 两者对外的处理不同：只有 providerErr 里"含上游正文"的那部分需要脱敏。
 	var providerErr error
+	callOpts := aiclient.ChatOptions{
+		ReasoningEffort:   request.ReasoningEffort,
+		EnablePromptCache: request.EnablePromptCache,
+	}
+	if len(request.OutputSchema) > 0 && json.Valid(request.OutputSchema) {
+		if rf, rfErr := json.Marshal(map[string]any{
+			"type": "json_schema",
+			"json_schema": map[string]any{
+				"name":   "agent_output",
+				"strict": false,
+				"schema": json.RawMessage(request.OutputSchema),
+			},
+		}); rfErr == nil {
+			callOpts.ResponseFormat = rf
+		}
+	}
+	callCtx, attr := aiclient.WithRouteAttribution(aiclient.WithChatOptions(ctx, callOpts))
 	if supported {
 		providerRequest := aiclient.ToolChatRequest{
 			Messages: make([]aiclient.ToolChatMessage, 0, len(request.Messages)),
 			Tools:    make([]aiclient.ToolDefinition, 0, len(request.Tools)),
+			Options:  callOpts,
 		}
 		for _, message := range request.Messages {
 			converted := aiclient.ToolChatMessage{
@@ -146,20 +164,20 @@ func (p *ModelPort) complete(
 			})
 		}
 		if streamToolProvider, canStream := provider.(aiclient.StreamingToolCallingProvider); canStream && onDelta != nil {
-			providerResponse, providerErr = streamToolProvider.StreamTools(ctx, providerRequest, func(delta aiclient.ToolChatDelta) error {
+			providerResponse, providerErr = streamToolProvider.StreamTools(callCtx, providerRequest, func(delta aiclient.ToolChatDelta) error {
 				if delta.Content != "" {
 					onDelta(delta.Content)
 				}
 				return nil
 			})
 		} else {
-			providerResponse, providerErr = toolProvider.CompleteTools(ctx, providerRequest)
+			providerResponse, providerErr = toolProvider.CompleteTools(callCtx, providerRequest)
 		}
 	} else {
 		if len(request.Tools) > 0 {
 			return agentcore.ModelResponse{}, fmt.Errorf("model %s does not support structured tool calls", config.Name)
 		}
-		providerResponse, providerErr = completePlainChatStream(ctx, provider, request, onDelta)
+		providerResponse, providerErr = completePlainChatStream(callCtx, provider, request, onDelta)
 	}
 	callErr := providerErr
 	if callErr == nil {
@@ -169,7 +187,13 @@ func (p *ModelPort) complete(
 	// 用量记账不应因模型上下文取消而丢失，但也不能让故障的记账
 	// 存储无限期卡住 Worker；保留租户值并给独立的短 deadline。
 	recordCtx, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	p.recordUsage(recordCtx, config, request, tenantID, providerResponse.Usage, latency, callErr)
+	billedConfig := config
+	if snap := attr.Snapshot(); snap.ModelID > 0 && snap.ModelID != config.ID && p.load != nil {
+		if fbCfg, loadErr := p.load(recordCtx, snap.ModelID); loadErr == nil && fbCfg != nil {
+			billedConfig = fbCfg
+		}
+	}
+	p.recordUsage(recordCtx, billedConfig, request, tenantID, providerResponse.Usage, latency, callErr)
 	cancelRecord()
 	if callErr != nil {
 		if providerErr != nil {
@@ -185,8 +209,17 @@ func (p *ModelPort) complete(
 		return agentcore.ModelResponse{}, callErr
 	}
 	response := agentcore.ModelResponse{
-		Content: providerResponse.Content, StopReason: providerResponse.StopReason,
-		Usage:     agentcore.Usage{InputTokens: providerResponse.Usage.PromptTokens, OutputTokens: providerResponse.Usage.CompletionTokens},
+		Content:    providerResponse.Content,
+		Reasoning:  providerResponse.Reasoning,
+		StopReason: providerResponse.StopReason,
+		Usage: agentcore.Usage{
+			InputTokens:      providerResponse.Usage.PromptTokens,
+			OutputTokens:     providerResponse.Usage.CompletionTokens,
+			CacheReadTokens:  providerResponse.Usage.CacheReadTokens,
+			CacheWriteTokens: providerResponse.Usage.CacheWriteTokens,
+			ReasoningTokens:  providerResponse.Usage.ReasoningTokens,
+			Cost:             computeAgentUsageCost(billedConfig, providerResponse.Usage),
+		},
 		ToolCalls: make([]agentcore.ToolCall, 0, len(providerResponse.ToolCalls)),
 	}
 	for _, call := range providerResponse.ToolCalls {
@@ -329,7 +362,13 @@ func (p *ModelPort) resolve(ctx context.Context, modelID uint64) (*ModelConfig, 
 		return nil, nil, fmt.Errorf("agent model provider is unavailable")
 	}
 	candidates := []aiclient.RouteCandidate{
-		{Key: fmt.Sprintf("agent-model:%d", config.ID), Provider: providers.Chat},
+		{
+			Key:          fmt.Sprintf("agent-model:%d", config.ID),
+			ModelID:      config.ID,
+			ModelName:    config.Name,
+			ProviderName: config.Provider,
+			Provider:     providers.Chat,
+		},
 	}
 	if len(config.ModelConfig) > 0 {
 		for _, fbID := range extractFallbackModelIDs(config.ModelConfig) {
@@ -346,7 +385,11 @@ func (p *ModelPort) resolve(ctx context.Context, modelID uint64) (*ModelConfig, 
 			}).Chat
 			if fbProv != nil {
 				candidates = append(candidates, aiclient.RouteCandidate{
-					Key: fmt.Sprintf("agent-model:%d", fbCfg.ID), Provider: fbProv,
+					Key:          fmt.Sprintf("agent-model:%d", fbCfg.ID),
+					ModelID:      fbCfg.ID,
+					ModelName:    fbCfg.Name,
+					ProviderName: fbCfg.Provider,
+					Provider:     fbProv,
 				})
 			}
 		}
@@ -405,8 +448,7 @@ func (p *ModelPort) recordUsage(
 		status = "error"
 		errorMessage = "model call failed"
 	}
-	cost := float64(usage.PromptTokens)/1000*config.CostPer1KInput +
-		float64(usage.CompletionTokens)/1000*config.CostPer1KOutput
+	cost := computeAgentUsageCost(config, usage)
 	recordCtx := tenant.WithContext(ctx, tenantID)
 	err := p.record(recordCtx, UsageRecord{
 		ModelID: config.ID, ModelName: config.Name, ActorID: request.ActorID, TenantID: tenantID, RunID: request.RunID,
@@ -416,4 +458,49 @@ func (p *ModelPort) recordUsage(
 	if err != nil && p.onUsageErr != nil && !errors.Is(err, context.Canceled) {
 		p.onUsageErr(err)
 	}
+}
+
+func computeAgentUsageCost(config *ModelConfig, usage aiclient.Usage) float64 {
+	if config == nil {
+		return 0
+	}
+	cacheRead := usage.CacheReadTokens
+	if cacheRead < 0 {
+		cacheRead = 0
+	}
+	cacheWrite := usage.CacheWriteTokens
+	if cacheWrite < 0 {
+		cacheWrite = 0
+	}
+	uncachedPrompt := usage.PromptTokens - cacheRead - cacheWrite
+	if uncachedPrompt < 0 {
+		uncachedPrompt = 0
+	}
+	reasoning := usage.ReasoningTokens
+	if reasoning < 0 {
+		reasoning = 0
+	}
+	standardCompletion := usage.CompletionTokens - reasoning
+	if standardCompletion < 0 {
+		standardCompletion = 0
+	}
+	cacheReadRate := config.CostPer1KInput * 0.1
+	cacheWriteRate := config.CostPer1KInput * 1.25
+	reasoningRate := config.CostPer1KOutput
+	if config.ModelConfig != nil {
+		if v, ok := config.ModelConfig["cost_per_1k_cache_read"].(float64); ok && v >= 0 {
+			cacheReadRate = v
+		}
+		if v, ok := config.ModelConfig["cost_per_1k_cache_write"].(float64); ok && v >= 0 {
+			cacheWriteRate = v
+		}
+		if v, ok := config.ModelConfig["cost_per_1k_reasoning"].(float64); ok && v >= 0 {
+			reasoningRate = v
+		}
+	}
+	return float64(uncachedPrompt)/1000*config.CostPer1KInput +
+		float64(cacheRead)/1000*cacheReadRate +
+		float64(cacheWrite)/1000*cacheWriteRate +
+		float64(standardCompletion)/1000*config.CostPer1KOutput +
+		float64(reasoning)/1000*reasoningRate
 }

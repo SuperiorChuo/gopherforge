@@ -31,6 +31,23 @@ func (AIMessage) TableName() string {
 	return "ai_messages"
 }
 
+// AIMessageFeedback stores per-message thumbs-up/down user feedback for quality tracking.
+type AIMessageFeedback struct {
+	ID             uint      `gorm:"primaryKey" json:"id"`
+	TenantID       uint      `gorm:"not null;default:1;index" json:"tenant_id"`
+	ConversationID uint      `gorm:"not null;index" json:"conversation_id"`
+	MessageID      uint      `gorm:"not null;uniqueIndex:idx_ai_msg_feedback_user,priority:1" json:"message_id"`
+	UserID         uint      `gorm:"not null;uniqueIndex:idx_ai_msg_feedback_user,priority:2" json:"user_id"`
+	Rating         string    `gorm:"size:16;not null" json:"rating"` // up | down
+	Comment        string    `gorm:"size:500;not null;default:''" json:"comment,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+func (AIMessageFeedback) TableName() string {
+	return "ai_message_feedbacks"
+}
+
 // AIKBCollection groups knowledge-base documents into isolated datasets with
 // per-collection chunking and reranking defaults.
 type AIKBCollection struct {
@@ -95,15 +112,67 @@ func (AIDocument) TableName() string {
 // column, which GORM cannot marshal; embedding reads and writes go through
 // raw SQL in the DAO layer instead.
 type AIDocumentChunk struct {
-	ID         uint   `gorm:"primaryKey" json:"id"`
-	DocumentID uint   `gorm:"index" json:"document_id"`
-	ChunkIndex int    `json:"chunk_index"`
-	Content    string `gorm:"type:text" json:"content"`
+	ID            uint   `gorm:"primaryKey" json:"id"`
+	DocumentID    uint   `gorm:"index" json:"document_id"`
+	ChunkIndex    int    `json:"chunk_index"`
+	Content       string `gorm:"type:text" json:"content"`
+	ContentHash   string `gorm:"size:64;not null;default:''" json:"content_hash,omitempty"`
+	HeadingPath   string `gorm:"size:512;not null;default:''" json:"heading_path,omitempty"`
+	ContextPrefix string `gorm:"type:text;not null;default:''" json:"context_prefix,omitempty"`
+	EmbedModel    string `gorm:"size:120;not null;default:''" json:"embed_model,omitempty"`
+	EmbedDim      int    `gorm:"not null;default:0" json:"embed_dim,omitempty"`
+	SearchTokens  string `gorm:"type:text;not null;default:''" json:"-"`
 }
 
 // TableName maps AIDocumentChunk onto ai_document_chunks.
 func (AIDocumentChunk) TableName() string {
 	return "ai_document_chunks"
+}
+
+const (
+	KBIngestJobTypeIngest  = "ingest"
+	KBIngestJobTypeReindex = "reindex"
+	KBIngestJobTypeSyncURL = "sync_url"
+	KBIngestJobTypeMigrate = "migrate_embeddings"
+
+	KBIngestJobQueued    = "queued"
+	KBIngestJobRunning   = "running"
+	KBIngestJobSucceeded = "succeeded"
+	KBIngestJobFailed    = "failed"
+)
+
+// AIKBIngestJob represents a durable, lease-fenced asynchronous knowledge-base
+// ingestion, reindexing, URL sync, or embedding-migration job.
+type AIKBIngestJob struct {
+	ID                 uint64     `gorm:"primaryKey" json:"id"`
+	TenantID           uint       `gorm:"not null;default:1;index" json:"tenant_id"`
+	DocumentID         uint       `gorm:"not null;index" json:"document_id"`
+	CollectionID       *uint      `gorm:"index" json:"collection_id,omitempty"`
+	JobType            string     `gorm:"size:32;not null;default:'ingest'" json:"job_type"`
+	Status             string     `gorm:"size:24;not null;default:'queued';index" json:"status"`
+	Attempt            int        `gorm:"not null;default:0" json:"attempt"`
+	MaxAttempts        int        `gorm:"not null;default:3" json:"max_attempts"`
+	ChunkSize          int        `gorm:"not null;default:0" json:"chunk_size,omitempty"`
+	ChunkOverlap       int        `gorm:"not null;default:0" json:"chunk_overlap,omitempty"`
+	ContextualRetrieve bool       `gorm:"not null;default:false" json:"contextual_retrieval,omitempty"`
+	ForceSync          bool       `gorm:"not null;default:false" json:"force_sync,omitempty"`
+	TargetEmbedModel   string     `gorm:"size:120;not null;default:''" json:"target_embed_model,omitempty"`
+	TotalChunks        int        `gorm:"not null;default:0" json:"total_chunks"`
+	ReusedChunks       int        `gorm:"not null;default:0" json:"reused_chunks"`
+	EmbeddedChunks     int        `gorm:"not null;default:0" json:"embedded_chunks"`
+	ErrorMsg           string     `gorm:"type:text;not null;default:''" json:"error_msg,omitempty"`
+	LeaseOwner         string     `gorm:"size:128;not null;default:''" json:"-"`
+	LeaseExpiresAt     *time.Time `json:"lease_expires_at,omitempty"`
+	StartedAt          *time.Time `json:"started_at,omitempty"`
+	FinishedAt         *time.Time `json:"finished_at,omitempty"`
+	CreatedBy          uint       `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+// TableName maps AIKBIngestJob onto ai_kb_ingest_jobs.
+func (AIKBIngestJob) TableName() string {
+	return "ai_kb_ingest_jobs"
 }
 
 // AIGeneratedImage persists AI-generated raster images so b64_json outputs and

@@ -15,7 +15,7 @@ import (
 )
 
 const defaultOpenAIBaseURL = "https://api.openai.com"
-const defaultAzureAPIVersion = "2024-06-01"
+const defaultAzureAPIVersion = "2025-03-01-preview"
 
 // defaultOpenAIImageModel is used when no image model is configured.
 const defaultOpenAIImageModel = "dall-e-3"
@@ -168,14 +168,68 @@ type openAIStreamOptions struct {
 }
 
 type openAIChatRequest struct {
-	Model          string               `json:"model,omitempty"`
-	Messages       []openAIChatMessage  `json:"messages"`
-	Stream         bool                 `json:"stream"`
-	StreamOptions  *openAIStreamOptions `json:"stream_options,omitempty"`
-	Temperature    *float64             `json:"temperature,omitempty"`
-	TopP           *float64             `json:"top_p,omitempty"`
-	MaxTokens      *int                 `json:"max_tokens,omitempty"`
-	ResponseFormat json.RawMessage      `json:"response_format,omitempty"`
+	Model               string               `json:"model,omitempty"`
+	Messages            []openAIChatMessage  `json:"messages"`
+	Stream              bool                 `json:"stream"`
+	StreamOptions       *openAIStreamOptions `json:"stream_options,omitempty"`
+	Temperature         *float64             `json:"temperature,omitempty"`
+	TopP                *float64             `json:"top_p,omitempty"`
+	MaxTokens           *int                 `json:"max_tokens,omitempty"`
+	MaxCompletionTokens *int                 `json:"max_completion_tokens,omitempty"`
+	Stop                []string             `json:"stop,omitempty"`
+	Seed                *int                 `json:"seed,omitempty"`
+	ReasoningEffort     string               `json:"reasoning_effort,omitempty"`
+	ResponseFormat      json.RawMessage      `json:"response_format,omitempty"`
+}
+
+func normalizeOpenAIModelName(model string) string {
+	lower := strings.ToLower(strings.TrimSpace(model))
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 && idx < len(lower)-1 {
+		lower = lower[idx+1:]
+	}
+	return lower
+}
+
+func isStrictOSeriesModel(model string) bool {
+	m := normalizeOpenAIModelName(model)
+	return m == "o1" || strings.HasPrefix(m, "o1-") ||
+		m == "o3" || strings.HasPrefix(m, "o3-") ||
+		m == "o4" || strings.HasPrefix(m, "o4-")
+}
+
+func isOpenAIReasoningModel(model string) bool {
+	m := normalizeOpenAIModelName(model)
+	return isStrictOSeriesModel(m) || m == "gpt-5" || strings.HasPrefix(m, "gpt-5-")
+}
+
+type openAIUsagePayload struct {
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	TotalTokens         int `json:"total_tokens"`
+	PromptTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details,omitempty"`
+	CompletionTokensDetails *struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details,omitempty"`
+}
+
+func (u openAIUsagePayload) toUsage() Usage {
+	out := Usage{
+		PromptTokens:     u.PromptTokens,
+		CompletionTokens: u.CompletionTokens,
+		TotalTokens:      u.TotalTokens,
+	}
+	if out.TotalTokens == 0 && (out.PromptTokens > 0 || out.CompletionTokens > 0) {
+		out.TotalTokens = out.PromptTokens + out.CompletionTokens
+	}
+	if u.PromptTokensDetails != nil && u.PromptTokensDetails.CachedTokens > 0 {
+		out.CacheReadTokens = u.PromptTokensDetails.CachedTokens
+	}
+	if u.CompletionTokensDetails != nil && u.CompletionTokensDetails.ReasoningTokens > 0 {
+		out.ReasoningTokens = u.CompletionTokensDetails.ReasoningTokens
+	}
+	return out
 }
 
 type openAIChatMessage struct {
@@ -184,11 +238,33 @@ type openAIChatMessage struct {
 }
 
 func buildOpenAIMessageContent(text string, images []string) any {
-	if len(images) == 0 {
+	return buildOpenAIRichMessageContent(text, images, nil)
+}
+
+func buildOpenAIRichMessageContent(text string, images []string, richParts []ContentPart) any {
+	if len(images) == 0 && len(richParts) == 0 {
 		return text
 	}
-	parts := make([]map[string]any, 0, len(images)+1)
-	if strings.TrimSpace(text) != "" {
+	parts := make([]map[string]any, 0, len(images)+len(richParts)+1)
+	if len(richParts) > 0 {
+		for _, p := range richParts {
+			switch p.Type {
+			case ContentPartImageURL:
+				if u := strings.TrimSpace(p.ImageURL); u != "" {
+					parts = append(parts, map[string]any{
+						"type": "image_url",
+						"image_url": map[string]any{
+							"url": u,
+						},
+					})
+				}
+			case ContentPartText, "":
+				if p.Text != "" {
+					parts = append(parts, map[string]any{"type": "text", "text": p.Text})
+				}
+			}
+		}
+	} else if strings.TrimSpace(text) != "" {
 		parts = append(parts, map[string]any{"type": "text", "text": text})
 	}
 	for _, img := range images {
@@ -219,15 +295,13 @@ type openAIStreamChunk struct {
 	} `json:"error"`
 	Choices []struct {
 		Delta struct {
-			Content string `json:"content"`
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
+			Reasoning        string `json:"reasoning"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage,omitempty"`
+	Usage *openAIUsagePayload `json:"usage,omitempty"`
 }
 
 // streamErrorText 给错误帧文本加上界：上游异常输出不能把错误串撑成无界字符串。
@@ -250,16 +324,27 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 		Messages: make([]openAIChatMessage, 0, len(msgs)),
 		Stream:   true,
 		// 不带这个字段，官方端点与部分网关都不会推 usage 帧，用量与成本会静默记成 0。
-		StreamOptions:  &openAIStreamOptions{IncludeUsage: true},
-		Temperature:    opts.Temperature,
-		TopP:           opts.TopP,
-		MaxTokens:      opts.MaxTokens,
-		ResponseFormat: opts.ResponseFormat,
+		StreamOptions:   &openAIStreamOptions{IncludeUsage: true},
+		Stop:            opts.Stop,
+		Seed:            opts.Seed,
+		ReasoningEffort: opts.ReasoningEffort,
+		ResponseFormat:  opts.ResponseFormat,
+	}
+	if !isStrictOSeriesModel(p.chatModel) {
+		payload.Temperature = opts.Temperature
+		payload.TopP = opts.TopP
+	}
+	if opts.MaxTokens != nil && *opts.MaxTokens > 0 {
+		if isOpenAIReasoningModel(p.chatModel) || opts.ReasoningEffort != "" {
+			payload.MaxCompletionTokens = opts.MaxTokens
+		} else {
+			payload.MaxTokens = opts.MaxTokens
+		}
 	}
 	for _, m := range msgs {
 		payload.Messages = append(payload.Messages, openAIChatMessage{
 			Role:    m.Role,
-			Content: buildOpenAIMessageContent(m.Content, m.Images),
+			Content: buildOpenAIRichMessageContent(m.Content, m.Images, m.Parts),
 		})
 	}
 
@@ -300,7 +385,7 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 		sawSSEFrame = true
 		if ev.data == "[DONE]" {
 			done = true
-			return onDelta(ChatDelta{Done: true, Usage: usage})
+			return onDelta(ChatDelta{Done: true, FinishReason: finishReason, Usage: usage})
 		}
 		var chunk openAIStreamChunk
 		if err := json.Unmarshal([]byte(ev.data), &chunk); err != nil {
@@ -313,17 +398,23 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 				streamErrorText(chunk.Error.Type, "unknown"),
 				streamErrorText(chunk.Error.Message, "no message"))
 		}
-		// 提取 usage（OpenAI 在流的最后一帧返回）
+		// 提取 usage（OpenAI 在流的最后一帧返回，包含 cached_tokens / reasoning_tokens）
 		if chunk.Usage != nil {
-			usage = &Usage{
-				PromptTokens:     chunk.Usage.PromptTokens,
-				CompletionTokens: chunk.Usage.CompletionTokens,
-				TotalTokens:      chunk.Usage.TotalTokens,
-			}
+			u := chunk.Usage.toUsage()
+			usage = &u
 		}
 		for _, choice := range chunk.Choices {
-			if choice.FinishReason != nil {
+			if choice.FinishReason != nil && *choice.FinishReason != "" {
 				finishReason = *choice.FinishReason
+			}
+			reasoningDelta := choice.Delta.ReasoningContent
+			if reasoningDelta == "" {
+				reasoningDelta = choice.Delta.Reasoning
+			}
+			if reasoningDelta != "" {
+				if err := onDelta(ChatDelta{Reasoning: reasoningDelta}); err != nil {
+					return err
+				}
 			}
 			if choice.Delta.Content != "" {
 				emittedContent = true
@@ -348,7 +439,7 @@ func (p *OpenAICompatProvider) Chat(ctx context.Context, msgs []ChatMessage, onD
 		return fmt.Errorf("openai chat response was blocked by content filter")
 	}
 	if !done {
-		return onDelta(ChatDelta{Done: true, Usage: usage})
+		return onDelta(ChatDelta{Done: true, FinishReason: finishReason, Usage: usage})
 	}
 	return nil
 }
@@ -363,17 +454,27 @@ type openAIEmbedResponse struct {
 		Index     int       `json:"index"`
 		Embedding []float32 `json:"embedding"`
 	} `json:"data"`
+	Usage *struct {
+		PromptTokens int `json:"prompt_tokens"`
+		TotalTokens  int `json:"total_tokens"`
+	} `json:"usage,omitempty"`
 }
 
 // Embed returns embeddings from /v1/embeddings, ordered by input index.
 func (p *OpenAICompatProvider) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	vecs, _, err := p.EmbedWithUsage(ctx, texts)
+	return vecs, err
+}
+
+// EmbedWithUsage returns embeddings plus upstream (or locally estimated) token usage.
+func (p *OpenAICompatProvider) EmbedWithUsage(ctx context.Context, texts []string) ([][]float32, Usage, error) {
 	if len(texts) == 0 {
-		return nil, nil
+		return nil, Usage{}, nil
 	}
 
 	body, err := json.Marshal(openAIEmbedRequest{Model: p.embedModel, Input: texts})
 	if err != nil {
-		return nil, fmt.Errorf("openai embed request encode: %w", err)
+		return nil, Usage{}, fmt.Errorf("openai embed request encode: %w", err)
 	}
 
 	embedDeployment := p.embedModel
@@ -382,27 +483,27 @@ func (p *OpenAICompatProvider) Embed(ctx context.Context, texts []string) ([][]f
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpointURL("embeddings", embedDeployment), bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("%s embed request build: %w", p.Name(), err)
+		return nil, Usage{}, fmt.Errorf("%s embed request build: %w", p.Name(), err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	p.setAuthHeaders(req)
 
 	resp, err := p.doRequest(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s embed request: %w", p.Name(), err)
+		return nil, Usage{}, fmt.Errorf("%s embed request: %w", p.Name(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, apiError(p.Name(), resp)
+		return nil, Usage{}, apiError(p.Name(), resp)
 	}
 
 	var decoded openAIEmbedResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return nil, fmt.Errorf("openai embed response decode: %w", err)
+		return nil, Usage{}, fmt.Errorf("openai embed response decode: %w", err)
 	}
 	if len(decoded.Data) != len(texts) {
-		return nil, fmt.Errorf("openai embed response returned %d vectors for %d inputs", len(decoded.Data), len(texts))
+		return nil, Usage{}, fmt.Errorf("openai embed response returned %d vectors for %d inputs", len(decoded.Data), len(texts))
 	}
 
 	vectors := make([][]float32, len(texts))
@@ -411,18 +512,33 @@ func (p *OpenAICompatProvider) Embed(ctx context.Context, texts []string) ([][]f
 	assigned := make([]bool, len(texts))
 	for _, item := range decoded.Data {
 		if item.Index < 0 || item.Index >= len(vectors) {
-			return nil, fmt.Errorf("openai embed response index %d out of range", item.Index)
+			return nil, Usage{}, fmt.Errorf("openai embed response index %d out of range", item.Index)
 		}
 		if assigned[item.Index] {
-			return nil, fmt.Errorf("openai embed response repeated index %d", item.Index)
+			return nil, Usage{}, fmt.Errorf("openai embed response repeated index %d", item.Index)
 		}
 		if len(item.Embedding) == 0 {
-			return nil, fmt.Errorf("openai embed response index %d has an empty vector", item.Index)
+			return nil, Usage{}, fmt.Errorf("openai embed response index %d has an empty vector", item.Index)
 		}
 		assigned[item.Index] = true
 		vectors[item.Index] = item.Embedding
 	}
-	return vectors, nil
+	var usage Usage
+	if decoded.Usage != nil && (decoded.Usage.PromptTokens > 0 || decoded.Usage.TotalTokens > 0) {
+		pt := decoded.Usage.PromptTokens
+		tt := decoded.Usage.TotalTokens
+		if pt == 0 {
+			pt = tt
+		}
+		if tt == 0 {
+			tt = pt
+		}
+		usage = Usage{PromptTokens: pt, TotalTokens: tt}
+	} else {
+		est := EstimateEmbeddingTokens(texts)
+		usage = Usage{PromptTokens: est, TotalTokens: est, Estimated: true}
+	}
+	return vectors, usage, nil
 }
 
 type openAIImageRequest struct {
@@ -521,12 +637,14 @@ func (p *OpenAICompatProvider) doGenerateImage(ctx context.Context, prompt strin
 	return result, nil
 }
 
-// apiError reads a bounded error body and folds it into a descriptive error.
+// apiError reads a bounded error body and folds it into a descriptive error,
+// preserving Retry-After duration when provided by the upstream.
 func apiError(provider string, resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	message := strings.TrimSpace(string(body))
 	if message == "" {
 		message = resp.Status
 	}
-	return newUpstreamStatusError(resp.StatusCode, "%s api status %d: %s", provider, resp.StatusCode, message)
+	retryAfter := ParseRetryAfter(resp.Header.Get("Retry-After"))
+	return newUpstreamStatusErrorWithRetryAfter(resp.StatusCode, retryAfter, "%s api status %d: %s", provider, resp.StatusCode, message)
 }

@@ -177,18 +177,28 @@ func RegisterNotifySendInbox(registry *agentcore.ToolRegistry, baseURL, internal
 			return nil, agentcore.NewRecoverableToolError("invalid_arguments", "user_ids, title, and content are required")
 		}
 
-		body, _ := json.Marshal(map[string]any{
+		meta, _ := agentcore.ToolExecutionMetaFromContext(ctx)
+		payload := map[string]any{
 			"tenant_id": tenantID,
 			"user_ids":  in.UserIDs,
 			"title":     strings.TrimSpace(in.Title),
 			"content":   strings.TrimSpace(in.Content),
-		})
+		}
+		if idem := strings.TrimSpace(meta.IdempotencyKey); idem != "" {
+			payload["ref_type"] = "ai_agent_tool"
+			payload["ref_id"] = idem
+		}
+		body, _ := json.Marshal(payload)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/v1/notify/internal/send", bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Internal-Token", internalToken)
+		if idem := strings.TrimSpace(meta.IdempotencyKey); idem != "" {
+			req.Header.Set("Idempotency-Key", idem)
+			req.Header.Set("X-Idempotency-Key", idem)
+		}
 
 		resp, err := httpClient.Do(req)
 		if err != nil {
@@ -282,6 +292,7 @@ func RegisterBPMStartProcess(registry *agentcore.ToolRegistry, baseURL, internal
 		req.Header.Set("X-Internal-Token", internalToken)
 		req.Header.Set("X-Tenant-ID", fmt.Sprintf("%d", tenantID))
 		if meta.IdempotencyKey != "" {
+			req.Header.Set("Idempotency-Key", meta.IdempotencyKey)
 			req.Header.Set("X-Idempotency-Key", meta.IdempotencyKey)
 		}
 

@@ -48,11 +48,28 @@ type Call struct {
 	CallbackAt  *time.Time `json:"callback_at,omitempty"`
 	WrapUpBy    uint64     `gorm:"not null;default:0" json:"wrap_up_by,omitempty"`
 	WrapUpAt    *time.Time `json:"wrap_up_at,omitempty"`
-	StartedAt   *time.Time `json:"started_at,omitempty"`
-	AnsweredAt  *time.Time `json:"answered_at,omitempty"`
-	EndedAt     *time.Time `json:"ended_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// 通话质量（RTP MOS/抖动/丢包/PDD/挂断方/中继网关）与录音合规归档字段
+	MOS                 *float64   `gorm:"column:mos" json:"mos,omitempty"`
+	JitterMS            *float64   `gorm:"column:jitter_ms" json:"jitter_ms,omitempty"`
+	PacketLossPct       *float64   `gorm:"column:packet_loss_pct" json:"packet_loss_pct,omitempty"`
+	PDDMS               *int       `gorm:"column:pdd_ms" json:"pdd_ms,omitempty"`
+	HangupDisposition   string     `gorm:"column:hangup_disposition;size:64;not null;default:''" json:"hangup_disposition,omitempty"`
+	GatewayName         string     `gorm:"column:gateway_name;size:128;not null;default:''" json:"gateway_name,omitempty"`
+	RecordingStorageKey string     `gorm:"column:recording_storage_key;size:512;not null;default:''" json:"recording_storage_key,omitempty"`
+	RecordingSHA256     string     `gorm:"column:recording_sha256;size:64;not null;default:''" json:"recording_sha256,omitempty"`
+	RecordingSizeBytes  int64      `gorm:"column:recording_size_bytes;not null;default:0" json:"recording_size_bytes,omitempty"`
+	RecordingPaused     bool       `gorm:"column:recording_paused;not null;default:false" json:"recording_paused,omitempty"`
+	RecordingExpiresAt  *time.Time `gorm:"column:recording_expires_at" json:"recording_expires_at,omitempty"`
+	// Real-time voice AI fields: streaming AMD classification and live assist/alert counts
+	AMDResult      string     `gorm:"column:amd_result;size:32;not null;default:''" json:"amd_result,omitempty"`
+	AMDLatencyMS   int        `gorm:"column:amd_latency_ms;not null;default:0" json:"amd_latency_ms,omitempty"`
+	AIAssistCount  int        `gorm:"column:ai_assist_count;not null;default:0" json:"ai_assist_count,omitempty"`
+	LiveAlertCount int        `gorm:"column:live_alert_count;not null;default:0" json:"live_alert_count,omitempty"`
+	StartedAt      *time.Time `json:"started_at,omitempty"`
+	AnsweredAt          *time.Time `json:"answered_at,omitempty"`
+	EndedAt             *time.Time `json:"ended_at,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 func (Call) TableName() string { return "cc_calls" }
@@ -90,7 +107,12 @@ func Open(dsn string) (*Store, error) {
 		&CCPrepaidHold{}, &CCRateVersion{}, &CCSettlement{}, &CCRate{}, &CCBillingAccount{}, &CCCallCharge{}, &CCAccountTxn{}, &CCBill{},
 		&CCTranscript{}, &CCQcKeyword{}, &CCQcResult{}, &CCTranscribeJob{},
 		&CCRiskPolicy{}, &CCRiskListEntry{}, &CCRiskAttempt{}, &CCVoiceNotify{},
-		&CCCampaign{}, &CCCampaignLead{}, &CCAgentStatusLog{}); err != nil {
+		&CCCampaign{}, &CCCampaignLead{}, &CCAgentStatusLog{},
+		&CCLiveTranscriptSegment{}, &CCLiveAlert{},
+		&CCACDQueue{}, &CCACDSkill{}, &CCACDAgentSkill{}, &CCACDAgentCapacity{},
+		&CCACDQueueEvent{}, &CCCallerIDPool{},
+		&Voicebot{}, &VoicebotSession{},
+		&SipDomain{}, &FsNode{}); err != nil {
 		return nil, err
 	}
 	if err := s.EnsureIndexes(); err != nil {
@@ -159,12 +181,42 @@ func ensureIndexStatements() []string {
 		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_agents_extension ON cc_agents (extension)`,
 		// Phase 4：话后小结 / 质检人工复核 / 外呼批次 / 坐席状态流水
 		`CREATE INDEX IF NOT EXISTS idx_cc_calls_tenant_disposition ON cc_calls (tenant_id, disposition) WHERE disposition <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_calls_tenant_gw_started ON cc_calls (tenant_id, gateway_name, started_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_qc_results_tenant_review ON cc_qc_results (tenant_id, review_status, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_qc_results_tenant_created ON cc_qc_results (tenant_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_campaigns_tenant_id_desc ON cc_campaigns (tenant_id, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_campaign_leads_claim ON cc_campaign_leads (tenant_id, campaign_id, status, id ASC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_agent_status_logs_lookup ON cc_agent_status_logs (tenant_id, agent_ext, started_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_cc_agent_status_logs_tenant_started ON cc_agent_status_logs (tenant_id, started_at)`,
+		// Phase 1 real-time voice AI live transcript & compliance alerts
+		`CREATE INDEX IF NOT EXISTS idx_cc_live_transcript_tenant_call_seq ON cc_live_transcript_segments (tenant_id, call_id, seq)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_live_alerts_tenant_call_created ON cc_live_alerts (tenant_id, call_id, created_at DESC)`,
+		// Phase 2 distributed ACD, omnichannel capacity, caller-ID pool & predictive dialer
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_acd_queues_tenant_code ON cc_acd_queues (tenant_id, code)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_acd_queues_tenant_enabled ON cc_acd_queues (tenant_id, enabled, id DESC)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_acd_skills_tenant_code ON cc_acd_skills (tenant_id, code)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_acd_agent_skills_unique ON cc_acd_agent_skills (tenant_id, user_id, skill_id, queue_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_acd_agent_skills_tenant_queue ON cc_acd_agent_skills (tenant_id, queue_id, skill_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_acd_agent_capacity_tenant_user ON cc_acd_agent_capacity (tenant_id, user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_acd_agent_capacity_tenant_state ON cc_acd_agent_capacity (tenant_id, state)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_acd_queue_events_tenant_queue_created ON cc_acd_queue_events (tenant_id, queue_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_acd_queue_events_tenant_caller ON cc_acd_queue_events (tenant_id, caller_number, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_acd_queue_events_tenant_call ON cc_acd_queue_events (tenant_id, call_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_caller_id_pool_tenant_number ON cc_caller_id_pool (tenant_id, number)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_caller_id_pool_tenant_enabled ON cc_caller_id_pool (tenant_id, enabled, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_campaigns_dialer_running ON cc_campaigns (dialer_running, status, tenant_id)`,
+		// Phase 4 AI Voicebot profiles and sessions
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_voicebots_tenant_code ON cc_voicebots (tenant_id, code)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_voicebots_tenant_enabled ON cc_voicebots (tenant_id, enabled, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_voicebot_sessions_tenant_call ON cc_voicebot_sessions (tenant_id, call_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_voicebot_sessions_tenant_bot_started ON cc_voicebot_sessions (tenant_id, bot_id, started_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_voicebot_sessions_tenant_status ON cc_voicebot_sessions (tenant_id, status, id DESC)`,
+		// Phase 3 Multi-Node FreeSWITCH Cluster & Multi-Tenant SIP Domain Isolation
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_sip_domains_tenant ON cc_sip_domains (tenant_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_sip_domains_domain ON cc_sip_domains (domain)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_sip_domains_tenant_enabled ON cc_sip_domains (tenant_id, enabled)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_cc_fs_nodes_name ON cc_fs_nodes (name)`,
+		`CREATE INDEX IF NOT EXISTS idx_cc_fs_nodes_status_weight ON cc_fs_nodes (status, weight DESC)`,
 	}
 }
 
@@ -189,6 +241,12 @@ func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, 
 			toCreate.SettlementVersion = 1
 			if toCreate.HangupCause != "" && toCreate.HangupClass == "" {
 				toCreate.HangupClass = ClassifyHangup(toCreate.HangupCause)
+			}
+			switch event {
+			case "recording.paused":
+				toCreate.RecordingPaused = true
+			case "recording.resumed":
+				toCreate.RecordingPaused = false
 			}
 			created := sysDB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "call_id"}}, DoNothing: true}).Create(&toCreate)
 			if created.Error != nil {
@@ -233,6 +291,40 @@ func (s *Store) ApplyEvent(ctx context.Context, event string, in *Call) (*Call, 
 			updates["hangup_class"] = ClassifyHangup(in.HangupCause)
 		}
 		setIf("collected_digits", in.CollectedDigits)
+		setIf("hangup_disposition", in.HangupDisposition)
+		setIf("gateway_name", in.GatewayName)
+		setIf("recording_storage_key", in.RecordingStorageKey)
+		setIf("recording_sha256", in.RecordingSHA256)
+		if in.RecordingSizeBytes > 0 {
+			updates["recording_size_bytes"] = in.RecordingSizeBytes
+		}
+		if in.RecordingExpiresAt != nil {
+			updates["recording_expires_at"] = in.RecordingExpiresAt
+		}
+		if in.MOS != nil {
+			updates["mos"] = *in.MOS
+		}
+		if in.JitterMS != nil {
+			updates["jitter_ms"] = *in.JitterMS
+		}
+		if in.PacketLossPct != nil {
+			updates["packet_loss_pct"] = *in.PacketLossPct
+		}
+		if in.PDDMS != nil {
+			updates["pdd_ms"] = *in.PDDMS
+		}
+		if in.AMDResult != "" && existing.AMDResult == "" {
+			updates["amd_result"] = TruncateRunes(in.AMDResult, 32)
+			if in.AMDLatencyMS > 0 {
+				updates["amd_latency_ms"] = in.AMDLatencyMS
+			}
+		}
+		switch event {
+		case "recording.paused":
+			updates["recording_paused"] = true
+		case "recording.resumed":
+			updates["recording_paused"] = false
+		}
 		if in.DurationSec > 0 {
 			updates["duration_sec"] = in.DurationSec
 		}
@@ -294,6 +386,61 @@ func (s *Store) GetCall(ctx context.Context, tenantID uint64, callID string) (*C
 	return &call, nil
 }
 
+// GetCallAny 跨租户按 call_id 查话单（仅限 webhook 事件租户归属解析与平台管理员操控）。
+func (s *Store) GetCallAny(ctx context.Context, callID string) (*Call, error) {
+	var call Call
+	if err := dbscope.System(s.db.WithContext(ctx)).Where("call_id = ?", callID).First(&call).Error; err != nil {
+		return nil, err
+	}
+	return &call, nil
+}
+
+// SetCallRecordingPaused 更新指定租户话单的隐私暂停录音标记（严格租户隔离）。
+func (s *Store) SetCallRecordingPaused(ctx context.Context, tenantID uint64, callID string, paused bool) (*Call, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+	now := time.Now()
+	db := dbscope.Tenant(s.db.WithContext(ctx), tenantID)
+	res := db.Model(&Call{}).Where("tenant_id = ? AND call_id = ?", tenantID, callID).
+		Updates(map[string]any{"recording_paused": paused, "updated_at": now})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var call Call
+	if err := db.Where("tenant_id = ? AND call_id = ?", tenantID, callID).First(&call).Error; err != nil {
+		return nil, err
+	}
+	return &call, nil
+}
+
+// UpdateCallRecordingArchive 持久化录音 S3/MinIO 归档元数据（key、SHA-256、字节数、到期时间）。
+func (s *Store) UpdateCallRecordingArchive(ctx context.Context, tenantID uint64, callID, storageKey, sha256Hex string, sizeBytes int64, expiresAt *time.Time) error {
+	if tenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	updates := map[string]any{
+		"recording_storage_key": TruncateRunes(strings.TrimSpace(storageKey), 512),
+		"recording_sha256":      TruncateRunes(strings.TrimSpace(sha256Hex), 64),
+		"recording_size_bytes":  sizeBytes,
+		"recording_expires_at":  expiresAt,
+		"updated_at":            time.Now(),
+	}
+	res := dbscope.Tenant(s.db.WithContext(ctx), tenantID).Model(&Call{}).
+		Where("tenant_id = ? AND call_id = ?", tenantID, callID).
+		Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 // FindCallByRecording 按录音文件名查本租户话单（recording 存完整路径，按等值或
 // “/文件名”结尾匹配），录音下载的归属校验用。file 里的 LIKE 通配符（_）已转义。
 // 未命中返回 gorm.ErrRecordNotFound。
@@ -302,6 +449,18 @@ func (s *Store) FindCallByRecording(ctx context.Context, tenantID uint64, file s
 	var call Call
 	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
 		Where("tenant_id = ? AND (recording = ? OR recording LIKE ? ESCAPE '\\')", tenantID, file, "%/"+escaped).
+		First(&call).Error; err != nil {
+		return nil, err
+	}
+	return &call, nil
+}
+
+// FindCallByRecordingAny 跨租户按录音文件名查话单（仅限平台管理员从归档存储读取录音）。
+func (s *Store) FindCallByRecordingAny(ctx context.Context, file string) (*Call, error) {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(file)
+	var call Call
+	if err := dbscope.System(s.db.WithContext(ctx)).
+		Where("recording = ? OR recording LIKE ? ESCAPE '\\'", file, "%/"+escaped).
 		First(&call).Error; err != nil {
 		return nil, err
 	}

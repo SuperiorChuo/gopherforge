@@ -17,19 +17,45 @@ const maxDatabaseID = uint64(^uint64(0) >> 1)
 
 func validDatabaseID(id uint64) bool { return id > 0 && id <= maxDatabaseID }
 
+// MemoryRecallProvider recalls relevant long-term memories (user/agent/tenant)
+// to enrich initial system instructions when AgentSpec.MemoryEnabled is true.
+type MemoryRecallProvider interface {
+	RecallForRun(ctx context.Context, agentDefinitionID, actorID uint64, query string, topK int) ([]string, error)
+}
+
 type Service struct {
-	repository *Repository
-	models     ModelPort
-	tools      *ToolRegistry
-	streamHub  *RunStreamHub
+	repository   *Repository
+	models       ModelPort
+	tools        *ToolRegistry
+	streamHub    *RunStreamHub
+	workNotifier WorkNotifier
+	memories     MemoryRecallProvider
 }
 
 func NewService(repository *Repository, models ModelPort, tools *ToolRegistry) *Service {
 	return &Service{repository: repository, models: models, tools: tools}
 }
 
+func (s *Service) SetMemoryProvider(provider MemoryRecallProvider) {
+	if s != nil {
+		s.memories = provider
+	}
+}
+
 func (s *Service) SetStreamHub(hub *RunStreamHub) {
 	s.streamHub = hub
+}
+
+func (s *Service) SetWorkNotifier(notifier WorkNotifier) {
+	if s != nil {
+		s.workNotifier = notifier
+	}
+}
+
+func (s *Service) notifyWork(ctx context.Context) {
+	if s != nil && s.workNotifier != nil {
+		s.workNotifier.Notify(ctx)
+	}
 }
 
 func (s *Service) StreamHub() *RunStreamHub {
@@ -79,11 +105,21 @@ func (s *Service) UpdateDefinition(ctx context.Context, id uint64, input UpdateD
 }
 
 type PublishVersionInput struct {
-	Instructions   string   `json:"instructions"`
-	ModelID        uint64   `json:"model_id"`
-	Tools          []string `json:"tools"`
-	MaxSteps       int      `json:"max_steps"`
-	TimeoutSeconds int      `json:"timeout_seconds"`
+	Instructions        string    `json:"instructions"`
+	ModelID             uint64    `json:"model_id"`
+	Tools               []string  `json:"tools"`
+	MaxSteps            int       `json:"max_steps"`
+	TimeoutSeconds      int       `json:"timeout_seconds"`
+	MaxModelTurns       int       `json:"max_model_turns,omitempty"`
+	MaxToolCalls        int       `json:"max_tool_calls,omitempty"`
+	MaxTokensBudget     int       `json:"max_tokens_budget,omitempty"`
+	MaxCostBudget       float64   `json:"max_cost_budget,omitempty"`
+	ContextWindowTokens int       `json:"context_window_tokens,omitempty"`
+	OutputSchema        JSONValue `json:"output_schema,omitempty"`
+	MemoryEnabled       bool      `json:"memory_enabled,omitempty"`
+	AllowedSubAgents    []uint64  `json:"allowed_sub_agents,omitempty"`
+	ReasoningEffort     string    `json:"reasoning_effort,omitempty"`
+	EnablePromptCache   bool      `json:"enable_prompt_cache,omitempty"`
 }
 
 func (s *Service) PublishVersion(ctx context.Context, definitionID, actorID uint64, input PublishVersionInput) (*AgentVersion, error) {
@@ -101,9 +137,38 @@ func (s *Service) PublishVersion(ctx context.Context, definitionID, actorID uint
 	if input.TimeoutSeconds == 0 {
 		input.TimeoutSeconds = DefaultTimeoutSecond
 	}
-	if input.Instructions == "" || utf8.RuneCountInString(input.Instructions) > 20_000 || input.MaxSteps < 1 || input.MaxSteps > 32 ||
-		input.TimeoutSeconds < 10 || input.TimeoutSeconds > 600 {
+	input.ReasoningEffort = strings.ToLower(strings.TrimSpace(input.ReasoningEffort))
+	if input.Instructions == "" || utf8.RuneCountInString(input.Instructions) > 20_000 ||
+		input.MaxSteps < 1 || input.MaxSteps > maxStepsUpperBound ||
+		input.TimeoutSeconds < 10 || input.TimeoutSeconds > 600 ||
+		input.MaxModelTurns < 0 || input.MaxModelTurns > maxModelTurnsUpperBound ||
+		input.MaxToolCalls < 0 || input.MaxToolCalls > maxToolCallsUpperBound ||
+		input.MaxTokensBudget < 0 || input.MaxCostBudget < 0 || input.ContextWindowTokens < 0 {
 		return nil, ErrValidation
+	}
+	if input.ReasoningEffort != "" && input.ReasoningEffort != "low" && input.ReasoningEffort != "medium" && input.ReasoningEffort != "high" {
+		return nil, ErrValidation
+	}
+	var outputSchema JSONValue
+	if len(input.OutputSchema) > 0 && string(input.OutputSchema) != "null" && string(input.OutputSchema) != "{}" {
+		if !isJSONObject(input.OutputSchema) {
+			return nil, ErrValidation
+		}
+		outputSchema = input.OutputSchema.Clone()
+	}
+	var subAgents []uint64
+	if len(input.AllowedSubAgents) > 0 {
+		seenSub := map[uint64]bool{}
+		for _, subID := range input.AllowedSubAgents {
+			if !validDatabaseID(subID) || subID == definitionID {
+				return nil, ErrValidation
+			}
+			if !seenSub[subID] {
+				seenSub[subID] = true
+				subAgents = append(subAgents, subID)
+			}
+		}
+		sort.Slice(subAgents, func(i, j int) bool { return subAgents[i] < subAgents[j] })
 	}
 
 	toolNames := make([]string, len(input.Tools))
@@ -125,8 +190,23 @@ func (s *Service) PublishVersion(ctx context.Context, definitionID, actorID uint
 		toolHashes[name] = hash
 	}
 	spec := AgentSpec{
-		Schema: AgentSpecSchema, Name: definition.Name, Instructions: input.Instructions,
-		ModelID: input.ModelID, Tools: toolNames, MaxSteps: input.MaxSteps, TimeoutSeconds: input.TimeoutSeconds,
+		Schema:              AgentSpecSchema,
+		Name:                definition.Name,
+		Instructions:        input.Instructions,
+		ModelID:             input.ModelID,
+		Tools:               toolNames,
+		MaxSteps:            input.MaxSteps,
+		TimeoutSeconds:      input.TimeoutSeconds,
+		MaxModelTurns:       input.MaxModelTurns,
+		MaxToolCalls:        input.MaxToolCalls,
+		MaxTokensBudget:     input.MaxTokensBudget,
+		MaxCostBudget:       input.MaxCostBudget,
+		ContextWindowTokens: input.ContextWindowTokens,
+		OutputSchema:        outputSchema,
+		MemoryEnabled:       input.MemoryEnabled,
+		AllowedSubAgents:    subAgents,
+		ReasoningEffort:     input.ReasoningEffort,
+		EnablePromptCache:   input.EnablePromptCache,
 	}
 	specHash, specJSON, err := hashJSON(spec)
 	if err != nil {
@@ -140,6 +220,9 @@ type CreateRunInput struct {
 	SessionID      *uint64 `json:"session_id,omitempty"`
 	ParentRunID    *uint64 `json:"parent_run_id,omitempty"`
 	CreateSession  bool    `json:"create_session,omitempty"`
+	VersionID      *uint64 `json:"version_id,omitempty"`
+	Channel        string  `json:"channel,omitempty"`
+	DryRunTools    bool    `json:"dry_run_tools,omitempty"`
 	IdempotencyKey string  `json:"-"`
 }
 
@@ -188,15 +271,12 @@ func (s *Service) CreateRun(ctx context.Context, definitionID, actorID uint64, i
 	if definition.Status != DefinitionActive {
 		return nil, ErrDefinitionDisabled
 	}
-	if definition.LatestVersionID == nil || *definition.LatestVersionID == 0 {
-		return nil, ErrNoPublishedVersion
-	}
-	version, err := s.repository.GetVersion(ctx, *definition.LatestVersionID)
-	if err != nil {
-		return nil, err
-	}
 	if input.IdempotencyKey == "" {
 		input.IdempotencyKey = uuid.NewString()
+	}
+	version, err := s.resolveVersionForRun(ctx, definition, input)
+	if err != nil {
+		return nil, err
 	}
 	hashPayload := map[string]any{
 		"agent_definition_id": definition.ID,
@@ -222,14 +302,34 @@ func (s *Service) CreateRun(ctx context.Context, definitionID, actorID uint64, i
 		IdempotencyKey: input.IdempotencyKey, RequestSHA256: requestHash, Input: input.Input,
 		Status: RunQueued, MaxSteps: version.MaxSteps, TimeoutSeconds: version.TimeoutSeconds,
 	}
+	instructions := version.Instructions
+	if s.memories != nil {
+		if spec, specErr := version.DecodeSpec(); specErr == nil && spec.MemoryEnabled {
+			if recalled, recErr := s.memories.RecallForRun(ctx, definition.ID, actorID, input.Input, 5); recErr == nil && len(recalled) > 0 {
+				var memBlock strings.Builder
+				memBlock.WriteString("\n\n<recalled_memories>\n")
+				for _, m := range recalled {
+					memBlock.WriteString("- ")
+					memBlock.WriteString(strings.TrimSpace(m))
+					memBlock.WriteString("\n")
+				}
+				memBlock.WriteString("</recalled_memories>")
+				instructions += memBlock.String()
+			}
+		}
+	}
 	created, reused, err := s.repository.CreateRunWithSession(ctx, run, createRunSessionPlan{
 		SessionID:     input.SessionID,
 		ParentRunID:   input.ParentRunID,
 		CreateSession: input.CreateSession,
-		Instructions:  version.Instructions,
+		Instructions:  instructions,
+		DryRunTools:   input.DryRunTools,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !reused {
+		s.notifyWork(ctx)
 	}
 	return &CreateRunResult{Run: created, Reused: reused}, nil
 }
@@ -286,11 +386,19 @@ func (s *Service) GetRunDetailsAfter(ctx context.Context, id, afterID uint64) (*
 
 func (s *Service) CancelRun(ctx context.Context, id uint64) (*AgentRun, error) {
 	run, err := s.repository.RequestCancel(ctx, id)
-	if err == nil && run != nil && s.streamHub != nil {
-		if run.Status == RunCancelled {
-			s.streamHub.NotifyEvent(run.TenantID, run.ID, EventRunCancelled)
-		} else {
-			s.streamHub.Notify(run.TenantID, run.ID)
+	if err == nil && run != nil {
+		if s.streamHub != nil {
+			if run.Status == RunCancelled {
+				s.streamHub.NotifyEvent(run.TenantID, run.ID, EventRunCancelled)
+				if run.ParentRunID != nil && *run.ParentRunID > 0 {
+					s.streamHub.NotifyEvent(run.TenantID, *run.ParentRunID, EventStepCompleted)
+				}
+			} else {
+				s.streamHub.Notify(run.TenantID, run.ID)
+			}
+		}
+		if run.Status == RunCancelled && run.ParentRunID != nil && *run.ParentRunID > 0 {
+			s.notifyWork(ctx)
 		}
 	}
 	return run, err
@@ -313,6 +421,13 @@ func (s *Service) ListApprovals(ctx context.Context, status string, page, pageSi
 	return s.repository.ListApprovals(ctx, status, page, pageSize)
 }
 
+func (s *Service) HasRunApprovals(ctx context.Context, runID uint64) (bool, error) {
+	if !validDatabaseID(runID) {
+		return false, ErrValidation
+	}
+	return s.repository.HasRunApprovals(ctx, runID)
+}
+
 func (s *Service) ApproveRun(ctx context.Context, runID, approvalID, actorID uint64, reason string) (*AgentRun, *AgentToolApproval, error) {
 	return s.decideApproval(ctx, runID, approvalID, actorID, true, reason)
 }
@@ -329,15 +444,18 @@ func (s *Service) decideApproval(ctx context.Context, runID, approvalID, actorID
 		return nil, nil, ErrValidation
 	}
 	run, approval, err := s.repository.DecideApproval(ctx, runID, approvalID, actorID, approve, reason)
-	if err == nil && run != nil && s.streamHub != nil {
-		s.streamHub.Notify(run.TenantID, run.ID)
+	if err == nil && run != nil {
+		if s.streamHub != nil {
+			s.streamHub.Notify(run.TenantID, run.ID)
+		}
+		s.notifyWork(ctx)
 	}
 	return run, approval, err
 }
 
 func validRunStatus(status string) bool {
 	switch status {
-	case RunQueued, RunRunning, RunCancelling, RunWaitingApproval, RunSucceeded, RunFailed, RunCancelled:
+	case RunQueued, RunRunning, RunCancelling, RunWaitingApproval, RunWaitingSubAgent, RunSucceeded, RunFailed, RunCancelled:
 		return true
 	default:
 		return false

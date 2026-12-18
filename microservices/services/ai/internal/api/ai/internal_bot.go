@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -41,7 +42,7 @@ func (h *Handler) InternalBotComplete(c *gin.Context) {
 		response.Error(c, http.StatusServiceUnavailable, "internal bot complete not configured")
 		return
 	}
-	if c.GetHeader("X-Internal-Token") != expected {
+	if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(expected)) != 1 {
 		response.Unauthorized(c, "invalid internal token")
 		return
 	}

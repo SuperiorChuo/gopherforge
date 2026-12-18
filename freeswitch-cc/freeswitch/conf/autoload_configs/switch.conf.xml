@@ -1,0 +1,38 @@
+<configuration name="switch.conf" description="Core Configuration">
+  <!-- Align FreeSWITCH RTP media port range with Docker bridge/hostnet mappings:
+       bridge service defaults to 16384-16484 (matching 16384-16484/udp port map),
+       freeswitch-host overrides CC_RTP_END_PORT=32768. -->
+  <X-PRE-PROCESS cmd="exec-set" data="cc_rtp_start_port=sh -c 'printf %s &quot;${CC_RTP_START_PORT:-16384}&quot;'"/>
+  <X-PRE-PROCESS cmd="exec-set" data="cc_rtp_end_port=sh -c 'printf %s &quot;${CC_RTP_END_PORT:-16484}&quot;'"/>
+
+  <cli-keybindings>
+    <key name="1" value="help"/>
+    <key name="2" value="status"/>
+    <key name="3" value="show channels"/>
+    <key name="4" value="show calls"/>
+    <key name="5" value="sofia status"/>
+    <key name="6" value="reloadxml"/>
+    <key name="7" value="console loglevel 0"/>
+    <key name="8" value="console loglevel 7"/>
+    <key name="9" value="sofia status profile internal"/>
+    <key name="10" value="sofia profile internal siptrace on"/>
+    <key name="11" value="sofia profile internal siptrace off"/>
+    <key name="12" value="version"/>
+  </cli-keybindings>
+
+  <default-ptimes>
+    <!-- <codec name="G729" ptime="40"/> -->
+  </default-ptimes>
+
+  <settings>
+    <!-- Debian 13 FreeSWITCH 1.11 defaults preserved intact -->
+    <param name="colorize-console" value="true"/>
+    <param name="max-sessions" value="1000"/>
+    <param name="sessions-per-second" value="30"/>
+    <param name="loglevel" value="debug"/>
+    <param name="min-idle-cpu" value="25"/>
+    <param name="rtp-start-port" value="$${cc_rtp_start_port}"/>
+    <param name="rtp-end-port" value="$${cc_rtp_end_port}"/>
+    <param name="rtp-enable-zrtp" value="true"/>
+  </settings>
+</configuration>

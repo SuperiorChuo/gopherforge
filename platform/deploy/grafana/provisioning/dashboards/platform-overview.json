@@ -276,6 +276,93 @@
           "format": "table"
         }
       ]
+    },
+    {
+      "title": "FreeSWITCH Call Quality (MOS, PDD & Packet Loss)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "rate(fscc_call_mos_sum[5m]) / (rate(fscc_call_mos_count[5m]) > 0)",
+          "legendFormat": "Avg MOS"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(fscc_call_pdd_seconds_bucket[5m])) by (le))",
+          "legendFormat": "P95 PDD (s)"
+        },
+        {
+          "expr": "100 * (rate(fscc_call_packet_loss_ratio_sum[5m]) / (rate(fscc_call_packet_loss_ratio_count[5m]) > 0))",
+          "legendFormat": "Avg Packet Loss %"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "P95 PDD (s)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg Packet Loss %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "title": "FreeSWITCH ESL & XML-CURL Health",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "expr": "increase(fscc_esl_events_dropped_total[5m])",
+          "legendFormat": "ESL Dropped (5m)"
+        },
+        {
+          "expr": "increase(fscc_esl_reconnects_total[5m])",
+          "legendFormat": "ESL Reconnects (5m)"
+        },
+        {
+          "expr": "sum(rate(fscc_xml_curl_requests_total[5m])) by (section, result)",
+          "legendFormat": "xml_curl {{section}}/{{result}}"
+        }
+      ]
     }
   ],
   "schemaVersion": 39,

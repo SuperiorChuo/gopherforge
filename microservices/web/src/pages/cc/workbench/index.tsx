@@ -7,6 +7,8 @@ import {
 import {
   PhoneOutlined, LoginOutlined, PauseCircleOutlined, LogoutOutlined, ReloadOutlined,
   UserOutlined, ContactsOutlined, DashboardOutlined, FileTextOutlined, MessageOutlined, PlusOutlined,
+  LockOutlined, UnlockOutlined, RobotOutlined, ToolOutlined, SwapOutlined, ThunderboltOutlined,
+  CloseOutlined, DownOutlined, UpOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { message } from '@/utils/feedback'
@@ -14,6 +16,9 @@ import { useAppSelector } from '@/hooks/store'
 import { usePermission } from '@/hooks/usePermission'
 import { useVisibilityInterval } from '@/hooks/useVisibilityInterval'
 import request from '@/utils/request'
+import { subscribeCcEvents, type CcCallEvent } from '@/utils/ccSocket'
+import { useWebPhone, webPhoneStore } from '@/components/cc/webPhoneStore'
+import LiveAiCopilotPanel from '@/components/cc/LiveAiCopilotPanel'
 import WebPhone from '../console/WebPhone'
 import CcCampaignPanel from './CcCampaignPanel'
 import GlassEmpty from '@/components/common/GlassEmpty'
@@ -22,8 +27,11 @@ import { DynamicIslandPill, type DynamicIslandTone } from '@/components/dinggao'
 import { notifyTicketStatsRefresh } from '@/components/ticket/ticketMeta'
 import {
   listCcAgents, bindCcAgent, setCcAgentStatus, listCcQueues, fsOriginate, listFsChannels,
-  lookupCcNumber, listCcCalls, getCcReportOverview,
-  type CcAgent, type CcQueue, type CcLookup, type CcCall, type FsChannel,
+  lookupCcNumber, listCcCalls, getCcReportOverview, pauseCallRecording, resumeCallRecording,
+  listAcdQueues, getCallVoicebotSession, parseVoicebotHandoffEvent, parseVoicebotTurnEvent,
+  parseVoicebotToolCallEvent, parseVoicebotBargeInEvent,
+  type AcdQueue, type CcAgent, type CcQueue, type CcLookup, type CcCall, type FsChannel,
+  type CcVoicebotSession,
 } from '@/api/cc'
 import {
   createTicket, listTickets, PRIORITY_META, STATUS_META, TICKET_CATEGORIES, type Ticket,
@@ -84,12 +92,21 @@ export default function CcWorkbenchPage() {
   const [myAnswered, setMyAnswered] = useState<number | null>(null)
   const [myAvgSec, setMyAvgSec] = useState<number | null>(null)
   const [myCalls, setMyCalls] = useState<CcCall[]>([])
+  const [activeChannels, setActiveChannels] = useState<FsChannel[]>([])
+  const [pausedOverrides, setPausedOverrides] = useState<Record<string, boolean>>({})
+  const [privacyBusyId, setPrivacyBusyId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'desk' | 'campaigns'>('desk')
+  const [acdQueues, setAcdQueues] = useState<AcdQueue[]>([])
+  const [botHandoffSession, setBotHandoffSession] = useState<CcVoicebotSession | null>(null)
+  const [botBannerCollapsed, setBotBannerCollapsed] = useState(false)
+  const [dismissedBotKey, setDismissedBotKey] = useState('')
+  const phone = useWebPhone()
 
   const myExt = agent?.extension || ''
   const lastRingRef = useRef<string>('')
   const lookupReqIdRef = useRef(0)
   const lastHandledPopRef = useRef<string>('')
+  const botSessionReqIdRef = useRef(0)
   const unmountedRef = useRef(false)
 
   useEffect(() => {
@@ -129,6 +146,13 @@ export default function CcWorkbenchPage() {
       if (!active) return
       void loadAgent()
       void loadQueues()
+      void listAcdQueues({ silent: true })
+        .then((res) => {
+          if (active) setAcdQueues(res.list ?? [])
+        })
+        .catch(() => {
+          if (active) setAcdQueues([])
+        })
     })
     return () => {
       active = false
@@ -254,27 +278,143 @@ export default function CcWorkbenchPage() {
     })
   }, [runLookup, screenPopKey, urlPhone])
 
-  // 来电振铃探测轮询；后台标签页暂停，回前台立即补拉
-  useVisibilityInterval(() => {
-    void (async () => {
-      try {
-        const res = await listFsChannels()
-        const inbound = (res.list ?? []).find(
-          (ch: FsChannel) => ch.direction === 'inbound'
-            && (ch.callstate === 'RINGING' || ch.callstate === 'EARLY')
-            && ch.cid_num,
-        )
-        const ringKey = inbound ? `${inbound.uuid || ''}:${inbound.cid_num}` : ''
-        if (inbound && ringKey !== lastRingRef.current) {
-          lastRingRef.current = ringKey
-          setViewMode('desk')
-          void runLookup(inbound.cid_num)
-        }
-      } catch {
-        /* silent */
+  const loadActiveChannels = useCallback(async () => {
+    try {
+      const res = await listFsChannels()
+      if (unmountedRef.current) return
+      const rows = res.list ?? []
+      setActiveChannels(rows)
+      const inbound = rows.find(
+        (ch: FsChannel) => ch.direction === 'inbound'
+          && (ch.callstate === 'RINGING' || ch.callstate === 'EARLY')
+          && ch.cid_num,
+      )
+      const ringKey = inbound ? `${inbound.uuid || ''}:${inbound.cid_num}` : ''
+      if (inbound && ringKey !== lastRingRef.current) {
+        lastRingRef.current = ringKey
+        setViewMode('desk')
+        void runLookup(inbound.cid_num)
       }
-    })()
+    } catch {
+      /* silent */
+    }
+  }, [runLookup])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadActiveChannels()
+    })
+    return () => {
+      active = false
+    }
+  }, [loadActiveChannels])
+
+  // 来电振铃与活动通道探测轮询；后台标签页暂停，回前台立即补拉
+  useVisibilityInterval(() => {
+    void loadActiveChannels()
   }, 5000)
+
+  // 实时 WS 同步：录音隐私暂停/恢复、通话建立/挂断即时刷新活动通道控制条
+  useEffect(() => {
+    const unsub = subscribeCcEvents((ev: CcCallEvent) => {
+      if (ev.type === 'recording.paused' && ev.call_id) {
+        setPausedOverrides((prev) => ({ ...prev, [ev.call_id]: true }))
+        return
+      }
+      if (ev.type === 'recording.resumed' && ev.call_id) {
+        setPausedOverrides((prev) => ({ ...prev, [ev.call_id]: false }))
+        return
+      }
+      if (ev.type === 'call.hangup' && ev.call_id) {
+        setPausedOverrides((prev) => {
+          if (!(ev.call_id in prev)) return prev
+          const next = { ...prev }
+          delete next[ev.call_id]
+          return next
+        })
+        void loadActiveChannels()
+        return
+      }
+      if (ev.type === 'voicebot.handoff') {
+        const handed = parseVoicebotHandoffEvent(ev)
+        if (handed) {
+          setBotHandoffSession(handed)
+          setDismissedBotKey('')
+          setBotBannerCollapsed(false)
+        }
+        return
+      }
+      if (ev.type === 'voicebot.turn') {
+        const parsed = parseVoicebotTurnEvent(ev)
+        if (parsed) {
+          setBotHandoffSession((prev) => {
+            if (!prev || prev.call_id !== parsed.call_id) return prev
+            return {
+              ...prev,
+              turn_count: parsed.turn_count ?? prev.turn_count + (parsed.turn?.role === 'assistant' ? 1 : 0),
+              turns: parsed.turn ? [...(prev.turns ?? []), parsed.turn] : prev.turns,
+            }
+          })
+        }
+        return
+      }
+      if (ev.type === 'voicebot.tool_call') {
+        const parsed = parseVoicebotToolCallEvent(ev)
+        if (parsed) {
+          setBotHandoffSession((prev) => {
+            if (!prev || prev.call_id !== parsed.call_id) return prev
+            return {
+              ...prev,
+              tool_calls: [...(prev.tool_calls ?? []), parsed.tool_call],
+            }
+          })
+        }
+        return
+      }
+      if (ev.type === 'voicebot.barge_in') {
+        const parsed = parseVoicebotBargeInEvent(ev)
+        if (parsed) {
+          setBotHandoffSession((prev) => {
+            if (!prev || prev.call_id !== parsed.call_id) return prev
+            return {
+              ...prev,
+              barge_in_count: parsed.barge_in_count ?? prev.barge_in_count + 1,
+            }
+          })
+        }
+        return
+      }
+      if (
+        ev.type === 'call.ringing'
+        || ev.type === 'call.answered'
+        || ev.type === 'call.bridged'
+        || ev.type === 'call.hold'
+        || ev.type === 'call.unhold'
+      ) {
+        void loadActiveChannels()
+      }
+    })
+    return unsub
+  }, [loadActiveChannels])
+
+  const handleRecordingPrivacyToggle = async (uuid: string, currentlyPaused: boolean) => {
+    if (privacyBusyId) return
+    setPrivacyBusyId(uuid)
+    try {
+      const res = currentlyPaused
+        ? await resumeCallRecording(uuid)
+        : await pauseCallRecording(uuid)
+      const nextPaused = Boolean(res?.recording_paused ?? !currentlyPaused)
+      setPausedOverrides((prev) => ({ ...prev, [uuid]: nextPaused }))
+      webPhoneStore.syncRecordingPaused(uuid, nextPaused)
+      message.success(nextPaused ? t('已暂停录音（隐私保护）') : t('已恢复录音'))
+    } catch (e) {
+      message.error((e as Error)?.message || t('录音隐私控制失败'))
+    } finally {
+      setPrivacyBusyId(null)
+    }
+  }
 
   const openQuickTicketModal = () => {
     createTicketForm.resetFields()
@@ -397,6 +537,50 @@ export default function CcWorkbenchPage() {
 
   const presenceValue = optimisticPresence ?? queuePresence
 
+  const myActiveChannels = useMemo(() => {
+    if (!activeChannels.length) return []
+    if (!myExt && !phone.activeCallId) return []
+    return activeChannels.filter(
+      (ch) =>
+        (myExt && (ch.cid_num === myExt || ch.dest === myExt))
+        || (phone.activeCallId && ch.uuid === phone.activeCallId),
+    )
+  }, [activeChannels, myExt, phone.activeCallId])
+
+  const activeCallId = phone.activeCallId || myActiveChannels[0]?.uuid || urlCallId || null
+
+  // 通话接通 / 切换时查询关联的 AI 语音机器人交接上下文
+  useEffect(() => {
+    if (!activeCallId) return
+    const reqId = ++botSessionReqIdRef.current
+    let alive = true
+    void Promise.resolve()
+      .then(() => getCallVoicebotSession(activeCallId, { silent: true }))
+      .then((res) => {
+        if (!alive || botSessionReqIdRef.current !== reqId) return
+        if (res?.session) {
+          setBotHandoffSession(res.session)
+        } else {
+          setBotHandoffSession((prev) => (prev && prev.call_id !== activeCallId ? null : prev))
+        }
+      })
+      .catch(() => {
+        /* silent */
+      })
+    return () => {
+      alive = false
+    }
+  }, [activeCallId])
+
+  const acdQueueNameMap = useMemo(
+    () => new Map(acdQueues.map((q) => [q.id, q.name])),
+    [acdQueues],
+  )
+  const botSessionKey = botHandoffSession
+    ? `${botHandoffSession.call_id}:${botHandoffSession.updated_at || botHandoffSession.id}`
+    : ''
+  const showBotHandoffBanner = Boolean(botHandoffSession && botSessionKey !== dismissedBotKey)
+
   const fmtSec = (s?: number | null) => {
     if (s == null) return '—'
     const m = Math.floor(s / 60), sec = s % 60
@@ -436,6 +620,188 @@ export default function CcWorkbenchPage() {
           }}
         />
       ) : (
+      <>
+      {showBotHandoffBanner && botHandoffSession && (
+        <Card
+          size="small"
+          variant="borderless"
+          style={{
+            marginBottom: 16,
+            borderLeft: '3px solid var(--c-primary)',
+            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(139, 92, 246, 0.05))',
+          }}
+          styles={{ body: { padding: botBannerCollapsed ? 0 : '12px 16px' } }}
+          title={
+            <Space size={8} wrap>
+              <RobotOutlined style={{ color: 'var(--c-primary)' }} />
+              <span>{t('AI 语音机器人交接摘要')}</span>
+              <Tag
+                color={
+                  botHandoffSession.status === 'handed_off'
+                    ? 'gold'
+                    : botHandoffSession.status === 'active'
+                      ? 'processing'
+                      : 'success'
+                }
+                icon={<SwapOutlined />}
+                variant="filled"
+                style={{ marginInlineEnd: 0 }}
+              >
+                {botHandoffSession.status === 'handed_off'
+                  ? t('已转人工')
+                  : botHandoffSession.status === 'active'
+                    ? t('机器人服务中')
+                    : t('已结束')}
+              </Tag>
+            </Space>
+          }
+          extra={
+            <Space size={6} wrap>
+              {canReadTickets && botHandoffSession.ticket_id > 0 && (
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<FileTextOutlined />}
+                  onClick={() => navigate(`/ticket?id=${botHandoffSession.ticket_id}`)}
+                >
+                  {t('查看工单 #{{id}}', { id: botHandoffSession.ticket_id })}
+                </Button>
+              )}
+              <Button
+                size="small"
+                type="text"
+                icon={botBannerCollapsed ? <DownOutlined /> : <UpOutlined />}
+                onClick={() => setBotBannerCollapsed((prev) => !prev)}
+              >
+                {botBannerCollapsed ? t('展开') : t('收起')}
+              </Button>
+              <Button
+                size="small"
+                type="text"
+                icon={<CloseOutlined />}
+                aria-label={t('关闭')}
+                onClick={() => setDismissedBotKey(botSessionKey)}
+              />
+            </Space>
+          }
+        >
+          {!botBannerCollapsed && (
+            <Row gutter={[16, 12]}>
+              <Col xs={24} lg={13}>
+                <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+                  <Space size={6} wrap>
+                    {botHandoffSession.bot_name && (
+                      <Tag color="blue" icon={<RobotOutlined />} variant="filled" style={{ marginInlineEnd: 0 }}>
+                        {botHandoffSession.bot_name}
+                      </Tag>
+                    )}
+                    {botHandoffSession.handoff_reason && (
+                      <Tag color="orange" variant="filled" style={{ marginInlineEnd: 0 }}>
+                        {t('交接原因：{{reason}}', { reason: botHandoffSession.handoff_reason })}
+                      </Tag>
+                    )}
+                    {botHandoffSession.handoff_queue_id > 0 && (
+                      <Tag variant="filled" style={{ marginInlineEnd: 0 }}>
+                        {acdQueueNameMap.get(botHandoffSession.handoff_queue_id)
+                          || t('ACD 队列 #{{id}}', { id: botHandoffSession.handoff_queue_id })}
+                      </Tag>
+                    )}
+                  </Space>
+                  {botHandoffSession.summary && (
+                    <div
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: 'rgba(148, 163, 184, 0.08)',
+                        fontSize: 13,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      {botHandoffSession.summary}
+                    </div>
+                  )}
+                  <Space size={6} wrap>
+                    {botHandoffSession.caller_number && (
+                      <Tag
+                        color="geekblue"
+                        icon={<PhoneOutlined />}
+                        variant="filled"
+                        style={{ marginInlineEnd: 0, cursor: 'pointer' }}
+                        onClick={() => void runLookup(botHandoffSession.caller_number)}
+                      >
+                        {botHandoffSession.caller_number}
+                      </Tag>
+                    )}
+                    <Tag variant="filled" style={{ marginInlineEnd: 0 }}>
+                      {t('{{n}} 轮对话', { n: botHandoffSession.turn_count ?? 0 })}
+                    </Tag>
+                    {(botHandoffSession.barge_in_count ?? 0) > 0 && (
+                      <Tag color="orange" icon={<ThunderboltOutlined />} variant="filled" style={{ marginInlineEnd: 0 }}>
+                        {t('打断 {{n}}', { n: botHandoffSession.barge_in_count })}
+                      </Tag>
+                    )}
+                    {(botHandoffSession.tool_calls ?? []).map((tc, idx) => (
+                      <Tooltip
+                        key={`${tc.name}-${idx}`}
+                        title={
+                          tc.result
+                            ? `${tc.name}: ${tc.result}`
+                            : tc.arguments
+                              ? `${tc.name}(${tc.arguments})`
+                              : tc.name
+                        }
+                      >
+                        <Tag
+                          color={tc.status === 'error' || tc.status === 'failed' ? 'error' : 'purple'}
+                          icon={<ToolOutlined />}
+                          variant="filled"
+                          style={{ marginInlineEnd: 0 }}
+                        >
+                          {tc.name}
+                          {typeof tc.duration_ms === 'number' ? ` · ${tc.duration_ms}ms` : ''}
+                        </Tag>
+                      </Tooltip>
+                    ))}
+                  </Space>
+                </Space>
+              </Col>
+              <Col xs={24} lg={11}>
+                <div className="cc-workbench-inset" style={{ padding: '8px 10px' }}>
+                  <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                    {t('机器人近期对话摘录')}
+                  </Text>
+                  {!(botHandoffSession.turns?.length) ? (
+                    <Text type="secondary" style={{ fontSize: 12 }}>{t('暂无对话内容')}</Text>
+                  ) : (
+                    <Space orientation="vertical" size={4} style={{ width: '100%', maxHeight: 132, overflowY: 'auto' }}>
+                      {botHandoffSession.turns.slice(-4).map((turn, idx) => {
+                        const isUser = turn.role === 'user' || turn.role === 'customer'
+                        return (
+                          <div key={idx} style={{ fontSize: 12, lineHeight: 1.5 }}>
+                            <Tag
+                              color={isUser ? 'default' : 'blue'}
+                              variant="filled"
+                              style={{ marginInlineEnd: 6, fontSize: 11 }}
+                            >
+                              {isUser ? t('客户') : t('AI 机器人')}
+                            </Tag>
+                            {turn.barge_in && (
+                              <Tag color="orange" variant="filled" style={{ marginInlineEnd: 6, fontSize: 10 }}>
+                                {t('打断')}
+                              </Tag>
+                            )}
+                            <span>{turn.text}</span>
+                          </div>
+                        )
+                      })}
+                    </Space>
+                  )}
+                </div>
+              </Col>
+            </Row>
+          )}
+        </Card>
+      )}
       <Row gutter={[16, 16]}>
         {/* 左栏：操作台（分机状态 + WebPhone） */}
         <Col xs={24} lg={12}>
@@ -506,6 +872,70 @@ export default function CcWorkbenchPage() {
               <div style={{ marginTop: 4 }}>
                 <WebPhone embedded />
               </div>
+
+              {myActiveChannels.length > 0 && (
+                <div className="cc-workbench-inset">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <Space size={6}>
+                      <PhoneOutlined style={{ color: 'var(--c-success)' }} />
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>{t('进行中通话控制')}</span>
+                    </Space>
+                    <Tooltip title={t('刷新')}>
+                      <Button type="text" size="small" icon={<ReloadOutlined />} onClick={() => void loadActiveChannels()} />
+                    </Tooltip>
+                  </div>
+                  <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+                    {myActiveChannels.map((ch) => {
+                      const peerNum = ch.cid_num === myExt ? ch.dest : ch.cid_num
+                      const paused = pausedOverrides[ch.uuid]
+                        ?? (phone.activeCallId === ch.uuid ? phone.recordingPaused : undefined)
+                        ?? Boolean(ch.recording_paused)
+                      return (
+                        <div
+                          key={ch.uuid}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                            padding: '6px 8px',
+                            borderRadius: 8,
+                            background: paused ? 'rgba(245, 158, 11, 0.10)' : 'rgba(148, 163, 184, 0.08)',
+                            border: paused ? '1px solid rgba(245, 158, 11, 0.36)' : '1px solid transparent',
+                          }}
+                        >
+                          <Space size={6} wrap>
+                            {dirTag(ch.direction, t)}
+                            <span className="cell-mono" style={{ fontWeight: 600, fontSize: 13 }}>
+                              {peerNum || ch.uuid.slice(0, 8)}
+                            </span>
+                            {paused && (
+                              <Tooltip title={t('PCI/PII 隐私保护：当前通话录音已静音遮蔽')}>
+                                <Tag color="warning" icon={<LockOutlined />} variant="filled" style={{ marginInlineEnd: 0 }}>
+                                  {t('隐私暂停录音')}
+                                </Tag>
+                              </Tooltip>
+                            )}
+                          </Space>
+                          <Tooltip title={paused ? t('恢复录音') : t('采集敏感信息时暂停录音（PCI/PII 合规）')}>
+                            <Button
+                              size="small"
+                              type={paused ? 'primary' : 'default'}
+                              danger={paused}
+                              icon={paused ? <UnlockOutlined /> : <LockOutlined />}
+                              loading={privacyBusyId === ch.uuid}
+                              onClick={() => void handleRecordingPrivacyToggle(ch.uuid, paused)}
+                            >
+                              {paused ? t('恢复录音') : t('暂停录音')}
+                            </Button>
+                          </Tooltip>
+                        </div>
+                      )
+                    })}
+                  </Space>
+                </div>
+              )}
 
               <div className="cc-workbench-inset">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontWeight: 600, fontSize: 13 }}>
@@ -745,8 +1175,13 @@ export default function CcWorkbenchPage() {
               )}
             </div>
           </Card>
+
+          <Card variant="borderless" style={{ marginTop: 16 }} styles={{ body: { padding: 16 } }}>
+            <LiveAiCopilotPanel callId={activeCallId} />
+          </Card>
         </Col>
       </Row>
+      </>
       )}
 
       <Modal

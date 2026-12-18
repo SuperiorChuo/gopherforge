@@ -4,8 +4,12 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/bridge"
+	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/cluster"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/config"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/esl"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/metrics"
@@ -22,9 +26,13 @@ type Server struct {
 	Store    *store.Store
 	Hook     *webhook.Client
 	Listener *esl.Listener
+	Bridge   *bridge.Bridge
 	// ExtLookup 覆盖 fs-xml directory 查询的分机来源（测试注入用）；
 	// 生产留空时回落到 Store.GetExtension。
 	ExtLookup extGetter
+	// XMLConfig 覆盖 fs-xml configuration/dialplan 查询的数据源（测试注入用）；
+	// 生产留空时回落到 Store。
+	XMLConfig xmlConfigSource
 	// GwSource 覆盖 announce 选路用的网关来源（测试注入）；生产留空回落 Store。
 	GwSource gatewaySource
 	// Metrics 非空时暴露 /metrics（Prometheus 采集）
@@ -35,16 +43,41 @@ type Server struct {
 	guardESL func(cmd string) error
 	riskHTTP *http.Client
 	// earlyMedia 只管理显式标记的出局早媒体采样；测试可注入命令与 HTTP。
+	earlyMediaMu        sync.Mutex
 	earlyMedia          *earlyMediaState
 	earlyHTTP           *http.Client
 	earlyCommand        func(string) error
 	earlySampleDuration time.Duration // 单测覆盖；生产为 0 时读配置秒数
+	// Phase 1: mod_audio_stream 实时音频流管理器（懒初始化、线程安全）
+	audioStreamsMu  sync.Mutex
+	audioStreams    *AudioStreamManager
+	audioStreamExec func(cmd string) (string, error)
+	// Phase 4: AI Voicebot TTS 临时文件唯一时间戳与非阻塞 TTL 清理状态
+	botLastFileTS     atomic.Int64
+	botCleanupRunning atomic.Bool
+	botCleanupWg      sync.WaitGroup
+	botNowFn          func() time.Time
+	// Phase 3: 多节点 FreeSWITCH ESL 集群池（未注入时按 Cfg 懒初始化，保持单节点零回归）
+	clusterMu sync.Mutex
+	Cluster   *cluster.Pool
 }
 
 // extGetter 抽出 fs-xml 查分机所需的最小能力，便于单测注入内存实现，
 // 无需真库/sqlite 驱动。*store.Store 天然满足。
 type extGetter interface {
 	GetExtension(ext string) (*store.Extension, error)
+}
+
+// xmlConfigSource 抽出 mod_xml_curl 动态配置与拨号计划查询所需的只读能力。
+// *store.Store 天然满足；单测可注入内存实现。
+type xmlConfigSource interface {
+	ListIVRMenus() ([]store.IVRMenu, error)
+	ListCCQueues() ([]store.CCQueue, error)
+	ListQueueAgents(queue string) ([]store.CCQueueAgent, error)
+	ListGateways() ([]store.Gateway, error)
+	ListTimeRoutes() ([]store.CCTimeRoute, error)
+	ListConferences() ([]store.CCConference, error)
+	ListRingGroups() ([]store.CCRingGroup, error)
 }
 
 // gatewaySource 抽出 announce 选路所需的网关查询，便于单测注入。
@@ -57,7 +90,10 @@ func (s *Server) gateways() gatewaySource {
 	if s.GwSource != nil {
 		return s.GwSource
 	}
-	return s.Store
+	if s.Store != nil {
+		return s.Store
+	}
+	return nil
 }
 
 // extLookup 返回本次请求应使用的分机查询源。
@@ -65,7 +101,21 @@ func (s *Server) extLookup() extGetter {
 	if s.ExtLookup != nil {
 		return s.ExtLookup
 	}
-	return s.Store
+	if s.Store != nil {
+		return s.Store
+	}
+	return nil
+}
+
+// xmlConfig 返回 mod_xml_curl configuration/dialplan 查询使用的数据源。
+func (s *Server) xmlConfig() xmlConfigSource {
+	if s.XMLConfig != nil {
+		return s.XMLConfig
+	}
+	if s.Store != nil {
+		return s.Store
+	}
+	return nil
 }
 
 func (s *Server) Router() *gin.Engine {
@@ -142,6 +192,24 @@ func (s *Server) Router() *gin.Engine {
 		// 班长质检（supervise.go）
 		auth.POST("/v1/calls/supervise", s.superviseCall)
 		auth.POST("/v1/calls/record", s.uuidRecord)
+		// 通话录音隐私暂停/恢复（PCI/PII 合规，callctl.go）
+		auth.POST("/v1/calls/:uuid/recording/pause", s.pauseCallRecording)
+		auth.POST("/v1/calls/:uuid/recording/resume", s.resumeCallRecording)
+		// Phase 1: mod_audio_stream 实时音频流控制（audiostream.go）
+		auth.POST("/v1/calls/:uuid/audio-stream/start", s.startCallAudioStream)
+		auth.POST("/v1/calls/:uuid/audio-stream/stop", s.stopCallAudioStream)
+		auth.POST("/v1/calls/:uuid/audio-stream/pause", s.pauseCallAudioStream)
+		auth.POST("/v1/calls/:uuid/audio-stream/resume", s.resumeCallAudioStream)
+		auth.GET("/v1/calls/:uuid/audio-stream/status", s.getCallAudioStreamStatus)
+		// Phase 2: 分布式 ACD 停泊/播音/桥接与预测式外呼执行原语（acd.go）
+		auth.POST("/v1/calls/:uuid/park-moh", s.parkCallMOH)
+		auth.POST("/v1/calls/:uuid/broadcast", s.broadcastCall)
+		auth.POST("/v1/calls/:uuid/bridge-agent", s.bridgeAgentCall)
+		auth.POST("/v1/dialer/originate", s.dialerOriginate)
+		// Phase 4: AI 语音机器人播音/打断/转人工执行原语（voicebot.go）
+		auth.POST("/v1/calls/:uuid/bot/speak", s.botSpeak)
+		auth.POST("/v1/calls/:uuid/bot/interrupt", s.botInterrupt)
+		auth.POST("/v1/calls/:uuid/bot/handoff", s.botHandoff)
 		// 坐席通话操控（callctl.go）：转移/保持/停泊/DTMF
 		auth.POST("/v1/calls/transfer", s.transferCall)
 		auth.POST("/v1/calls/hold", s.holdCall)
@@ -164,6 +232,12 @@ func (s *Server) Router() *gin.Engine {
 		auth.DELETE("/v1/blacklist/:number", s.removeBlacklist)
 		auth.GET("/v1/esl/status", s.eslStatus)
 		auth.POST("/v1/esl/api", s.eslAPI)
+		// Phase 3: 多节点 FreeSWITCH 集群与 Kamailio dispatcher 管理（cluster.go）
+		auth.GET("/v1/cluster/nodes", s.listClusterNodes)
+		auth.POST("/v1/cluster/nodes", s.upsertClusterNode)
+		auth.DELETE("/v1/cluster/nodes/:name", s.deleteClusterNode)
+		auth.POST("/v1/cluster/nodes/:name/drain", s.drainClusterNode)
+		auth.GET("/v1/cluster/dispatcher", s.getClusterDispatcher)
 		// 呼叫控制（callcontrol.go）
 		auth.GET("/v1/registrations", s.listRegistrations)
 		auth.GET("/v1/channels", s.listChannels)
@@ -221,6 +295,11 @@ func (s *Server) ready(c *gin.Context) {
 		connected, lastEventAt, lastErr := s.Listener.Status()
 		out["listener_connected"] = connected
 		out["listener_error"] = lastErr
+		out["listener_events_dropped"] = s.Listener.EventsDropped()
+		out["listener_reconnects"] = s.Listener.ReconnectCount()
+		if coreUUID := s.Listener.CoreUUID(); coreUUID != "" {
+			out["listener_core_uuid"] = coreUUID
+		}
 		if !lastEventAt.IsZero() {
 			out["listener_last_event_at"] = lastEventAt.Format(time.RFC3339)
 		}

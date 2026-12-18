@@ -150,3 +150,28 @@ func TestAgentHubZeroTenantNormalized(t *testing.T) {
 		t.Fatalf("zero-tenant subscriber missed default-tenant event: %s", got)
 	}
 }
+
+func TestHubObserverAndSlowConsumerCallback(t *testing.T) {
+	h := New()
+	var fanoutBytes, drops, slowCalls int
+	h.SetObserver(
+		func(n int) { fanoutBytes += n },
+		func() { drops++ },
+	)
+	ch := h.SubscribeWithSlow("c-slow", func() { slowCalls++ })
+	t.Cleanup(func() { h.Unsubscribe("c-slow", ch) })
+
+	// Fill channel capacity (32) + 3 overflow messages without reading.
+	for i := 0; i < 35; i++ {
+		h.Publish("c-slow", map[string]int{"seq": i})
+	}
+	if fanoutBytes == 0 {
+		t.Fatal("expected positive fanoutBytes")
+	}
+	if drops != 3 || slowCalls != 3 {
+		t.Fatalf("drops=%d slowCalls=%d, want 3/3", drops, slowCalls)
+	}
+	// Double unsubscribe must be idempotent and never panic.
+	h.Unsubscribe("c-slow", ch)
+	h.Unsubscribe("c-slow", ch)
+}

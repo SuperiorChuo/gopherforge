@@ -119,8 +119,15 @@ func (s *Server) evaluateConversationQA(ctx context.Context, conv *model.Convers
 		return nil, err
 	}
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
-		s.AgentHub.Publish(refreshed.TenantID, gin.H{"type": "conversation.updated", "payload": refreshed})
+		s.PublishConversationPatch(refreshed, false)
 	}
+	s.writePipeline().EmitDomainEvent(ctx, "qa.scored", conv.TenantID, conv.PublicID.String(), gin.H{
+		"conversation_id": conv.ID,
+		"agent_user_id":   agentUserIDValue(conv.AgentUserID),
+		"qa_score":        card.Score,
+		"qa_risk_level":   card.RiskLevel,
+		"source":          card.Source,
+	})
 	if card.RiskLevel == "high" {
 		s.pushHighRiskQANotify(conv, card)
 	}
@@ -436,6 +443,7 @@ func (s *Server) AgentTakeover(c *gin.Context) {
 	}
 	var req takeoverReq
 	_ = c.ShouldBindJSON(&req)
+	prevAgentID := agentUserIDValue(conv.AgentUserID)
 	if err := s.Store.ForceTakeover(conv, agent.UserID, strings.TrimSpace(req.Note)); err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -443,9 +451,8 @@ func (s *Server) AgentTakeover(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
-	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.updated", "payload": conv})
+	s.publishConversationPatchToAllParties(conv, true, prevAgentID)
+	s.publishQueueUpdated(conv.TenantID, conv.SkillGroupID)
 	OK(c, conv)
 }
 

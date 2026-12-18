@@ -8,6 +8,7 @@ import { useAppSelector } from '@/hooks/store'
 import type { MenuItem } from '@/types'
 import { subscribeCcEvents, type CcCallEvent } from '@/utils/ccSocket'
 import { lookupCcNumber, type CcLookup } from '@/api/cc'
+import { webPhoneStore } from './webPhoneStore'
 
 const { Text } = Typography
 
@@ -36,6 +37,40 @@ export default function CcCallNotifier() {
   useEffect(() => {
     if (!enabled) return
     const unsub = subscribeCcEvents((ev: CcCallEvent) => {
+      // 同步全局 WebPhone 的当前通话 UUID 与隐私录音状态
+      if (ev.type === 'recording.paused' && ev.call_id) {
+        webPhoneStore.syncRecordingPaused(ev.call_id, true)
+        return
+      }
+      if (ev.type === 'recording.resumed' && ev.call_id) {
+        webPhoneStore.syncRecordingPaused(ev.call_id, false)
+        return
+      }
+      if (ev.type === 'call.hangup' && ev.call_id) {
+        webPhoneStore.clearActiveCall(ev.call_id)
+        return
+      }
+      if (ev.type === 'fs.restarted') {
+        notification?.warning({
+          key: 'cc-fs-restarted',
+          message: t('语音引擎已重启'),
+          description: t('FreeSWITCH 节点已完成重启，正在自动恢复活动话务状态。'),
+          duration: 6,
+          placement: 'topRight',
+        })
+        return
+      }
+      if (ev.call_id && (ev.type === 'call.ringing' || ev.type === 'call.answered' || ev.type === 'call.bridged')) {
+        const snap = webPhoneStore.getSnapshot()
+        const matchesExt = Boolean(
+          snap.ext && (ev.agent_ext === snap.ext || ev.caller === snap.ext || ev.callee === snap.ext),
+        )
+        const matchesUser = Boolean(ev.agent_user_id && myUserId && ev.agent_user_id === myUserId)
+        if (matchesExt || matchesUser) {
+          webPhoneStore.setActiveCall(ev.call_id, ev.recording_paused)
+        }
+      }
+
       // 只对入方向来电弹屏；若事件携带定向 agent_user_id 且非当前登录坐席则忽略，避免无关弹屏。
       if (ev.type !== 'call.ringing' || ev.direction !== 'inbound') return
       if (ev.agent_user_id && myUserId && ev.agent_user_id !== myUserId) return

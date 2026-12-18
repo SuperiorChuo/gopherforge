@@ -1,0 +1,11 @@
+{
+  "name": "@gopherforge/im-widget",
+  "version": "2.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gopherforge/im-sdk-core": "workspace:*"
+  }
+}

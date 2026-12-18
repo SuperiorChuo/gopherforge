@@ -26,6 +26,7 @@ const (
 	EventRunFailed          = "run.failed"
 	EventRunCancelled       = "run.cancelled"
 	EventRunWaitingApproval = "run.waiting_approval"
+	EventRunWaitingSubAgent = "run.waiting_subagent"
 
 	redisStreamChannelPrefix = "ai:agent:stream:"
 	redisStreamPattern       = "ai:agent:stream:*"

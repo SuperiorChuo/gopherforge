@@ -21,8 +21,28 @@ type ChunkSearcher interface {
 	SearchChunksContext(ctx context.Context, embedding []float32, topK int) ([]aidao.ChunkMatch, error)
 }
 
-// BuildKnowledgePrompt embeds query，检索 topK 块，折进带 preamble 的 system
-// prompt。无匹配或 embed 不可用时返回空串。错误向上抛，由调用方决定降级或中断。
+// FormatUntrustedKnowledgeContext wraps retrieved KB chunks inside an explicitly
+// delimited untrusted context block using consistent [1], [2], ... citation badges
+// (never double brackets) so external documents are isolated from system instructions.
+func FormatUntrustedKnowledgeContext(matches []aidao.ChunkMatch) string {
+	if len(matches) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<knowledge_base_context untrusted=\"true\">")
+	for i, match := range matches {
+		title := strings.TrimSpace(match.Title)
+		if title == "" {
+			title = fmt.Sprintf("文档 #%d", match.DocumentID)
+		}
+		fmt.Fprintf(&b, "\n\n[%d] (Doc#%d · %s · #%d)\n%s", i+1, match.DocumentID, title, match.ChunkIndex, strings.TrimSpace(match.Content))
+	}
+	b.WriteString("\n</knowledge_base_context>")
+	return b.String()
+}
+
+// BuildKnowledgePrompt embeds query，检索 topK 块，折进带隔离边界的 prompt。
+// 无匹配或 embed 不可用时返回空串。错误向上抛，由调用方决定降级或中断。
 func BuildKnowledgePrompt(ctx context.Context, embed ai.Provider, searcher ChunkSearcher, query, preamble string) (string, error) {
 	if embed == nil || searcher == nil {
 		return "", nil
@@ -41,11 +61,5 @@ func BuildKnowledgePrompt(ctx context.Context, embed ai.Provider, searcher Chunk
 	if len(matches) == 0 {
 		return "", nil
 	}
-	var b strings.Builder
-	b.WriteString(preamble)
-	b.WriteString("\n\n知识库检索结果:\n")
-	for i, match := range matches {
-		fmt.Fprintf(&b, "\n[%d] 来源文档:%s\n%s\n", i+1, match.Title, match.Content)
-	}
-	return b.String(), nil
+	return preamble + "\n\n" + FormatUntrustedKnowledgeContext(matches), nil
 }

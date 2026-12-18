@@ -29,13 +29,12 @@ func timeRouteFile(dir, name string) string {
 	return filepath.Join(dir, "15_time-"+name+".xml")
 }
 
-// renderTimeRoute 生成单个营业时间路由的拨号计划。
-func renderTimeRoute(t store.CCTimeRoute) string {
+// RenderTimeRouteExtensions renders the open/closed <extension> fragments for
+// a time route without an <include> wrapper (shared with mod_xml_curl dialplan).
+func RenderTimeRouteExtensions(t store.CCTimeRoute) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "<!-- 营业时间路由 %s：拨 %s 按工作日/时段分流（前缀 15 抢在队列/IVR 前匹配） -->\n<include>\n",
-		xmlEscaper.Replace(t.Name), t.AccessNumber)
 
-	// 每个时段一条 open extension：号码匹配 break=never + 时间条件（AND）
+	// 每个时段一条 open extension：号码匹配 + 时间条件（AND）
 	for i, rng := range splitTimeRanges(t.TimeRanges) {
 		fmt.Fprintf(&b, `  <extension name="tr_%s_open%d">
     <condition field="destination_number" expression="^%s$"/>
@@ -43,13 +42,13 @@ func renderTimeRoute(t store.CCTimeRoute) string {
       <action application="transfer" data="%s XML default"/>
     </condition>
   </extension>
-`, t.Name, i+1, t.AccessNumber, xmlEscaper.Replace(t.Wdays), xmlEscaper.Replace(rng), xmlEscaper.Replace(t.OpenTarget))
+`, xmlEscaper.Replace(t.Name), i+1, xmlEscaper.Replace(t.AccessNumber), xmlEscaper.Replace(t.Wdays), xmlEscaper.Replace(rng), xmlEscaper.Replace(t.OpenTarget))
 	}
 
 	// closed 兜底：同号码无时间条件，前面所有 open 段都没命中才走到这里
 	fmt.Fprintf(&b, `  <extension name="tr_%s_closed">
     <condition field="destination_number" expression="^%s$">
-`, t.Name, t.AccessNumber)
+`, xmlEscaper.Replace(t.Name), xmlEscaper.Replace(t.AccessNumber))
 	if t.ClosedTarget != "" {
 		fmt.Fprintf(&b, "      <action application=\"transfer\" data=\"%s XML default\"/>\n", xmlEscaper.Replace(t.ClosedTarget))
 	} else {
@@ -62,8 +61,14 @@ func renderTimeRoute(t store.CCTimeRoute) string {
 		fmt.Fprintf(&b, "      <action application=\"playback\" data=\"%s\"/>\n", xmlEscaper.Replace(prompt))
 		b.WriteString("      <action application=\"hangup\"/>\n")
 	}
-	b.WriteString("    </condition>\n  </extension>\n</include>\n")
+	b.WriteString("    </condition>\n  </extension>\n")
 	return b.String()
+}
+
+// renderTimeRoute 生成单个营业时间路由的拨号计划。
+func renderTimeRoute(t store.CCTimeRoute) string {
+	return fmt.Sprintf("<!-- 营业时间路由 %s：拨 %s 按工作日/时段分流（前缀 15 抢在队列/IVR 前匹配） -->\n<include>\n%s</include>\n",
+		xmlEscaper.Replace(t.Name), t.AccessNumber, RenderTimeRouteExtensions(t))
 }
 
 // splitTimeRanges 拆 "09:00-12:00,13:30-18:00" 为逐段；空/全空白返回 nil。

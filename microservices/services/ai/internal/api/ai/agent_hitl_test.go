@@ -15,6 +15,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
+	"github.com/go-admin-kit/services/shared/pkg/authz"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
@@ -91,6 +92,7 @@ func TestAgentHITLApprovalsEndpoints(t *testing.T) {
 		return func(c *gin.Context) {
 			c.Request = c.Request.WithContext(tenant.WithContext(c.Request.Context(), tenantID))
 			c.Set("user_id", uint(55))
+			c.Set(authz.RoleCodesContextKey, []string{"admin"})
 			c.Next()
 		}
 	}

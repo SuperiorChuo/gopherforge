@@ -25,17 +25,18 @@ func parseDay(s string) (time.Time, bool) {
 	return t, true
 }
 
-// ReportsOverview handles GET /api/v1/cc/reports/overview.
-func (s *Server) ReportsOverview(c *gin.Context) {
-	agent, authorized := s.requireAgent(c)
-	if !authorized {
-		return
+// parseReportDateRange parses optional YYYY-MM-DD from/to query params in Asia/Shanghai
+// and clamps to [1 day, MaxReportRange]. defaultDays controls the default window when
+// neither from nor to is provided (1 for overview, 7 for quality).
+func parseReportDateRange(c *gin.Context, defaultDays int) (time.Time, time.Time, bool) {
+	if defaultDays <= 0 {
+		defaultDays = 1
 	}
 	loc := store.AsiaShanghai()
 	now := time.Now().In(loc)
-	// 默认今天 [00:00, 明天 00:00)
-	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	to := from.AddDate(0, 0, 1)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	from := today.AddDate(0, 0, -(defaultDays - 1))
+	to := today.AddDate(0, 0, 1)
 
 	rawFrom := strings.TrimSpace(c.Query("from"))
 	rawTo := strings.TrimSpace(c.Query("to"))
@@ -45,7 +46,7 @@ func (s *Server) ReportsOverview(c *gin.Context) {
 		d, ok := parseDay(rawFrom)
 		if !ok {
 			fail(c, http.StatusBadRequest, "invalid from date (expected YYYY-MM-DD)")
-			return
+			return time.Time{}, time.Time{}, false
 		}
 		from = d
 	}
@@ -53,7 +54,7 @@ func (s *Server) ReportsOverview(c *gin.Context) {
 		d, ok := parseDay(rawTo)
 		if !ok {
 			fail(c, http.StatusBadRequest, "invalid to date (expected YYYY-MM-DD)")
-			return
+			return time.Time{}, time.Time{}, false
 		}
 		// to 是含当天的截止日：右开区间取 to 的次日 00:00
 		to = d.AddDate(0, 0, 1)
@@ -65,10 +66,23 @@ func (s *Server) ReportsOverview(c *gin.Context) {
 	}
 	if !to.After(from) {
 		fail(c, http.StatusBadRequest, "invalid date range: to must be on or after from")
-		return
+		return time.Time{}, time.Time{}, false
 	}
 	if to.Sub(from) > store.MaxReportRange {
 		fail(c, http.StatusBadRequest, "date range exceeds maximum 90 days")
+		return time.Time{}, time.Time{}, false
+	}
+	return from, to, true
+}
+
+// ReportsOverview handles GET /api/v1/cc/reports/overview.
+func (s *Server) ReportsOverview(c *gin.Context) {
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	from, to, valid := parseReportDateRange(c, 1)
+	if !valid {
 		return
 	}
 	report, err := s.Store.ReportOverview(c.Request.Context(), agent.TenantID, from, to)
@@ -78,6 +92,29 @@ func (s *Server) ReportsOverview(c *gin.Context) {
 			return
 		}
 		fail(c, http.StatusInternalServerError, "build report failed")
+		return
+	}
+	ok(c, report)
+}
+
+// ReportsQuality handles GET /api/v1/cc/reports/quality?from=YYYY-MM-DD&to=YYYY-MM-DD
+// （默认最近 7 天，最大跨度 90 天，按中继网关聚合通话质量指标）。
+func (s *Server) ReportsQuality(c *gin.Context) {
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	from, to, valid := parseReportDateRange(c, 7)
+	if !valid {
+		return
+	}
+	report, err := s.Store.ReportQuality(c.Request.Context(), agent.TenantID, from, to)
+	if err != nil {
+		if errors.Is(err, store.ErrInvalidReportRange) {
+			fail(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		fail(c, http.StatusInternalServerError, "build quality report failed")
 		return
 	}
 	ok(c, report)

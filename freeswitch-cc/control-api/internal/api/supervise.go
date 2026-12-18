@@ -76,8 +76,15 @@ func (s *Server) uuidRecord(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "action must be start/stop"})
 		return
 	}
-	// 手动录音文件带 manual- 前缀区分自动录音
+	// 手动录音文件带 manual- 前缀区分自动录音；开启前统一设 RECORD_STEREO=true。
 	path := fmt.Sprintf("/var/lib/freeswitch/recordings/manual-%s.wav", req.CallID)
+	if req.Action == "start" {
+		if _, err := s.ESL.API(fmt.Sprintf("uuid_setvar %s RECORD_STEREO true", req.CallID)); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+		_, _ = s.ESL.API(fmt.Sprintf("uuid_setvar %s cc_record_path %s", req.CallID, path))
+	}
 	out, err := s.ESL.API(fmt.Sprintf("uuid_record %s %s %s", req.CallID, req.Action, path))
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
@@ -87,5 +94,8 @@ func (s *Server) uuidRecord(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": strings.TrimSpace(out)})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "file": "manual-" + req.CallID + ".wav"})
+	if req.Action == "start" && s.Bridge != nil {
+		s.Bridge.SetRecordingPath(req.CallID, path)
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "file": "manual-" + req.CallID + ".wav", "path": path})
 }

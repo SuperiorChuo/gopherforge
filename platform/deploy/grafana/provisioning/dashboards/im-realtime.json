@@ -1,0 +1,252 @@
+{
+  "uid": "gak-im-realtime",
+  "title": "IM 实时消息百万级监控（SLO）",
+  "tags": ["go-admin-kit", "im", "realtime", "slo"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "editable": true,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "当前活跃 WebSocket 连接数",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "sum(go_admin_kit_im_ws_connections)",
+          "legendFormat": "Active WS",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "端到端 P99 延迟（SLO < 200ms）",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(go_admin_kit_im_ws_delivery_latency_seconds_bucket[5m])))",
+          "legendFormat": "P99",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.2 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Redis 热缓存命中率",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(go_admin_kit_im_hot_cache_total{result=\"hit\"}[5m])) / (sum(rate(go_admin_kit_im_hot_cache_total[5m])) > 0)",
+          "legendFormat": "Hit %",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 70 },
+              { "color": "green", "value": 90 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "5m 多租户配额拒流数",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "sum(increase(go_admin_kit_im_tenant_quota_rejected_total[5m]))",
+          "legendFormat": "Quota Rejected",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 10 },
+              { "color": "red", "value": 100 }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "活跃连接分布（按角色 / 协议版本）",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (role, version) (go_admin_kit_im_ws_connections)",
+          "legendFormat": "{{role}} ({{version}})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "消息端到端延迟 P50 / P95 / P99",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(go_admin_kit_im_ws_delivery_latency_seconds_bucket[5m])))",
+          "legendFormat": "P50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(go_admin_kit_im_ws_delivery_latency_seconds_bucket[5m])))",
+          "legendFormat": "P95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(go_admin_kit_im_ws_delivery_latency_seconds_bucket[5m])))",
+          "legendFormat": "P99 (SLO 200ms)",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "断连原因与慢消费者丢帧速率",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(go_admin_kit_im_ws_disconnects_total[5m]))",
+          "legendFormat": "disconnect: {{reason}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (source) (rate(go_admin_kit_im_ws_dropped_frames_total[5m]))",
+          "legendFormat": "drop: {{source}}",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Hub 扇出吞吐（Bytes/s）",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (hub) (rate(go_admin_kit_im_ws_fanout_bytes_total[2m]))",
+          "legendFormat": "{{hub}} hub",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Bps", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Sync 补偿请求 / Singleflight 合并 / 热缓存命中",
+      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(go_admin_kit_im_ws_sync_requests_total[2m]))",
+          "legendFormat": "sync {{status}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(go_admin_kit_im_sync_coalesced_total[2m]))",
+          "legendFormat": "singleflight coalesced",
+          "refId": "B"
+        },
+        {
+          "expr": "sum by (result) (rate(go_admin_kit_im_hot_cache_total[2m]))",
+          "legendFormat": "hot_cache {{result}}",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "JetStream 写入、批量落库、领域事件与降级",
+      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(go_admin_kit_im_jetstream_published_total[2m]))",
+          "legendFormat": "jetstream published/s",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(go_admin_kit_im_batch_persisted_messages_total[2m]))",
+          "legendFormat": "batch persisted/s",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(go_admin_kit_im_domain_events_total[2m]))",
+          "legendFormat": "domain events/s",
+          "refId": "C"
+        },
+        {
+          "expr": "sum(rate(go_admin_kit_im_jetstream_fallbacks_total[2m]))",
+          "legendFormat": "sync fallbacks/s",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "多租户配额拒流趋势（按类型）",
+      "gridPos": { "x": 0, "y": 28, "w": 24, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum by (kind) (rate(go_admin_kit_im_tenant_quota_rejected_total[2m]))",
+          "legendFormat": "rejected ({{kind}})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "min": 0 }, "overrides": [] }
+    }
+  ]
+}

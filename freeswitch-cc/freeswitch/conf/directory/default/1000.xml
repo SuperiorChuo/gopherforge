@@ -15,6 +15,7 @@
       <variable name="outbound_caller_id_name" value="$${outbound_caller_name}"/>
       <variable name="outbound_caller_id_number" value="$${outbound_caller_id}"/>
       <variable name="callgroup" value="techsupport"/>
+      <variable name="RECORD_STEREO" value="true"/>
     </variables>
   </user>
 </include>

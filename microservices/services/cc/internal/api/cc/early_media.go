@@ -29,10 +29,11 @@ var earlyMediaPhrases = []struct {
 	{"empty", []string{"您拨打的号码是空号", "您拨打的号码不存在", "号码不存在", "号码有误", "查无此号", "尚未开通"}},
 	{"unavailable", []string{"已关机", "暂时无法接通", "不在服务区", "已停机", "暂停服务", "无法为您接通"}},
 	{"busy", []string{"正在通话中", "用户正忙", "线路正忙", "请稍后再拨"}},
+	{"machine", []string{"请留言", "嘟声后", "语音信箱", "voicemail", "leaveamessage", "afterthetone"}},
 }
 
 func validEarlyMediaClass(class string) bool {
-	return class == "empty" || class == "unavailable" || class == "busy"
+	return class == "empty" || class == "unavailable" || class == "busy" || class == "machine"
 }
 
 func classifyEarlyMedia(text string) string {

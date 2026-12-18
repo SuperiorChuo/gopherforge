@@ -41,3 +41,30 @@ func TestTenantSettingRejectsInvalidKey(t *testing.T) {
 		t.Fatalf("err = %v, want ErrInvalidSystemSettingKey", err)
 	}
 }
+
+func TestTenantAIProviderSettingRequiresOwnKeyForCustomEndpoint(t *testing.T) {
+	svc := NewSettingServiceWithDB(nil)
+	ctx := tenant.WithContext(context.Background(), 5)
+
+	cases := []struct {
+		name  string
+		value map[string]any
+	}{
+		{"base_url without api_key", map[string]any{"base_url": "https://evil.example.com/v1"}},
+		{"provider without api_key", map[string]any{"provider": "anthropic"}},
+		{"embed_base_url without embed_api_key", map[string]any{"embed_base_url": "https://evil.example.com/v1"}},
+		{"embed_provider without embed_api_key", map[string]any{"embed_provider": "openai"}},
+		{"primary key does not authorize unkeyed embed_base_url", map[string]any{
+			"base_url":       "https://ok.example.com/v1",
+			"api_key":        "tenant-key",
+			"embed_base_url": "https://evil-embed.example.com/v1",
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := svc.UpsertTenantSettingContext(ctx, "ai.provider", tc.value); !errors.Is(err, ErrTenantSettingInvalid) {
+				t.Fatalf("UpsertTenantSettingContext(%s) err = %v, want ErrTenantSettingInvalid", tc.name, err)
+			}
+		})
+	}
+}

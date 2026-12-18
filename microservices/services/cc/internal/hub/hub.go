@@ -10,20 +10,55 @@ import (
 	"sync"
 )
 
+// AssistSuggestion is one real-time KB suggestion delivered via call.assist WS events.
+type AssistSuggestion struct {
+	DocumentID uint64  `json:"document_id"`
+	Title      string  `json:"title"`
+	Content    string  `json:"content"`
+	Score      float64 `json:"score"`
+}
+
 // Event 是推给坐席浏览器的实时话务事件。字段与 control-api ESL webhook 对齐，
-// 额外富化 CallerName（来电弹屏直接显示客户名）。
+// 额外富化 CallerName（来电弹屏直接显示客户名）与 Phase 1 实时语音 AI 事件字段。
 type Event struct {
-	Type       string `json:"type"` // call.ringing | call.answered | call.hangup
-	CallID     string `json:"call_id"`
-	Direction  string `json:"direction"` // inbound | outbound
-	Caller      string `json:"caller"`
-	Callee      string `json:"callee"`
-	AgentExt    string `json:"agent_ext,omitempty"`
-	AgentUserID uint64 `json:"agent_user_id,omitempty"`
-	Queue       string `json:"queue,omitempty"`
-	CallerName string `json:"caller_name,omitempty"` // cc_contacts 命中的客户名，可空
-	BillSec    int    `json:"bill_sec,omitempty"`    // call.hangup 时带通话时长
-	TS         int64  `json:"ts"`                    // 事件毫秒时间戳
+	Type            string             `json:"type"` // call.ringing | call.answered | call.hangup | recording.paused | ...
+	CallID          string             `json:"call_id"`
+	Direction       string             `json:"direction"` // inbound | outbound
+	Caller          string             `json:"caller"`
+	Callee          string             `json:"callee"`
+	AgentExt        string             `json:"agent_ext,omitempty"`
+	AgentUserID     uint64             `json:"agent_user_id,omitempty"`
+	Queue           string             `json:"queue,omitempty"`
+	CallerName      string             `json:"caller_name,omitempty"`       // cc_contacts 命中的客户名，可空
+	BillSec         int                `json:"bill_sec,omitempty"`          // call.hangup 时带通话时长
+	RecordingPaused *bool              `json:"recording_paused,omitempty"`  // recording.paused / recording.resumed
+	Digit           string             `json:"digit,omitempty"`             // call.dtmf 按键
+	MOS             *float64           `json:"mos,omitempty"`               // call.hangup 通话质量 MOS
+	GatewayName     string             `json:"gateway_name,omitempty"`      // SIP 中继网关名
+	ID              uint64             `json:"id,omitempty"`                // call.alert / call.alert.acked
+	Seq             *int               `json:"seq,omitempty"`               // call.transcript
+	Speaker         string             `json:"speaker,omitempty"`           // call.transcript / call.alert
+	Text            string             `json:"text,omitempty"`              // call.transcript
+	IsFinal         *bool              `json:"is_final,omitempty"`          // call.transcript
+	Confidence      *float64           `json:"confidence,omitempty"`        // call.transcript
+	StartedMS       *int               `json:"started_ms,omitempty"`        // call.transcript
+	EndedMS         *int               `json:"ended_ms,omitempty"`          // call.transcript
+	Query           string             `json:"query,omitempty"`             // call.assist
+	Suggestions     []AssistSuggestion `json:"suggestions,omitempty"`       // call.assist
+	Kind            string             `json:"kind,omitempty"`              // call.alert
+	Severity        string             `json:"severity,omitempty"`          // call.alert
+	RuleName        string             `json:"rule_name,omitempty"`         // call.alert
+	MatchedText     string             `json:"matched_text,omitempty"`      // call.alert
+	Acknowledged    *bool              `json:"acknowledged,omitempty"`      // call.alert / call.alert.acked
+	AcknowledgedBy  uint64             `json:"acknowledged_by,omitempty"`   // call.alert.acked
+	AMDResult       string             `json:"amd_result,omitempty"`        // call.amd
+	AMDLatencyMS    *int               `json:"amd_latency_ms,omitempty"`    // call.amd
+	HangupTriggered *bool              `json:"hangup_triggered,omitempty"`  // call.amd
+	Streaming       *bool              `json:"streaming,omitempty"`         // voice.stream.started / stopped
+	Mode            string             `json:"mode,omitempty"`              // voice.stream.started / stopped
+	CreatedAt       string             `json:"created_at,omitempty"`        // RFC3339 timestamp
+	Payload         map[string]any     `json:"payload,omitempty"`           // 扩展事件载荷
+	TS              int64              `json:"ts"`                          // 事件毫秒时间戳
 }
 
 // conn 是一条已鉴权的 WS 连接。send 满即视为慢消费者，广播时踢除。

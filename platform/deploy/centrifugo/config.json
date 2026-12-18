@@ -1,0 +1,102 @@
+{
+  "engine": {
+    "type": "redis",
+    "redis": {
+      "address": "go-admin-kit-redis:6379",
+      "prefix": "gak:centrifugo"
+    }
+  },
+  "client": {
+    "allowed_origins": [
+      "http://localhost:8000",
+      "http://127.0.0.1:8000",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000"
+    ],
+    "ping_interval": "25s",
+    "pong_timeout": "10s",
+    "connect_timeout": "10s",
+    "queue_max_size": 1048576,
+    "connection_limit": 0
+  },
+  "http_api": {
+    "disabled": false
+  },
+  "health": {
+    "enabled": true
+  },
+  "prometheus": {
+    "enabled": true
+  },
+  "channel": {
+    "without_namespace": {
+      "allow_subscribe_for_client": false,
+      "allow_publish_for_client": false
+    },
+    "namespaces": [
+      {
+        "name": "im:conv",
+        "allow_subscribe_for_client": true,
+        "allow_publish_for_client": false,
+        "subscribe_proxy_enabled": true,
+        "subscribe_proxy_name": "im_subscribe",
+        "history_size": 64,
+        "history_ttl": "300s",
+        "force_recovery": true
+      },
+      {
+        "name": "im:tenant",
+        "allow_subscribe_for_client": true,
+        "allow_publish_for_client": false,
+        "subscribe_proxy_enabled": true,
+        "subscribe_proxy_name": "im_subscribe"
+      },
+      {
+        "name": "im:agent",
+        "allow_subscribe_for_client": true,
+        "allow_publish_for_client": false,
+        "subscribe_proxy_enabled": true,
+        "subscribe_proxy_name": "im_subscribe"
+      },
+      {
+        "name": "im:queue",
+        "allow_subscribe_for_client": true,
+        "allow_publish_for_client": false,
+        "subscribe_proxy_enabled": true,
+        "subscribe_proxy_name": "im_subscribe"
+      },
+      {
+        "name": "im:sup",
+        "allow_subscribe_for_client": true,
+        "allow_publish_for_client": false,
+        "subscribe_proxy_enabled": true,
+        "subscribe_proxy_name": "im_subscribe"
+      }
+    ]
+  },
+  "rpc": {
+    "proxy_enabled": true,
+    "proxy_name": "im_rpc"
+  },
+  "proxies": [
+    {
+      "name": "im_subscribe",
+      "endpoint": "http://go-admin-kit-im:8088/internal/im/centrifugo/subscribe",
+      "timeout": "3s"
+    },
+    {
+      "name": "im_rpc",
+      "endpoint": "http://go-admin-kit-im:8088/internal/im/centrifugo/rpc",
+      "timeout": "5s"
+    },
+    {
+      "name": "im_disconnect",
+      "endpoint": "http://go-admin-kit-im:8088/internal/im/centrifugo/disconnect",
+      "timeout": "3s"
+    }
+  ],
+  "client_proxy": {
+    "disconnect_proxy_enabled": true,
+    "disconnect_proxy_name": "im_disconnect"
+  }
+}

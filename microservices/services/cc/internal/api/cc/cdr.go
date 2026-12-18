@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -107,6 +109,7 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 	if ts := epochField(v, "end_epoch"); ts != nil {
 		rec.EndedAt = ts
 	}
+	applyCDRQuality(rec, v)
 	saved, err := s.Store.AcceptCDR(c.Request.Context(), rec, string(raw), billSec)
 	if err != nil {
 		log.Printf("cc accept CDR call=%s: %v", uuid, err)
@@ -125,6 +128,20 @@ func (s *Server) ReceiveCDR(c *gin.Context) {
 	}
 	// 挂机也推一条 call.hangup（带 billsec），坐席弹屏/监控台即时收尾。
 	s.pushCallEvent("call.hangup", saved)
+	if s.ACD != nil {
+		s.ACD.OnCallHangup(c.Request.Context(), saved.TenantID, saved.CallID, saved.AgentExt)
+	}
+	if s.Dialer != nil {
+		cdrPayload := map[string]any{
+			"cause":        saved.HangupCause,
+			"campaign_id":  v["cc_campaign_id"],
+			"lead_id":      v["cc_lead_id"],
+			"acd_queue_id": v["cc_acd_queue"],
+			"callee":       saved.Callee,
+			"caller":       saved.Caller,
+		}
+		s.Dialer.OnCallEvent(c.Request.Context(), "call.hangup", saved.TenantID, saved.CallID, cdrPayload)
+	}
 	if vid, err := strconv.ParseUint(v["cc_voice_id"], 10, 64); err == nil && vid > 0 {
 		s.syncVoiceFromCall(c.Request.Context(), "cdr.json", saved, vid)
 	}
@@ -189,4 +206,101 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// applyCDRQuality parses RTP quality telemetry (MOS, jitter, packet loss, PDD,
+// hangup disposition, SIP gateway) from mod_json_cdr variables into rec.
+func applyCDRQuality(rec *store.Call, v map[string]string) {
+	if rec == nil || len(v) == 0 {
+		return
+	}
+	if mos, ok := parseValidMOS(v["rtp_audio_in_mos"]); ok {
+		rec.MOS = &mos
+	}
+	if jitter, ok := parseCDRJitterMS(v); ok {
+		rec.JitterMS = &jitter
+	}
+	if loss, ok := parseCDRPacketLossPct(v); ok {
+		rec.PacketLossPct = &loss
+	}
+	if pdd, ok := parseCDRPDDMS(v); ok {
+		rec.PDDMS = &pdd
+	}
+	if disp := strings.TrimSpace(v["sip_hangup_disposition"]); disp != "" {
+		rec.HangupDisposition = store.TruncateRunes(disp, 64)
+	}
+	if gw := strings.TrimSpace(firstNonEmpty(v["cc_gateway"], v["sip_gateway_name"])); gw != "" {
+		rec.GatewayName = store.TruncateRunes(gw, 128)
+	}
+}
+
+func parseValidMOS(raw string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 || f > 5.0 {
+		return 0, false
+	}
+	return math.Round(f*100) / 100, true
+}
+
+func parseCDRJitterMS(v map[string]string) (float64, bool) {
+	if raw := strings.TrimSpace(v["cc_jitter_ms"]); raw != "" {
+		if f, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 {
+			return math.Round(f*100) / 100, true
+		}
+	}
+	for _, key := range []string{"rtp_audio_in_jitter_max_variance", "rtp_audio_in_jitter_min_variance"} {
+		raw := strings.TrimSpace(v[key])
+		if raw == "" {
+			continue
+		}
+		f, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+			continue
+		}
+		return math.Round(math.Sqrt(f)*100) / 100, true
+	}
+	return 0, false
+}
+
+func parseCDRPacketLossPct(v map[string]string) (float64, bool) {
+	pkt, err := strconv.ParseFloat(strings.TrimSpace(v["rtp_audio_in_packet_count"]), 64)
+	if err != nil || math.IsNaN(pkt) || math.IsInf(pkt, 0) || pkt <= 0 {
+		return 0, false
+	}
+	skip, _ := strconv.ParseFloat(strings.TrimSpace(v["rtp_audio_in_skip_packet_count"]), 64)
+	flaw, _ := strconv.ParseFloat(strings.TrimSpace(v["rtp_audio_in_flaw_total"]), 64)
+	if math.IsNaN(skip) || math.IsInf(skip, 0) || skip < 0 {
+		skip = 0
+	}
+	if math.IsNaN(flaw) || math.IsInf(flaw, 0) || flaw < 0 {
+		flaw = 0
+	}
+	lost := skip + flaw
+	total := pkt + lost
+	if total <= 0 {
+		return 0, false
+	}
+	pct := lost * 100 / total
+	if pct > 100 {
+		pct = 100
+	}
+	return math.Round(pct*100) / 100, true
+}
+
+func parseCDRPDDMS(v map[string]string) (int, bool) {
+	for _, key := range []string{"progress_media_msec", "progress_msec"} {
+		if raw := strings.TrimSpace(v[key]); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+				return n, true
+			}
+		}
+	}
+	for _, key := range []string{"progress_mediasec", "progresssec"} {
+		if raw := strings.TrimSpace(v[key]); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+				return n * 1000, true
+			}
+		}
+	}
+	return 0, false
 }

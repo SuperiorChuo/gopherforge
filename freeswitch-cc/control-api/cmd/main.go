@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/api"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/bridge"
+	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/cluster"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/config"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/esl"
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/extdir"
@@ -77,24 +80,64 @@ func main() {
 		}
 	}
 	eslClient := esl.New(cfg.ESLHost, cfg.ESLPort, cfg.ESLPassword)
+	eslPortNum, err := strconv.Atoi(cfg.ESLPort)
+	if err != nil || eslPortNum <= 0 {
+		eslPortNum = cluster.DefaultESLPort
+	}
+	clusterPool := cluster.NewPool(cluster.PoolConfig{
+		DefaultESLHost: cfg.ESLHost,
+		DefaultESLPort: eslPortNum,
+		ESLPassword:    cfg.ESLPassword,
+		FSNodesRaw:     cfg.FSNodes,
+		PrimaryClient:  eslClient,
+	})
 	hook := webhook.New(cfg.WebhookURL, cfg.WebhookSecret)
 
-	// FS-M2: persistent ESL subscription → call.* webhooks + local CDR.
+	// FS-M2 / Phase 0: persistent ESL subscription → call.* webhooks + local CDR + quality metrics.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// 批次 N / Phase 0：Prometheus 指标注册与 ESL 采集器（每 10s 一轮）。
+	m := metrics.New()
 	br := bridge.New(st, hook)
+	br.SetMetrics(m)
+
 	var srv *api.Server
 	handler := func(ev map[string]string) {
 		br.Handle(ev)
 		if srv != nil {
 			srv.GuardOutbound(ev)
 			srv.HandleEarlyMedia(ev)
+			srv.HandleAudioStreamEvent(ev)
+			srv.HandleClusterEvent(ev)
 		}
 	}
 	listener := esl.NewListener(cfg.ESLHost, cfg.ESLPort, cfg.ESLPassword, bridge.Events, handler)
+	eslClient.AttachListener(listener)
+	listener.SetOnEventDropped(func() {
+		m.ESLEventsDroppedTotal.Inc()
+	})
+	listener.SetOnReconnect(func(coreUUIDChanged bool) {
+		m.ESLReconnectsTotal.Inc()
+		if activeUUIDs, err := fetchActiveChannelUUIDs(eslClient); err != nil {
+			log.Printf("esl reconnect: fetch active channels failed: %v", err)
+		} else {
+			if closed := br.Reconcile(activeUUIDs); closed > 0 {
+				log.Printf("esl reconnect: reconciled %d orphaned in-flight calls", closed)
+			}
+			if srv != nil {
+				if dropped := srv.AudioStreams().Reconcile(activeUUIDs); dropped > 0 {
+					log.Printf("esl reconnect: reconciled %d orphaned audio streams", dropped)
+				}
+			}
+		}
+		if coreUUIDChanged {
+			coreUUID := listener.CoreUUID()
+			log.Printf("esl reconnect: FreeSWITCH restart detected (core_uuid=%s)", coreUUID)
+			br.EmitFSRestarted(coreUUID)
+		}
+	})
 
-	// 批次 N：Prometheus 指标采集器（每 10s 一轮 ESL，写入 gauge）。
-	m := metrics.New()
 	collector := metrics.NewCollector(eslClient, m, 10*time.Second)
 	go collector.Run(ctx)
 
@@ -104,8 +147,11 @@ func main() {
 		Store:    st,
 		Hook:     hook,
 		Listener: listener,
+		Bridge:   br,
 		Metrics:  m,
+		Cluster:  clusterPool,
 	}
+	srv.SyncClusterMetrics()
 	go listener.Run(ctx)
 
 	httpSrv := &http.Server{
@@ -124,4 +170,30 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+}
+
+func fetchActiveChannelUUIDs(eslClient *esl.Client) (map[string]bool, error) {
+	out, err := eslClient.API("show channels as json")
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Rows []struct {
+			UUID     string `json:"uuid"`
+			CallUUID string `json:"call_uuid"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		return nil, err
+	}
+	active := make(map[string]bool, len(parsed.Rows))
+	for _, r := range parsed.Rows {
+		if r.UUID != "" {
+			active[r.UUID] = true
+		}
+		if r.CallUUID != "" {
+			active[r.CallUUID] = true
+		}
+	}
+	return active, nil
 }

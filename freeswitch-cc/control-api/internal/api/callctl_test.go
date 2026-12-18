@@ -1,10 +1,17 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/bridge"
+	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/config"
+	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/webhook"
+	"github.com/gin-gonic/gin"
 )
 
 func TestParseParked(t *testing.T) {
@@ -213,5 +220,175 @@ func TestListParkedEmpty(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/parked", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"list":[]`) {
 		t.Fatalf("code=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestRecordingPauseResumeAndManualStereo(t *testing.T) {
+	const callID = "fee34799-dc2c-4b04-94aa-4aeec9891d3c"
+	var mu sync.Mutex
+	var cmds []string
+	eslc := fakeESL(t, func(cmd string) string {
+		mu.Lock()
+		cmds = append(cmds, cmd)
+		mu.Unlock()
+		return "+OK"
+	})
+
+	var hookEvents []map[string]any
+	var hookMu sync.Mutex
+	hookSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var env struct {
+			Event   string         `json:"event"`
+			Payload map[string]any `json:"payload"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&env)
+		env.Payload["__event"] = env.Event
+		hookMu.Lock()
+		hookEvents = append(hookEvents, env.Payload)
+		hookMu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer hookSrv.Close()
+
+	hook := webhook.New(hookSrv.URL, "")
+	br := bridge.New(nil, hook)
+
+	gin.SetMode(gin.TestMode)
+	srv := &Server{
+		Cfg:    config.Config{APIToken: "tok-rec"},
+		ESL:    eslc,
+		Hook:   hook,
+		Bridge: br,
+	}
+	r := srv.Router()
+
+	// Auth protection check: missing X-CC-Token -> 401.
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/calls/"+callID+"/recording/pause", nil))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("missing token status = %d, want 401", w.Code)
+	}
+
+	// Start manual recording: sets RECORD_STEREO=true and tracks manual-<uuid>.wav in Bridge.
+	w = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/calls/record", strings.NewReader(`{"call_id":"`+callID+`","action":"start"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CC-Token", "tok-rec")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("record start status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	wantPath := "/var/lib/freeswitch/recordings/manual-" + callID + ".wav"
+
+	// Pause recording (empty body): uses tracked manual recording path from Bridge!
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/calls/"+callID+"/recording/pause", nil)
+	req.Header.Set("X-CC-Token", "tok-rec")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("pause status=%d body=%s", w.Code, w.Body.String())
+	}
+	var pauseResp struct {
+		CallID          string `json:"call_id"`
+		RecordingPaused bool   `json:"recording_paused"`
+		Path            string `json:"path"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &pauseResp); err != nil {
+		t.Fatalf("decode pause resp: %v", err)
+	}
+	if pauseResp.CallID != callID || !pauseResp.RecordingPaused || pauseResp.Path != wantPath {
+		t.Fatalf("pause resp = %+v", pauseResp)
+	}
+
+	// Resume recording: unmasks the same recording path.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/calls/"+callID+"/recording/resume", nil)
+	req.Header.Set("X-CC-Token", "tok-rec")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("resume status=%d body=%s", w.Code, w.Body.String())
+	}
+	var resumeResp struct {
+		CallID          string `json:"call_id"`
+		RecordingPaused bool   `json:"recording_paused"`
+		Path            string `json:"path"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resumeResp); err != nil {
+		t.Fatalf("decode resume resp: %v", err)
+	}
+	if resumeResp.CallID != callID || resumeResp.RecordingPaused || resumeResp.Path != wantPath {
+		t.Fatalf("resume resp = %+v", resumeResp)
+	}
+
+	// Verify ESL commands issued in order.
+	mu.Lock()
+	gotCmds := append([]string(nil), cmds...)
+	mu.Unlock()
+	wantCmds := []string{
+		"api uuid_setvar " + callID + " RECORD_STEREO true",
+		"api uuid_setvar " + callID + " cc_record_path " + wantPath,
+		"api uuid_record " + callID + " start " + wantPath,
+		"api uuid_record " + callID + " mask " + wantPath,
+		"api uuid_record " + callID + " unmask " + wantPath,
+	}
+	if len(gotCmds) != len(wantCmds) {
+		t.Fatalf("cmds = %v, want %v", gotCmds, wantCmds)
+	}
+	for i := range wantCmds {
+		if gotCmds[i] != wantCmds[i] {
+			t.Errorf("cmd[%d] = %q, want %q", i, gotCmds[i], wantCmds[i])
+		}
+	}
+
+	// Verify recording.paused and recording.resumed webhooks were emitted via Bridge.
+	hookMu.Lock()
+	gotHooks := append([]map[string]any(nil), hookEvents...)
+	hookMu.Unlock()
+	if len(gotHooks) != 2 {
+		t.Fatalf("webhook count = %d, want 2: %+v", len(gotHooks), gotHooks)
+	}
+	if gotHooks[0]["__event"] != "recording.paused" || gotHooks[0]["recording_paused"] != true || gotHooks[0]["path"] != wantPath {
+		t.Errorf("hook[0] = %+v", gotHooks[0])
+	}
+	if gotHooks[1]["__event"] != "recording.resumed" || gotHooks[1]["recording_paused"] != false || gotHooks[1]["path"] != wantPath {
+		t.Errorf("hook[1] = %+v", gotHooks[1])
+	}
+}
+
+func TestRecordingPauseValidatesUUIDAndPathAndFallback(t *testing.T) {
+	const callID = "11111111-2222-3333-4444-555555555555"
+	var gotCmd string
+	eslc := fakeESL(t, func(cmd string) string {
+		gotCmd = cmd
+		return "+OK"
+	})
+	r := newControlServer(eslc)
+
+	// Invalid UUID -> 400
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/calls/bad;uuid/recording/pause", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bad uuid code=%d, want 400", w.Code)
+	}
+
+	// Path traversal in explicit path -> 400
+	w = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/calls/"+callID+"/recording/pause", strings.NewReader(`{"path":"/etc/passwd"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bad path code=%d, want 400", w.Code)
+	}
+
+	// Dialplan convention fallback when Bridge has no tracked path
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/calls/"+callID+"/recording/pause", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("fallback pause code=%d body=%s", w.Code, w.Body.String())
+	}
+	wantCmd := "api uuid_record " + callID + " mask /var/lib/freeswitch/recordings/" + callID + ".wav"
+	if gotCmd != wantCmd {
+		t.Errorf("cmd = %q, want %q", gotCmd, wantCmd)
 	}
 }

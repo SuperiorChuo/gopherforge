@@ -34,15 +34,15 @@ func cancelPendingApprovalsAndWaitingSteps(tx *gorm.DB, tenantID uint, runID uin
 	}
 	var waitingSteps []AgentStep
 	if err := tx.Select("id", "ordinal", "kind").
-		Where("tenant_id = ? AND run_id = ? AND status IN ?", tenantID, runID, []string{StepRunning, StepWaitingApproval}).
-		Limit(33).Find(&waitingSteps).Error; err != nil {
+		Where("tenant_id = ? AND run_id = ? AND status IN ?", tenantID, runID, []string{StepRunning, StepWaitingApproval, StepWaitingSubAgent}).
+		Limit(maxRecordedSteps + 1).Find(&waitingSteps).Error; err != nil {
 		return err
 	}
 	if len(waitingSteps) == 0 {
 		return nil
 	}
 	if err := tx.Model(&AgentStep{}).
-		Where("tenant_id = ? AND run_id = ? AND status IN ?", tenantID, runID, []string{StepRunning, StepWaitingApproval}).
+		Where("tenant_id = ? AND run_id = ? AND status IN ?", tenantID, runID, []string{StepRunning, StepWaitingApproval, StepWaitingSubAgent}).
 		Updates(map[string]any{
 			"status":        StepCancelled,
 			"error_code":    "cancelled",
@@ -52,9 +52,9 @@ func cancelPendingApprovalsAndWaitingSteps(tx *gorm.DB, tenantID uint, runID uin
 		return err
 	}
 	for _, step := range waitingSteps {
-		if step.Kind == StepKindTool {
+		if step.Kind == StepKindTool || step.Kind == StepKindSubAgent {
 			toolResult := tx.Model(&AgentToolCall{}).
-				Where("tenant_id = ? AND run_id = ? AND step_id = ? AND status IN ?", tenantID, runID, step.ID, []string{StepRunning, StepWaitingApproval}).
+				Where("tenant_id = ? AND run_id = ? AND step_id = ? AND status IN ?", tenantID, runID, step.ID, []string{StepRunning, StepWaitingApproval, StepWaitingSubAgent}).
 				Updates(map[string]any{
 					"status":        StepCancelled,
 					"error_code":    "cancelled",
@@ -321,7 +321,7 @@ func (r *Repository) RecoverToolStep(
 	code, message string,
 	checkpoint Checkpoint,
 ) error {
-	if step.Kind != StepKindTool || toolCall.RunID != run.ID || toolCall.StepID != step.ID || !json.Valid(observation) || len(observation) > maxToolResultBytes {
+	if (step.Kind != StepKindTool && step.Kind != StepKindSubAgent) || toolCall.RunID != run.ID || toolCall.StepID != step.ID || !json.Valid(observation) || len(observation) > maxToolResultBytes {
 		return ErrValidation
 	}
 	if err := validateCheckpoint(checkpoint); err != nil {
@@ -403,7 +403,11 @@ func (r *Repository) ListApprovals(ctx context.Context, status string, page, pag
 		return nil, 0, err
 	}
 	page, pageSize = pageBounds(page, pageSize)
-	query := r.db.WithContext(ctx).Model(&AgentToolApproval{}).Where("tenant_id = ?", tenantID)
+	query := applyApprovalOwnerScope(
+		r.db.WithContext(ctx).Model(&AgentToolApproval{}).Where("tenant_id = ?", tenantID),
+		ctx,
+		tenantID,
+	)
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
@@ -458,4 +462,21 @@ func (r *Repository) ListApprovals(ctx context.Context, status string, page, pag
 		})
 	}
 	return items, total, nil
+}
+
+// HasRunApprovals reports whether runID in the current tenant has at least one
+// HITL approval record, enabling approvers to inspect runs under review without
+// widening read access to unrelated runs.
+func (r *Repository) HasRunApprovals(ctx context.Context, runID uint64) (bool, error) {
+	tenantID, err := tenantIDFromContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	var count int64
+	if err := r.db.WithContext(ctx).Model(&AgentToolApproval{}).
+		Where("tenant_id = ? AND run_id = ?", tenantID, runID).
+		Limit(1).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }

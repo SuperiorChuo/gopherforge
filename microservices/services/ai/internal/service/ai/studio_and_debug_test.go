@@ -347,3 +347,202 @@ func TestAgentEvalSuiteGradingAndBatchRun(t *testing.T) {
 		t.Fatalf("unexpected per-case grading results: %+v", finalRun.Results)
 	}
 }
+
+type toggleableEmbedProvider struct {
+	fail atomic.Bool
+}
+
+func (p *toggleableEmbedProvider) Chat(context.Context, []aiclient.ChatMessage, func(aiclient.ChatDelta) error) error {
+	return nil
+}
+func (p *toggleableEmbedProvider) Embed(_ context.Context, inputs []string) ([][]float32, error) {
+	if p.fail.Load() {
+		return nil, fmt.Errorf("upstream embedding outage")
+	}
+	out := make([][]float32, len(inputs))
+	for i := range inputs {
+		out[i] = []float32{0.25, 0.5, 0.75}
+	}
+	return out, nil
+}
+func (p *toggleableEmbedProvider) GenerateImage(context.Context, string, aiclient.ImageOptions) (aiclient.ImageResult, error) {
+	return aiclient.ImageResult{}, nil
+}
+func (p *toggleableEmbedProvider) Name() string { return "toggleable-embed" }
+
+func TestCreateDocumentIdempotentDeduplicatesToolRetries(t *testing.T) {
+	dsn := fmt.Sprintf("file:kb-idem-%d?mode=memory&cache=shared", time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&localmodel.AIDocument{}, &localmodel.AIDocumentChunk{}, &localmodel.AIKBCollection{}); err != nil {
+		t.Fatal(err)
+	}
+	embedder := &countingEmbedProvider{}
+	svc := NewKnowledgeServiceWithDB(db, aiclient.Providers{Embed: embedder})
+	ctx := tenant.WithContext(context.Background(), 7)
+
+	res1, err := svc.CreateDocumentIdempotent(ctx, "应急预案", "步骤一：确认告警。", 44, "agent_tool", "agent-tool:idem-kb-1")
+	if err != nil {
+		t.Fatalf("first CreateDocumentIdempotent: %v", err)
+	}
+	callsAfterFirst := embedder.calls.Load()
+
+	res2, err := svc.CreateDocumentIdempotent(ctx, "应急预案", "步骤一：确认告警。", 44, "agent_tool", "agent-tool:idem-kb-1")
+	if err != nil {
+		t.Fatalf("second CreateDocumentIdempotent: %v", err)
+	}
+	if res2.ID != res1.ID {
+		t.Fatalf("duplicate document created: first=%d second=%d", res1.ID, res2.ID)
+	}
+	if embedder.calls.Load() != callsAfterFirst {
+		t.Fatalf("idempotent replay re-embedded chunks: calls=%d want=%d", embedder.calls.Load(), callsAfterFirst)
+	}
+	count, err := svc.CountDocuments(ctx)
+	if err != nil || count != 1 {
+		t.Fatalf("document count = %d err=%v, want 1", count, err)
+	}
+}
+
+func TestReindexAndUpdatePreserveExistingChunksOnEmbedFailure(t *testing.T) {
+	dsn := fmt.Sprintf("file:kb-atomic-reindex-%d?mode=memory&cache=shared", time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&localmodel.AIDocument{}, &localmodel.AIDocumentChunk{}, &localmodel.AIKBCollection{}); err != nil {
+		t.Fatal(err)
+	}
+	embedder := &toggleableEmbedProvider{}
+	svc := NewKnowledgeServiceWithDB(db, aiclient.Providers{Embed: embedder})
+	ctx := tenant.WithContext(context.Background(), 7)
+
+	created, err := svc.CreateDocument(ctx, "原标题", "第一段原始内容，用于验证失败时不删除既有分块与向量。", 1)
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	origChunks, err := svc.ListDocumentChunks(ctx, created.ID)
+	if err != nil || len(origChunks) == 0 {
+		t.Fatalf("ListDocumentChunks: %+v err=%v", origChunks, err)
+	}
+	origChunkID := origChunks[0].ID
+
+	// Inject upstream embedding failure.
+	embedder.fail.Store(true)
+
+	// 1. Reindex failure MUST NOT delete or re-insert original chunks.
+	if _, err := svc.ReindexDocument(ctx, created.ID, 300, 30, nil, false); err == nil {
+		t.Fatal("expected ReindexDocument error on embedding outage")
+	}
+	afterReindexChunks, err := svc.ListDocumentChunks(ctx, created.ID)
+	if err != nil || len(afterReindexChunks) != len(origChunks) || afterReindexChunks[0].ID != origChunkID {
+		t.Fatalf("ReindexDocument mutated/deleted existing chunks on failure: before=%d after=%+v", origChunkID, afterReindexChunks)
+	}
+	docAfterReindex, err := svc.GetDocument(ctx, created.ID)
+	if err != nil || docAfterReindex.Status != localmodel.AIDocStatusReady {
+		t.Fatalf("doc status degraded on failed reindex: %+v err=%v", docAfterReindex, err)
+	}
+
+	// 2. UpdateDocument failure MUST NOT overwrite original title/content or delete original chunks.
+	if _, err := svc.UpdateDocument(ctx, created.ID, "新标题", "新内容", 2); err == nil {
+		t.Fatal("expected UpdateDocument error on embedding outage")
+	}
+	afterUpdateChunks, err := svc.ListDocumentChunks(ctx, created.ID)
+	if err != nil || len(afterUpdateChunks) != len(origChunks) || afterUpdateChunks[0].ID != origChunkID {
+		t.Fatalf("UpdateDocument mutated/deleted existing chunks on failure: before=%d after=%+v", origChunkID, afterUpdateChunks)
+	}
+	docAfterUpdate, err := svc.GetDocument(ctx, created.ID)
+	if err != nil || docAfterUpdate.Title != "原标题" || docAfterUpdate.Status != localmodel.AIDocStatusReady {
+		t.Fatalf("doc corrupted on failed update: %+v err=%v", docAfterUpdate, err)
+	}
+}
+
+func TestExecuteEvalRunFinalizesOnExpiredContextAndReapsStaleRuns(t *testing.T) {
+	db, _, _, studio, agentID := setupAgentStudioFixture(t, &stubAgentModelPort{})
+	ctx := tenant.WithContext(context.Background(), 3)
+
+	suite, err := studio.CreateEvalSuite(ctx, EvalSuiteInput{
+		AgentID:   agentID,
+		Name:      "超时收敛回归集",
+		CreatedBy: 1,
+		Cases: []localmodel.AgentEvalCase{
+			{ID: "c1", Name: "超时用例", Input: "无人认领的问题"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Expired parent ctx must still persist terminal 'failed' status (not remain 'running' forever).
+	now := time.Now().UTC()
+	evalRun := &localmodel.AIAgentEvalRun{
+		TenantID:   3,
+		SuiteID:    suite.ID,
+		AgentID:    agentID,
+		VersionID:  1,
+		Status:     localmodel.AgentEvalRunRunning,
+		TotalCases: 1,
+		CreatedBy:  1,
+		StartedAt:  now,
+		CreatedAt:  now,
+	}
+	if err := db.Create(evalRun).Error; err != nil {
+		t.Fatal(err)
+	}
+	shortCtx, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
+	defer cancel()
+	studio.CaseTimeout = 5 * time.Second
+	if err := studio.ExecuteEvalRun(shortCtx, evalRun.ID, suite, 1); err != nil {
+		t.Fatalf("ExecuteEvalRun with expired ctx failed to persist terminal state: %v", err)
+	}
+	persisted, err := studio.GetEvalRun(ctx, evalRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Status != localmodel.AgentEvalRunFailed || persisted.FinishedAt == nil || persisted.ErrorMsg == "" {
+		t.Fatalf("expected failed eval run with finished_at and error_msg, got %+v", persisted)
+	}
+
+	// 2. ReapStaleEvalRuns reaps orphaned old 'running' eval runs while leaving fresh ones untouched.
+	staleRun := &localmodel.AIAgentEvalRun{
+		TenantID:   3,
+		SuiteID:    suite.ID,
+		AgentID:    agentID,
+		VersionID:  1,
+		Status:     localmodel.AgentEvalRunRunning,
+		TotalCases: 1,
+		CreatedBy:  1,
+		StartedAt:  now.Add(-30 * time.Minute),
+		CreatedAt:  now.Add(-30 * time.Minute),
+	}
+	freshRun := &localmodel.AIAgentEvalRun{
+		TenantID:   3,
+		SuiteID:    suite.ID,
+		AgentID:    agentID,
+		VersionID:  1,
+		Status:     localmodel.AgentEvalRunRunning,
+		TotalCases: 1,
+		CreatedBy:  1,
+		StartedAt:  now,
+		CreatedAt:  now,
+	}
+	if err := db.Create(staleRun).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(freshRun).Error; err != nil {
+		t.Fatal(err)
+	}
+	reaped, err := studio.ReapStaleEvalRuns(context.Background(), 15*time.Minute)
+	if err != nil || reaped != 1 {
+		t.Fatalf("ReapStaleEvalRuns() = (%d, %v), want (1, nil)", reaped, err)
+	}
+	reloadedStale, err := studio.GetEvalRun(ctx, staleRun.ID)
+	if err != nil || reloadedStale.Status != localmodel.AgentEvalRunFailed || reloadedStale.FinishedAt == nil {
+		t.Fatalf("stale run not marked failed: %+v err=%v", reloadedStale, err)
+	}
+	reloadedFresh, err := studio.GetEvalRun(ctx, freshRun.ID)
+	if err != nil || reloadedFresh.Status != localmodel.AgentEvalRunRunning {
+		t.Fatalf("fresh run was wrongly reaped: %+v err=%v", reloadedFresh, err)
+	}
+}

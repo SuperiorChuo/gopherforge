@@ -33,6 +33,7 @@ type AgentClaims struct {
 	Username      string `json:"username"`
 	TenantID      uint64 `json:"tenant_id"`
 	PlatformAdmin bool   `json:"platform_admin"`
+	IsSupervisor  bool   `json:"-"`
 	TokenType     string `json:"token_type"`
 	jwt.RegisteredClaims
 }
@@ -196,11 +197,13 @@ func (v *Verifier) doVerify(req *http.Request) (*AgentClaims, error) {
 			tid = parsed
 		}
 	}
+	isAdmin, _ := gatewayauth.HasAnyPermission(permHeader, "im:admin:manage")
 	return &AgentClaims{
 		UserID:        uid,
 		Username:      strings.TrimSpace(resp.Header.Get(gatewayauth.HeaderUsername)),
 		TenantID:      NormalizeTenantID(tid),
 		PlatformAdmin: platformAdmin,
+		IsSupervisor:  isAdmin || platformAdmin,
 		TokenType:     "access",
 	}, nil
 }

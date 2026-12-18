@@ -65,6 +65,37 @@ RUN sed -i \
     && grep -q '<load module="mod_verto"/>' /etc/freeswitch/autoload_configs/modules.conf.xml \
        && sed -i '/<load module="mod_verto"\/>/d' /etc/freeswitch/autoload_configs/modules.conf.xml || true
 
+# ---- 3b. 可选 mod_audio_stream 实时音频流模块（默认关闭，保持快速与离线构建安全）----
+ARG ENABLE_AUDIO_STREAM=0
+ARG AUDIO_STREAM_REPO=https://github.com/amigniter/mod_audio_stream.git
+ARG AUDIO_STREAM_REF=main
+RUN --mount=type=secret,id=fs_apt_auth \
+    if [ "$ENABLE_AUDIO_STREAM" = "1" ]; then \
+      cp /run/secrets/fs_apt_auth /etc/apt/auth.conf \
+      && chmod 600 /etc/apt/auth.conf \
+      && apt-get update \
+      && apt-get install -y --no-install-recommends \
+           freeswitch-dev libwebsockets-dev libspeexdsp-dev \
+           cmake g++ make git pkg-config \
+      && git clone --depth 1 --branch "$AUDIO_STREAM_REF" --recurse-submodules "$AUDIO_STREAM_REPO" /tmp/mod_audio_stream \
+      && mkdir -p /tmp/mod_audio_stream/build \
+      && cd /tmp/mod_audio_stream/build \
+      && cmake -DCMAKE_BUILD_TYPE=Release .. \
+      && make -j"$(nproc)" \
+      && make install \
+      && cd / \
+      && rm -rf /tmp/mod_audio_stream \
+      && (grep -q '<load module="mod_audio_stream"/>' /etc/freeswitch/autoload_configs/modules.conf.xml \
+          || sed -i 's|</modules>|  <load module="mod_audio_stream"/>\n  </modules>|' /etc/freeswitch/autoload_configs/modules.conf.xml) \
+      && RUNTIME_LIBS="$(dpkg-query -W -f='${Package}\n' 'libwebsockets*' 'libspeexdsp*' 2>/dev/null | grep -v -- '-dev$' || true)" \
+      && if [ -n "$RUNTIME_LIBS" ]; then apt-mark manual $RUNTIME_LIBS; fi \
+      && apt-get purge -y --auto-remove \
+           freeswitch-dev libwebsockets-dev libspeexdsp-dev \
+           cmake g++ make git pkg-config \
+      && rm -f /etc/apt/auth.conf \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # ---- 4. 音库：英文 + 中文（语音信箱/IVR 提示音，同现有逻辑）----
 RUN wget -q https://files.freeswitch.org/releases/sounds/freeswitch-sounds-en-us-callie-8000-1.0.52.tar.gz -O /s.tar.gz \
     && tar xzf /s.tar.gz -C /usr/share/freeswitch/sounds/ \

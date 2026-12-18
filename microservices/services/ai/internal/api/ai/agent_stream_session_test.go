@@ -59,6 +59,7 @@ func TestStreamAgentRunEventsEmitsModelDeltasAndPreservesEventIDs(t *testing.T) 
 	router := gin.New()
 	router.GET("/runs/:id/events", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(tenant.WithContext(c.Request.Context(), 7))
+		c.Set("user_id", uint(9))
 		handler.StreamAgentRunEvents(c)
 	})
 
@@ -104,14 +105,17 @@ func TestAgentSessionsEndpoints(t *testing.T) {
 	router := gin.New()
 	router.GET("/sessions", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(env.ctx)
+		c.Set("user_id", uint(9))
 		handler.ListAgentSessions(c)
 	})
 	router.GET("/sessions/:id", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(env.ctx)
+		c.Set("user_id", uint(9))
 		handler.GetAgentSession(c)
 	})
 	router.GET("/runs", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(env.ctx)
+		c.Set("user_id", uint(9))
 		handler.ListAgentRuns(c)
 	})
 

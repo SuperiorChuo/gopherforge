@@ -35,10 +35,30 @@ const (
 // KnowledgeService manages knowledge-base documents: chunking, embedding,
 // and similarity search.
 type KnowledgeService struct {
-	documents   *aidao.DocumentDAO
-	collections *aidao.CollectionDAO
-	providers   aiclient.Providers
-	router      *ModelRouter
+	documents    *aidao.DocumentDAO
+	collections  *aidao.CollectionDAO
+	ingestJobs   *aidao.KBIngestJobDAO
+	ingestWakeup chan struct{}
+	providers    aiclient.Providers
+	router       *ModelRouter
+	usage        *AIUsageService
+}
+
+func (s *KnowledgeService) ingestWakeupCh() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	return s.ingestWakeup
+}
+
+func (s *KnowledgeService) notifyIngestWorker() {
+	if s == nil || s.ingestWakeup == nil {
+		return
+	}
+	select {
+	case s.ingestWakeup <- struct{}{}:
+	default:
+	}
 }
 
 // SetModelRouter injects the unified ai_models router for embeddings.
@@ -48,25 +68,123 @@ func (s *KnowledgeService) SetModelRouter(r *ModelRouter) {
 	}
 }
 
-func (s *KnowledgeService) resolveEmbedProvider(ctx context.Context) aiclient.Provider {
+// SetUsageService injects usage logging so KB document/query embeddings are
+// metered with upstream (or estimated) token counts and costs.
+func (s *KnowledgeService) SetUsageService(u *AIUsageService) {
+	if s != nil {
+		s.usage = u
+	}
+}
+
+func (s *KnowledgeService) resolveEmbedProviderWithModel(ctx context.Context) (aiclient.Provider, *localmodel.AIModel) {
 	if s != nil && s.router != nil {
-		if resolved, _, err := s.router.ResolveProvider(ctx, 0, "", localmodel.AIOperationEmbed); err == nil && resolved != nil {
-			return resolved
+		if resolved, modelRow, err := s.router.ResolveProvider(ctx, 0, "", localmodel.AIOperationEmbed); err == nil && resolved != nil {
+			return resolved, modelRow
 		}
 	}
 	if s == nil {
-		return nil
+		return nil, nil
 	}
-	return s.providers.Embed
+	return s.providers.Embed, nil
+}
+
+func (s *KnowledgeService) resolveEmbedProvider(ctx context.Context) aiclient.Provider {
+	p, _ := s.resolveEmbedProviderWithModel(ctx)
+	return p
+}
+
+func (s *KnowledgeService) embedTexts(ctx context.Context, texts []string) ([][]float32, error) {
+	embedder, modelRow := s.resolveEmbedProviderWithModel(ctx)
+	if embedder == nil {
+		return nil, fmt.Errorf("embedding provider is not configured")
+	}
+	attrCtx, attr := aiclient.WithRouteAttribution(ctx)
+	started := time.Now()
+	var vecs [][]float32
+	var usage aiclient.Usage
+	var err error
+	if up, ok := embedder.(aiclient.UsageEmbeddingProvider); ok {
+		vecs, usage, err = up.EmbedWithUsage(attrCtx, texts)
+	} else {
+		vecs, err = embedder.Embed(attrCtx, texts)
+		if err == nil {
+			est := aiclient.EstimateEmbeddingTokens(texts)
+			usage = aiclient.Usage{PromptTokens: est, TotalTokens: est, Estimated: true}
+		}
+	}
+	s.recordEmbedUsage(ctx, attr, modelRow, usage, int(time.Since(started).Milliseconds()), err)
+	return vecs, err
+}
+
+func (s *KnowledgeService) recordEmbedUsage(
+	ctx context.Context,
+	attr *aiclient.RouteAttribution,
+	primaryModel *localmodel.AIModel,
+	usage aiclient.Usage,
+	latencyMs int,
+	callErr error,
+) {
+	if s == nil || s.usage == nil {
+		return
+	}
+	var pricing *AIModelUsagePricing
+	var modelID uint64
+	var modelName string
+	if s.router != nil {
+		pricing, modelID, modelName = s.router.ResolveServedPricing(ctx, attr, primaryModel)
+	} else if primaryModel != nil {
+		pricing = UsagePricingFromModel(primaryModel)
+		modelID = primaryModel.ID
+		modelName = primaryModel.Name
+	}
+	if modelName == "" {
+		modelName = "embedding"
+	}
+	status := localmodel.AIUsageStatusSuccess
+	errMsg := ""
+	if callErr != nil {
+		status = localmodel.AIUsageStatusError
+		errMsg = callErr.Error()
+	}
+	pt := usage.PromptTokens
+	tt := usage.TotalTokens
+	if tt == 0 {
+		tt = pt
+	}
+	cost := 0.0
+	if pricing != nil {
+		cost = pricing.CostForUsage(&usage)
+	}
+	var tid *uint64
+	if tenantID := tenant.FromContext(ctx); tenantID > 0 {
+		v := uint64(tenantID)
+		tid = &v
+	}
+	recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_ = s.usage.RecordUsage(recCtx, &localmodel.AIUsageLog{
+		ModelID:      modelID,
+		ModelName:    modelName,
+		TenantID:     tid,
+		Operation:    localmodel.AIOperationEmbed,
+		PromptTokens: &pt,
+		TotalTokens:  &tt,
+		Cost:         cost,
+		LatencyMs:    &latencyMs,
+		Status:       status,
+		ErrorMsg:     errMsg,
+	})
 }
 
 // NewKnowledgeServiceWithDB builds a KnowledgeService backed by an injected
 // database handle and provider set.
 func NewKnowledgeServiceWithDB(db *gorm.DB, providers aiclient.Providers) KnowledgeService {
 	return KnowledgeService{
-		documents:   aidao.NewDocumentDAO(db),
-		collections: aidao.NewCollectionDAO(db),
-		providers:   providers,
+		documents:    aidao.NewDocumentDAO(db),
+		collections:  aidao.NewCollectionDAO(db),
+		ingestJobs:   aidao.NewKBIngestJobDAO(db),
+		ingestWakeup: make(chan struct{}, 32),
+		providers:    providers,
 	}
 }
 
@@ -206,16 +324,22 @@ type CreateDocumentOptions struct {
 	ChunkSize           int
 	ChunkOverlap        int
 	SyncIntervalMinutes int
+	ContextualRetrieval bool
+	Async               bool
 }
 
-// CreateDocumentResult reports the stored document and its chunk count.
+// CreateDocumentResult reports the stored document and its chunk/diff counts.
 type CreateDocumentResult struct {
-	ID           uint   `json:"id"`
-	Title        string `json:"title,omitempty"`
-	ChunkCount   int    `json:"chunk_count"`
-	Status       string `json:"status,omitempty"`
-	SourceType   string `json:"source_type,omitempty"`
-	CollectionID *uint  `json:"collection_id,omitempty"`
+	ID             uint   `json:"id"`
+	Title          string `json:"title,omitempty"`
+	ChunkCount     int    `json:"chunk_count"`
+	ReusedChunks   int    `json:"reused_chunks,omitempty"`
+	EmbeddedChunks int    `json:"embedded_chunks,omitempty"`
+	EmbedModel     string `json:"embed_model,omitempty"`
+	Status         string `json:"status,omitempty"`
+	SourceType     string `json:"source_type,omitempty"`
+	CollectionID   *uint  `json:"collection_id,omitempty"`
+	JobID          uint64 `json:"job_id,omitempty"`
 }
 
 // CreateDocument stores a document, splits it into chunks, embeds them in
@@ -226,6 +350,48 @@ func (s *KnowledgeService) CreateDocument(ctx context.Context, title, content st
 		Content:    content,
 		UploaderID: uploaderID,
 		SourceType: localmodel.AIDocSourceText,
+	})
+}
+
+// CreateDocumentIdempotent deduplicates document creation by (tenant, source_type, source_uri)
+// so approval-gated Agent tool retries after a worker crash do not create duplicate KB documents.
+func (s *KnowledgeService) CreateDocumentIdempotent(
+	ctx context.Context,
+	title, content string,
+	uploaderID uint,
+	sourceType, sourceURI string,
+) (*CreateDocumentResult, error) {
+	sourceType = strings.TrimSpace(sourceType)
+	sourceURI = strings.TrimSpace(sourceURI)
+	if sourceType != "" && sourceURI != "" {
+		existing, err := s.documents.GetBySourceContext(ctx, sourceType, sourceURI)
+		if err == nil && existing != nil {
+			if existing.Status == localmodel.AIDocStatusReady {
+				return &CreateDocumentResult{
+					ID:           existing.ID,
+					Title:        existing.Title,
+					ChunkCount:   existing.ChunkCount,
+					Status:       existing.Status,
+					SourceType:   existing.SourceType,
+					CollectionID: existing.CollectionID,
+				}, nil
+			}
+			// Previous attempt left a failed row: heal it in-place instead of duplicating.
+			return s.UpdateDocumentWithOptions(ctx, existing.ID, CreateDocumentOptions{
+				Title:      title,
+				Content:    content,
+				UploaderID: uploaderID,
+			}, false)
+		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	return s.CreateDocumentWithOptions(ctx, CreateDocumentOptions{
+		Title:      title,
+		Content:    content,
+		UploaderID: uploaderID,
+		SourceType: sourceType,
+		SourceURI:  sourceURI,
 	})
 }
 
@@ -290,27 +456,209 @@ func (s *KnowledgeService) CreateDocumentWithOptions(ctx context.Context, opts C
 		return nil, err
 	}
 
-	chunkCount, err := s.storeChunksWithConfig(ctx, document.ID, opts.Content, cSize, cOverlap)
+	if opts.Async && s.ingestJobs != nil {
+		job := &localmodel.AIKBIngestJob{
+			TenantID:           document.TenantID,
+			DocumentID:         document.ID,
+			CollectionID:       opts.CollectionID,
+			JobType:            localmodel.KBIngestJobTypeIngest,
+			Status:             localmodel.KBIngestJobQueued,
+			MaxAttempts:        3,
+			ChunkSize:          cSize,
+			ChunkOverlap:       cOverlap,
+			ContextualRetrieve: opts.ContextualRetrieval,
+			TargetEmbedModel:   s.activeEmbedModelName(ctx),
+			CreatedBy:          opts.UploaderID,
+		}
+		if err := s.ingestJobs.EnqueueContext(ctx, job); err != nil {
+			_ = s.documents.UpdateStatusAndChunkCountContext(ctx, document.ID, localmodel.AIDocStatusFailed, err.Error(), 0)
+			return nil, err
+		}
+		s.notifyIngestWorker()
+		return &CreateDocumentResult{
+			ID:           document.ID,
+			Title:        document.Title,
+			ChunkCount:   0,
+			Status:       localmodel.AIDocStatusIndexing,
+			SourceType:   sourceType,
+			CollectionID: opts.CollectionID,
+			JobID:        job.ID,
+		}, nil
+	}
+
+	richChunks, stats, err := s.prepareAndEmbedChunksWithDiff(ctx, 0, document.Title, opts.Content, cSize, cOverlap, opts.ContextualRetrieval, false)
 	if err != nil {
 		_ = s.documents.UpdateStatusAndChunkCountContext(ctx, document.ID, localmodel.AIDocStatusFailed, err.Error(), 0)
 		return nil, err
 	}
-
-	if err := s.documents.UpdateStatusAndChunkCountContext(ctx, document.ID, localmodel.AIDocStatusReady, "", chunkCount); err != nil {
+	if err := s.documents.ReplaceDocumentChunksV2Context(ctx, document, false, richChunks, nil); err != nil {
+		_ = s.documents.UpdateStatusAndChunkCountContext(ctx, document.ID, localmodel.AIDocStatusFailed, err.Error(), 0)
 		return nil, err
 	}
 	return &CreateDocumentResult{
-		ID:           document.ID,
-		Title:        document.Title,
-		ChunkCount:   chunkCount,
-		Status:       localmodel.AIDocStatusReady,
-		SourceType:   sourceType,
-		CollectionID: opts.CollectionID,
+		ID:             document.ID,
+		Title:          document.Title,
+		ChunkCount:     stats.TotalChunks,
+		ReusedChunks:   stats.ReusedChunks,
+		EmbeddedChunks: stats.EmbeddedChunks,
+		EmbedModel:     stats.EmbedModel,
+		Status:         localmodel.AIDocStatusReady,
+		SourceType:     sourceType,
+		CollectionID:   opts.CollectionID,
 	}, nil
 }
 
-func (s *KnowledgeService) storeChunksWithConfig(ctx context.Context, documentID uint, content string, targetSize, overlap int) (int, error) {
+func (s *KnowledgeService) resolveContextProvider(ctx context.Context, enabled bool) aiclient.Provider {
+	if !enabled || s == nil {
+		return nil
+	}
+	if s.router != nil {
+		if p, _, err := s.router.ResolveProvider(ctx, 0, "", localmodel.AIOperationChat); err == nil && p != nil {
+			return p
+		}
+	}
+	return s.providers.Chat
+}
+
+// prepareAndEmbedChunksWithDiff runs structure-aware chunking + optional
+// Contextual Retrieval, loads existing chunk vectors for documentID (when > 0),
+// reuses embeddings for unchanged chunks from the same embed_model, and batch-
+// embeds only new or modified chunks.
+func (s *KnowledgeService) prepareAndEmbedChunksWithDiff(
+	ctx context.Context,
+	documentID uint,
+	title, content string,
+	targetSize, overlap int,
+	contextualRetrieval bool,
+	reuseUnchanged bool,
+) ([]aidao.RichChunkInsert, ChunkEmbedStats, error) {
+	structured := SplitDocumentStructured(ctx, content, ChunkingOptions{
+		Title:               title,
+		TargetSize:          targetSize,
+		Overlap:             overlap,
+		ContextualRetrieval: contextualRetrieval,
+		ContextProvider:     s.resolveContextProvider(ctx, contextualRetrieval),
+	})
+	if len(structured) == 0 {
+		return []aidao.RichChunkInsert{}, ChunkEmbedStats{}, nil
+	}
+
+	embedModel := s.activeEmbedModelName(ctx)
+	var cache map[string]aidao.CachedChunkVector
+	if reuseUnchanged && documentID > 0 && s.documents != nil {
+		cache, _ = s.documents.ListChunkCacheContext(ctx, documentID)
+	}
+
+	type pendingEmbed struct {
+		pos  int
+		text string
+	}
+	inserts := make([]aidao.RichChunkInsert, len(structured))
+	var toEmbed []pendingEmbed
+	reusedCount := 0
+	embedDim := 0
+
+	for i, sc := range structured {
+		inserts[i] = aidao.RichChunkInsert{
+			ChunkIndex:    sc.Index,
+			Content:       sc.Content,
+			ContentHash:   sc.ContentHash,
+			HeadingPath:   sc.HeadingPath,
+			ContextPrefix: sc.ContextPrefix,
+			EmbedModel:    embedModel,
+			SearchTokens:  sc.SearchTokens,
+		}
+		if cached, ok := cache[sc.ContentHash]; ok && cached.EmbedModel == embedModel && (len(cached.Embedding) > 0 || cached.EmbedDim > 0) {
+			inserts[i].Embedding = cached.Embedding
+			inserts[i].EmbedDim = cached.EmbedDim
+			if inserts[i].EmbedDim == 0 {
+				inserts[i].EmbedDim = len(cached.Embedding)
+			}
+			if embedDim == 0 && inserts[i].EmbedDim > 0 {
+				embedDim = inserts[i].EmbedDim
+			}
+			reusedCount++
+			continue
+		}
+		toEmbed = append(toEmbed, pendingEmbed{pos: i, text: sc.EmbedText})
+	}
+
+	for start := 0; start < len(toEmbed); start += embedBatchSize {
+		end := start + embedBatchSize
+		if end > len(toEmbed) {
+			end = len(toEmbed)
+		}
+		batch := toEmbed[start:end]
+		texts := make([]string, len(batch))
+		for j, item := range batch {
+			texts[j] = item.text
+		}
+		batchVectors, err := s.embedTexts(ctx, texts)
+		if err != nil {
+			return nil, ChunkEmbedStats{}, fmt.Errorf("embed document chunks: %w", err)
+		}
+		if len(batchVectors) != len(batch) {
+			return nil, ChunkEmbedStats{}, fmt.Errorf("embedding provider returned %d vectors for %d chunks", len(batchVectors), len(batch))
+		}
+		for j, item := range batch {
+			vec := batchVectors[j]
+			inserts[item.pos].Embedding = vec
+			inserts[item.pos].EmbedDim = len(vec)
+			if embedDim == 0 && len(vec) > 0 {
+				embedDim = len(vec)
+			}
+		}
+	}
+
+	return inserts, ChunkEmbedStats{
+		TotalChunks:    len(inserts),
+		ReusedChunks:   reusedCount,
+		EmbeddedChunks: len(toEmbed),
+		EmbedModel:     embedModel,
+		EmbedDim:       embedDim,
+	}, nil
+}
+
+// indexDocumentNow runs full structure-aware chunking + chunk-level diff
+// embedding + atomic DB replacement for an existing document (used by both
+// synchronous APIs and durable KBIngestWorker jobs).
+func (s *KnowledgeService) indexDocumentNow(
+	ctx context.Context,
+	documentID uint,
+	chunkSize, chunkOverlap int,
+	contextualRetrieval bool,
+) (ChunkEmbedStats, error) {
+	document, err := s.GetDocument(ctx, documentID)
+	if err != nil {
+		return ChunkEmbedStats{}, err
+	}
+	cSize := chunkSize
+	if cSize <= 0 {
+		cSize = document.ChunkSize
+	}
+	cOverlap := chunkOverlap
+	if cOverlap <= 0 && chunkSize <= 0 {
+		cOverlap = document.ChunkOverlap
+	}
+	cSize, cOverlap = normalizeChunkParams(cSize, cOverlap)
+
+	richChunks, stats, err := s.prepareAndEmbedChunksWithDiff(ctx, document.ID, document.Title, document.Content, cSize, cOverlap, contextualRetrieval, false)
+	if err != nil {
+		return ChunkEmbedStats{}, err
+	}
+	document.ChunkSize = cSize
+	document.ChunkOverlap = cOverlap
+	document.ContentHash = ComputeContentHash(document.Content)
+	document.UpdatedAt = time.Now()
+	if err := s.documents.ReplaceDocumentChunksV2Context(ctx, document, false, richChunks, nil); err != nil {
+		return ChunkEmbedStats{}, err
+	}
+	return stats, nil
+}
+
+func (s *KnowledgeService) embedChunks(ctx context.Context, content string, targetSize, overlap int) ([]string, [][]float32, error) {
 	chunks := SplitIntoChunks(content, targetSize, overlap)
+	vectors := make([][]float32, 0, len(chunks))
 	for start := 0; start < len(chunks); start += embedBatchSize {
 		end := start + embedBatchSize
 		if end > len(chunks) {
@@ -318,27 +666,31 @@ func (s *KnowledgeService) storeChunksWithConfig(ctx context.Context, documentID
 		}
 		batch := chunks[start:end]
 
-		embedder := s.resolveEmbedProvider(ctx)
-		if embedder == nil {
-			return 0, fmt.Errorf("embedding provider is not configured")
-		}
-		vectors, err := embedder.Embed(ctx, batch)
+		batchVectors, err := s.embedTexts(ctx, batch)
 		if err != nil {
-			return 0, fmt.Errorf("embed document chunks: %w", err)
+			return nil, nil, fmt.Errorf("embed document chunks: %w", err)
 		}
-		if len(vectors) != len(batch) {
-			return 0, fmt.Errorf("embedding provider returned %d vectors for %d chunks", len(vectors), len(batch))
+		if len(batchVectors) != len(batch) {
+			return nil, nil, fmt.Errorf("embedding provider returned %d vectors for %d chunks", len(batchVectors), len(batch))
 		}
+		vectors = append(vectors, batchVectors...)
+	}
+	return chunks, vectors, nil
+}
 
-		for i, chunkContent := range batch {
-			chunk := &localmodel.AIDocumentChunk{
-				DocumentID: documentID,
-				ChunkIndex: start + i,
-				Content:    chunkContent,
-			}
-			if err := s.documents.InsertChunkContext(ctx, chunk, vectors[i]); err != nil {
-				return 0, err
-			}
+func (s *KnowledgeService) storeChunksWithConfig(ctx context.Context, documentID uint, content string, targetSize, overlap int) (int, error) {
+	chunks, vectors, err := s.embedChunks(ctx, content, targetSize, overlap)
+	if err != nil {
+		return 0, err
+	}
+	for i, chunkContent := range chunks {
+		chunk := &localmodel.AIDocumentChunk{
+			DocumentID: documentID,
+			ChunkIndex: i,
+			Content:    chunkContent,
+		}
+		if err := s.documents.InsertChunkContext(ctx, chunk, vectors[i]); err != nil {
+			return 0, err
 		}
 	}
 	return len(chunks), nil
@@ -387,44 +739,30 @@ func (s *KnowledgeService) ReindexDocument(ctx context.Context, id uint, chunkSi
 	}
 	cSize, cOverlap = normalizeChunkParams(cSize, cOverlap)
 
-	oldChunks, err := s.documents.ListChunksContext(ctx, id)
+	// Explicit ReindexDocument always computes fresh embeddings (reuseUnchanged=false)
+	// BEFORE mutating DB rows, preserving existing vectors intact if embedding fails.
+	richChunks, stats, err := s.prepareAndEmbedChunksWithDiff(ctx, document.ID, document.Title, document.Content, cSize, cOverlap, false, false)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reindex document failed: %w", err)
 	}
 
 	document.ChunkSize = cSize
 	document.ChunkOverlap = cOverlap
-	document.Status = localmodel.AIDocStatusIndexing
-	document.ErrorMsg = ""
+	document.ContentHash = ComputeContentHash(document.Content)
 	document.UpdatedAt = time.Now()
-	if err := s.documents.UpdateExtendedContext(ctx, document); err != nil {
-		return nil, err
-	}
-	if err := s.documents.DeleteChunksContext(ctx, id); err != nil {
-		return nil, err
-	}
-
-	chunkCount, err := s.storeChunksWithConfig(ctx, id, document.Content, cSize, cOverlap)
-	if err != nil {
-		for _, c := range oldChunks {
-			_ = s.documents.InsertChunkContext(ctx, &localmodel.AIDocumentChunk{
-				DocumentID: id, ChunkIndex: c.ChunkIndex, Content: c.Content,
-			}, nil)
-		}
-		_ = s.documents.UpdateStatusAndChunkCountContext(ctx, id, localmodel.AIDocStatusFailed, err.Error(), len(oldChunks))
+	if err := s.documents.ReplaceDocumentChunksV2Context(ctx, document, true, richChunks, nil); err != nil {
 		return nil, fmt.Errorf("reindex document failed: %w", err)
 	}
-
-	if err := s.documents.UpdateStatusAndChunkCountContext(ctx, id, localmodel.AIDocStatusReady, "", chunkCount); err != nil {
-		return nil, err
-	}
 	return &CreateDocumentResult{
-		ID:           id,
-		Title:        document.Title,
-		ChunkCount:   chunkCount,
-		Status:       localmodel.AIDocStatusReady,
-		SourceType:   document.SourceType,
-		CollectionID: document.CollectionID,
+		ID:             id,
+		Title:          document.Title,
+		ChunkCount:     stats.TotalChunks,
+		ReusedChunks:   stats.ReusedChunks,
+		EmbeddedChunks: stats.EmbeddedChunks,
+		EmbedModel:     stats.EmbedModel,
+		Status:         localmodel.AIDocStatusReady,
+		SourceType:     document.SourceType,
+		CollectionID:   document.CollectionID,
 	}, nil
 }
 
@@ -452,83 +790,58 @@ func (s *KnowledgeService) UpdateDocumentWithOptions(ctx context.Context, id uin
 	if err != nil {
 		return nil, err
 	}
-	oldDoc := *document
-	oldChunks, err := s.documents.ListChunksContext(ctx, id)
-	if err != nil {
-		return nil, err
-	}
 
 	cSize := document.ChunkSize
-	cOverlap := document.ChunkOverlap
 	if opts.ChunkSize > 0 {
 		cSize = opts.ChunkSize
 	}
+	cOverlap := document.ChunkOverlap
 	if opts.ChunkOverlap > 0 || opts.ChunkSize > 0 {
 		cOverlap = opts.ChunkOverlap
 	}
 	cSize, cOverlap = normalizeChunkParams(cSize, cOverlap)
 
-	document.Title = opts.Title
-	document.Content = opts.Content
-	document.UploaderID = opts.UploaderID
-	document.ChunkSize = cSize
-	document.ChunkOverlap = cOverlap
-	document.Status = localmodel.AIDocStatusIndexing
-	document.ErrorMsg = ""
 	if updateMeta {
 		if opts.CollectionID != nil && s.collections != nil {
 			if _, err := s.GetCollection(ctx, *opts.CollectionID); err != nil {
 				return nil, err
 			}
 		}
+	}
+
+	// Compute all embeddings with chunk-level diff BEFORE mutating DB rows,
+	// preserving existing content and vectors intact if embedding fails.
+	richChunks, stats, err := s.prepareAndEmbedChunksWithDiff(ctx, document.ID, opts.Title, opts.Content, cSize, cOverlap, opts.ContextualRetrieval, true)
+	if err != nil {
+		return nil, fmt.Errorf("re-embed document after update: %w", err)
+	}
+
+	document.Title = opts.Title
+	document.Content = opts.Content
+	document.ContentHash = ComputeContentHash(opts.Content)
+	document.UploaderID = opts.UploaderID
+	document.ChunkSize = cSize
+	document.ChunkOverlap = cOverlap
+	if updateMeta {
 		document.CollectionID = opts.CollectionID
 		if opts.Tags != nil {
 			document.Tags = cleanTags(opts.Tags)
 		}
 	}
 	document.UpdatedAt = time.Now()
-	if updateMeta {
-		if err := s.documents.UpdateExtendedContext(ctx, document); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := s.documents.UpdateContext(ctx, document); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.documents.DeleteChunksContext(ctx, id); err != nil {
-		return nil, err
-	}
-
-	chunkCount, err := s.storeChunksWithConfig(ctx, id, opts.Content, cSize, cOverlap)
-	if err != nil {
-		// 回滚兜底：恢复旧标题/正文与旧分块文本（向量无法复原，退回纯文本），
-		// 保证文档内容不丢、分块数一致，避免"内容已改但零分块"的半成品。
-		document.Title, document.Content = oldDoc.Title, oldDoc.Content
-		document.CollectionID = oldDoc.CollectionID
-		document.Tags = oldDoc.Tags
-		document.ChunkSize, document.ChunkOverlap = oldDoc.ChunkSize, oldDoc.ChunkOverlap
-		document.Status = localmodel.AIDocStatusFailed
-		document.ErrorMsg = err.Error()
-		_ = s.documents.UpdateExtendedContext(ctx, document)
-		for _, c := range oldChunks {
-			_ = s.documents.InsertChunkContext(ctx, &localmodel.AIDocumentChunk{
-				DocumentID: id, ChunkIndex: c.ChunkIndex, Content: c.Content,
-			}, nil)
-		}
-		_ = s.documents.UpdateStatusAndChunkCountContext(ctx, id, localmodel.AIDocStatusFailed, err.Error(), len(oldChunks))
-		return nil, fmt.Errorf("re-embed document after update (rolled back): %w", err)
-	}
-	if err := s.documents.UpdateStatusAndChunkCountContext(ctx, id, localmodel.AIDocStatusReady, "", chunkCount); err != nil {
-		return nil, err
+	if err := s.documents.ReplaceDocumentChunksV2Context(ctx, document, updateMeta, richChunks, nil); err != nil {
+		return nil, fmt.Errorf("replace document chunks after update: %w", err)
 	}
 	return &CreateDocumentResult{
-		ID:           id,
-		Title:        document.Title,
-		ChunkCount:   chunkCount,
-		Status:       localmodel.AIDocStatusReady,
-		SourceType:   document.SourceType,
-		CollectionID: document.CollectionID,
+		ID:             id,
+		Title:          document.Title,
+		ChunkCount:     stats.TotalChunks,
+		ReusedChunks:   stats.ReusedChunks,
+		EmbeddedChunks: stats.EmbeddedChunks,
+		EmbedModel:     stats.EmbedModel,
+		Status:         localmodel.AIDocStatusReady,
+		SourceType:     document.SourceType,
+		CollectionID:   document.CollectionID,
 	}, nil
 }
 

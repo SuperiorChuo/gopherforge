@@ -3,6 +3,8 @@ package agentadapter
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -296,5 +298,47 @@ func TestKnowledgeSaveDocumentApprovalTool(t *testing.T) {
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil || !resp.Saved || resp.DocumentID != 88 || resp.ChunkCount != 3 {
 		t.Fatalf("unexpected save resp: raw=%s err=%v", string(raw), err)
+	}
+}
+
+func TestNotifySendInboxPropagatesIdempotencyKeyAndRef(t *testing.T) {
+	var gotHeaderIdem, gotHeaderXIdem, gotRefType, gotRefID string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaderIdem = r.Header.Get("Idempotency-Key")
+		gotHeaderXIdem = r.Header.Get("X-Idempotency-Key")
+		var body struct {
+			RefType string `json:"ref_type"`
+			RefID   string `json:"ref_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		gotRefType = body.RefType
+		gotRefID = body.RefID
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"data":{"created":1}}`))
+	}))
+	defer srv.Close()
+
+	registry := agentcore.NewToolRegistry()
+	if err := RegisterNotifySendInbox(registry, srv.URL, "internal-secret"); err != nil {
+		t.Fatalf("register notify_send_inbox: %v", err)
+	}
+	ctx := agentcore.WithToolExecutionMeta(tenant.WithContext(context.Background(), 5), agentcore.ToolExecutionMeta{
+		RunID: 99, ActorID: 12, IdempotencyKey: "tool-idem-notify-abc",
+	})
+	if _, err := registry.Execute(ctx, "notify_send_inbox", agentcore.MustJSONValue(map[string]any{
+		"user_ids": []int{12},
+		"title":    "告警通知",
+		"content":  "磁盘使用率超过 90%",
+	})); err != nil {
+		t.Fatalf("notify_send_inbox execute: %v", err)
+	}
+	if gotHeaderIdem != "tool-idem-notify-abc" || gotHeaderXIdem != "tool-idem-notify-abc" {
+		t.Fatalf("headers = (%q, %q), want tool-idem-notify-abc", gotHeaderIdem, gotHeaderXIdem)
+	}
+	if gotRefType != "ai_agent_tool" || gotRefID != "tool-idem-notify-abc" {
+		t.Fatalf("ref = (%q, %q), want (ai_agent_tool, tool-idem-notify-abc)", gotRefType, gotRefID)
 	}
 }

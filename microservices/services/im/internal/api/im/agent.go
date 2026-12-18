@@ -57,8 +57,7 @@ func (s *Server) publishRead(conv *model.Conversation, reader string, seq int64)
 		"reader":                 reader,
 		"seq":                    seq,
 	}
-	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.read", "payload": payload})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.read", "payload": payload})
+	s.publishDirectedConvEvent(conv, gin.H{"type": "conversation.read", "payload": payload})
 }
 
 // POST /api/v1/im/conversations/:public_id/read（访客标记已读）
@@ -174,7 +173,7 @@ func (s *Server) AgentPresence(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.AgentHub.Publish(agent.TenantID, gin.H{"type": "presence.updated", "payload": p})
+	s.edgePublisher().PublishTenant(agent.TenantID, gin.H{"type": "presence.updated", "payload": p})
 	// 上线时，尝试为坐席的技能组分配排队会话
 	if p.Status == "online" {
 		s.tryAssignQueuedForAgent(agent.TenantID, agent.UserID)
@@ -221,12 +220,12 @@ func (s *Server) tryAssignQueuedForAgent(tenantID, agentUserID uint64) {
 					continue
 				}
 				if refreshed, err := s.Store.GetConversationByPublicID(list[i].PublicID.String()); err == nil {
-					s.AgentHub.Publish(refreshed.TenantID, gin.H{"type": "conversation.updated", "payload": refreshed})
+					s.PublishConversationPatch(refreshed, true)
 				}
 			}
 		}
 	}
-	s.AgentHub.Publish(tenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
+	s.publishQueueUpdated(tenantID, nil, groupIDs...)
 }
 
 // GET /api/v1/im/agent/conversations?scope=all|mine|queue&skill_group_id=（坐席会话列表）
@@ -371,12 +370,8 @@ func (s *Server) AgentAccept(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
-	s.Hub.Publish(conv.PublicID.String(), gin.H{
-		"type":    "conversation.updated",
-		"payload": conv,
-	})
+	s.publishConversationPatchToAllParties(conv, true)
+	s.publishQueueUpdated(conv.TenantID, conv.SkillGroupID)
 	OK(c, conv)
 }
 
@@ -402,6 +397,8 @@ func (s *Server) AgentTransfer(c *gin.Context) {
 	if req.TargetAgentUserID != nil {
 		target = *req.TargetAgentUserID
 	}
+	prevAgentID := agentUserIDValue(conv.AgentUserID)
+	prevSGID := skillGroupIDValue(conv.SkillGroupID)
 	if err := s.Store.TransferConversation(conv, agent.UserID, target, req.SkillGroupID, req.Note); err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -409,9 +406,8 @@ func (s *Server) AgentTransfer(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
-	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.updated", "payload": conv})
+	s.publishConversationPatchToAllParties(conv, true, prevAgentID)
+	s.publishQueueUpdated(conv.TenantID, conv.SkillGroupID, prevSGID)
 	// 通过消息轮询或事件，向会话订阅者广播转接系统消息
 	msgs, _ := s.Store.ListMessages(conv.ID, 0, 1)
 	_ = msgs
@@ -449,8 +445,23 @@ func (s *Server) AgentClose(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.updated", "payload": conv})
+	s.publishConversationPatchToAllParties(conv, false)
+	var firstReplySec float64
+	if conv.FirstAgentReplyAt != nil && !conv.CreatedAt.IsZero() {
+		firstReplySec = conv.FirstAgentReplyAt.Sub(conv.CreatedAt).Seconds()
+	}
+	var durationSec float64
+	if conv.ClosedAt != nil && !conv.CreatedAt.IsZero() {
+		durationSec = conv.ClosedAt.Sub(conv.CreatedAt).Seconds()
+	}
+	s.writePipeline().EmitDomainEvent(c.Request.Context(), "conversation.closed", conv.TenantID, conv.PublicID.String(), gin.H{
+		"conversation_id":     conv.ID,
+		"agent_user_id":       agentUserIDValue(conv.AgentUserID),
+		"skill_group_id":      skillGroupIDValue(conv.SkillGroupID),
+		"close_reason":        reason,
+		"first_reply_seconds": firstReplySec,
+		"duration_seconds":    durationSec,
+	})
 	// 会话关闭后异步执行 AI 自动质检（若站点启用）
 	s.maybeRunAutoQA(conv)
 	OK(c, conv)

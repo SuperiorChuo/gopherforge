@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/cc/internal/dialer"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
 	"gorm.io/gorm"
 )
@@ -176,11 +177,21 @@ func (s *Server) QcAppeal(c *gin.Context) {
 // ---------- 外呼任务批次 & 名单拨号池 ----------
 
 type campaignReq struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Script      string `json:"script"`
-	CallerExt   string `json:"caller_ext"`
-	Status      string `json:"status"`
+	Name               string  `json:"name"`
+	Description        string  `json:"description"`
+	Script             string  `json:"script"`
+	CallerExt          string  `json:"caller_ext"`
+	Status             string  `json:"status"`
+	DialMode           string  `json:"dial_mode"`
+	ACDQueueID         uint64  `json:"acd_queue_id"`
+	MaxConcurrency     int     `json:"max_concurrency"`
+	PacingRatio        float64 `json:"pacing_ratio"`
+	TargetAbandonRate  float64 `json:"target_abandon_rate"`
+	EnableAMD          bool    `json:"enable_amd"`
+	CallWindowStart    string  `json:"call_window_start"`
+	CallWindowEnd      string  `json:"call_window_end"`
+	MaxAttemptsPerLead int     `json:"max_attempts_per_lead"`
+	RetryIntervalMin   int     `json:"retry_interval_min"`
 }
 
 func validCampaignStatus(st string) bool {
@@ -231,14 +242,57 @@ func (s *Server) CreateCampaign(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid status")
 		return
 	}
+	dialMode, okMode := dialer.NormalizeDialMode(req.DialMode)
+	if !okMode {
+		fail(c, http.StatusBadRequest, "invalid dial_mode")
+		return
+	}
+	if req.MaxConcurrency < 0 || req.MaxConcurrency > 500 {
+		fail(c, http.StatusBadRequest, "invalid max_concurrency")
+		return
+	}
+	if req.PacingRatio != 0 && (req.PacingRatio < 1.0 || req.PacingRatio > 4.0) {
+		fail(c, http.StatusBadRequest, "pacing_ratio must be between 1.0 and 4.0")
+		return
+	}
+	if req.TargetAbandonRate != 0 && (req.TargetAbandonRate < 0.1 || req.TargetAbandonRate > 50.0) {
+		fail(c, http.StatusBadRequest, "target_abandon_rate must be between 0.1 and 50.0")
+		return
+	}
+	if cwStart := strings.TrimSpace(req.CallWindowStart); cwStart != "" && !riskHMRe.MatchString(cwStart) {
+		fail(c, http.StatusBadRequest, "invalid call_window_start")
+		return
+	}
+	if cwEnd := strings.TrimSpace(req.CallWindowEnd); cwEnd != "" && !riskHMRe.MatchString(cwEnd) {
+		fail(c, http.StatusBadRequest, "invalid call_window_end")
+		return
+	}
+	if req.MaxAttemptsPerLead < 0 || req.MaxAttemptsPerLead > 20 {
+		fail(c, http.StatusBadRequest, "invalid max_attempts_per_lead")
+		return
+	}
+	if req.RetryIntervalMin < 0 || req.RetryIntervalMin > 10080 {
+		fail(c, http.StatusBadRequest, "invalid retry_interval_min")
+		return
+	}
 	camp := &store.CCCampaign{
-		TenantID:    agent.TenantID,
-		Name:        store.TruncateRunes(name, 128),
-		Description: store.TruncateRunes(strings.TrimSpace(req.Description), 255),
-		Script:      store.TruncateRunes(strings.TrimSpace(req.Script), 4000),
-		CallerExt:   strings.TrimSpace(req.CallerExt),
-		Status:      status,
-		CreatedBy:   agent.UserID,
+		TenantID:           agent.TenantID,
+		Name:               store.TruncateRunes(name, 128),
+		Description:        store.TruncateRunes(strings.TrimSpace(req.Description), 255),
+		Script:             store.TruncateRunes(strings.TrimSpace(req.Script), 4000),
+		CallerExt:          strings.TrimSpace(req.CallerExt),
+		Status:             status,
+		DialMode:           dialMode,
+		ACDQueueID:         req.ACDQueueID,
+		MaxConcurrency:     req.MaxConcurrency,
+		PacingRatio:        req.PacingRatio,
+		TargetAbandonRate:  req.TargetAbandonRate,
+		EnableAMD:          req.EnableAMD,
+		CallWindowStart:    strings.TrimSpace(req.CallWindowStart),
+		CallWindowEnd:      strings.TrimSpace(req.CallWindowEnd),
+		MaxAttemptsPerLead: req.MaxAttemptsPerLead,
+		RetryIntervalMin:   req.RetryIntervalMin,
+		CreatedBy:          agent.UserID,
 	}
 	if err := s.Store.CreateCampaign(c.Request.Context(), camp); err != nil {
 		fail(c, http.StatusInternalServerError, "create campaign failed")
@@ -259,11 +313,22 @@ func (s *Server) UpdateCampaign(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Name        *string `json:"name"`
-		Description *string `json:"description"`
-		Script      *string `json:"script"`
-		CallerExt   *string `json:"caller_ext"`
-		Status      *string `json:"status"`
+		Name               *string  `json:"name"`
+		Description        *string  `json:"description"`
+		Script             *string  `json:"script"`
+		CallerExt          *string  `json:"caller_ext"`
+		Status             *string  `json:"status"`
+		DialMode           *string  `json:"dial_mode"`
+		ACDQueueID         *uint64  `json:"acd_queue_id"`
+		MaxConcurrency     *int     `json:"max_concurrency"`
+		PacingRatio        *float64 `json:"pacing_ratio"`
+		TargetAbandonRate  *float64 `json:"target_abandon_rate"`
+		EnableAMD          *bool    `json:"enable_amd"`
+		CallWindowStart    *string  `json:"call_window_start"`
+		CallWindowEnd      *string  `json:"call_window_end"`
+		MaxAttemptsPerLead *int     `json:"max_attempts_per_lead"`
+		RetryIntervalMin   *int     `json:"retry_interval_min"`
+		DialerRunning      *bool    `json:"dialer_running"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "invalid body")
@@ -294,6 +359,77 @@ func (s *Server) UpdateCampaign(c *gin.Context) {
 			return
 		}
 		updates["status"] = st
+		if st != "running" {
+			updates["dialer_running"] = false
+		}
+	}
+	if req.DialMode != nil {
+		mode, okMode := dialer.NormalizeDialMode(*req.DialMode)
+		if !okMode {
+			fail(c, http.StatusBadRequest, "invalid dial_mode")
+			return
+		}
+		updates["dial_mode"] = mode
+	}
+	if req.ACDQueueID != nil {
+		updates["acd_queue_id"] = *req.ACDQueueID
+	}
+	if req.MaxConcurrency != nil {
+		if *req.MaxConcurrency < 1 || *req.MaxConcurrency > 500 {
+			fail(c, http.StatusBadRequest, "invalid max_concurrency")
+			return
+		}
+		updates["max_concurrency"] = *req.MaxConcurrency
+	}
+	if req.PacingRatio != nil {
+		if *req.PacingRatio < 1.0 || *req.PacingRatio > 4.0 {
+			fail(c, http.StatusBadRequest, "pacing_ratio must be between 1.0 and 4.0")
+			return
+		}
+		updates["pacing_ratio"] = *req.PacingRatio
+	}
+	if req.TargetAbandonRate != nil {
+		if *req.TargetAbandonRate < 0.1 || *req.TargetAbandonRate > 50.0 {
+			fail(c, http.StatusBadRequest, "target_abandon_rate must be between 0.1 and 50.0")
+			return
+		}
+		updates["target_abandon_rate"] = *req.TargetAbandonRate
+	}
+	if req.EnableAMD != nil {
+		updates["enable_amd"] = *req.EnableAMD
+	}
+	if req.CallWindowStart != nil {
+		cw := strings.TrimSpace(*req.CallWindowStart)
+		if cw != "" && !riskHMRe.MatchString(cw) {
+			fail(c, http.StatusBadRequest, "invalid call_window_start")
+			return
+		}
+		updates["call_window_start"] = cw
+	}
+	if req.CallWindowEnd != nil {
+		cw := strings.TrimSpace(*req.CallWindowEnd)
+		if cw != "" && !riskHMRe.MatchString(cw) {
+			fail(c, http.StatusBadRequest, "invalid call_window_end")
+			return
+		}
+		updates["call_window_end"] = cw
+	}
+	if req.MaxAttemptsPerLead != nil {
+		if *req.MaxAttemptsPerLead < 1 || *req.MaxAttemptsPerLead > 20 {
+			fail(c, http.StatusBadRequest, "invalid max_attempts_per_lead")
+			return
+		}
+		updates["max_attempts_per_lead"] = *req.MaxAttemptsPerLead
+	}
+	if req.RetryIntervalMin != nil {
+		if *req.RetryIntervalMin < 1 || *req.RetryIntervalMin > 10080 {
+			fail(c, http.StatusBadRequest, "invalid retry_interval_min")
+			return
+		}
+		updates["retry_interval_min"] = *req.RetryIntervalMin
+	}
+	if req.DialerRunning != nil {
+		updates["dialer_running"] = *req.DialerRunning
 	}
 	camp, err := s.Store.UpdateCampaign(c.Request.Context(), agent.TenantID, id, updates)
 	if err != nil {

@@ -32,6 +32,7 @@
            改名、不阻塞路由。 -->
       <action application="cidlookup" data="${caller_id_number}"/>
       <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="cc_record_path=$${recordings_dir}/${uuid}.wav"/>
       <action application="export" data="execute_on_answer=record_session $${recordings_dir}/${uuid}.wav"/>
       <action application="transfer" data="$1 XML default"/>
     </condition>

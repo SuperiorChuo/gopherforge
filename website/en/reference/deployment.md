@@ -5,7 +5,7 @@ description: Production deployment topologies (Compose, Dual-Mode Swarm, Multi-N
 
 # Production Deployment & HA Operations
 
-This handbook covers production deployment and day-2 operations for **12 API microservices** (7 platform core + 5 horizontal engines), the standalone `migrator`, the AI worker embedded inside `ai-service`, the React console, and the optional **dual-mode high-density core (`allinone-core`)**. Start the FreeSWITCH media stack (`freeswitch-cc/`) separately. See the [v2.3.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0) and the repository [complete deployment guide](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md) for commit hashes and Nginx/HTTPS examples.
+This handbook covers production deployment and day-2 operations for **12 API microservices** (7 platform core + 5 horizontal engines), the standalone `migrator`, the AI worker embedded inside `ai-service`, the React console, and the optional **dual-mode high-density core (`allinone-core`)**. Start the FreeSWITCH media stack (`freeswitch-cc/`) separately. See the [v2.4.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0) and the repository [complete deployment guide](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md) for commit hashes and Nginx/HTTPS examples.
 
 ## Prerequisites
 
@@ -28,7 +28,7 @@ The release workflow builds **15 unique multi-architecture main-application imag
 
 ```bash
 # Option A: Build from source (creates network -> starts infra -> launches app with compose-fallback)
-git clone --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge
 cp microservices/.env.example microservices/.env && chmod 600 microservices/.env
 # Edit production security settings first
@@ -40,7 +40,7 @@ docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
   docker network create --subnet 172.28.0.0/16 go-admin-kit-net
 docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -56,7 +56,7 @@ For production Docker Swarm hosts, deploy `microservices/docker-stack.allinone.y
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 
 # 1) Deploy 2x HA dual-mode core stack (stack name: gak-core)
 docker compose -f docker-stack.allinone.yml config \
@@ -140,7 +140,7 @@ bash scripts/swarm-redeploy.sh --repair-gateway allinone-core  # Bypass failed p
 ```
 
 - **Automated Verification & Audit Trail**: `swarm-redeploy.sh` runs `swarm-ha.py probe` before and after rollouts (bounded by `GAK_ROLLOUT_TIMEOUT`, default `900s`), then executes `scripts/verify-deployment.py` to confirm `BUILD_INFO.json` (`source_sha256`), live `/version.json` on gateway and frontend ports, and exact image digests across every running Swarm replica before appending to `deploy-log.jsonl`.
-- **Rollback Boundary**: Rolling back container images is **not** a database schema rollback. Starting with `v2.0.0`, migrations use 4 clean baseline SQL files (`000001`–`000004`) followed by forward-only increments (reaching `000097` in `v2.3.0`). When an older image is incompatible with new schema changes, restore a rehearsed matching database backup and application release together (see [Upgrades](/en/reference/upgrade)).
+- **Rollback Boundary**: Rolling back container images is **not** a database schema rollback. Starting with `v2.0.0`, migrations use 4 clean baseline SQL files (`000001`–`000004`) followed by forward-only increments (reaching `000104` in `v2.4.0`). When an older image is incompatible with new schema changes, restore a rehearsed matching database backup and application release together (see [Upgrades](/en/reference/upgrade)).
 
 ## High Availability, Backup & Disaster Recovery
 

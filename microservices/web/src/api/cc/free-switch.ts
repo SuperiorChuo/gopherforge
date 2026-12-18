@@ -26,6 +26,7 @@ export type FsChannel = {
   dest: string
   callstate: string
   application: string
+  recording_paused?: boolean
 }
 
 export type FsRowsResult<T> = { total: number; list: T[] }

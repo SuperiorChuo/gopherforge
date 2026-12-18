@@ -123,6 +123,7 @@ func TestListAgentRunsRejectsMalformedAgentFilter(t *testing.T) {
 	router := gin.New()
 	router.GET("/runs", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(ctx)
+		c.Set("user_id", uint(9))
 		handler.ListAgentRuns(c)
 	})
 	recorder := httptest.NewRecorder()
@@ -140,10 +141,12 @@ func TestAgentIDsRejectUnsignedDatabaseRange(t *testing.T) {
 	router := gin.New()
 	router.GET("/runs/:id/events", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(ctx)
+		c.Set("user_id", uint(9))
 		handler.StreamAgentRunEvents(c)
 	})
 	router.GET("/runs/:id", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(ctx)
+		c.Set("user_id", uint(9))
 		handler.GetAgentRun(c)
 	})
 	const oversized = "9223372036854775808"
@@ -202,6 +205,7 @@ func TestStreamAgentRunEventsResumesAfterCursorAndEnds(t *testing.T) {
 	router := gin.New()
 	router.GET("/runs/:id/events", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(ctx)
+		c.Set("user_id", uint(9))
 		handler.StreamAgentRunEvents(c)
 	})
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/runs/%d/events?after_id=%d", created.Run.ID, events[0].ID), nil)
@@ -277,6 +281,7 @@ func TestStreamAgentRunEventsContinuesAcrossBatches(t *testing.T) {
 	router := gin.New()
 	router.GET("/runs/:id/events", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(tenant.WithContext(c.Request.Context(), 7))
+		c.Set("user_id", uint(9))
 		handler.StreamAgentRunEvents(c)
 	})
 	recorder := httptest.NewRecorder()
@@ -319,6 +324,7 @@ func TestStreamAgentRunEventsEmitsKeepAliveWhileWaiting(t *testing.T) {
 	router := gin.New()
 	router.GET("/runs/:id/events", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(tenant.WithContext(c.Request.Context(), 7))
+		c.Set("user_id", uint(9))
 		handler.StreamAgentRunEvents(c)
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
@@ -382,6 +388,7 @@ func TestStreamAgentRunEventsHidesCrossTenantRun(t *testing.T) {
 	router := gin.New()
 	router.GET("/runs/:id/events", func(c *gin.Context) {
 		c.Request = c.Request.WithContext(tenant.WithContext(context.Background(), 8))
+		c.Set("user_id", uint(9))
 		handler.StreamAgentRunEvents(c)
 	})
 	recorder := httptest.NewRecorder()

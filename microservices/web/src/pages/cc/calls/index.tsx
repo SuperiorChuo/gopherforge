@@ -9,7 +9,7 @@ import { message } from '@/utils/feedback'
 import {
   SearchOutlined, ReloadOutlined, PhoneOutlined, ApiOutlined, ThunderboltOutlined,
   ArrowDownOutlined, ArrowUpOutlined, PlayCircleOutlined, UserOutlined, AudioOutlined,
-  DownloadOutlined, FormOutlined,
+  DownloadOutlined, FormOutlined, CloudOutlined, SoundOutlined, WarningOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -62,6 +62,84 @@ function scoreColor(score: number) {
   if (score >= 80) return 'var(--c-success)'
   if (score >= 60) return 'var(--c-orange)'
   return 'var(--c-error-strong)'
+}
+
+// MOS 质量分配色（WCAG-AA 可读：≥4.0 #047857 绿 / 3.5–3.99 #b45309 琥珀 / <3.5 #b91c1c 红）
+function mosBadgeStyle(mos: number): React.CSSProperties {
+  if (mos >= 4.0) {
+    return {
+      color: '#047857',
+      background: '#ecfdf5',
+      border: '1px solid rgba(4, 120, 87, 0.30)',
+      fontWeight: 600,
+      fontVariantNumeric: 'tabular-nums',
+      marginInlineEnd: 0,
+    }
+  }
+  if (mos >= 3.5) {
+    return {
+      color: '#b45309',
+      background: '#fffbeb',
+      border: '1px solid rgba(180, 83, 9, 0.32)',
+      fontWeight: 600,
+      fontVariantNumeric: 'tabular-nums',
+      marginInlineEnd: 0,
+    }
+  }
+  return {
+    color: '#b91c1c',
+    background: '#fef2f2',
+    border: '1px solid rgba(185, 28, 28, 0.32)',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    marginInlineEnd: 0,
+  }
+}
+
+function formatHangupDisposition(v: string | undefined, t: TFunction): string {
+  switch (v) {
+    case 'recv_bye': return t('对端挂断')
+    case 'send_bye': return t('本端挂断')
+    case 'recv_cancel': return t('主叫取消')
+    case 'send_cancel': return t('本端取消')
+    case 'recv_refuse': return t('对端拒接')
+    case 'send_refuse': return t('本端拒接')
+    default: return v || '—'
+  }
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '—'
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${bytes} B`
+}
+
+function formatCompactAmd(
+  amd: string,
+  t: TFunction,
+): { label: string; fullLabel: string; color: string } {
+  const norm = amd.trim().toLowerCase()
+  switch (norm) {
+    case 'human':
+      return { label: t('真人'), fullLabel: t('真人接通'), color: 'success' }
+    case 'voicemail':
+    case 'machine':
+      return { label: t('语音信箱'), fullLabel: t('语音信箱'), color: 'warning' }
+    case 'empty':
+    case 'vacant':
+    case 'unallocated':
+      return { label: t('空号'), fullLabel: t('空号'), color: 'error' }
+    case 'unavailable':
+    case 'powered_off':
+    case 'suspended':
+    case 'shutdown':
+      return { label: t('关机/停机'), fullLabel: t('关机/停机'), color: 'error' }
+    case 'busy':
+      return { label: t('占线'), fullLabel: t('占线'), color: 'orange' }
+    default:
+      return { label: amd, fullLabel: amd, color: 'default' }
+  }
 }
 
 // 转写全文里高亮命中词：禁词红底、必说词（命中的）绿底
@@ -353,6 +431,100 @@ export default function CcCallsPage() {
       ),
     },
     {
+      title: t('MOS 质量分'),
+      dataIndex: 'mos',
+      width: 118,
+      render: (v: number | undefined, row: CcCall) => {
+        const hasQuality = (typeof v === 'number' && v > 0)
+          || row.pdd_ms != null
+          || row.jitter_ms != null
+          || row.packet_loss_pct != null
+          || Boolean(row.gateway_name)
+          || Boolean(row.hangup_disposition)
+        if (!hasQuality) return <span className="cell-dim">—</span>
+
+        const tooltipContent = (
+          <div style={{ fontSize: 12, lineHeight: 1.7 }}>
+            {typeof v === 'number' && v > 0 && (
+              <div>{t('MOS 质量分')}: {v.toFixed(2)}</div>
+            )}
+            <div>{t('接续延迟 PDD')}: {row.pdd_ms != null ? `${row.pdd_ms} ms` : '—'}</div>
+            <div>{t('网络抖动')}: {row.jitter_ms != null ? `${row.jitter_ms.toFixed(1)} ms` : '—'}</div>
+            <div>{t('丢包率')}: {row.packet_loss_pct != null ? `${row.packet_loss_pct.toFixed(2)}%` : '—'}</div>
+            <div>{t('中继网关')}: {row.gateway_name || '—'}</div>
+            <div>{t('挂断方')}: {formatHangupDisposition(row.hangup_disposition, t)}</div>
+          </div>
+        )
+
+        return (
+          <Tooltip title={tooltipContent}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, minWidth: 0 }}>
+              {typeof v === 'number' && v > 0 ? (
+                <Tag style={mosBadgeStyle(v)}>
+                  {v.toFixed(2)}
+                </Tag>
+              ) : (
+                <span className="cell-dim">—</span>
+              )}
+              {row.gateway_name && (
+                <span
+                  className="cell-dim cell-mono"
+                  style={{ fontSize: 11, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {row.gateway_name}
+                </span>
+              )}
+            </div>
+          </Tooltip>
+        )
+      },
+    },
+    {
+      title: t('AMD / 告警'),
+      key: 'amd_alerts',
+      width: 124,
+      render: (_, row) => {
+        const hasAmd = Boolean(row.amd_result)
+        const alertCount = row.live_alert_count ?? 0
+        if (!hasAmd && alertCount <= 0) return <span className="cell-dim">—</span>
+        const amdMeta = row.amd_result ? formatCompactAmd(row.amd_result, t) : null
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+            {amdMeta && (
+              <Tooltip
+                title={
+                  row.amd_latency_ms != null
+                    ? t('流式 AMD：{{label}}（{{ms}} ms）', { label: amdMeta.fullLabel, ms: row.amd_latency_ms })
+                    : amdMeta.fullLabel
+                }
+              >
+                <Tag
+                  color={amdMeta.color}
+                  icon={<SoundOutlined />}
+                  variant="filled"
+                  style={{ marginInlineEnd: 0, fontSize: 11 }}
+                >
+                  {amdMeta.label}
+                </Tag>
+              </Tooltip>
+            )}
+            {alertCount > 0 && (
+              <Tooltip title={t('通话期间触发 {{n}} 条实时合规告警', { n: alertCount })}>
+                <Tag
+                  color="error"
+                  icon={<WarningOutlined />}
+                  variant="filled"
+                  style={{ marginInlineEnd: 0, fontSize: 11, fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {t('{{n}} 告警', { n: alertCount })}
+                </Tag>
+              </Tooltip>
+            )}
+          </div>
+        )
+      },
+    },
+    {
       title: t('收号'),
       dataIndex: 'collected_digits',
       width: 76,
@@ -364,10 +536,30 @@ export default function CcCallsPage() {
     {
       title: t('录音'),
       dataIndex: 'recording',
-      width: 84,
-      render: (v: string) =>
-        v ? (
-          <Button size="small" icon={<PlayCircleOutlined />} onClick={() => handlePlayRecording(v)}>{t('播放')}</Button>
+      width: 112,
+      render: (v: string, row: CcCall) =>
+        v || row.recording_storage_key ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+            {v && (
+              <Button size="small" icon={<PlayCircleOutlined />} onClick={() => handlePlayRecording(v)}>{t('播放')}</Button>
+            )}
+            {row.recording_storage_key && (
+              <Tooltip
+                title={
+                  <div style={{ fontSize: 12, lineHeight: 1.7 }}>
+                    <div>{t('对象存储路径')}: {row.recording_storage_key}</div>
+                    {row.recording_sha256 && <div>SHA-256: {row.recording_sha256.slice(0, 16)}…</div>}
+                    {row.recording_size_bytes ? <div>{t('归档大小')}: {formatBytes(row.recording_size_bytes)}</div> : null}
+                    {row.recording_expires_at ? <div>{t('留存到期')}: {formatDateTime(row.recording_expires_at)}</div> : null}
+                  </div>
+                }
+              >
+                <Tag color="blue" icon={<CloudOutlined />} variant="filled" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                  {t('MinIO 归档')}
+                </Tag>
+              </Tooltip>
+            )}
+          </div>
         ) : (
           <span className="cell-dim">—</span>
         ),
@@ -524,6 +716,11 @@ export default function CcCallsPage() {
                       { header: t('坐席分机'), value: (r) => r.agent_ext || '' },
                       { header: t('状态'), value: (r) => t(STATUS_META[r.status]?.label || r.status) },
                       { header: t('通话时长(秒)'), value: (r) => r.duration_sec ?? 0 },
+                      { header: t('MOS 质量分'), value: (r) => (r.mos != null && r.mos > 0 ? r.mos.toFixed(2) : '') },
+                      { header: t('AMD 结果'), value: (r) => (r.amd_result ? formatCompactAmd(r.amd_result, t).fullLabel : '') },
+                      { header: t('实时告警数'), value: (r) => r.live_alert_count ?? 0 },
+                      { header: t('接续延迟 PDD'), value: (r) => r.pdd_ms ?? '' },
+                      { header: t('中继网关'), value: (r) => r.gateway_name || '' },
                       { header: t('开始时间'), value: (r) => formatDateTime(r.started_at || r.created_at) },
                     ],
                     list,
@@ -544,7 +741,7 @@ export default function CcCallsPage() {
           columns={columns}
           dataSource={list}
           loading={loading}
-          scroll={{ x: 1032 }}
+          scroll={{ x: 1300 }}
           locale={{ emptyText: <GlassEmpty text="暂无话单记录" compact /> }}
           pagination={{
             total,

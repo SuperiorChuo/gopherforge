@@ -26,9 +26,17 @@ export const getAiStatus = () =>
 
 // ===== 对话（SSE 流走 fetch，见 @/utils/sse）=====
 
+export interface ChatAttachment {
+  name: string
+  mime_type?: string
+  content: string
+}
+
 export interface ChatRequest {
   conversation_id?: number
   message: string
+  images?: string[]
+  attachments?: ChatAttachment[]
   use_knowledge_base?: boolean
   collection_id?: number
   model_id?: number
@@ -38,10 +46,12 @@ export interface ChatRequest {
   tools?: string[]
   image_model_id?: number
   image_size?: string
+  reasoning_effort?: 'low' | 'medium' | 'high' | string
 }
 
 export type ChatStreamEvent =
   | { type: 'delta'; content: string }
+  | { type: 'reasoning'; content: string }
   | { type: 'tool_call'; tool_call: AiChatToolCall }
   | { type: 'tool_result'; tool_call: AiChatToolCall }
   | {
@@ -60,6 +70,43 @@ export const chatStream = (
   signal?: AbortSignal,
 ) =>
   ssePost<ChatStreamEvent>({ url: '/api/v1/ai/chat', body: data, signal, onEvent })
+
+export const submitMessageFeedback = (
+  conversationId: number,
+  messageId: number,
+  data: { rating: 'up' | 'down'; comment?: string },
+) =>
+  request.post<unknown, { id: number; rating: 'up' | 'down'; comment?: string }>(
+    `/api/v1/ai/conversations/${conversationId}/messages/${messageId}/feedback`,
+    data,
+  )
+
+export const regenerateConversationStream = (
+  conversationId: number,
+  data: Omit<ChatRequest, 'message' | 'conversation_id'>,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+) =>
+  ssePost<ChatStreamEvent>({
+    url: `/api/v1/ai/conversations/${conversationId}/regenerate`,
+    body: data,
+    signal,
+    onEvent,
+  })
+
+export const editConversationMessageStream = (
+  conversationId: number,
+  messageId: number,
+  data: Omit<ChatRequest, 'conversation_id'>,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+) =>
+  ssePost<ChatStreamEvent>({
+    url: `/api/v1/ai/conversations/${conversationId}/messages/${messageId}/edit`,
+    body: data,
+    signal,
+    onEvent,
+  })
 
 export const getChatTools = () =>
   request.get<unknown, { list: AiChatToolInfo[] }>('/api/v1/ai/chat/tools', { silent: true })

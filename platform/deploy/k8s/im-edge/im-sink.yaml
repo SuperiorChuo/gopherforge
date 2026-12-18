@@ -1,0 +1,70 @@
+# L-tier JetStream IM_EVENTS Async Sinks (OpenSearch full-text indexer + ClickHouse OLAP writer)
+# Consumes IM_EVENTS (`im.evt.>`) with durable pull consumers so analytics & search never touch OLTP PG.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: im-sink
+  namespace: go-admin-kit
+  labels:
+    app: im-sink
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: im-sink
+  template:
+    metadata:
+      labels:
+        app: im-sink
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8098"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: imsink
+          image: ghcr.io/your-org/go-admin-kit-im-service:latest
+          command: ["/app/imsink"]
+          ports:
+            - name: http
+              containerPort: 8098
+          env:
+            - name: IMSINK_PORT
+              value: "8098"
+            - name: NATS_URL
+              value: "nats://nats.go-admin-kit.svc.cluster.local:4222"
+            - name: IM_JETSTREAM_REPLICAS
+              value: "3"
+            - name: IM_SINK_BATCH_SIZE
+              value: "200"
+            - name: IM_SINK_FLUSH_MS
+              value: "500"
+            - name: IM_OPENSEARCH_URL
+              value: "http://opensearch.go-admin-kit.svc.cluster.local:9200"
+            - name: IM_OPENSEARCH_INDEX
+              value: "im-messages"
+            - name: IM_CLICKHOUSE_URL
+              value: "http://clickhouse.go-admin-kit.svc.cluster.local:8123"
+            - name: IM_CLICKHOUSE_DB
+              value: "im_analytics"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "128Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8098
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8098
+            initialDelaySeconds: 10
+            periodSeconds: 15

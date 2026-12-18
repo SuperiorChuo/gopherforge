@@ -50,7 +50,7 @@ Object.defineProperty(globalThis, 'document', {
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: {
-    location: { hostname: 'pbx.local', protocol: 'https:' },
+    location: { host: 'pbx.local', hostname: 'pbx.local', protocol: 'https:' },
     __GAK_RUNTIME_CONFIG__: {},
     addEventListener(type, fn) {
       if (!windowListeners.has(type)) windowListeners.set(type, new Set())
@@ -93,11 +93,24 @@ const mockModules = {
   '@/api/cc': new URL('data:text/javascript,' + encodeURIComponent(`
     let nextConfig = null
     export let configFetchCount = 0
+    export const recordingCalls = []
     export function setMockConfig(cfg) { nextConfig = cfg }
     export function resetMockConfigCount() { configFetchCount = 0 }
+    export function resetRecordingCalls() { recordingCalls.length = 0 }
     export async function getWebPhoneConfig() {
       configFetchCount += 1
       return nextConfig
+    }
+    export async function pauseCallRecording(uuid) {
+      recordingCalls.push(['pause', uuid])
+      return { call_id: uuid, recording_paused: true }
+    }
+    export async function resumeCallRecording(uuid) {
+      recordingCalls.push(['resume', uuid])
+      return { call_id: uuid, recording_paused: false }
+    }
+    export async function createCcWsTicket() {
+      return { ticket: 'test-ws-ticket-001' }
     }
   `)).href,
   '@/utils/request': new URL('data:text/javascript,' + encodeURIComponent(`
@@ -218,9 +231,10 @@ const hooks = registerHooks({
   },
 })
 
-const { WebPhoneStore, resolveIceServers } = await import('../src/components/cc/webPhoneStore.ts')
+const { WebPhoneStore, resolveIceServers, hasExpiredTurnCredentials } = await import('../src/components/cc/webPhoneStore.ts')
+const { subscribeCcEvents, CC_WS_EVENT_TYPES } = await import('../src/utils/ccSocket.ts')
 const { notifyAuthSessionReset } = await import('../src/utils/authLifecycle.ts')
-const { setMockConfig, resetMockConfigCount } = await import(mockModules['@/api/cc'])
+const { setMockConfig, resetMockConfigCount, recordingCalls, resetRecordingCalls } = await import(mockModules['@/api/cc'])
 const { createdUAs, createdRegisterers, createdInviters, resetSipMocks } = await import(mockModules['sip.js'])
 after(() => hooks.deregister())
 
@@ -363,4 +377,276 @@ test('账号登出/切换触发 auth 会话重置时自动注销 SIP UA 并清�
   })
   const nextCfg = await phone.loadConfig()
   assert.equal(nextCfg?.extension, '2002')
+})
+
+test('动态 TURN 凭据透传、临期自动刷新与通话录音隐私暂停/恢复状态同步', async () => {
+  resetSipMocks()
+  resetMockConfigCount()
+  resetRecordingCalls()
+
+  const expiredExp = Math.floor(Date.now() / 1000) - 10
+  const freshExp = Math.floor(Date.now() / 1000) + 3600
+  const expiredTurn = [{ urls: 'turn:turn.example.com:3478?transport=udp', username: `${expiredExp}:1001`, credential: 'old-hmac' }]
+  const freshTurn = [{ urls: ['turn:turn.example.com:3478?transport=udp', 'turns:turn.example.com:5349?transport=tcp'], username: `${freshExp}:1001`, credential: 'fresh-hmac' }]
+
+  assert.equal(hasExpiredTurnCredentials(expiredTurn), true)
+  assert.equal(hasExpiredTurnCredentials(freshTurn), false)
+
+  // 先加载一份临期 TURN 配置，register 时必须自动重拉新凭据再传给 sip.js UserAgent
+  setMockConfig({
+    extension: '1001',
+    sip_password: 'p1',
+    sip_domain: 'pbx.example.com',
+    wss_url: 'wss://pbx.example.com:7443',
+    ice_servers: expiredTurn,
+    fs_enabled: true,
+  })
+  const phone = new WebPhoneStore({ bindAuthEvents: false })
+  await phone.loadConfig()
+
+  setMockConfig({
+    extension: '1001',
+    sip_password: 'p1',
+    sip_domain: 'pbx.example.com',
+    wss_url: 'wss://pbx.example.com:7443',
+    ice_servers: freshTurn,
+    fs_enabled: true,
+  })
+  await phone.register({ ext: '1001', password: 'p1' })
+  assert.deepEqual(
+    createdUAs[0].opts.sessionDescriptionHandlerFactoryOptions.peerConnectionConfiguration.iceServers,
+    freshTurn,
+  )
+
+  // 建立通话并测试录音暂停/恢复与 WS 同步
+  await phone.dial('13900001001')
+  phone.setActiveCall('call-uuid-privacy-1')
+  assert.equal(phone.getSnapshot().activeCallId, 'call-uuid-privacy-1')
+  assert.equal(phone.getSnapshot().recordingPaused, false)
+
+  await phone.toggleRecordingPause()
+  assert.equal(phone.getSnapshot().recordingPaused, true)
+  assert.deepEqual(recordingCalls, [['pause', 'call-uuid-privacy-1']])
+
+  // 远端 WS 事件推送恢复录音
+  phone.syncRecordingPaused('call-uuid-privacy-1', false)
+  assert.equal(phone.getSnapshot().recordingPaused, false)
+
+  await phone.toggleRecordingPause()
+  assert.equal(phone.getSnapshot().recordingPaused, true)
+  await phone.toggleRecordingPause()
+  assert.equal(phone.getSnapshot().recordingPaused, false)
+  assert.deepEqual(recordingCalls, [
+    ['pause', 'call-uuid-privacy-1'],
+    ['pause', 'call-uuid-privacy-1'],
+    ['resume', 'call-uuid-privacy-1'],
+  ])
+
+  // 挂断清理活动通话 UUID 与隐私状态
+  await phone.hangup()
+  assert.equal(phone.getSnapshot().activeCallId, '')
+  assert.equal(phone.getSnapshot().recordingPaused, false)
+})
+
+test('ccSocket 白名单放行全部 7 类 Phase 1 实时 AI 语音事件并拦截未知事件', async () => {
+  const phase1Types = [
+    'call.transcript',
+    'call.assist',
+    'call.alert',
+    'call.alert.acked',
+    'call.amd',
+    'voice.stream.started',
+    'voice.stream.stopped',
+  ]
+  for (const t of phase1Types) {
+    assert.equal(CC_WS_EVENT_TYPES.has(t), true, `missing Phase 1 WS event type: ${t}`)
+  }
+
+  const createdSockets = []
+  class FakeWebSocket {
+    static CONNECTING = 0
+    static OPEN = 1
+    static CLOSING = 2
+    static CLOSED = 3
+
+    constructor(url) {
+      this.url = url
+      this.readyState = FakeWebSocket.OPEN
+      this.closed = false
+      this.onopen = null
+      this.onmessage = null
+      this.onclose = null
+      this.onerror = null
+      createdSockets.push(this)
+    }
+
+    send() {}
+
+    close() {
+      this.closed = true
+      this.readyState = FakeWebSocket.CLOSED
+    }
+  }
+
+  const prevWs = globalThis.WebSocket
+  Object.defineProperty(globalThis, 'WebSocket', {
+    configurable: true,
+    value: FakeWebSocket,
+  })
+
+  const received = []
+  let unsub = null
+  try {
+    unsub = subscribeCcEvents((ev) => {
+      received.push(ev)
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(createdSockets.length, 1)
+    const sock = createdSockets[0]
+    assert.ok(sock.url.includes('/api/v1/cc/ws?ticket=test-ws-ticket-001'))
+    sock.onopen?.()
+
+    // 逐条派发 7 类 Phase 1 事件 + 1 条未注册事件 + 1 条非法 JSON
+    const samples = [
+      { type: 'voice.stream.started', call_id: 'call-ai-1', ts: 1001, payload: { streaming: true } },
+      { type: 'call.amd', call_id: 'call-ai-1', ts: 1002, payload: { amd_result: 'human', amd_latency_ms: 380 } },
+      { type: 'call.transcript', call_id: 'call-ai-1', ts: 1003, payload: { seq: 1, speaker: 'customer', text: '请问如何配置 SSO？', is_final: true } },
+      { type: 'call.assist', call_id: 'call-ai-1', ts: 1004, payload: { suggestions: [{ document_id: 11, title: 'SSO 指南', content: '核对回调 URL', score: 0.92 }] } },
+      { type: 'call.alert', call_id: 'call-ai-1', ts: 1005, payload: { id: 501, kind: 'compliance', severity: 'critical', rule_name: '禁止绝对承诺', matched_text: '保证百分百', acknowledged: false } },
+      { type: 'call.alert.acked', call_id: 'call-ai-1', ts: 1006, payload: { id: 501, acknowledged: true, acknowledged_by: 1 } },
+      { type: 'voice.stream.stopped', call_id: 'call-ai-1', ts: 1007, payload: { streaming: false } },
+    ]
+    for (const ev of samples) {
+      sock.onmessage?.({ data: JSON.stringify(ev) })
+    }
+    sock.onmessage?.({ data: JSON.stringify({ type: 'unknown.custom.event', call_id: 'call-ai-1', ts: 1008 }) })
+    sock.onmessage?.({ data: 'not-json' })
+
+    assert.deepEqual(
+      received.map((e) => e.type),
+      samples.map((e) => e.type),
+    )
+    assert.deepEqual(
+      received.map((e) => e.type).sort(),
+      [...phase1Types].sort(),
+    )
+    assert.equal(received[2].payload.text, '请问如何配置 SSO？')
+    assert.equal(received[4].payload.rule_name, '禁止绝对承诺')
+  } finally {
+    unsub?.()
+    Object.defineProperty(globalThis, 'WebSocket', {
+      configurable: true,
+      value: prevWs,
+    })
+  }
+})
+
+test('ccSocket 白名单放行全部 4 类 Phase 2 ACD 与预测式外呼事件并拦截未知事件', async () => {
+  const phase2Types = [
+    'acd.queue.updated',
+    'acd.call.assigned',
+    'acd.agent.state',
+    'dialer.pacing.updated',
+  ]
+  for (const t of phase2Types) {
+    assert.equal(CC_WS_EVENT_TYPES.has(t), true, `missing Phase 2 WS event type: ${t}`)
+  }
+
+  const createdSockets = []
+  class FakeWebSocket {
+    static CONNECTING = 0
+    static OPEN = 1
+    static CLOSING = 2
+    static CLOSED = 3
+
+    constructor(url) {
+      this.url = url
+      this.readyState = FakeWebSocket.OPEN
+      this.closed = false
+      this.onopen = null
+      this.onmessage = null
+      this.onclose = null
+      this.onerror = null
+      createdSockets.push(this)
+    }
+
+    send() {}
+
+    close() {
+      this.closed = true
+      this.readyState = FakeWebSocket.CLOSED
+    }
+  }
+
+  const prevWs = globalThis.WebSocket
+  Object.defineProperty(globalThis, 'WebSocket', {
+    configurable: true,
+    value: FakeWebSocket,
+  })
+
+  const received = []
+  let unsub = null
+  try {
+    unsub = subscribeCcEvents((ev) => {
+      received.push(ev)
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(createdSockets.length, 1)
+    const sock = createdSockets[0]
+    sock.onopen?.()
+
+    const samples = [
+      {
+        type: 'acd.queue.updated',
+        call_id: '',
+        ts: 2001,
+        payload: { queue_id: 1, queue_name: 'VIP 技术支持', waiting_count: 3, service_level_pct: 91.5, abandon_rate_pct: 2.1 },
+      },
+      {
+        type: 'acd.call.assigned',
+        call_id: 'call-acd-101',
+        agent_ext: '1001',
+        agent_user_id: 1,
+        queue: 'vip_support',
+        ts: 2002,
+        payload: { call_id: 'call-acd-101', queue_id: 1, queue_name: 'VIP 技术支持', agent_user_id: 1, agent_ext: '1001', caller_number: '13900001001' },
+      },
+      {
+        type: 'acd.agent.state',
+        call_id: '',
+        agent_ext: '1001',
+        agent_user_id: 1,
+        ts: 2003,
+        payload: { user_id: 1, extension: '1001', state: 'busy', max_voice_slots: 1, active_voice_slots: 1, max_im_slots: 3, active_im_slots: 1, voice_blocks_im: true },
+      },
+      {
+        type: 'dialer.pacing.updated',
+        call_id: '',
+        ts: 2004,
+        payload: { campaign_id: 2, name: 'Q4 预测外呼', dial_mode: 'predictive', running: true, current_pacing_ratio: 1.8, abandon_rate_pct: 2.4, throttled: false },
+      },
+    ]
+    for (const ev of samples) {
+      sock.onmessage?.({ data: JSON.stringify(ev) })
+    }
+    sock.onmessage?.({ data: JSON.stringify({ type: 'acd.unknown.event', call_id: '', ts: 2005 }) })
+
+    assert.deepEqual(
+      received.map((e) => e.type),
+      samples.map((e) => e.type),
+    )
+    assert.deepEqual(
+      received.map((e) => e.type).sort(),
+      [...phase2Types].sort(),
+    )
+    assert.equal(received[0].payload.waiting_count, 3)
+    assert.equal(received[2].payload.voice_blocks_im, true)
+    assert.equal(received[3].payload.current_pacing_ratio, 1.8)
+  } finally {
+    unsub?.()
+    Object.defineProperty(globalThis, 'WebSocket', {
+      configurable: true,
+      value: prevWs,
+    })
+  }
 })

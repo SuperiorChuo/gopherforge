@@ -315,6 +315,7 @@ func buildOperation(method, path string) Operation {
 func isWebSocketRoute(path string) bool {
 	return path == "/im/ws" ||
 		path == "/api/v1/cc/ws" ||
+		path == "/api/v1/cc/internal/voice-stream" ||
 		path == "/api/v1/notify/ws" ||
 		strings.HasSuffix(path, "/ws")
 }

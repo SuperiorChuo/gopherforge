@@ -1,0 +1,51 @@
+# Opt-in L-tier IM edge overlay (Centrifugo v6 WebSocket edge cluster + Redis fan-out).
+# S-tier single-host Compose remains unaffected unless this file is layered explicitly:
+#   docker compose -f docker-compose.yml -f docker-compose.im-edge.yml --profile compose-fallback up -d
+
+services:
+  im-edge:
+    image: ${CENTRIFUGO_IMAGE:-centrifugo/centrifugo:v6}
+    container_name: go-admin-kit-im-edge
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - ../platform/deploy/centrifugo/config.json:/centrifugo/config.json:ro
+    environment:
+      CENTRIFUGO_ENGINE_REDIS_ADDRESS: ${REDIS_HOST:-go-admin-kit-redis}:${REDIS_PORT:-6379}
+      CENTRIFUGO_ENGINE_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CENTRIFUGO_HTTP_API_KEY: ${IM_CENTRIFUGO_API_KEY:?set IM_CENTRIFUGO_API_KEY}
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${IM_CENTRIFUGO_TOKEN_SECRET:?set IM_CENTRIFUGO_TOKEN_SECRET}
+      CENTRIFUGO_PROXIES_0_HTTP_HEADERS_X-IM-PROXY-TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+      CENTRIFUGO_PROXIES_1_HTTP_HEADERS_X-IM-PROXY-TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+      CENTRIFUGO_PROXIES_2_HTTP_HEADERS_X-IM-PROXY-TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.im-edge.rule: "PathPrefix(`/im/edge`)"
+      traefik.http.routers.im-edge.entrypoints: web,websecure
+      traefik.http.routers.im-edge.priority: "120"
+      traefik.http.routers.im-edge.middlewares: im-edge-strip
+      traefik.http.middlewares.im-edge-strip.stripprefix.prefixes: "/im/edge"
+      traefik.http.services.im-edge.loadbalancer.server.port: "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - go-admin-kit-net
+
+  im-service:
+    environment:
+      IM_TRANSPORT: ${IM_TRANSPORT:-centrifugo}
+      IM_CENTRIFUGO_API_URL: ${IM_CENTRIFUGO_API_URL:-http://go-admin-kit-im-edge:8000}
+      IM_CENTRIFUGO_PUBLIC_URL: ${IM_CENTRIFUGO_PUBLIC_URL:-/im/edge/connection/websocket}
+      IM_CENTRIFUGO_API_KEY: ${IM_CENTRIFUGO_API_KEY:?set IM_CENTRIFUGO_API_KEY}
+      IM_CENTRIFUGO_TOKEN_SECRET: ${IM_CENTRIFUGO_TOKEN_SECRET:?set IM_CENTRIFUGO_TOKEN_SECRET}
+      IM_CENTRIFUGO_PROXY_TOKEN: ${IM_CENTRIFUGO_PROXY_TOKEN:?set IM_CENTRIFUGO_PROXY_TOKEN}
+      IM_CENTRIFUGO_TOKEN_TTL_SEC: ${IM_CENTRIFUGO_TOKEN_TTL_SEC:-900}

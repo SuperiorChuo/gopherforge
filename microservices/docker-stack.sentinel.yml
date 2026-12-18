@@ -16,6 +16,7 @@ services:
   file-service: *sentinel
   ai-service: *sentinel
   notify-service: *sentinel
+  im-service: *sentinel
   monitor-service: *sentinel
   system-service: *sentinel
   audit-service: *sentinel

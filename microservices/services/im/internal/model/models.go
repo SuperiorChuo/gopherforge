@@ -154,6 +154,9 @@ type Conversation struct {
 	// 读游标：双方各自已读的最后消息 seq（0 = 未读任何消息）。
 	AgentLastReadSeq   int64 `gorm:"not null;default:0" json:"agent_last_read_seq"`
 	VisitorLastReadSeq int64 `gorm:"not null;default:0" json:"visitor_last_read_seq"`
+	// 送达游标：双方各自确认送达的最后消息 seq（Milestone 5）。
+	AgentLastDeliveredSeq   int64 `gorm:"not null;default:0" json:"agent_last_delivered_seq"`
+	VisitorLastDeliveredSeq int64 `gorm:"not null;default:0" json:"visitor_last_delivered_seq"`
 	// 会话关闭后收集的访客 CSAT 评分（M5）：1-5，nil = 未评分。
 	RatingScore   *int16     `json:"rating_score,omitempty"`
 	RatingComment string     `gorm:"size:512" json:"rating_comment,omitempty"`
@@ -178,7 +181,13 @@ type Message struct {
 	// Visibility: public（双方可见）| internal（仅坐席可见内部备注 / Whisper）
 	Visibility string `gorm:"size:16;not null;default:public" json:"visibility"`
 	// Feedback: 访客对机器人回复的评价（"" | "up" | "down"）
-	Feedback  string    `gorm:"size:16;not null;default:''" json:"feedback,omitempty"`
+	Feedback string `gorm:"size:16;not null;default:''" json:"feedback,omitempty"`
+	// ReplyToSeq 引用/回复的目标消息 seq（可选，Milestone 5）。
+	ReplyToSeq *int64 `json:"reply_to_seq,omitempty"`
+	// EditedAt 消息正文被编辑的时间戳（nil = 未编辑，Milestone 5）。
+	EditedAt *time.Time `json:"edited_at,omitempty"`
+	// Reactions 表情回应 JSON 映射：{"👍":["agent:10","visitor:5"]}（Milestone 5）。
+	Reactions string    `gorm:"type:text;not null;default:'{}'" json:"reactions,omitempty"`
 	Seq       int64     `gorm:"not null" json:"seq"`
 	CreatedAt      time.Time `json:"created_at"`
 	// Replayed 标记一次幂等的 client_msg_id 重发：该行已存在，
@@ -253,3 +262,20 @@ type KBDailyStat struct {
 }
 
 func (KBDailyStat) TableName() string { return "im_kb_daily_stats" }
+
+// PushDevice 记录访客或坐席绑定的移动端离线推送设备令牌（APNs / FCM / Harmony / Webhook）。
+type PushDevice struct {
+	ID           uint64    `gorm:"primaryKey" json:"id"`
+	TenantID     uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	ActorType    string    `gorm:"size:16;not null;index:idx_im_push_actor,priority:1" json:"actor_type"` // visitor | agent
+	ActorID      uint64    `gorm:"not null;index:idx_im_push_actor,priority:2" json:"actor_id"`
+	Platform     string    `gorm:"size:16;not null" json:"platform"` // apns | fcm | harmony | webhook
+	DeviceToken  string    `gorm:"size:256;uniqueIndex;not null" json:"device_token"`
+	BundleID     string    `gorm:"size:128;not null;default:''" json:"bundle_id,omitempty"`
+	Enabled      bool      `gorm:"not null;default:true" json:"enabled"`
+	LastActiveAt time.Time `json:"last_active_at"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (PushDevice) TableName() string { return "im_push_devices" }

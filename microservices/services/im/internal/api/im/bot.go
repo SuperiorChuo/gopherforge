@@ -62,10 +62,9 @@ func (s *Server) TransferHuman(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	// 通知访客与坐席
-	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
+	// 通知访客与坐席（增量 patch + 技能组队列定向推送）
+	s.publishConversationPatchToAllParties(conv, true)
+	s.publishQueueUpdated(conv.TenantID, conv.SkillGroupID)
 	s.pushTransferInbox(conv, reason)
 	// 向访客推送一条简短的 bot/系统提示
 	note := &model.Message{
@@ -74,8 +73,8 @@ func (s *Server) TransferHuman(c *gin.Context) {
 		MsgType:        "text",
 		Content:        store.JSONText(map[string]any{"text": "已为您转接人工客服，请稍候…"}),
 	}
-	if err := s.Store.CreateMessage(note); err == nil {
-		s.Hub.Publish(conv.PublicID.String(), gin.H{
+	if err := s.writePipeline().PersistMessage(c.Request.Context(), conv, note); err == nil {
+		s.edgePublisher().PublishConv(conv.PublicID.String(), gin.H{
 			"type": "message.new",
 			"payload": gin.H{
 				"message":                note,
@@ -159,7 +158,7 @@ func (s *Server) AgentSummary(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
+	s.PublishConversationPatch(conv, false)
 	OK(c, gin.H{"summary": summary, "conversation": conv})
 }
 
@@ -182,9 +181,8 @@ func (s *Server) performAutoTransfer(c *model.Conversation, site *model.Site, re
 	if refreshed, err := s.Store.GetConversationByPublicID(publicID); err == nil {
 		c = refreshed
 	}
-	s.Hub.Publish(publicID, gin.H{"type": "conversation.updated", "payload": c})
-	s.AgentHub.Publish(c.TenantID, gin.H{"type": "conversation.updated", "payload": c})
-	s.AgentHub.Publish(c.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
+	s.publishConversationPatchToAllParties(c, true)
+	s.publishQueueUpdated(c.TenantID, c.SkillGroupID)
 	s.pushTransferInbox(c, reason)
 	if strings.TrimSpace(hintText) == "" {
 		hintText = "好的，正在为您转接人工客服，请稍候…"
@@ -195,14 +193,26 @@ func (s *Server) performAutoTransfer(c *model.Conversation, site *model.Site, re
 		MsgType:        "text",
 		Content:        store.JSONText(map[string]any{"text": hintText, "auto_transfer_reason": reason}),
 	}
-	if err := s.Store.CreateMessage(note); err == nil {
+	if err := s.writePipeline().PersistMessage(context.Background(), c, note); err == nil {
 		payload := gin.H{
 			"type":    "message.new",
 			"payload": gin.H{"message": note, "conversation_public_id": publicID},
 		}
-		s.Hub.Publish(publicID, payload)
-		s.AgentHub.Publish(c.TenantID, payload)
+		s.publishDirectedConvEvent(c, payload)
 	}
+}
+
+// utf16Len returns the number of UTF-16 code units in s (matching JavaScript string.length).
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
 }
 
 // extractImageURLFromContent 从消息 JSON 中提取图片附件 URL。
@@ -369,38 +379,51 @@ func (s *Server) afterVisitorMessage(conv *model.Conversation, msg *model.Messag
 					"typing":                 typing,
 				},
 			}
-			s.Hub.Publish(publicID, ev)
-			s.AgentHub.Publish(c.TenantID, ev)
+			// 仅发往当前会话订阅者（访客与正在观看该会话的坐席），消除全租户广播风暴。
+			s.edgePublisher().PublishConv(publicID, ev)
 		}
 		publishTyping(true)
 		defer publishTyping(false)
 
-		var acc strings.Builder
+		var pending strings.Builder
+		emittedUTF16 := 0
 		lastEmit := time.Time{}
-		onDelta := func(delta string) {
-			if delta == "" {
+		emitPending := func() {
+			if pending.Len() == 0 {
 				return
 			}
-			acc.WriteString(delta)
-			now := time.Now()
-			if !lastEmit.IsZero() && now.Sub(lastEmit) < 60*time.Millisecond {
-				return
-			}
-			lastEmit = now
+			chunk := pending.String()
+			pending.Reset()
 			ev := gin.H{
 				"type": "message.delta",
 				"payload": gin.H{
 					"conversation_public_id": publicID,
 					"stream_id":              streamID,
-					"delta":                  delta,
-					"text":                   acc.String(),
+					"offset":                 emittedUTF16,
+					"delta":                  chunk,
 				},
 			}
-			s.Hub.Publish(publicID, ev)
-			s.AgentHub.Publish(c.TenantID, ev)
+			emittedUTF16 += utf16Len(chunk)
+			// 仅投递给会话订阅者，O(n) 增量传输替代 O(n²) 全量文本重传。
+			s.edgePublisher().PublishConv(publicID, ev)
+		}
+		onDelta := func(delta string) {
+			if delta == "" {
+				return
+			}
+			pending.WriteString(delta)
+			now := time.Now()
+			if !lastEmit.IsZero() && now.Sub(lastEmit) < 60*time.Millisecond {
+				return
+			}
+			lastEmit = now
+			emitPending()
 		}
 
 		reply, hits, kbMode, usedModel, toolCalls, err := s.botReply(workerCtx, site, c, text, imageURL, onDelta)
+		if err == nil && workerCtx.Err() == nil {
+			emitPending()
+		}
 		if err != nil {
 			// 被同会话更新的访客消息抢占取消时静默退出，不产生重复错误气泡。
 			if errors.Is(err, context.Canceled) && errors.Is(workerCtx.Err(), context.Canceled) {
@@ -445,7 +468,7 @@ func (s *Server) afterVisitorMessage(conv *model.Conversation, msg *model.Messag
 			MsgType:        "text",
 			Content:        store.JSONText(payload),
 		}
-		if err := s.Store.CreateMessage(botMsg); err != nil {
+		if err := s.writePipeline().PersistMessage(workerCtx, c, botMsg); err != nil {
 			log.Printf("im bot save: %v", err)
 			return
 		}
@@ -457,9 +480,9 @@ func (s *Server) afterVisitorMessage(conv *model.Conversation, msg *model.Messag
 				"stream_id":              streamID,
 			},
 		}
-		s.Hub.Publish(publicID, msgEvent)
+		s.edgePublisher().PublishConv(publicID, msgEvent)
 		if refreshed, err := s.Store.GetConversationByPublicID(publicID); err == nil {
-			s.AgentHub.Publish(refreshed.TenantID, gin.H{"type": "conversation.updated", "payload": refreshed})
+			s.PublishConversationPatch(refreshed, false)
 			c = refreshed
 		}
 
@@ -643,6 +666,12 @@ func (s *Server) botReply(
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
+	if sb, ok := s.Bot.(interface {
+		CompleteStream(ctx context.Context, system string, history []bot.Message, onDelta func(string)) (string, error)
+	}); ok && onDelta != nil {
+		reply, err := sb.CompleteStream(callCtx, system, legacyHistory, onDelta)
+		return reply, hits, kbMode, s.Bot.Name(), nil, err
+	}
 	reply, err := s.Bot.Complete(callCtx, system, legacyHistory)
 	return reply, hits, kbMode, s.Bot.Name(), nil, err
 }

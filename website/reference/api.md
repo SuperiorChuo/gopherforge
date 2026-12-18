@@ -1,21 +1,21 @@
 ---
-title: API 参考与 OpenAPI 3.1 规范
-description: GopherForge 全平台聚合 OpenAPI 3.1 契约（615 路径 / 767 端点 / 1,251 Schema）、Traefik auth-chain 鉴权与请求头约定、公开/受保护/PAT/Step-Up 路由分类、响应信封与错误码目录及 SDK 契约工作流。
+title: "API 参考与 OpenAPI 3.1 规范"
+description: "GopherForge v2.4.0 全平台聚合 OpenAPI 3.1 契约（697 路径 / 864 端点 / 13 分组 / 1,452 Schema）、Traefik auth-chain 鉴权与请求头约定、公开/受保护/PAT/Step-Up 路由分类、v2.4.0 新增 CC/AI/IM 端点分组、响应信封与错误码目录及 SDK 契约工作流。"
 ---
 
 # API 参考与 OpenAPI 3.1 规范
 
-GopherForge 的 12 个微服务全部通过 **Traefik 网关统一入口**对外暴露（本地默认 `http://localhost:8000/api/v1/...`，Swarm 常见网关端口 `18100`），严禁客户端直连业务容器端口。本页汇总 **v2.3.0 全平台 OpenAPI 3.1.0 契约覆盖指标**、网关 `auth-chain` 鉴权头约定、四级路由安全策略、统一信封与错误码，以及前后端强类型 SDK 生成工作流。
+GopherForge 的 12 个微服务全部通过 **Traefik 网关统一入口**对外暴露（本地默认 `http://localhost:8000/api/v1/...`，Swarm 常见网关端口 `18100`），严禁客户端直连业务容器端口。本页汇总 **`v2.4.0` 全平台 OpenAPI 3.1.0 契约覆盖指标**、网关 `auth-chain` 鉴权头约定、四级路由安全策略、`v2.4.0` 新增 CC / AI / IM 端点目录、统一信封与错误码，以及前后端强类型 SDK 生成工作流。
 
-## OpenAPI 3.1 契约覆盖总览（`v2.3.0`）
+## OpenAPI 3.1 契约覆盖总览（`v2.4.0`）
 
 | 指标 | 实测值（`openapi.json`） | 门禁与说明 |
 |---|---:|---|
-| 规范版本与标题 | OpenAPI `3.1.0` / `v2.3.0` | `GopherForge Platform API`，聚合全部 12 个微服务路由 |
-| 路径数 / 端点操作数 | **`615` 路径 / `767` 操作** | 含 `62` 个公开操作（省略 `security`）与 `705` 个 `BearerAuth` 受保护操作 |
-| 领域标签与 Schema 数 | **`13` 个标签 / `1,251` 个组件 Schema** | 覆盖 6 核心底座 + 6 独立业务/通知引擎 + `common` 基础设施 |
-| 类型完整性 | **100% 强类型 `200` 响应 / 100% 强类型请求体 / `0` 悬空 `$ref`** | 由 `openapi-contract.test.mjs` 与 Go `coverage_test.go` 在 CI 强制断言 |
-| 契约传输体积 | `2.14 MiB` 原始 → **`92.9 KiB` Gzip** | 开启 `Accept-Encoding: gzip` 减少 95.8% 流量（见 [性能基线](/reference/benchmarks)） |
+| 规范版本与标题 | OpenAPI `3.1.0` / `v2.4.0` | `GopherForge Platform API`，聚合全部 12 个微服务路由 |
+| 路径数 / 端点操作数 | **`697` 路径 / `864` 操作** | 含 `63` 个公开操作（省略 `security`）与 `801` 个 `BearerAuth` 受保护操作 |
+| 领域标签与 Schema 数 | **`13` 个标签 / `1,452` 个组件 Schema** | 覆盖 6 核心底座 + 6 独立业务/通知引擎 + `common` 基础设施 |
+| 类型完整性 | **100% 强类型 `200` 响应 / `0` 无类型请求体 / `0` 悬空 `$ref`** | 由 `openapi-contract.test.mjs` 与 Go `coverage_test.go` 在 CI 强制断言 |
+| 契约传输体积 | `2.47 MiB` 原始 → **`96.4 KiB` Gzip** | 开启 `Accept-Encoding: gzip` 减少 96.2% 流量（见 [性能基线](/reference/benchmarks)） |
 
 **在线与内置查阅入口**：
 
@@ -59,8 +59,8 @@ Traefik 在入口层先无条件剥离外部客户端伪造的 `X-Auth-*` 头，
 
 | 安全级别 | 认证要求 | 覆盖范围与典型端点 |
 |---|---|---|
-| **公开路由**（62 操作） | 无需凭据（OpenAPI 省略 `security`） | Auth v2 入口（`/api/v1/login`、`/api/v1/auth/login`、`/api/v1/login/2fa/verify`、`/api/v1/register`、`/api/v1/refresh`、`/api/v1/captcha*`、`/api/v1/password/forgot\|reset`、`/api/v1/auth/otp/*`、`/api/v1/auth/passkeys/status\|login/*\|2fa/*`、`/api/v1/auth/sso/providers\|{slug}/authorize\|callback`、`/api/v1/oauth/providers\|github/*\|wechat/*`）、OIDC/OAuth2 发现与令牌端点（`/api/v1/oauth2/.well-known/openid-configuration`、`jwks`、`token`、`introspect`、`revoke`、`logout`、`device_authorization`）、健康/指标/契约/ACME（`/api/v1/health*`、各引擎 `/health/*`、`/api/v1/metrics*`、`/api/v1/openapi.json`、`/api/v1/docs`、`/.well-known/acme-challenge/{token}`）、IM 访客与挂件（`/api/v1/im/widget/config`、`/api/v1/im/visitor/*`）、CC 外部回调（`/api/v1/cc/webhook` HMAC、`/api/v1/cc/cdr` 与 `/api/v1/cc/cid` Basic/Token） |
-| **Bearer 受保护路由**（705 操作） | `BearerAuth`（JWT Access Token 或有效 Console Cookie） | 全部管理端与业务端 API；经 `auth-chain` 验签并按模块 RBAC 权限码校验，列表类查询遵循角色数据范围与租户隔离 |
+| **公开路由**（63 操作） | 无需凭据（OpenAPI 省略 `security`） | Auth v2 入口（`/api/v1/login`、`/api/v1/auth/login`、`/api/v1/login/2fa/verify`、`/api/v1/register`、`/api/v1/refresh`、`/api/v1/captcha*`、`/api/v1/password/forgot\|reset`、`/api/v1/auth/otp/*`、`/api/v1/auth/passkeys/status\|login/*\|2fa/*`、`/api/v1/auth/sso/providers\|{slug}/authorize\|callback`、`/api/v1/oauth/providers\|github/*\|wechat/*`）、OIDC/OAuth2 发现与令牌端点（`/api/v1/oauth2/.well-known/openid-configuration`、`jwks`、`token`、`introspect`、`revoke`、`logout`、`device_authorization`）、健康/指标/契约/ACME（`/api/v1/health*`、各引擎 `/health/*`、`/api/v1/metrics*`、`/api/v1/openapi.json`、`/api/v1/docs`、`/.well-known/acme-challenge/{token}`）、IM 访客与协议 v2 票据（`/api/v1/im/widget/config`、`/api/v1/im/visitor/*`、`/api/v1/im/visitor/ws/ticket`）、CC 外部回调（`/api/v1/cc/webhook` HMAC、`/api/v1/cc/cdr` 与 `/api/v1/cc/cid` Basic/Token） |
+| **Bearer 受保护路由**（801 操作） | `BearerAuth`（JWT Access Token 或有效 Console Cookie） | 全部管理端与业务端 API；经 `auth-chain` 验签并按模块 RBAC 权限码校验，列表类查询遵循角色数据范围与租户隔离 |
 | **PAT 个人访问令牌**（`gf_pat_*`） | `Authorization: Bearer gf_pat_...` | 适合脚本与 CI 集成，权限严格收口至 `用户权限 ∩ PAT 作用域`；受限 PAT 不能使用 `X-Act-Tenant-ID` 或通过角色中间件。**网关与服务端双重禁止（`403`）访问高敏账号端点**：`/user/password`、`/user/2fa/*`、`/user/tokens*`、非 GET `/user/sessions/*`、`/oauth/bind\|unbind`、`/auth/step-up/*`、`/auth/passkeys/*`、`/auth/sso/admin/*`、非 GET `/auth/oauth2/consents/*`、`/oauth2/authorize`、`/oauth2/jwks/rotate`、`/oauth2/device/*`、`/oauth2/clients/*/reset-secret`、`/users/*/password\|reset-password` |
 | **Step-Up 二次确认路由** | `BearerAuth` + 一次性 `X-Step-Up-Token` | 先调 `GET /api/v1/auth/step-up/methods` 查询可用因子，再经 `POST /api/v1/auth/step-up/verify`（密码 + 可选 TOTP）或 Passkey（`POST /api/v1/auth/step-up/passkey/begin\|finish`）换取 `120s` 一次性令牌（消费时由 Redis `GETDEL` 原子销毁）。缺令牌、过期或 Scope 不匹配统一返回 `HTTP 403` 与 `error_code: "AUTH_STEP_UP_REQUIRED"`。支持 5 类受控 Scope：`edge-cert-export`（导出边缘证书私钥）、`totp.disable`（关闭 2FA）、`oauth2.client.rotate_secret`（重置 OAuth2 客户端密钥）、`pat.create.privileged`（签发高权限/写/通配 PAT）、`sso.provider.manage`（管理企业 SSO 身份源） |
 
@@ -75,7 +75,7 @@ Traefik 在入口层先无条件剥离外部客户端伪造的 `X-Auth-*` 头，
 // 标准分页响应（HTTP 200）
 { "code": 200, "message": "success", "data": { "list": [], "total": 42, "page": 1, "page_size": 10 } }
 
-// 错误响应（HTTP 401 / 403 / 400 / 404 / 429 / 500）
+// 错误响应（HTTP 401 / 403 / 400 / 404 / 409 / 429 / 500）
 { "code": 401, "message": "Token has been revoked", "error_code": "AUTH_TOKEN_REVOKED" }
 ```
 
@@ -89,12 +89,13 @@ Traefik 在入口层先无条件剥离外部客户端伪造的 `X-Auth-*` 头，
 | `401` | `UNAUTHORIZED` | `AUTH_HEADER_MISSING`、`AUTH_HEADER_INVALID`、`AUTH_TOKEN_EXPIRED`、`AUTH_TOKEN_INVALID`、`AUTH_TOKEN_REVOKED`、`AUTH_INVALID_CREDENTIALS`、`AUTH_TOTP_INVALID`、`CONSOLE_LOGIN_REQUIRED` | 过期时走 `/api/v1/refresh` 轮转；吊销/无效时引导重新登录 |
 | `403` | `FORBIDDEN` | `AUTH_STEP_UP_REQUIRED`、`AUTH_USER_DISABLED`、`FILE_NOT_FOUND_OR_PERMISSION_DENIED` | `AUTH_STEP_UP_REQUIRED` 触发二次确认流程；其余检查 RBAC 权限码或 PAT 禁区限制 |
 | `404` | `NOT_FOUND` | `USER_NOT_FOUND`、`ROLE_NOT_FOUND`、`MENU_NOT_FOUND`、`AI_CONVERSATION_NOT_FOUND`、`AI_DOCUMENT_NOT_FOUND` | 确认资源 ID 与当前租户上下文 |
-| `429` | `TOO_MANY_REQUESTS` | `RATE_LIMITED`、`LOGIN_LOCKED` | 遵循 `Retry-After` 退避重试（Traefik 默认单 IP 100 req/s、突发 200） |
+| `409` | `CONFLICT` | 全渠道 ACD 并发槽位满载、唯一编码/分机/SIP 域冲突、非活跃 Voicebot 会话操作 | 检查坐席并发槽位或唯一键状态后重试 |
+| `429` | `TOO_MANY_REQUESTS` | `RATE_LIMITED`、`LOGIN_LOCKED`、CC 多租户 SIP 并发超配额、IM 多租户消息速率配额 | 遵循 `Retry-After` 退避重试（Traefik 默认单 IP 100 req/s、突发 200） |
 | `500` / `503` | `INTERNAL_SERVER_ERROR` / `SERVICE_UNAVAILABLE` | `AI_NOT_CONFIGURED`、`AI_PROVIDER_ERROR` | 携带响应头 `X-Trace-Id` 在 Loki/Jaeger 检索根因或检查外部依赖配置 |
 
 ## 全平台 13 个领域标签目录
 
-以下统计与 `microservices/services/monitor/docs/openapi.json`（`v2.3.0`）完全一致，合计 **615 条路径 / 767 个操作**；点击模块文档可查阅带权限码的详细端点表：
+以下统计与 `microservices/services/monitor/docs/openapi.json`（`v2.4.0`）完全一致，合计 **697 条路径 / 864 个操作**；点击模块文档可查阅带权限码的详细端点表：
 
 | OpenAPI 标签 | 路径数 | 操作数 | 主要路径前缀 | 对应模块文档 |
 |---|---:|---:|---|---|
@@ -105,23 +106,43 @@ Traefik 在入口层先无条件剥离外部客户端伪造的 `X-Auth-*` 头，
 | `file` | 22 | 23 | `/api/v1/files*`（分片上传、预签名直传、头像、通用导出） | [文件存储与导入导出](/modules/file) · [Excel 导入导出](/modules/excel) |
 | `monitor` | 44 | 53 | `/api/v1/monitor/*`（主机/DB/Redis 监控、网关治理策略、告警规则、任务中心） | [监控与网关治理](/modules/observability) |
 | `notify` | 25 | 30 | `/api/v1/notify/*`（站内信、多通道模板、偏好 DND、Outbox 与投递分析） | [消息与通知中心](/modules/notify) |
-| `ai` | 71 | 92 | `/api/v1/ai/*`（多模型、配额、Hybrid RAG 知识库、会话、Agent Kernel 与评测） | [AI Agent Infra](/modules/ai) |
+| `ai` | **103** | **129** | `/api/v1/ai/*`（Model Fabric 网关、A2A、Agent Kernel v4 记忆/发布通道/评测、RAG v2、MCP 资源/提示词与可视化工作流） | [AI Agent Infra](/modules/ai) |
 | `bpm` | 37 | 43 | `/api/v1/bpm/*`（流程定义、实例、审批任务、外出代理、超时升级与抄送） | [审批流 BPM](/modules/bpm) |
-| `im` | 60 | 68 | `/api/v1/im/*`、`/im/ws`（访客悬浮窗、坐席工作台、客户 360、质检与知识盲区） | [智能客服 IM](/modules/im) |
+| `im` | **69** | **77** | `/api/v1/im/*`、`/im/ws`（协议 v2、Cell 路由、多渠道 Webhook、富消息/表情/送达游标、音视频通话升级与离线推送设备） | [智能客服 IM](/modules/im) |
 | `ticket` | 27 | 35 | `/api/v1/ticket/*`（工单状态机、看板、宏模板、SLA 工作日历与 CSAT） | [工单与 SLA](/modules/ticket) |
-| `cc` | 97 | 126 | `/api/v1/cc/*`（WebPhone、FreeSWITCH 控制、话单计费、外呼风控与 4 维质检） | [呼叫中心 CC](/modules/cc) |
+| `cc` | **138** | **177** | `/api/v1/cc/*`（质量与隐私录音、实时 VoiceGW/流式转写/告警、分布式 ACD、预测式外呼/号码池、AI 语音机器人、多节点集群与多租户 SIP 域） | [呼叫中心 CC](/modules/cc) |
 | `common` | 11 | 11 | `/api/v1/health*`、`/api/v1/metrics*`、`/api/v1/openapi.json`、`/api/v1/docs`、`/api/v1/ip/*` | [监控与网关治理](/modules/observability) |
+
+## v2.4.0 新增核心端点分组
+
+`v2.4.0` 共净增 **82 条路径 / 97 个强类型操作 / 201 个组件 Schema**，集中在呼叫中心（`cc`）、AI Agent 基座（`ai`）与百万级 IM 实时底座（`im`）三大引擎：
+
+| 领域 | 能力分组 | 新增端点 |
+|---|---|---|
+| **CC**（+41 路径 / +51 操作） | 通话质量与合规录音（Phase 0） | `GET /api/v1/cc/reports/quality` · `POST /api/v1/cc/calls/{uuid}/recording/{pause,resume}` |
+| | 实时语音流与副驾驶（Phase 1） | `GET /api/v1/cc/internal/voice-stream` · `POST /api/v1/cc/calls/{uuid}/voice-stream/{start,stop}` · `GET /api/v1/cc/calls/{uuid}/live-transcript` · `GET /api/v1/cc/live-alerts` · `POST /api/v1/cc/live-alerts/{id}/ack` |
+| | 分布式 ACD 与全渠道坐席（Phase 2） | `GET/POST /api/v1/cc/acd/queues` · `PUT/DELETE /api/v1/cc/acd/queues/{id}` · `GET /api/v1/cc/acd/queues/{id}/stats` · `GET/POST/DELETE /api/v1/cc/acd/skills*` · `GET/PUT /api/v1/cc/acd/agents/{skills,{user_id}/skills,capacity,me/state}` · `POST /api/v1/cc/acd/{omnichannel/slot,enqueue}` · `GET /api/v1/cc/acd/wallboard` |
+| | 预测式外呼与号码池（Phase 2） | `POST /api/v1/cc/campaigns/{id}/dialer/{start,pause}` · `GET /api/v1/cc/campaigns/{id}/dialer/stats` · `GET/POST/PUT/DELETE /api/v1/cc/caller-ids*` |
+| | AI 语音机器人（Phase 4） | `GET/POST/PUT/DELETE /api/v1/cc/voicebots*` · `POST /api/v1/cc/calls/{uuid}/voicebot/{start,stop,handoff,turn}` · `GET /api/v1/cc/calls/{uuid}/voicebot/session` · `GET /api/v1/cc/voicebot/sessions*` |
+| | 媒体集群与多租户 SIP 域（Phase 3） | `GET/POST/PUT/DELETE /api/v1/cc/cluster/nodes*` · `POST /api/v1/cc/cluster/nodes/{id}/drain` · `GET /api/v1/cc/cluster/{topology,sip-domains}` · `GET/PUT /api/v1/cc/sip-domain` |
+| **AI Wave 1–4**（+32 路径 / +37 操作） | Model Fabric 与 A2A 协议网关 | `POST /api/v1/ai/gateway/v1/{responses,messages,rerank}` · `GET/POST /api/v1/ai/gateway/v1/a2a/agents/{id}*` · `GET /api/v1/ai/a2a/agents/{id}/agent-card.json` |
+| | Agent Kernel v4 记忆、通道与评测 | `GET/POST/DELETE /api/v1/ai/agent-kernel/memories*` · `GET/PUT /api/v1/ai/agent-kernel/agents/{id}/channels` · `GET /api/v1/ai/agent-kernel/agents/{id}/versions/diff` · `GET /api/v1/ai/agent-kernel/eval-runs/compare` · `POST /api/v1/ai/agent-kernel/{playground,triggers/dispatch-event}` |
+| | RAG v2 与 MCP Prompts/Resources | `POST /api/v1/ai/kb/{agentic-search,eval,migrate-embeddings}` · `GET /api/v1/ai/kb/ingest-jobs*` · `GET/POST /api/v1/ai/mcp-servers/{id}/{prompts*,resources*}` |
+| | 可视化工作流与对话反馈 | `GET/POST/PUT/DELETE /api/v1/ai/workflows*` · `POST /api/v1/ai/workflows/{id}/runs` · `GET /api/v1/ai/workflow-runs*` · `POST /api/v1/ai/workflow-runs/{run_id}/{cancel,resume}` · `POST /api/v1/ai/conversations/{id}/{regenerate,messages/{msg_id}/edit,messages/{msg_id}/feedback}` |
+| **IM v2**（+9 路径 / +9 操作） | 协议 v2、Cell 路由与外部渠道 | `POST /api/v1/im/visitor/ws/ticket`（公开）· `GET /api/v1/im/routing/cell` · `POST /api/v1/im/channels/{channel}/webhook` |
+| | 富消息、通话升级与离线推送 | `PUT /api/v1/im/conversations/{public_id}/messages/{id}` · `POST /api/v1/im/conversations/{public_id}/messages/{id}/reactions` · `POST /api/v1/im/conversations/{public_id}/{delivered,call/invite}` · `POST/DELETE /api/v1/im/push/devices*` |
 
 ## 实时协议（WebSocket / SSE）与 AI 兼容网关
 
-除标准 REST JSON 接口外，网关同时承载三类实时与协议兼容入口：
+除标准 REST JSON 接口外，网关同时承载以下实时与协议兼容入口：
 
 | 通道类型 | 票据 / 鉴权方式 | 典型端点 |
 |---|---|---|
 | **通知中心 WebSocket** | 先凭 Bearer 调用一次性票据接口换取短时票据（避免把长效 JWT 暴露在 URL Query） | `POST /api/v1/ws/notifications/ticket` → `GET /api/v1/ws/notifications` |
-| **智能客服 IM WebSocket** | 坐席或访客先换取一次性票据，再建立长连接（OpenAPI 标注 `x-websocket: true`） | `POST /api/v1/im/agent/ws/ticket` / `POST /api/v1/im/ws/ticket` → `GET /im/ws` |
-| **呼叫中心 CC WebSocket** | 坐席侧换取一次性票据后建连，实时推送来电弹屏与坐席状态（`x-websocket: true`） | `POST /api/v1/cc/ws/ticket` → `GET /api/v1/cc/ws` |
-| **AI Agent SSE 与 OpenAI 兼容网关** | 控制台流式对话与 Agent 运行走 BearerAuth；外部 OpenAI 兼容客户端走独立高优先级路由（`ai-gateway`）携 API Key 调用 | `/v1/chat/completions`、`/v1/embeddings`、`/v1/models`、`/v1/agents/*`、`/api/v1/ai/gateway/*` |
+| **智能客服 IM WebSocket（协议 v2）** | 坐席或访客换取 Redis 防重放一次性票据后按 `?v=2&ticket=` 建连（支持可选 Centrifugo 边缘扇出） | `POST /api/v1/im/agent/ws/ticket` / `POST /api/v1/im/visitor/ws/ticket` → `GET /im/ws` |
+| **呼叫中心 CC 弹屏 WebSocket** | 坐席侧换取 60s 一次性票据后建连，实时推送来电弹屏、实时字幕、AI 副驾驶与告警（`x-websocket: true`） | `POST /api/v1/cc/ws/ticket` → `GET /api/v1/cc/ws` |
+| **呼叫中心内部实时音频流 WS** | FreeSWITCH `mod_audio_stream` 携带 HMAC-SHA256 签名参数接入 `cc/internal/voicegw` | `GET /api/v1/cc/internal/voice-stream` |
+| **AI Agent SSE 与 Model Fabric 网关** | 控制台流式对话与 Agent 运行走 `BearerAuth`；外部兼容客户端走 `ai-gateway` 携 API Key 调用 OpenAI/Anthropic/Rerank/A2A 协议 | `/v1/chat/completions`、`/v1/embeddings`、`/v1/models`、`/api/v1/ai/gateway/v1/{responses,messages,rerank,a2a/agents/*}` |
 
 ## 端到端调用示例（登录、分页、Step-Up 与 PAT）
 
@@ -185,5 +206,5 @@ type ListUsersResponse = paths['/api/v1/users']['get']['responses']['200']['cont
 ```
 
 ::: tip 生产客户端消费建议
-拉取 `/api/v1/openapi.json` 时请携带 `Accept-Encoding: gzip`，可将传输体积由 `2.14 MiB` 压缩至 `92.9 KiB`；高并发文档站或 SDK 工具链建议前置 CDN 缓存或直接读取仓库固定发布标签下的静态 `openapi.json`。
+拉取 `/api/v1/openapi.json` 时请携带 `Accept-Encoding: gzip`，可将传输体积由 `2.47 MiB` 压缩至 `96.4 KiB`；高并发文档站或 SDK 工具链建议前置 CDN 缓存或直接读取仓库固定发布标签下的静态 `openapi.json`。
 :::

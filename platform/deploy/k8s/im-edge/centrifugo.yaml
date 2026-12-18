@@ -1,0 +1,281 @@
+# L-tier Enterprise IM Edge Cluster (>= 1M concurrent WebSocket connections)
+# Target sizing: 10-12 pods x (8 vCPU, 16 GiB RAM) behind an L4 NLB/LVS + Redis Cluster (3+ shards).
+#
+# Required secrets (create before apply):
+#   kubectl create secret generic im-edge-secrets -n go-admin-kit \
+#     --from-literal=api-key="<strong-random-32+>" \
+#     --from-literal=token-secret="<strong-random-32+>" \
+#     --from-literal=proxy-token="<strong-random-32+>" \
+#     --from-literal=redis-password="<redis-password>"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: im-centrifugo-config
+  namespace: go-admin-kit
+data:
+  config.json: |
+    {
+      "engine": {
+        "type": "redis",
+        "redis": {
+          "prefix": "gak:centrifugo",
+          "sharding": true
+        }
+      },
+      "client": {
+        "ping_interval": "25s",
+        "pong_timeout": "10s",
+        "connect_timeout": "10s",
+        "queue_max_size": 1048576
+      },
+      "http_api": { "disabled": false },
+      "health": { "enabled": true },
+      "prometheus": { "enabled": true },
+      "channel": {
+        "without_namespace": {
+          "allow_subscribe_for_client": false,
+          "allow_publish_for_client": false
+        },
+        "namespaces": [
+          {
+            "name": "im:conv",
+            "allow_subscribe_for_client": true,
+            "allow_publish_for_client": false,
+            "subscribe_proxy_enabled": true,
+            "subscribe_proxy_name": "im_subscribe",
+            "history_size": 64,
+            "history_ttl": "300s",
+            "force_recovery": true
+          },
+          {
+            "name": "im:tenant",
+            "allow_subscribe_for_client": true,
+            "allow_publish_for_client": false,
+            "subscribe_proxy_enabled": true,
+            "subscribe_proxy_name": "im_subscribe"
+          },
+          {
+            "name": "im:agent",
+            "allow_subscribe_for_client": true,
+            "allow_publish_for_client": false,
+            "subscribe_proxy_enabled": true,
+            "subscribe_proxy_name": "im_subscribe"
+          },
+          {
+            "name": "im:queue",
+            "allow_subscribe_for_client": true,
+            "allow_publish_for_client": false,
+            "subscribe_proxy_enabled": true,
+            "subscribe_proxy_name": "im_subscribe"
+          },
+          {
+            "name": "im:sup",
+            "allow_subscribe_for_client": true,
+            "allow_publish_for_client": false,
+            "subscribe_proxy_enabled": true,
+            "subscribe_proxy_name": "im_subscribe"
+          }
+        ]
+      },
+      "rpc": {
+        "proxy_enabled": true,
+        "proxy_name": "im_rpc"
+      },
+      "proxies": [
+        {
+          "name": "im_subscribe",
+          "endpoint": "http://im-logic.go-admin-kit.svc.cluster.local:8088/internal/im/centrifugo/subscribe",
+          "timeout": "3s"
+        },
+        {
+          "name": "im_rpc",
+          "endpoint": "http://im-logic.go-admin-kit.svc.cluster.local:8088/internal/im/centrifugo/rpc",
+          "timeout": "5s"
+        },
+        {
+          "name": "im_disconnect",
+          "endpoint": "http://im-logic.go-admin-kit.svc.cluster.local:8088/internal/im/centrifugo/disconnect",
+          "timeout": "3s"
+        }
+      ],
+      "client_proxy": {
+        "disconnect_proxy_enabled": true,
+        "disconnect_proxy_name": "im_disconnect"
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: im-edge-centrifugo
+  namespace: go-admin-kit
+  labels:
+    app: im-edge-centrifugo
+spec:
+  replicas: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 2
+  selector:
+    matchLabels:
+      app: im-edge-centrifugo
+  template:
+    metadata:
+      labels:
+        app: im-edge-centrifugo
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: im-edge-centrifugo
+      containers:
+        - name: centrifugo
+          image: centrifugo/centrifugo:v6
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            # Comma-separated Redis Cluster / shard addresses for >= 1M scale
+            - name: CENTRIFUGO_ENGINE_REDIS_CLUSTER_ADDRESS
+              value: "redis-0.redis.go-admin-kit.svc.cluster.local:6379,redis-1.redis.go-admin-kit.svc.cluster.local:6379,redis-2.redis.go-admin-kit.svc.cluster.local:6379"
+            - name: CENTRIFUGO_ENGINE_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: redis-password
+            - name: CENTRIFUGO_HTTP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: api-key
+            - name: CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: token-secret
+            - name: CENTRIFUGO_PROXIES_0_HTTP_HEADERS_X-IM-PROXY-TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: proxy-token
+            - name: CENTRIFUGO_PROXIES_1_HTTP_HEADERS_X-IM-PROXY-TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: proxy-token
+            - name: CENTRIFUGO_PROXIES_2_HTTP_HEADERS_X-IM-PROXY-TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: im-edge-secrets
+                  key: proxy-token
+            - name: GOMAXPROCS
+              value: "8"
+          volumeMounts:
+            - name: config
+              mountPath: /centrifugo/config.json
+              subPath: config.json
+              readOnly: true
+          resources:
+            requests:
+              cpu: "4"
+              memory: "8Gi"
+            limits:
+              cpu: "8"
+              memory: "16Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+      volumes:
+        - name: config
+          configMap:
+            name: im-centrifugo-config
+---
+# L4 LoadBalancer for public client WebSocket connections (avoids L7 Ingress memory overhead at 1M conns)
+apiVersion: v1
+kind: Service
+metadata:
+  name: im-edge-public
+  namespace: go-admin-kit
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector:
+    app: im-edge-centrifugo
+  ports:
+    - name: ws
+      port: 443
+      targetPort: 8000
+---
+# Internal ClusterIP Service used by im-logic to call /api/publish & /api/broadcast
+apiVersion: v1
+kind: Service
+metadata:
+  name: im-edge-api
+  namespace: go-admin-kit
+spec:
+  type: ClusterIP
+  selector:
+    app: im-edge-centrifugo
+  ports:
+    - name: api
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: im-edge-centrifugo
+  namespace: go-admin-kit
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: im-edge-centrifugo
+  minReplicas: 4
+  maxReplicas: 30
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: im-edge-centrifugo
+  namespace: go-admin-kit
+spec:
+  minAvailable: 80%
+  selector:
+    matchLabels:
+      app: im-edge-centrifugo

@@ -16,6 +16,7 @@ import (
 // customer service bot so external visitors can never trigger admin/mutating tools.
 var safeIMBotTools = map[string]bool{
 	"knowledge_search":  true,
+	"kb_agentic_search": true,
 	"kb_list_documents": true,
 	"kb_get_document":   true,
 	"current_time":      true,
@@ -75,9 +76,8 @@ func (s *ChatService) StreamStatelessBotChat(
 	if provider == nil {
 		return nil, fmt.Errorf("chat provider not configured")
 	}
-	callCtx := aiclient.WithChatOptions(ctx, req.Options)
+	callCtx, attr := aiclient.WithRouteAttribution(aiclient.WithChatOptions(ctx, req.Options))
 
-	hasImages := false
 	chatMsgs := make([]aiclient.ChatMessage, 0, len(req.Messages)+1)
 	if strings.TrimSpace(req.System) != "" {
 		chatMsgs = append(chatMsgs, aiclient.ChatMessage{
@@ -90,9 +90,6 @@ func (s *ChatService) StreamStatelessBotChat(
 		if role == "" {
 			continue
 		}
-		if len(m.Images) > 0 {
-			hasImages = true
-		}
 		chatMsgs = append(chatMsgs, aiclient.ChatMessage{
 			Role:    role,
 			Content: m.Content,
@@ -103,16 +100,23 @@ func (s *ChatService) StreamStatelessBotChat(
 		return nil, fmt.Errorf("messages are required")
 	}
 
-	// Safe read-only tool calling when enabled, no multimodal images attached
-	// (Vision goes directly through provider.Chat), and provider supports tools.
-	if req.EnableTools && !hasImages && supportsTools(provider) {
+	servedModel := func() string {
+		if snap := attr.Snapshot(); snap.ModelName != "" {
+			return snap.ModelName
+		}
+		return modelName
+	}
+
+	// Safe read-only tool calling (including multimodal Vision messages) when enabled
+	// and provider supports structured tool calling.
+	if req.EnableTools && supportsTools(provider) {
 		toolDefs := s.resolveSafeBotTools(ctx)
 		if len(toolDefs) > 0 {
 			reply, usage, trace, fallback, err := s.runStatelessBotToolLoop(callCtx, provider, req, toolDefs, onEvent)
 			if err == nil {
 				return &StatelessBotResult{
 					Content:   reply,
-					ModelName: modelName,
+					ModelName: servedModel(),
 					Usage:     usage,
 					ToolCalls: trace,
 				}, nil
@@ -145,7 +149,7 @@ func (s *ChatService) StreamStatelessBotChat(
 	}
 	return &StatelessBotResult{
 		Content:   reply.String(),
-		ModelName: modelName,
+		ModelName: servedModel(),
 		Usage:     usage,
 	}, nil
 }
@@ -208,6 +212,7 @@ func (s *ChatService) runStatelessBotToolLoop(
 		toolMessages = append(toolMessages, aiclient.ToolChatMessage{
 			Role:    role,
 			Content: m.Content,
+			Images:  m.Images,
 		})
 	}
 

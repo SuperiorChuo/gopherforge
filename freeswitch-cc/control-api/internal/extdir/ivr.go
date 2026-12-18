@@ -72,10 +72,14 @@ func ParseIVREntries(raw string) ([]IVREntry, error) {
 func ivrMenuFile(dir, name string) string     { return filepath.Join(dir, "ivr-"+name+".xml") }
 func ivrDialplanFile(dir, name string) string { return filepath.Join(dir, "40_ivr-"+name+".xml") }
 
-// collectDialplanExt 收号专用拨号计划的接入号（隐藏 extension，仅供 IVR 内部
-// transfer 落点）。命名嵌 IVR 名与按键，保证多 IVR/多键不冲突。
-func collectDialplanExt(ivr, digit string) string {
+// CollectDialplanExt 返回收号专用拨号计划的接入号（隐藏 extension，仅供 IVR
+// 内部 transfer 落点）。命名嵌 IVR 名与按键，保证多 IVR/多键不冲突。
+func CollectDialplanExt(ivr, digit string) string {
 	return "cccollect_" + ivr + "_" + digitToken(digit)
+}
+
+func collectDialplanExt(ivr, digit string) string {
+	return CollectDialplanExt(ivr, digit)
 }
 func collectDialplanFile(dir, ivr, digit string) string {
 	return filepath.Join(dir, "55_collect-"+ivr+"-"+digitToken(digit)+".xml")
@@ -93,7 +97,9 @@ func digitToken(digit string) string {
 	}
 }
 
-func renderIVRMenu(m store.IVRMenu, entries []IVREntry) string {
+// RenderIVRMenuFragment renders a single <menu>...</menu> XML fragment without
+// an <include> wrapper so both disk materialization and mod_xml_curl share one renderer.
+func RenderIVRMenuFragment(m store.IVRMenu, entries []IVREntry) string {
 	greeting := m.Greeting
 	if greeting == "" {
 		greeting = DefaultGreeting
@@ -103,8 +109,7 @@ func renderIVRMenu(m store.IVRMenu, entries []IVREntry) string {
 		timeout = 8000
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<include>
-  <menu name="%s"
+	fmt.Fprintf(&b, `  <menu name="%s"
         greet-long="%s"
         greet-short="%s"
         invalid-sound="tone_stream://%%(250,250,480,620)"
@@ -114,29 +119,55 @@ func renderIVRMenu(m store.IVRMenu, entries []IVREntry) string {
         max-failures="3"
         max-timeouts="3"
         digit-len="1">
-`, m.Name, xmlEscaper.Replace(greeting), xmlEscaper.Replace(greeting), timeout)
+`, xmlEscaper.Replace(m.Name), xmlEscaper.Replace(greeting), xmlEscaper.Replace(greeting), timeout)
 	for _, e := range entries {
 		switch e.Action {
 		case "transfer":
-			fmt.Fprintf(&b, `    <entry action="menu-exec-app" digits="%s" param="transfer %s XML default"/>`+"\n", e.Digits, e.Target)
+			fmt.Fprintf(&b, `    <entry action="menu-exec-app" digits="%s" param="transfer %s XML default"/>`+"\n", xmlEscaper.Replace(e.Digits), xmlEscaper.Replace(e.Target))
 		case "submenu":
-			fmt.Fprintf(&b, `    <entry action="menu-sub" digits="%s" param="%s"/>`+"\n", e.Digits, e.Target)
+			fmt.Fprintf(&b, `    <entry action="menu-sub" digits="%s" param="%s"/>`+"\n", xmlEscaper.Replace(e.Digits), xmlEscaper.Replace(e.Target))
 		case "replay":
-			fmt.Fprintf(&b, `    <entry action="menu-top" digits="%s"/>`+"\n", e.Digits)
+			fmt.Fprintf(&b, `    <entry action="menu-top" digits="%s"/>`+"\n", xmlEscaper.Replace(e.Digits))
 		case "back":
-			fmt.Fprintf(&b, `    <entry action="menu-back" digits="%s"/>`+"\n", e.Digits)
+			fmt.Fprintf(&b, `    <entry action="menu-back" digits="%s"/>`+"\n", xmlEscaper.Replace(e.Digits))
 		case "hangup":
-			fmt.Fprintf(&b, `    <entry action="menu-exec-app" digits="%s" param="hangup"/>`+"\n", e.Digits)
+			fmt.Fprintf(&b, `    <entry action="menu-exec-app" digits="%s" param="hangup"/>`+"\n", xmlEscaper.Replace(e.Digits))
 		case "collect":
 			// menu-exec-app 只能挂一个 app：这里 transfer 进收号专用隐藏拨号计划
 			// （55_collect-<ivr>-<digit>.xml：answer→play_and_get_digits→export→
 			// transfer next），把「收号 + 转接」两步拆到 extension 里干净完成。
 			fmt.Fprintf(&b, `    <entry action="menu-exec-app" digits="%s" param="transfer %s XML default"/>`+"\n",
-				e.Digits, collectDialplanExt(m.Name, e.Digits))
+				xmlEscaper.Replace(e.Digits), xmlEscaper.Replace(collectDialplanExt(m.Name, e.Digits)))
 		}
 	}
-	b.WriteString("  </menu>\n</include>\n")
+	b.WriteString("  </menu>\n")
 	return b.String()
+}
+
+func renderIVRMenu(m store.IVRMenu, entries []IVREntry) string {
+	return "<include>\n" + RenderIVRMenuFragment(m, entries) + "</include>\n"
+}
+
+// RenderCollectDialplanExtension renders the hidden collect <extension> fragment.
+func RenderCollectDialplanExtension(ivr string, e IVREntry, p CollectParams) string {
+	prompt := p.Prompt
+	if prompt == "" {
+		prompt = "silence_stream://500" // 无提示音也能进收号（兜底）
+	}
+	ext := xmlEscaper.Replace(collectDialplanExt(ivr, e.Digits))
+	return fmt.Sprintf(`  <extension name="%s">
+    <condition field="destination_number" expression="^%s$">
+      <action application="answer"/>
+      <action application="sleep" data="300"/>
+      <action application="play_and_get_digits" data="%d %d 3 %d # %s silence_stream://250 %s \d+"/>
+      <action application="export" data="%s=${%s}"/>
+      <action application="transfer" data="%s XML default"/>
+    </condition>
+  </extension>
+`, ext, ext,
+		p.Min, p.Max, p.Timeout, xmlEscaper.Replace(prompt), CollectVar,
+		CollectVar, CollectVar,
+		xmlEscaper.Replace(p.Next))
 }
 
 // renderCollectDialplan 渲染收号专用隐藏 extension：
@@ -148,34 +179,13 @@ func renderIVRMenu(m store.IVRMenu, entries []IVREntry) string {
 // play_and_get_digits 参数序（官方）：<min> <max> <tries> <timeout> <terminators>
 // <prompt_audio> <input_error_audio> <var_name> <regexp> [digit_timeout] [transfer_on_failure]
 func renderCollectDialplan(ivr string, e IVREntry, p CollectParams) string {
-	prompt := p.Prompt
-	if prompt == "" {
-		prompt = "silence_stream://500" // 无提示音也能进收号（兜底）
-	}
-	ext := collectDialplanExt(ivr, e.Digits)
-	return fmt.Sprintf(`<!-- IVR %s 按 %s：收号（play_and_get_digits）→ 存 %s → 转 %s -->
-<include>
-  <extension name="%s">
-    <condition field="destination_number" expression="^%s$">
-      <action application="answer"/>
-      <action application="sleep" data="300"/>
-      <action application="play_and_get_digits" data="%d %d 3 %d # %s silence_stream://250 %s \d+"/>
-      <action application="export" data="%s=${%s}"/>
-      <action application="transfer" data="%s XML default"/>
-    </condition>
-  </extension>
-</include>
-`, ivr, e.Digits, CollectVar, xmlEscaper.Replace(p.Next),
-		ext, ext,
-		p.Min, p.Max, p.Timeout, xmlEscaper.Replace(prompt), CollectVar,
-		CollectVar, CollectVar,
-		xmlEscaper.Replace(p.Next))
+	return fmt.Sprintf("<!-- IVR %s 按 %s：收号（play_and_get_digits）→ 存 %s → 转 %s -->\n<include>\n%s</include>\n",
+		ivr, e.Digits, CollectVar, xmlEscaper.Replace(p.Next), RenderCollectDialplanExtension(ivr, e, p))
 }
 
-func renderIVRDialplan(m store.IVRMenu) string {
-	return fmt.Sprintf(`<!-- IVR %s：拨 %s 进入按键导航 -->
-<include>
-  <extension name="ivr_%s">
+// RenderIVRDialplanExtension renders the IVR access-number <extension> fragment.
+func RenderIVRDialplanExtension(m store.IVRMenu) string {
+	return fmt.Sprintf(`  <extension name="ivr_%s">
     <condition field="destination_number" expression="^%s$">
       <action application="answer"/>
       <action application="sleep" data="500"/>
@@ -183,8 +193,12 @@ func renderIVRDialplan(m store.IVRMenu) string {
       <action application="hangup"/>
     </condition>
   </extension>
-</include>
-`, m.Name, m.AccessNumber, m.Name, m.AccessNumber, m.Name)
+`, xmlEscaper.Replace(m.Name), xmlEscaper.Replace(m.AccessNumber), xmlEscaper.Replace(m.Name))
+}
+
+func renderIVRDialplan(m store.IVRMenu) string {
+	return fmt.Sprintf("<!-- IVR %s：拨 %s 进入按键导航 -->\n<include>\n%s</include>\n",
+		m.Name, m.AccessNumber, RenderIVRDialplanExtension(m))
 }
 
 // WriteIVR materializes menu + dialplan entry for one IVR.

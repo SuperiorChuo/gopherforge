@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
   Table, Button, Space, Tag, Input, InputNumber, Form, Badge,
-  Popconfirm, Modal, Select, Dropdown, Collapse, Grid } from 'antd'
+  Popconfirm, Modal, Select, Dropdown, Collapse, Grid, Tabs,
+} from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined, TeamOutlined,
@@ -22,6 +23,9 @@ import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { FluidToggle } from '@/components/dinggao'
 import { useTableQuery } from '@/hooks/useTableQuery'
+import AcdQueuesTab from './AcdQueuesTab'
+import AcdSkillsMatrixTab from './AcdSkillsMatrixTab'
+import OmnichannelAgentsTab from './OmnichannelAgentsTab'
 
 // 播报音下拉选项：提示音库 + 排队音乐合并（都可作 announce-sound）
 type SoundOption = { path: string; name: string; group: string }
@@ -53,6 +57,8 @@ export default function CcQueuesPage() {
   const { t } = useTranslation()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
+  const [activeTab, setActiveTab] = useState<string>('acd-queues')
+  const [acdQueueCount, setAcdQueueCount] = useState<number>(0)
   const [soundOptions, setSoundOptions] = useState<SoundOption[]>([])
   const [queueModal, setQueueModal] = useState(false)
   const [editing, setEditing] = useState<CcQueue | null>(null)
@@ -349,63 +355,102 @@ export default function CcQueuesPage() {
     },
   ]
 
+  const handleAcdQueuesChanged = useCallback((rows: { id: number }[]) => {
+    setAcdQueueCount(rows.length)
+  }, [])
+
   return (
     <ListPageShell
       className="cc-queues-page"
       toolbar={
         <TableToolbar
           title="呼叫队列（ACD）"
-          total={list.length}
+          total={activeTab === 'fs-callcenter' ? list.length : acdQueueCount}
           extra={
-            <Space size={16} wrap>
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建队列')}</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
-            </Space>
+            activeTab === 'fs-callcenter' ? (
+              <Space size={16} wrap>
+                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建队列')}</Button>
+                <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
+              </Space>
+            ) : undefined
           }
         />}
     >
-        <Table
-          rowKey="name"
-          className="list-table"
-          columns={columns}
-          dataSource={list}
-          loading={loading}
-          pagination={false}
-          scroll={{ x: 1700 }}
-          expandable={{
-            expandedRowRender: (q) => (
-              <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
-                <div>
-                  <div className="cell-dim" style={{ fontSize: 13, marginBottom: 8 }}>{t('坐席')}</div>
-                  <Table
-                    rowKey="ext"
-                    size="small"
-                    scroll={{ x: 'max-content' }}
-                    columns={agentColumns(q.name)}
-                    dataSource={q.agents}
-                    pagination={false}
-                    locale={{ emptyText: <GlassEmpty text="还没挂坐席，点上方「挂坐席」" compact /> }}
-                  />
-                </div>
-                <div>
-                  <div className="cell-dim" style={{ fontSize: 13, marginBottom: 8 }}>
-                    {t('排队中的客户')}{q.members_detail?.length ? t('（{{n}}）', { n: q.members_detail.length }) : ''}
-                  </div>
-                  <Table
-                    rowKey={(m) => `${m.position}-${m.cid_number}`}
-                    size="small"
-                    scroll={{ x: 'max-content' }}
-                    columns={memberColumns}
-                    dataSource={q.members_detail ?? []}
-                    pagination={false}
-                    locale={{ emptyText: <GlassEmpty text="当前无人排队" compact /> }}
-                  />
-                </div>
-              </Space>
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            key: 'acd-queues',
+            label: t('分布式 ACD 队列'),
+            children: (
+              <AcdQueuesTab
+                compactActions={compactActions}
+                soundOptions={soundOptions}
+                onQueuesChanged={handleAcdQueuesChanged}
+              />
             ),
-          }}
-          locale={{ emptyText: <GlassEmpty text="暂无队列（新建后拨接入号排队，坐席签入即派单）" compact /> }}
-        />
+          },
+          {
+            key: 'skills-matrix',
+            label: t('技能与坐席矩阵'),
+            children: <AcdSkillsMatrixTab />,
+          },
+          {
+            key: 'omnichannel-agents',
+            label: t('全渠道统一坐席'),
+            children: <OmnichannelAgentsTab />,
+          },
+          {
+            key: 'fs-callcenter',
+            label: t('FreeSWITCH 队列'),
+            children: (
+              <Table
+                rowKey="name"
+                className="list-table"
+                columns={columns}
+                dataSource={list}
+                loading={loading}
+                pagination={false}
+                scroll={{ x: 1700 }}
+                expandable={{
+                  expandedRowRender: (q) => (
+                    <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
+                      <div>
+                        <div className="cell-dim" style={{ fontSize: 13, marginBottom: 8 }}>{t('坐席')}</div>
+                        <Table
+                          rowKey="ext"
+                          size="small"
+                          scroll={{ x: 'max-content' }}
+                          columns={agentColumns(q.name)}
+                          dataSource={q.agents}
+                          pagination={false}
+                          locale={{ emptyText: <GlassEmpty text="还没挂坐席，点上方「挂坐席」" compact /> }}
+                        />
+                      </div>
+                      <div>
+                        <div className="cell-dim" style={{ fontSize: 13, marginBottom: 8 }}>
+                          {t('排队中的客户')}{q.members_detail?.length ? t('（{{n}}）', { n: q.members_detail.length }) : ''}
+                        </div>
+                        <Table
+                          rowKey={(m) => `${m.position}-${m.cid_number}`}
+                          size="small"
+                          scroll={{ x: 'max-content' }}
+                          columns={memberColumns}
+                          dataSource={q.members_detail ?? []}
+                          pagination={false}
+                          locale={{ emptyText: <GlassEmpty text="当前无人排队" compact /> }}
+                        />
+                      </div>
+                    </Space>
+                  ),
+                }}
+                locale={{ emptyText: <GlassEmpty text="暂无队列（新建后拨接入号排队，坐席签入即派单）" compact /> }}
+              />
+            ),
+          },
+        ]}
+      />
 
       <Modal
         title={editing ? t('编辑队列：{{name}}', { name: editing.name }) : t('新建队列')}

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.3.0" width="100%" /></picture></a>
+  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.4.0" width="100%" /></picture></a>
 </p>
 
 <p align="center">
@@ -125,7 +125,7 @@
 在独立的 Linux 测试环境中准备 Git、Make、Docker Engine 24+ 和 Docker Compose v2。首次启动请使用空数据卷，系统会自动建库并执行迁移。
 
 ```bash
-git clone --depth 1 --branch v2.3.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 # 核对 microservices/.env 中的端口与密钥后启动
@@ -154,13 +154,13 @@ docker compose --profile compose-fallback up -d --build
 <details>
 <summary>从 GHCR 拉取预构建镜像</summary>
 
-[发布工作流](.github/workflows/release.yml)包含 15 个镜像，覆盖 `linux/amd64` 和 `linux/arm64`。单机 Compose 使用其中 14 个，另一个是 Swarm 的 `allinone`。使用前请在[发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0)核对镜像与平台。
+[发布工作流](.github/workflows/release.yml)包含 15 个镜像，覆盖 `linux/amd64` 和 `linux/arm64`。单机 Compose 使用其中 14 个，另一个是 Swarm 的 `allinone`。使用前请在[发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0)核对镜像与平台。
 
 ```bash
 make -C microservices compose-infra
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -175,7 +175,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core
@@ -224,8 +224,8 @@ cd microservices/web && npm ci && npm run dev
 
 - **鉴权** 采用独立服务部署时，Traefik 通过 `ForwardAuth` 校验令牌，下游服务读取网关注入的 `X-Auth-*` 请求头。合并部署时，`allinone-core` 中的 6 个服务在进程内验签，并通过 `:8082/internal/verify` 为其他服务提供鉴权。
 - **服务发现** 内部 gRPC 使用 `dns:///` 发现 `monitor`（9081）、`audit`（9082）和 `identity`（9083）。
-- **独立迁移任务** 由 `migrator` 执行升级和演练。[SQL 目录](microservices/services/monitor/migrations)保留 v2.0.0 的四份基线（`000001`–`000004`，含 `public` 在内共 9 个 schema、73 张表）。`000005`–`000018` 前向增量迁移覆盖 PAT 令牌、AI Wave 2 与 Agent Studio、HR 组织架构与编制、**Auth v2 企业 SSO / OTP / OIDC / Passkey / Step-Up** 及 v2.2.0 的 12 个模块升级；`000093`–`000097` 覆盖呼叫中心原子结算、审计消费回执、AI 调度去重、运行时表结构收口与历史库字段对齐。
-- **呼叫中心** 通过 HTTP 控制独立部署的 `freeswitch-cc`。媒体服务通过带有 HMAC 签名的 Webhook 回传话单。
+- **独立迁移任务** 由 `migrator` 执行升级和演练。[SQL 目录](microservices/services/monitor/migrations)保留 v2.0.0 的四份基线（`000001`–`000004`，含 `public` 在内共 9 个 schema、73 张表）。`000005`–`000018` 前向增量迁移覆盖 PAT 令牌、AI Wave 2 与 Agent Studio、HR 组织架构与编制、**Auth v2 企业 SSO / OTP / OIDC / Passkey / Step-Up** 及 v2.2.0 的 12 个模块升级；`000093`–`000097` 覆盖呼叫中心原子结算、审计消费回执、AI 调度去重、运行时表结构收口与历史库字段对齐；`000098`–`000104` 覆盖 `v2.4.0` 呼叫中心五阶段升级、AI Agent 基座 Wave 1–4 与 IM 百万级富消息及离线推送。
+- **呼叫中心** 通过无状态 `mod_xml_curl` 与多节点 JSON ESL 池控制独立部署的 `freeswitch-cc`（含 Kamailio SBC、`rtpengine`、`coturn` 与 `voicegw` 实时 AI 语音网关），媒体服务通过带 HMAC 签名的 Webhook 回传话单与质量指标。
 
 </details>
 
@@ -289,10 +289,10 @@ gopherforge/
 
 | 引擎 | 能力概要 |
 |---|---|
-| **AI Agent Infra（`ai`）** | 多模型 AES-GCM 加密热切换与上游模型发现、故障转移熔断与探活、**OpenAI 兼容 API 网关（`/v1/chat/completions` + `sk-gf-*` 密钥）**、企业级 Hybrid RAG 知识库（文件上传分块与网页同步 + 三路召回调试台 + RRF + 引用溯源）、多模态生图与代码沙箱预览、**MCP 协议与自定义 HTTP 工具**、Agent Kernel（多轮会话与流式输出）、**Agent Studio（Run Trace 瀑布图 / 触发器 / 自动化评测回归 / HITL 审批台）**与配额审计。 |
+| **AI Agent Infra（`ai`）** | **Model Fabric 多厂商路由（OpenAI Responses / Gemini / Anthropic Cache & Thinking + 熔断重试）**、多协议外部网关（`/v1/{chat/completions,responses,messages,embeddings,rerank,a2a}` + `sk-gf-*`）、**RAG v2（零 CGO 中文分词 + 多维 HNSW + Chunk Diff 异步入库/OCR + Agentic RAG）**、**Agent Kernel v4（并行只读工具 / HITL 写屏障 / JSON Schema 自愈 / 75% 上下文压缩 / 长期记忆 / 子 Agent / 官方 MCP Go SDK / OTel）**、**独立 AI DAG 工作流画布**、直连 Agent 对话与场景模板化 Studio（灰度通道 / Playground / LLM-as-Judge）。 |
 | **审批流与表单引擎（`bpm`）** | 可视化流程设计器（会签/或签/依次/条件分支/**并行网关 Fork-Join**/**SSRF 安全 Webhook 与 AI 预审节点**）、零代码动态表单（明细子表/`visibleWhen` 联动/三态字段权限）、**外出时间窗代理、超时自动升级、批量审批、A4 打印归档与瓶颈分析**、审批编辑回写、任意节点退回、一键催办与挂起恢复。 |
-| **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）** | **跨页不断线 WebPhone 软电话（一键免密上线 + 全局悬浮通话条）**、IVR 流程图、队列/响铃组、录音 `Range/206` 拖动、多租户隔离、**话后小结、外呼线索池批次拨打（`SKIP LOCKED`）、ASR 话者分离与 4 维人工/LLM 质检申诉闭环**、坐席状态报表、语音通知与外呼风控。 |
-| **IM 实时消息引擎（`im`）** | **可定制主题/位置/留资悬浮窗**、坐席工作台（`/` 话术快捷匹配 + **AI 辅助回复建议** + **客户 360 画像/内部协同备注/富媒体卡片/实时翻译** + 关联工单直查）、**AI 自动质检评分卡、主管监控大盘与知识盲区 AI 起草入库**、WebSocket + NATS 多副本实时路由、技能组排队、向量知识库 RAG 预答与 MinIO 存储。 |
+| **FreeSWITCH 呼叫中心（`cc` + `freeswitch-cc`）** | **FreeSWITCH 五阶段架构升级**：全事件 JSON ESL / 无状态 `mod_xml_curl` / 逐通话 MOS 与 `coturn` / 双声道隐私暂停录音与 MinIO 归档；**实时 AI 语音流副驾驶（`voicegw` 分轨流式 ASR、知识库话术、合规情绪告警与亚秒级流式 AMD）**；**Go+Redis 分布式 ACD、电话+IM 全渠道坐席并发、预测式外呼与外显号码池**；**AI 语音机器人（`<50ms` 打断抢占 + 自动摘要建单转人工）**；**Kamailio 5.8 SBC / `rtpengine` 无状态多节点集群与多租户 SIP 域配额**。 |
+| **IM 实时消息引擎（`im`）** | **百万级实时底座（Protocol v2 `sync(after_seq)` 补偿 + Redis 防重放票据 + S/M 内置 WS 与 L 档 Centrifugo / JetStream+Sink 三档扩展 + SLO 告警看板）**、**企业富消息（引用/编辑/表情/`@`提及/送达游标）**、**WebRTC 音视频通话升级**、全渠道 Webhook 与离线推送设备管理、**六端 IM SDK Monorepo（Core / React / Widget / 小程序 / iOS / Android）**、坐席工作台与统一 AI RAG/质检闭环。 |
 | **工单与 SLA 引擎（`ticket`）** | 工单状态机、**拖拽式看板、工单模板、快捷宏与批量操作**、**AI 副驾驶定级/摘要起草、CSAT 满意度与效能大盘**、**多租户工作日历 SLA（FRT 首次响应 + 解决时限 + 超时自动升级）**、条件自动分单规则、内部协同备注、多文件附件、IM 一键转工单；同时作为最小可读的独立业务微服务参考模板。 |
 
 </details>
@@ -324,7 +324,7 @@ GopherForge（原名 `go-admin-kit`）将 Go 服务和 React 管理台放在同�
 |---|---|
 | **后端与数据** | Go 1.27 · Gin 1.12 · GORM 1.31 / pgx · PostgreSQL 18（pgvector）· Redis 8 · goose |
 | **前端与多端** | React 19 · TypeScript · Vite 8 · Ant Design 6 · Redux Toolkit · React Router 7 · i18next · Capacitor 8 |
-| **网关与通信** | Traefik（ForwardAuth & 动态策略）· NATS JetStream · gRPC / Protobuf · OpenAPI 3.1 · SIP.js |
+| **网关与通信** | Traefik（ForwardAuth & 动态策略）· NATS JetStream · Centrifugo · Kamailio SBC / rtpengine · gRPC / Protobuf · OpenAPI 3.1（697 路径 / 864 端点 / 1,452 Schema）· SIP.js |
 | **可观测与存储** | Prometheus · Grafana · Alertmanager · Loki / Promtail · OpenTelemetry / Jaeger · MinIO S3 |
 | **交付与工程** | Docker Compose · Docker Swarm（`start-first`）· GitHub Actions · Playwright E2E · 全中文 Conventional Commits |
 

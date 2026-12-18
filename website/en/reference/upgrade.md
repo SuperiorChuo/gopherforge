@@ -4,17 +4,37 @@ SemVer applies; from **1.0.0** onward the core platform and stable public APIs r
 
 ## General procedure (image-based, v0.2.0+)
 
-Pin the source and images to the same release tag. This example uses [v2.3.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.3.0).
+Pin the source and images to the same release tag. This example uses [v2.4.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0).
 
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.3.0
+export IMAGE_TAG=v2.4.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## Upgrading from 2.3.0 to 2.4.0
+
+Fully backward-compatible with the frozen `v2.0.0`–`v2.3.0` SQL baseline (`000001`–`000018`), the 12-service topology, and optional `allinone-core` deployments:
+
+- **7 forward-only migrations (`000098`–`000104`)**: take a PostgreSQL backup and rehearse on an isolated copy first; standalone `migrator` applies them in order:
+  - `000098_cc_quality_recording_compliance.sql`: per-call MOS/jitter/loss/PDD quality metrics, privacy-pause stereo recordings, and MinIO/S3 compliance archival metadata.
+  - `000099_cc_realtime_voice_ai.sql`: real-time voice AI streaming, agent copilot transcripts/suggestions, and sentiment/compliance alert tables.
+  - `000100_cc_acd_predictive_dialer.sql`: distributed ACD skill matrices, routing rules, predictive dialer state, and weighted LRU caller-ID pools.
+  - `000101_cc_ai_voicebot.sql`: AI voicebot definitions, call session/tool traces, and warm-transfer handoff records.
+  - `000102_ai_agent_foundation_upgrade.sql`: Agent Kernel v4 scoped memory, release channels, RAG v2 Chinese tokenization/multi-dimension HNSW async ingest jobs (`ai_kb_ingest_jobs`), and visual DAG workflows (`ai_workflows` / `ai_workflow_runs`).
+  - `000103_cc_sip_cluster_domains.sql`: stateless multi-node FreeSWITCH cluster state, SBC topology, and per-tenant SIP domain concurrency quotas.
+  - `000104_im_million_scale_rich_and_push.sql`: IM rich-message columns (reply/edit/reactions/`@` mentions), dual delivery cursors (`agent_last_delivered_seq` / `visitor_last_delivered_seq`), and offline push device registrations (`im_push_devices`).
+- **Call Center & IM upgrade notes**:
+  - When using Call Center, upgrade `freeswitch-cc` (`control-api`, `voicegw`, and optional Kamailio/`rtpengine` SBC stack) before running migrations `000098`–`000104` and upgrading `cc-service`. Existing single-node topologies remain unchanged.
+  - IM continues to default to `embedded` WebSocket transport and direct writes (zero-config upgrade). Clusters targeting L-tier million-scale fanout or zero-downtime cutover can opt into `IM_TRANSPORT_MODE=hybrid|centrifugo` and `IM_WRITE_MODE=jetstream` (with standalone `imsink`).
+- **OpenAPI 3.1 & tenant isolation**:
+  - OpenAPI 3.1 expands to **697 paths / 864 operations / 13 tags / 1,452 schemas** (100% strongly typed) with synchronized frontend `schema.d.ts`.
+  - Strict `dbscope` tenant isolation is enforced across all services; audit any custom background jobs to ensure explicit tenant scoping.
+- **Post-upgrade verification**: confirm `migrator` reached version `000104`, verify `/api/v1/health/ready`, `/system/api-docs`, AI Assistant & Agent Studio, IM Protocol v2 connections, and Call Center workbench & quality dashboards.
 
 ## Upgrading from 2.2.0 to 2.3.0
 

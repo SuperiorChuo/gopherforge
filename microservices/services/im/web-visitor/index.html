@@ -344,6 +344,8 @@
 
       const wsBase = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
       let agentTypingTimer = null;
+      let streamId = '';
+      let streamText = '';
       ws = new WebSocket(wsBase + '/im/ws?token=' + encodeURIComponent(guestToken));
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'conversation.subscribe', payload: { conversation_public_id: convId } }));
@@ -352,10 +354,27 @@
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'bot.typing' && msg.payload) {
-          updateStreamBubble('', !!msg.payload.typing);
+          if (!msg.payload.typing) { streamId = ''; streamText = ''; }
+          updateStreamBubble(streamText, !!msg.payload.typing);
         }
         if (msg.type === 'message.delta' && msg.payload) {
-          updateStreamBubble(msg.payload.text || '', true);
+          const sid = msg.payload.stream_id || '';
+          if (msg.payload.text) {
+            streamId = sid;
+            streamText = msg.payload.text;
+          } else {
+            const delta = msg.payload.delta || '';
+            const off = msg.payload.offset;
+            if (sid !== streamId) {
+              streamId = sid;
+              streamText = delta;
+            } else if (typeof off === 'number' && off >= 0 && off <= streamText.length) {
+              streamText = streamText.slice(0, off) + delta;
+            } else {
+              streamText += delta;
+            }
+          }
+          updateStreamBubble(streamText, true);
         }
         if (msg.type === 'typing' && msg.payload && msg.payload.sender === 'agent') {
           typingBar.style.display = msg.payload.typing ? 'block' : 'none';

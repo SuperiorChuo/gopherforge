@@ -1,0 +1,19 @@
+<!-- Phase 4: AI Voicebot entry extension.
+     Inbound or IVR-transferred calls routed to `ai_bot_<id>` (e.g. `ai_bot_1`)
+     enable stereo recording, export voicebot & audio-stream metadata variables,
+     answer the channel, pause 200ms for media establishment, and park so
+     cc-service orchestrates greeting playback, mod_audio_stream (`mode=bot`),
+     multi-turn dialogue, barge-in, and seamless ACD handoff. -->
+<include>
+  <extension name="ai_voicebot_entry">
+    <condition field="destination_number" expression="^ai_bot_(\d+)$">
+      <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="cc_voicebot_id=$1"/>
+      <action application="set" data="cc_audio_stream_mode=bot"/>
+      <action application="set" data="hangup_after_bridge=true"/>
+      <action application="answer"/>
+      <action application="sleep" data="200"/>
+      <action application="park"/>
+    </condition>
+  </extension>
+</include>

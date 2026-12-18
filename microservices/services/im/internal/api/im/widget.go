@@ -41,7 +41,7 @@ func (s *Server) WidgetConfig(c *gin.Context) {
 	if !inBiz {
 		offNotice = bh.OffNotice()
 	}
-	OK(c, gin.H{
+	resp := gin.H{
 		"app_key":           site.AppKey,
 		"name":              site.Name,
 		"welcome_text":      site.WelcomeText,
@@ -50,7 +50,9 @@ func (s *Server) WidgetConfig(c *gin.Context) {
 		"in_business_hours": inBiz,
 		"off_notice":        offNotice,
 		"snippet":           embedSnippet(c, site.AppKey),
-	})
+	}
+	s.injectCellRouting(resp, site.TenantID, site.AppKey)
+	OK(c, resp)
 }
 
 func embedSnippet(c *gin.Context, appKey string) string {
@@ -301,8 +303,8 @@ func (s *Server) CreateConversation(c *gin.Context) {
 	if conv.Status == "queued" {
 		conv.QueuePosition = s.Store.QueuePosition(conv)
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{"skill_group_id": conv.SkillGroupID}})
+	s.PublishConversationPatch(conv, true)
+	s.publishQueueUpdated(conv.TenantID, conv.SkillGroupID)
 	OK(c, conv)
 }
 
@@ -340,7 +342,7 @@ func (s *Server) ListMessages(c *gin.Context) {
 		hasMore bool
 	)
 	if after > 0 {
-		list, err = s.Store.ListMessagesVisible(conv.ID, after, limit, !isGuest)
+		list, hasMore, err = s.writePipeline().SyncMessagesAfterPage(c.Request.Context(), conv.ID, after, limit, !isGuest)
 	} else {
 		// 支持首屏拉取最新 N 条及 before_seq 向上分页翻历史
 		list, hasMore, err = s.Store.ListMessagesPage(conv.ID, before, limit, !isGuest)
@@ -356,10 +358,12 @@ func (s *Server) ListMessages(c *gin.Context) {
 }
 
 type sendMsgReq struct {
-	ClientMsgID string         `json:"client_msg_id"`
-	MsgType     string         `json:"msg_type"`
-	Visibility  string         `json:"visibility"` // public | internal (agent-only whisper)
-	Content     map[string]any `json:"content"`
+	ClientMsgID     string         `json:"client_msg_id"`
+	MsgType         string         `json:"msg_type"`
+	Visibility      string         `json:"visibility"` // public | internal (agent-only whisper)
+	ReplyToSeq      *int64         `json:"reply_to_seq,omitempty"`
+	MentionAgentIDs []uint64       `json:"mention_agent_ids,omitempty"`
+	Content         map[string]any `json:"content"`
 }
 
 func sanitizeCardContent(content map[string]any) error {
@@ -451,6 +455,10 @@ func (s *Server) SendMessage(c *gin.Context) {
 			return
 		}
 	}
+	if !s.allowTenantMessage(c.Request.Context(), conv.TenantID) {
+		Fail(c, http.StatusTooManyRequests, tenantMsgQuotaExceededMsg)
+		return
+	}
 
 	// 敏感词：仅公开发送的文本消息，落库前处理（历史/回放均干净）。
 	// block 词命中 → 拒发；mask 词命中 → 打码。
@@ -476,9 +484,10 @@ func (s *Server) SendMessage(c *gin.Context) {
 		SenderID:       &senderID,
 		MsgType:        req.MsgType,
 		Visibility:     visibility,
+		ReplyToSeq:     req.ReplyToSeq,
 		Content:        content,
 	}
-	if err := s.Store.CreateMessage(msg); err != nil {
+	if err := s.writePipeline().PersistMessage(c.Request.Context(), conv, msg); err != nil {
 		Fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -497,7 +506,6 @@ func (s *Server) SendMessage(c *gin.Context) {
 		}
 	}
 	// 刷新会话预览
-	convTenant := conv.TenantID
 	conv, _ = s.Store.GetConversationByPublicID(publicID)
 	payload := gin.H{
 		"type": "message.new",
@@ -507,11 +515,25 @@ func (s *Server) SendMessage(c *gin.Context) {
 		},
 	}
 	if visibility == "internal" {
-		// 内部备注仅推给坐席通道，绝对不发往访客 Hub
-		s.AgentHub.Publish(convTenant, payload)
+		// 内部备注仅推给坐席定向通道，绝对不发往访客 Hub
+		s.publishInternalMessage(conv, payload)
 	} else {
-		s.Hub.Publish(publicID, payload)
-		s.AgentHub.Publish(convTenant, gin.H{"type": "conversation.updated", "payload": conv})
+		s.edgePublisher().PublishConv(publicID, payload)
+		s.PublishConversationPatch(conv, false)
+	}
+	if senderType == "agent" && len(req.MentionAgentIDs) > 0 && conv != nil {
+		s.publishAgentMentions(conv, msg, req.MentionAgentIDs, senderID)
+	}
+	if conv != nil {
+		s.SupervisorAgg.RecordMessage(conv.TenantID, senderType)
+		if visibility != "internal" {
+			if senderType == "visitor" && conv.AgentUserID != nil && *conv.AgentUserID > 0 {
+				s.dispatchOfflinePushAsync(conv, msg, "agent", *conv.AgentUserID, "新访客消息")
+			} else if senderType == "agent" {
+				s.dispatchOfflinePushAsync(conv, msg, "visitor", conv.VisitorID, "客服新回复")
+				s.relayOmnichannelReplyAsync(conv, msg)
+			}
+		}
 	}
 
 	// M4+：访客消息后触发 bot 回复 / 视觉识别 / 转人工意图
@@ -556,6 +578,7 @@ func (s *Server) VisitorMessageFeedback(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.writePipeline().OnMessageMutated(c.Request.Context(), conv.ID, m)
 	if m.Feedback == "down" {
 		question := s.Store.FindPrecedingVisitorQuestion(conv.ID, m.Seq)
 		if question == "" {
@@ -579,8 +602,7 @@ func (s *Server) VisitorMessageFeedback(c *gin.Context) {
 			"feedback":               m.Feedback,
 		},
 	}
-	s.Hub.Publish(conv.PublicID.String(), ev)
-	s.AgentHub.Publish(conv.TenantID, ev)
+	s.publishDirectedConvEvent(conv, ev)
 	OK(c, m)
 }
 
@@ -668,7 +690,7 @@ func (s *Server) VisitorOfflineMessage(c *gin.Context) {
 			"contact_email": strings.TrimSpace(req.ContactEmail),
 		}),
 	}
-	if err := s.Store.CreateMessage(msg); err != nil {
+	if err := s.writePipeline().PersistMessage(c.Request.Context(), conv, msg); err != nil {
 		Fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -681,9 +703,9 @@ func (s *Server) VisitorOfflineMessage(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "queue.updated", "payload": gin.H{}})
-	s.Hub.Publish(conv.PublicID.String(), gin.H{
+	s.PublishConversationPatch(conv, true)
+	s.publishQueueUpdated(conv.TenantID, conv.SkillGroupID)
+	s.edgePublisher().PublishConv(conv.PublicID.String(), gin.H{
 		"type":    "message.new",
 		"payload": gin.H{"message": msg, "conversation_public_id": conv.PublicID.String()},
 	})

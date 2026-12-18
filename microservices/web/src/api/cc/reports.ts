@@ -69,3 +69,32 @@ export type CcReportOverview = {
 export function getCcReportOverview(params: { from?: string; to?: string }) {
   return request.get('/api/v1/cc/reports/overview', { params }) as Promise<CcReportOverview>
 }
+
+// ---- 通话质量与中继监控（按中继网关聚合 MOS / ASR / ACD / PDD / 抖动 / 丢包）----
+
+export type CcQualitySummary = {
+  total_calls: number
+  answered_calls: number
+  asr_pct: number
+  avg_acd_sec: number
+  avg_pdd_ms: number
+  avg_mos: number
+  poor_mos_calls: number
+  avg_packet_loss_pct: number
+  avg_jitter_ms: number
+}
+
+export type CcGatewayQualityRow = CcQualitySummary & {
+  gateway_name: string
+}
+
+export type CcQualityReport = {
+  from: string
+  to: string
+  summary: CcQualitySummary
+  by_gateway: CcGatewayQualityRow[]
+}
+
+export function getCCQualityReport(params?: { from?: string; to?: string }) {
+  return request.get('/api/v1/cc/reports/quality', { params }) as Promise<CcQualityReport>
+}

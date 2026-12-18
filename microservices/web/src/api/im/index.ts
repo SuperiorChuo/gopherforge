@@ -29,8 +29,11 @@ export type ImConversation = {
   sla_queue_seconds?: number
   sla_reply_seconds?: number
   created_at: string
+  last_seq?: number
   agent_last_read_seq?: number
   visitor_last_read_seq?: number
+  agent_last_delivered_seq?: number
+  visitor_last_delivered_seq?: number
   unread_count?: number
   rating_score?: number
   rating_comment?: string
@@ -71,6 +74,9 @@ export type ImMessage = {
   msg_type: string
   visibility?: 'public' | 'internal' | string
   feedback?: 'up' | 'down' | '' | string
+  reply_to_seq?: number
+  edited_at?: string
+  reactions?: string | Record<string, string[]>
   content: string
   seq: number
   created_at: string
@@ -222,14 +228,36 @@ export function sendAgentMessage(
   publicId: string,
   text: string,
   clientMsgId: string,
-  opts?: { visibility?: 'public' | 'internal' },
+  opts?: { visibility?: 'public' | 'internal'; replyToSeq?: number; mentionAgentIds?: number[] },
 ) {
   return request.post(`/api/v1/im/conversations/${publicId}/messages`, {
     client_msg_id: clientMsgId,
     msg_type: 'text',
     visibility: opts?.visibility || 'public',
+    ...(opts?.replyToSeq ? { reply_to_seq: opts.replyToSeq } : {}),
+    ...(opts?.mentionAgentIds && opts.mentionAgentIds.length > 0
+      ? { mention_agent_ids: opts.mentionAgentIds }
+      : {}),
     content: { text },
   }) as Promise<ImMessage>
+}
+
+export function editImMessage(publicId: string, messageId: number, text: string) {
+  return request.put(`/api/v1/im/conversations/${publicId}/messages/${messageId}`, {
+    text,
+  }) as Promise<ImMessage>
+}
+
+export function toggleImReaction(publicId: string, messageId: number, emoji: string) {
+  return request.post(`/api/v1/im/conversations/${publicId}/messages/${messageId}/reactions`, {
+    emoji,
+  }) as Promise<{ message: ImMessage; added: boolean; reactions: Record<string, string[]> }>
+}
+
+export function inviteImCall(publicId: string, media: 'audio' | 'video' = 'audio') {
+  return request.post(`/api/v1/im/conversations/${publicId}/call/invite`, {
+    media,
+  }) as Promise<{ call_id: string; media: string; ice_servers?: unknown[] }>
 }
 
 export function sendAgentCard(publicId: string, card: ImRichCardPayload, clientMsgId: string) {

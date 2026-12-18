@@ -51,6 +51,7 @@ func TestEnsureIndexesCoversListQueries(t *testing.T) {
 	want := []string{
 		"cc_calls (tenant_id, id DESC)",
 		"cc_calls (tenant_id, status, id DESC)",
+		"cc_calls (tenant_id, gateway_name, started_at DESC)",
 		"cc_call_charges (tenant_id, id DESC)",
 		"cc_account_txns (tenant_id, id DESC)",
 		"cc_qc_results (tenant_id, id DESC)",

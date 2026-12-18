@@ -14,6 +14,29 @@
 # （IMAGE_PREFIX 不带结尾连字符，服务名会以 -<服务名> 追加）
 name: go-admin-kit
 
+x-service-env: &service-env
+  CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+  GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
+  APP_ENV: ${APP_ENV:-development}
+  DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+  DB_PORT: "${GAK_DB_PORT:-5432}"
+  GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+  DB_NAME: ${POSTGRES_DB:-go_admin_kit}
+  DB_SSLMODE: ${DB_SSLMODE:-disable}
+  JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
+  TZ: ${TZ:-Asia/Shanghai}
+
+x-core-db-env: &core-db-env
+  GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+  DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+  DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
+
+x-redis-env: &redis-env
+  REDIS_HOST: go-admin-kit-redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+  REDIS_DB: ${REDIS_DB:-0}
+
 services:
   # 一次性迁移 job：复用 monitor 镜像跑 goose up 后退出。
   # 把迁移从 monitor 常驻进程中剥离，迁移失败不再拖垮监控/健康检查，
@@ -53,7 +76,7 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8081
       DB_SEARCH_PATH: monitor_svc,public
       GATEWAY_TRAEFIK_URL: http://go-admin-kit-gateway:8080
@@ -65,19 +88,6 @@ services:
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WECOM_WEBHOOK_URL: ${ALERT_WECOM_WEBHOOK_URL:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       JWT_REFRESH_TOKEN_ROTATION: ${JWT_REFRESH_TOKEN_ROTATION:-true}
       UPLOAD_STORAGE_TYPE: ${UPLOAD_STORAGE_TYPE:-local}
       UPLOAD_LOCAL_PATH: ${UPLOAD_LOCAL_PATH:-./uploads}
@@ -124,7 +134,6 @@ services:
       # Trust the compose network (see networks.ipam) so X-Forwarded-For from
       # the Traefik gateway yields the real client IP in logs and rate limits.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       # 服务信任网关注入的 X-Auth-* 头，绝不能被网关以外的来源直连：
       # 默认只绑 loopback（宿主机上调试用），公网/内网入口一律走 gateway。
@@ -161,21 +170,8 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8082
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       JWT_PREVIOUS_SECRETS: ${JWT_PREVIOUS_SECRETS:-}
       JWT_REFRESH_TOKEN_ROTATION: ${JWT_REFRESH_TOKEN_ROTATION:-true}
       PASSWORD_MAX_AGE_DAYS: ${PASSWORD_MAX_AGE_DAYS:-90}
@@ -201,7 +197,6 @@ services:
       # Same trusted-proxy range as backend; login events and login-limit
       # keys must see the real client IP, not the gateway's.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${AUTH_SERVICE_PORT:-8082}:8082"
     labels:
@@ -240,26 +235,12 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${IDENTITY_SERVICE_PORT:-8083}:8083"
     labels:
@@ -301,8 +282,8 @@ services:
       # 边缘证书与 Traefik 动态配置；system 以固定 uid/gid 10001 原子写入。
       - ${EDGE_CERT_HOST_DIR:-./certs}:/var/lib/go-admin-kit/edgecert
     environment:
+      <<: [*service-env, *core-db-env, *redis-env]
       IP2REGION_XDB: /app/data/ip2region.xdb
-      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8084
       SYSTEM_INTERNAL_TOKEN: ${SYSTEM_INTERNAL_TOKEN:-}
       EDGE_CERT_CURRENT_KEY_ID: ${EDGE_CERT_CURRENT_KEY_ID:-}
@@ -319,19 +300,6 @@ services:
       EDGE_CERT_CLEAR_LEGACY_SECRETS: ${EDGE_CERT_CLEAR_LEGACY_SECRETS:-false}
       CODEGEN_REPO_ROOT: ${CODEGEN_REPO_ROOT:-/app/repository-snapshot}
       CODEGEN_WRITE_ENABLED: ${CODEGEN_WRITE_ENABLED:-false}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       EMAIL_NOTIFICATION_ENABLED: ${EMAIL_NOTIFICATION_ENABLED:-false}
       EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
       EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
@@ -342,7 +310,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${SYSTEM_SERVICE_PORT:-8084}:8084"
     labels:
@@ -393,8 +360,8 @@ services:
       # 离线 IP 归属地库（登录日志归属地）；文件缺失时回退在线查询
       - ./data:/app/data:ro
     environment:
+      <<: [*service-env, *core-db-env, *redis-env]
       IP2REGION_XDB: /app/data/ip2region.xdb
-      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8085
       NATS_URL: nats://go-admin-kit-nats:4222
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
@@ -409,24 +376,10 @@ services:
       WEBHOOK_REQUEST_TIMEOUT_SECONDS: ${WEBHOOK_REQUEST_TIMEOUT_SECONDS:-10}
       # 操作/登录日志保留天数；<=0（默认）关闭自动清理，audit_logs 不在清理范围
       AUDIT_LOG_RETENTION_DAYS: ${AUDIT_LOG_RETENTION_DAYS:-0}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: audit_svc,public
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${AUDIT_SERVICE_PORT:-8085}:8085"
     labels:
@@ -462,21 +415,8 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8086
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       UPLOAD_STORAGE_TYPE: ${UPLOAD_STORAGE_TYPE:-local}
       UPLOAD_LOCAL_PATH: ${UPLOAD_LOCAL_PATH:-./uploads}
       UPLOAD_PUBLIC_BASE_URL: ${UPLOAD_PUBLIC_BASE_URL:-/uploads}
@@ -496,7 +436,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${FILE_SERVICE_PORT:-8086}:8086"
     volumes:
@@ -541,24 +480,14 @@ services:
     mem_limit: 512m
     cpus: "1.0"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *redis-env]
       APP_PORT: 8087
       DB_SEARCH_PATH: ai_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${AI_DB_SCOPE:-off}
       DB_USER: ${AI_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${AI_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       # im-service 向量检索内网 token（与 im 的 AI_INTERNAL_TOKEN 一致）
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
       AI_PROVIDER: ${AI_PROVIDER:-openai}
@@ -574,7 +503,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${AI_SERVICE_PORT:-8087}:8087"
     labels:
@@ -616,21 +544,14 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     environment:
+      <<: [*service-env, *redis-env]
       IP2REGION_XDB: /app/data/ip2region.xdb
-      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8088
       DB_SEARCH_PATH: im_svc,public
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${IM_DB_SCOPE:-off}
       DB_USER: ${IM_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${IM_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000}
-      TZ: ${TZ:-Asia/Shanghai}
       # WS 跨实例广播（单实例也安全；空值退回进程内直投）
       NATS_URL: ${NATS_URL:-nats://go-admin-kit-nats:4222}
       # 关闭会话保留天数，超期硬删消息与附件（0=永久）
@@ -668,7 +589,7 @@ services:
       # 过不了 access-token 校验；跳过 auth-verify，但必须保留 auth-sanitize
       # 清除客户端伪造的 X-Auth-* 身份头。这些端点内的 agent 身份由
       # im-service 持 guest token 的对端路径或向 auth-service 核验。
-      traefik.http.routers.im-open.rule: "PathPrefix(`/api/v1/im/visitor`) || PathPrefix(`/api/v1/im/conversations`) || PathPrefix(`/api/v1/im/widget`) || PathPrefix(`/api/v1/im/attachments`)"
+      traefik.http.routers.im-open.rule: "PathPrefix(`/api/v1/im/visitor`) || PathPrefix(`/api/v1/im/conversations`) || PathPrefix(`/api/v1/im/widget`) || PathPrefix(`/api/v1/im/attachments`) || PathPrefix(`/api/v1/im/routing`) || PathPrefix(`/api/v1/im/channels`) || PathPrefix(`/api/v1/im/push`)"
       traefik.http.routers.im-open.entrypoints: web,websecure
       traefik.http.routers.im-open.priority: "110"
       traefik.http.routers.im-open.middlewares: auth-sanitize
@@ -701,18 +622,12 @@ services:
     mem_limit: 256m
     cpus: "0.5"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8089
       DB_SEARCH_PATH: cc_svc,public
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${CC_DB_SCOPE:-off}
       DB_USER: ${CC_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${CC_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       # freeswitch-cc control-api 对接：webhook HMAC 密钥与 control-api 同源；
       # CC_FS_API_BASE 为空则禁用 fs/status、fs/webhook-test 代理。
       CC_WEBHOOK_SECRET: ${CC_WEBHOOK_SECRET:-}
@@ -759,7 +674,6 @@ services:
       CC_AUTO_FREEZE: ${CC_AUTO_FREEZE:-false}
       # cc_webhook_logs 留档天数（每日清理）
       CC_WEBHOOK_LOG_KEEP_DAYS: ${CC_WEBHOOK_LOG_KEEP_DAYS:-30}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${CC_SERVICE_PORT:-8089}:8089"
     labels:
@@ -805,24 +719,17 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8094
       DB_SEARCH_PATH: ticket_svc,public
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${TICKET_DB_SCOPE:-off}
       DB_USER: ${TICKET_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${TICKET_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       # 超时工单推站内信（notify-service internal/send）
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8087}
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${TICKET_SERVICE_PORT:-8094}:8094"
     labels:
@@ -860,20 +767,14 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8096
       DB_SEARCH_PATH: bpm_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${BPM_DB_SCOPE:-off}
       DB_USER: ${BPM_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${BPM_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       # 内部端点共享密钥（业务方 → bpm 发起审批 / by-biz 反查）；为空=禁用 /internal 端点
       BPM_INTERNAL_TOKEN: ${BPM_INTERNAL_TOKEN:-}
       # 终态回调业务方时携带的 X-Internal-Token；回调目标按 biz_type 配置 BPM_CALLBACK_<BIZTYPE>
@@ -885,7 +786,6 @@ services:
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
       # 超时提醒扫描周期（M2 ticker，time.ParseDuration 语法）
       BPM_TIMEOUT_SCAN_INTERVAL: ${BPM_TIMEOUT_SCAN_INTERVAL:-5m}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${BPM_SERVICE_PORT:-8096}:8096"
     labels:
@@ -927,23 +827,17 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8095
       DB_SEARCH_PATH: notify_svc,public
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${NOTIFY_DB_SCOPE:-off}
       DB_USER: ${NOTIFY_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${NOTIFY_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_HOST: ${REDIS_HOST:-go-admin-kit-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       NOTIFY_SYSTEM_SMS_URL: http://go-admin-kit-system:8084/internal/v1/sms/send
       SYSTEM_INTERNAL_TOKEN: ${SYSTEM_INTERNAL_TOKEN:-}
@@ -958,7 +852,6 @@ services:
       # 仅演示环境可回退 stub；生产短信由 system-service 投递
       NOTIFY_SMS_MODE: ${NOTIFY_SMS_MODE:-}
       NOTIFY_DEFAULT_CHANNELS: ${NOTIFY_DEFAULT_CHANNELS:-inbox}
-      TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "${SERVICES_BIND_IP:-127.0.0.1}:${NOTIFY_SERVICE_PORT:-8095}:8095"
     labels:

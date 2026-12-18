@@ -119,6 +119,85 @@ func (h *Handler) SyncMCPServer(c *gin.Context) {
 	response.SuccessWithMessage(c, "MCP 工具同步成功", srv)
 }
 
+func (h *Handler) ListMCPResources(c *gin.Context) {
+	if !h.requireToolsService(c) {
+		return
+	}
+	id, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	items, err := h.tools.ListMCPResources(c.Request.Context(), id)
+	if err != nil {
+		writeToolsError(c, "list MCP resources failed", err)
+		return
+	}
+	response.Success(c, gin.H{"list": items})
+}
+
+func (h *Handler) ReadMCPResource(c *gin.Context) {
+	if !h.requireToolsService(c) {
+		return
+	}
+	id, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		URI string `json:"uri" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "uri is required")
+		return
+	}
+	res, err := h.tools.ReadMCPResource(c.Request.Context(), id, req.URI)
+	if err != nil {
+		writeToolsError(c, "read MCP resource failed", err)
+		return
+	}
+	response.Success(c, res)
+}
+
+func (h *Handler) ListMCPPrompts(c *gin.Context) {
+	if !h.requireToolsService(c) {
+		return
+	}
+	id, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	items, err := h.tools.ListMCPPrompts(c.Request.Context(), id)
+	if err != nil {
+		writeToolsError(c, "list MCP prompts failed", err)
+		return
+	}
+	response.Success(c, gin.H{"list": items})
+}
+
+func (h *Handler) GetMCPPrompt(c *gin.Context) {
+	if !h.requireToolsService(c) {
+		return
+	}
+	id, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Name      string            `json:"name" binding:"required"`
+		Arguments map[string]string `json:"arguments"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "name is required")
+		return
+	}
+	res, err := h.tools.GetMCPPrompt(c.Request.Context(), id, req.Name, req.Arguments)
+	if err != nil {
+		writeToolsError(c, "get MCP prompt failed", err)
+		return
+	}
+	response.Success(c, res)
+}
+
 // ---- Custom HTTP/Webhook Tools ----
 
 func (h *Handler) ListCustomTools(c *gin.Context) {

@@ -245,6 +245,25 @@ func (r *ToolRegistry) RequiresApprovalContext(ctx context.Context, name string)
 	return false
 }
 
+// IsReadOnlyContext reports whether name is registered as a strictly read-only,
+// non-approval tool eligible for parallel batch execution.
+func (r *ToolRegistry) IsReadOnlyContext(ctx context.Context, name string) bool {
+	r.mu.RLock()
+	tool, exists := r.tools[name]
+	dyn := r.dynamic
+	r.mu.RUnlock()
+	if exists {
+		return tool.definition.ReadOnly && !tool.definition.RequiresApproval
+	}
+	if dyn != nil && ctx != nil {
+		dynDef, exec, _, err := dyn.Lookup(ctx, name)
+		if err == nil && exec != nil {
+			return dynDef.ReadOnly && !dynDef.RequiresApproval
+		}
+	}
+	return false
+}
+
 func isJSONObject(value JSONValue) bool {
 	if !json.Valid(value) || len(value) == 0 || string(value) == "null" {
 		return false
@@ -282,6 +301,11 @@ func (r *ToolRegistry) Execute(ctx context.Context, name string, arguments JSONV
 	}
 	if !json.Valid(arguments) {
 		return nil, fmt.Errorf("%w: invalid JSON arguments", ErrValidation)
+	}
+	if len(tool.definition.InputSchema) > 0 {
+		if schemaErr := ValidateJSONAgainstSchema(arguments, tool.definition.InputSchema); schemaErr != nil {
+			return nil, NewRecoverableToolError("invalid_arguments", schemaErr.Error())
+		}
 	}
 	deadline := time.Duration(tool.definition.TimeoutMS) * time.Millisecond
 	toolCtx, cancel := context.WithTimeout(ctx, deadline)

@@ -1,13 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
+import { useSearchParams } from 'react-router-dom'
 import {
-  Table, Button, Space, Spin, Tag, Input, InputNumber, Form, Modal, Select, Tree, Grid } from 'antd'
+  Table, Button, Space, Spin, Tag, Input, InputNumber, Form, Modal, Select, Tree, Grid, Tabs,
+} from 'antd'
 import { message } from '@/utils/feedback'
 import {
   ReloadOutlined, PlusOutlined, DeleteOutlined, EditOutlined, ForkOutlined,
   PhoneOutlined, ApartmentOutlined, RollbackOutlined, StopOutlined, RetweetOutlined, MenuOutlined,
-  NumberOutlined,
+  NumberOutlined, RobotOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import type { DataNode } from 'antd/es/tree'
@@ -21,6 +23,7 @@ import TableRowActions from '@/components/common/TableRowActions'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import GlassSegmented from '@/components/common/GlassSegmented'
 import { useTableQuery } from '@/hooks/useTableQuery'
+import VoicebotsTab from './VoicebotsTab'
 const IvrFlowGraph = lazy(() => import('./IvrFlowGraph'))
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'] as const
@@ -74,8 +77,13 @@ type KeyMap = Partial<Record<string, FsIVREntry>>
 
 export default function CcIVRPage() {
   const { t } = useTranslation()
+  const [searchParams] = useSearchParams()
   const screens = Grid.useBreakpoint()
   const compactActions = !screens.md
+  const [activeTab, setActiveTab] = useState<'ivr-flow' | 'voicebots'>(
+    searchParams.get('tab') === 'voicebots' ? 'voicebots' : 'ivr-flow',
+  )
+  const [voicebotCount, setVoicebotCount] = useState<number>(0)
   const [modalOpen, setModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<FsIVR | null>(null)
@@ -316,59 +324,95 @@ export default function CcIVRPage() {
       toolbar={
         <TableToolbar
           title="IVR 语音导航"
-          total={list.length}
+          total={activeTab === 'ivr-flow' ? list.length : voicebotCount}
           extra={
-            <Space size={16} wrap>
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建 IVR')}</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
-            </Space>
+            activeTab === 'ivr-flow' ? (
+              <Space size={16} wrap>
+                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('新建 IVR')}</Button>
+                <Button icon={<ReloadOutlined />} onClick={() => { void reload() }}>{t('刷新')}</Button>
+              </Space>
+            ) : undefined
           }
         />}
     >
-        <Table
-          rowKey="name"
-          scroll={{ x: 800 }}
-          className="list-table"
-          columns={columns}
-          dataSource={list}
-          loading={loading}
-          pagination={false}
-          locale={{ emptyText: <GlassEmpty text="暂无 IVR（新建后拨接入号即可体验按键导航）" compact /> }}
-        />
+      <Tabs
+        activeKey={activeTab}
+        onChange={(k) => setActiveTab(k as 'ivr-flow' | 'voicebots')}
+        items={[
+          {
+            key: 'ivr-flow',
+            label: (
+              <Space size={6}>
+                <ForkOutlined />
+                <span>{t('传统 IVR 流程')}</span>
+              </Space>
+            ),
+            children: (
+              <>
+                <Table
+                  rowKey="name"
+                  scroll={{ x: 800 }}
+                  className="list-table"
+                  columns={columns}
+                  dataSource={list}
+                  loading={loading}
+                  pagination={false}
+                  locale={{ emptyText: <GlassEmpty text="暂无 IVR（新建后拨接入号即可体验按键导航）" compact /> }}
+                />
 
-      <section
-        style={{
-          marginTop: 20,
-          paddingTop: 16,
-          borderTop: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.14))',
-        }}
-      >
-        <TableToolbar
-          title="导航层级总览"
-          total={list.length}
-          extra={
-            <GlassSegmented
-              size="sm"
-              aria-label={t('导航层级总览')}
-              value={overviewMode}
-              onChange={(v) => setOverviewMode(v as 'graph' | 'tree')}
-              options={[
-                { label: t('路由图'), value: 'graph' },
-                { label: t('树形'), value: 'tree' },
-              ]}
-            />
-          }
-        />
-        {overviewMode === 'graph' ? (
-          <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', padding: 64 }}><Spin /></div>}>
-            <IvrFlowGraph list={list} loading={loading} onSelectIvr={openEdit} />
-          </Suspense>
-        ) : list.length ? (
-          <Tree treeData={treeData} defaultExpandAll selectable={false} showLine style={{ padding: '8px 4px' }} />
-        ) : (
-          <GlassEmpty text="暂无导航" compact />
-        )}
-      </section>
+                <section
+                  style={{
+                    marginTop: 20,
+                    paddingTop: 16,
+                    borderTop: '1px solid var(--border-hairline, rgba(148, 163, 184, 0.14))',
+                  }}
+                >
+                  <TableToolbar
+                    title="导航层级总览"
+                    total={list.length}
+                    extra={
+                      <GlassSegmented
+                        size="sm"
+                        aria-label={t('导航层级总览')}
+                        value={overviewMode}
+                        onChange={(v) => setOverviewMode(v as 'graph' | 'tree')}
+                        options={[
+                          { label: t('路由图'), value: 'graph' },
+                          { label: t('树形'), value: 'tree' },
+                        ]}
+                      />
+                    }
+                  />
+                  {overviewMode === 'graph' ? (
+                    <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', padding: 64 }}><Spin /></div>}>
+                      <IvrFlowGraph list={list} loading={loading} onSelectIvr={openEdit} />
+                    </Suspense>
+                  ) : list.length ? (
+                    <Tree treeData={treeData} defaultExpandAll selectable={false} showLine style={{ padding: '8px 4px' }} />
+                  ) : (
+                    <GlassEmpty text="暂无导航" compact />
+                  )}
+                </section>
+              </>
+            ),
+          },
+          {
+            key: 'voicebots',
+            label: (
+              <Space size={6}>
+                <RobotOutlined />
+                <span>{t('AI 语音机器人')}</span>
+              </Space>
+            ),
+            children: (
+              <VoicebotsTab
+                compactActions={compactActions}
+                onCountChange={setVoicebotCount}
+              />
+            ),
+          },
+        ]}
+      />
 
       <Modal
         title={editing ? t('编辑 IVR：{{name}}', { name: editing.name }) : t('新建 IVR')}

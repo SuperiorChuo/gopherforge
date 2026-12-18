@@ -14,9 +14,14 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/v1/im/health/live", s.HealthLive)
 	r.GET("/api/v1/im/health/ready", s.HealthReady)
 
-	// 访客 / 组件（公共嵌入面 → 限流）
+	// 访客 / 组件 / 全渠道 / 推送（公共嵌入面 → 限流）
+	r.GET("/api/v1/im/routing/cell", s.ResolveCell)
+	r.POST("/api/v1/im/channels/:channel/webhook", s.limitWrites(), s.OmnichannelWebhook)
+	r.POST("/api/v1/im/push/devices", s.limitWrites(), s.RegisterPushDevice)
+	r.DELETE("/api/v1/im/push/devices/:token", s.limitWrites(), s.UnregisterPushDevice)
 	r.GET("/api/v1/im/widget/config", s.WidgetConfig)
 	r.POST("/api/v1/im/visitor/session", s.limitSession(), s.VisitorSession)
+	r.POST("/api/v1/im/visitor/ws/ticket", s.limitWrites(), s.CreateVisitorWebSocketTicket)
 	r.PUT("/api/v1/im/visitor/profile", s.limitWrites(), s.VisitorUpdateProfile)
 	r.POST("/api/v1/im/conversations", s.limitWrites(), s.CreateConversation)
 	r.GET("/api/v1/im/conversations/:public_id/messages", s.ListMessages)
@@ -24,7 +29,11 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/v1/im/attachments", s.limitUploads(), s.UploadAttachment)
 	r.POST("/api/v1/im/conversations/:public_id/transfer_human", s.limitWrites(), s.TransferHuman)
 	r.POST("/api/v1/im/conversations/:public_id/read", s.limitWrites(), s.VisitorMarkRead)
+	r.POST("/api/v1/im/conversations/:public_id/delivered", s.limitWrites(), s.MarkConversationDelivered)
+	r.POST("/api/v1/im/conversations/:public_id/call/invite", s.limitWrites(), s.InviteConversationCall)
 	r.POST("/api/v1/im/conversations/:public_id/rating", s.limitWrites(), s.VisitorRateConversation)
+	r.PUT("/api/v1/im/conversations/:public_id/messages/:id", s.limitWrites(), s.EditMessage)
+	r.POST("/api/v1/im/conversations/:public_id/messages/:id/reactions", s.limitWrites(), s.ToggleMessageReaction)
 	r.POST("/api/v1/im/conversations/:public_id/messages/:id/recall", s.limitWrites(), s.RecallMessage)
 	r.POST("/api/v1/im/conversations/:public_id/messages/:id/feedback", s.limitWrites(), s.VisitorMessageFeedback)
 	r.POST("/api/v1/im/offline-message", s.limitWrites(), s.VisitorOfflineMessage)
@@ -100,8 +109,15 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 	admin.POST("/agent-skills", s.AdminUpsertAgentSkill)
 	admin.DELETE("/agent-skills/:id", s.AdminDeleteAgentSkill)
 
-	// WebSocket
+	// WebSocket（S/M 档内置传输）
 	r.GET("/im/ws", s.WebSocket)
+
+	// Centrifugo 边缘接入层内部代理（L 档百万连接，受 X-IM-Proxy-Token 保护，不经 Traefik 公网暴露）
+	centProxy := r.Group("/internal/im/centrifugo")
+	centProxy.POST("/connect", s.CentrifugoConnectProxy)
+	centProxy.POST("/subscribe", s.CentrifugoSubscribeProxy)
+	centProxy.POST("/rpc", s.CentrifugoRPCProxy)
+	centProxy.POST("/disconnect", s.CentrifugoDisconnectProxy)
 
 	// 附件下载（对象存储，带遗留磁盘回退）
 	r.GET("/im/uploads/*key", s.ServeAttachment)

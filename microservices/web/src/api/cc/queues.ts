@@ -221,6 +221,7 @@ export type CcMonitorChannel = {
   callstate: string
   application: string
   created: string
+  recording_paused?: boolean
 }
 
 export type CcMonitor = {

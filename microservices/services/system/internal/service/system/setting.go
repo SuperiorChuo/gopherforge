@@ -3,7 +3,9 @@ package system
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-admin-kit/services/shared/pkg/mask"
@@ -212,6 +214,7 @@ var (
 	ErrTenantSettingNotConfigurable = errors.New("该配置不属于租户可配范围，仅平台可配")
 	ErrTenantSettingNotFound        = errors.New("tenant setting not found")
 	ErrTenantContextRequired        = errors.New("tenant context required")
+	ErrTenantSettingInvalid         = errors.New("租户配置不合法")
 )
 
 // tenantConfigurableKeys 租户管理员可配置的键白名单。与三个请求路径消费方
@@ -262,6 +265,11 @@ func (s *SettingService) UpsertTenantSettingContext(ctx context.Context, key str
 	if err != nil {
 		return nil, err
 	}
+	if key == "ai.provider" {
+		if err := validateTenantAIProviderSetting(valueJSON); err != nil {
+			return nil, err
+		}
+	}
 	setting := &model.TenantSetting{TenantID: tid, SettingKey: key, ValueJSON: valueJSON}
 	if err := s.tenantSettingDAO.UpsertContext(ctx, setting); err != nil {
 		return nil, err
@@ -306,6 +314,25 @@ func (s *SettingService) restoreRedactedTenantSettingValueContext(ctx context.Co
 	}
 	restored, _ := mask.RestoreRedactedSensitiveValues(incoming, stored).(map[string]any)
 	return restored, nil
+}
+
+// validateTenantAIProviderSetting 在写入侧同样拦截凭据/端点解绑：
+// 租户指定 base_url 或 provider 时必须提供自有 api_key；指定 embed_base_url 或
+// embed_provider 时必须提供自有 embed_api_key，避免把平台密钥发往租户自定义端点。
+func validateTenantAIProviderSetting(value map[string]any) error {
+	trimmed := func(key string) string {
+		if raw, ok := value[key].(string); ok {
+			return strings.TrimSpace(raw)
+		}
+		return ""
+	}
+	if (trimmed("base_url") != "" || trimmed("provider") != "") && trimmed("api_key") == "" {
+		return fmt.Errorf("%w: 租户覆盖 base_url 或 provider 时必须同时提供自有 api_key", ErrTenantSettingInvalid)
+	}
+	if (trimmed("embed_base_url") != "" || trimmed("embed_provider") != "") && trimmed("embed_api_key") == "" {
+		return fmt.Errorf("%w: 租户覆盖 embed_base_url 或 embed_provider 时必须同时提供自有 embed_api_key", ErrTenantSettingInvalid)
+	}
+	return nil
 }
 
 func (s *SettingService) refreshRuntimeConfigIfNeeded(ctx context.Context, key string) {

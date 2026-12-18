@@ -2,12 +2,17 @@ package localmodel
 
 import "time"
 
-// MCPToolCacheItem caches one tool discovered from a remote MCP server via tools/list.
+// MCPToolCacheItem caches one tool discovered from a remote MCP server via tools/list,
+// including optional MCP ToolAnnotations hints for read-only / approval classification.
 type MCPToolCacheItem struct {
-	Name        string         `json:"name"`
-	ToolKey     string         `json:"tool_key"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"input_schema"`
+	Name            string         `json:"name"`
+	ToolKey         string         `json:"tool_key"`
+	Description     string         `json:"description"`
+	InputSchema     map[string]any `json:"input_schema"`
+	ReadOnlyHint    bool           `json:"read_only_hint,omitempty"`
+	DestructiveHint *bool          `json:"destructive_hint,omitempty"`
+	IdempotentHint  bool           `json:"idempotent_hint,omitempty"`
+	OpenWorldHint   *bool          `json:"open_world_hint,omitempty"`
 }
 
 // AIMCPServer stores a tenant's external MCP (Model Context Protocol) server configuration.

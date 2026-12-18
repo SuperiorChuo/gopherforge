@@ -35,7 +35,9 @@ func prefixSlug(prefix string) string {
 	return "p" + r.Replace(prefix)
 }
 
-func renderGateway(g store.Gateway) string {
+// RenderGatewayFragment renders a single <gateway>...</gateway> XML element
+// without an <include> wrapper (shared by disk sync and mod_xml_curl sofia.conf).
+func RenderGatewayFragment(g store.Gateway) string {
 	register := "false"
 	if g.Register {
 		register = "true"
@@ -53,7 +55,7 @@ func renderGateway(g store.Gateway) string {
 		retry = 30
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "<include>\n  <gateway name=\"%s\">\n", g.Name)
+	fmt.Fprintf(&b, "  <gateway name=\"%s\">\n", xmlEscaper.Replace(g.Name))
 	// 空参数不输出：sofia 对空 username/password 会在解析期丢弃网关
 	// （Invalid Gateway），其余空值走 sofia 自身的默认继承链
 	optional := []struct{ name, value string }{
@@ -80,8 +82,12 @@ func renderGateway(g store.Gateway) string {
 	if g.PingSeconds >= 5 {
 		fmt.Fprintf(&b, "    <param name=\"ping\" value=\"%d\"/>\n", g.PingSeconds)
 	}
-	b.WriteString("  </gateway>\n</include>\n")
+	b.WriteString("  </gateway>\n")
 	return b.String()
+}
+
+func renderGateway(g store.Gateway) string {
+	return "<include>\n" + RenderGatewayFragment(g) + "</include>\n"
 }
 
 // sortByRate 按 LCR 排序规则排一组网关（就地排序）：
@@ -110,26 +116,21 @@ func sortByRate(gws []store.Gateway) {
 	})
 }
 
-// renderGroupDialplan 渲染同字冠一组网关的 failover 出局拨号计划。gws 需已按
-// sortByRate 排好序（第一条为最便宜/首选）。显号改写取首条网关的 CallerNumber
-// （组内若各不相同，多网关逐 bridge 前 set 会复杂化，暂只用首条，见任务注释）。
-func renderGroupDialplan(prefix string, gws []store.Gateway) string {
+// RenderGroupDialplanExtension renders the <extension> element for an LCR
+// outbound gateway group without an <include> wrapper.
+func RenderGroupDialplanExtension(prefix string, gws []store.Gateway) string {
 	first := gws[0]
-	names := make([]string, 0, len(gws))
-	for _, g := range gws {
-		names = append(names, g.Name)
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<!-- 出局 LCR：拨 %s+号码，按费率升序 failover 走 [%s]（去冠→送网关，前一条失败自动切下一条），接通即录音 -->
-<include>
-  <extension name="gw_out_%s">
+	fmt.Fprintf(&b, `  <extension name="gw_out_%s">
     <condition field="destination_number" expression="^%s(\d{3,20})$">
       <action application="set" data="hangup_after_bridge=true"/>
       <action application="set" data="continue_on_fail=true"/>
       <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="cc_record_path=$${recordings_dir}/${uuid}.wav"/>
+      <action application="set" data="cc_gateway=%s"/>
       <action application="export" data="execute_on_answer=record_session $${recordings_dir}/${uuid}.wav"/>
       <action application="export" data="cc_early_media=1"/>
-`, prefix, strings.Join(names, ", "), prefixSlug(prefix), prefix)
+`, prefixSlug(prefix), xmlEscaper.Replace(prefix), xmlEscaper.Replace(first.Name))
 	if first.CallerNumber != "" {
 		fmt.Fprintf(&b, "      <action application=\"set\" data=\"effective_caller_id_number=%s\"/>\n", xmlEscaper.Replace(first.CallerNumber))
 	}
@@ -153,9 +154,61 @@ func renderGroupDialplan(prefix string, gws []store.Gateway) string {
 	fmt.Fprintf(&b, `      <action application="bridge" data="%s"/>
     </condition>
   </extension>
-</include>
 `, strings.Join(targets, "|"))
 	return b.String()
+}
+
+// MatchGatewayDialplanGroup finds the longest non-empty DialPrefix group among
+// enabled gateways that matches dest (with 3-20 trailing digits, matching the
+// dialplan regex), sorted by LCR rate. Returns ("", nil) when no dynamic prefix matches.
+func MatchGatewayDialplanGroup(all []store.Gateway, dest string) (string, []store.Gateway) {
+	groups := map[string][]store.Gateway{}
+	for _, g := range all {
+		if g.Disabled || g.DialPrefix == "" {
+			continue
+		}
+		groups[g.DialPrefix] = append(groups[g.DialPrefix], g)
+	}
+	bestPrefix := ""
+	for prefix := range groups {
+		if !strings.HasPrefix(dest, prefix) {
+			continue
+		}
+		rest := dest[len(prefix):]
+		if len(rest) < 3 || len(rest) > 20 || !isAllDigits(rest) {
+			continue
+		}
+		if len(prefix) > len(bestPrefix) {
+			bestPrefix = prefix
+		}
+	}
+	if bestPrefix == "" {
+		return "", nil
+	}
+	matched := append([]store.Gateway(nil), groups[bestPrefix]...)
+	sortByRate(matched)
+	return bestPrefix, matched
+}
+
+func isAllDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// renderGroupDialplan 渲染同字冠一组网关的 failover 出局拨号计划。gws 需已按
+// sortByRate 排好序（第一条为最便宜/首选）。显号改写取首条网关的 CallerNumber
+// （组内若各不相同，多网关逐 bridge 前 set 会复杂化，暂只用首条，见任务注释）。
+func renderGroupDialplan(prefix string, gws []store.Gateway) string {
+	names := make([]string, 0, len(gws))
+	for _, g := range gws {
+		names = append(names, g.Name)
+	}
+	return fmt.Sprintf("<!-- 出局 LCR：拨 %s+号码，按费率升序 failover 走 [%s]（去冠→送网关，前一条失败自动切下一条），接通即录音 -->\n<include>\n%s</include>\n",
+		prefix, strings.Join(names, ", "), RenderGroupDialplanExtension(prefix, gws))
 }
 
 // dialplanFilesFor 计算给定网关全集应落盘的拨号计划文件名→内容映射。

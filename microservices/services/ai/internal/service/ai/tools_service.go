@@ -44,6 +44,7 @@ type ToolsService struct {
 	customDAO *aidao.CustomToolDAO
 	encryptor *pkg.Encryptor
 	policy    webhookx.Policy
+	mcpPool   *MCPSessionPool
 }
 
 func NewToolsService(db *gorm.DB, encryptor *pkg.Encryptor) *ToolsService {
@@ -53,6 +54,14 @@ func NewToolsService(db *gorm.DB, encryptor *pkg.Encryptor) *ToolsService {
 		customDAO: aidao.NewCustomToolDAO(db),
 		encryptor: encryptor,
 		policy:    webhookx.Policy{AllowHTTP: true, AllowPrivate: allowPrivate},
+		mcpPool:   NewMCPSessionPool(mcpDefaultPoolIdleTTL),
+	}
+}
+
+// Close releases all pooled MCP client sessions cleanly on service shutdown.
+func (s *ToolsService) Close() {
+	if s != nil && s.mcpPool != nil {
+		s.mcpPool.CloseAll()
 	}
 }
 
@@ -236,6 +245,7 @@ func (s *ToolsService) UpdateMCPServer(ctx context.Context, id uint, in MCPServe
 	if err := s.mcpDAO.UpdateContext(ctx, existing); err != nil {
 		return nil, err
 	}
+	s.mcpPool.Invalidate(id)
 	masked := s.maskMCPServer(*existing)
 	return &masked, nil
 }
@@ -245,11 +255,15 @@ func (s *ToolsService) DeleteMCPServer(ctx context.Context, id uint) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrMCPServerNotFound
 	}
+	if err == nil {
+		s.mcpPool.Invalidate(id)
+	}
 	return err
 }
 
-// SyncMCPServer connects to an MCP server, runs initialize + tools/list, and
-// caches the discovered tools in ai_mcp_servers.cached_tools.
+// SyncMCPServer connects to an MCP server via the official MCP Go SDK, runs
+// initialize + tools/list, caches tools and ToolAnnotations hints, and seeds
+// the live session pool for subsequent low-latency tool calls.
 func (s *ToolsService) SyncMCPServer(ctx context.Context, id uint) (*localmodel.AIMCPServer, error) {
 	srv, err := s.mcpDAO.GetContext(ctx, id)
 	if err != nil {
@@ -269,13 +283,20 @@ func (s *ToolsService) SyncMCPServer(ctx context.Context, id uint) (*localmodel.
 	if err != nil {
 		return nil, err
 	}
+	if oauthURL := strings.TrimSpace(headers["oauth_token_url"]); oauthURL != "" {
+		if _, err := webhookx.ValidateEndpoint(ctx, oauthURL, s.policy); err != nil {
+			return nil, fmt.Errorf("invalid oauth_token_url: %w", err)
+		}
+	}
 
 	syncCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
-	client := NewMCPClient(srv.Endpoint, token, headers, s.policy, 15*time.Second)
+	s.mcpPool.Invalidate(srv.ID)
+	client := NewMCPClientWithTransport(srv.Transport, srv.Endpoint, token, headers, s.policy, 15*time.Second)
 	now := time.Now()
 	if initErr := client.Initialize(syncCtx); initErr != nil {
+		_ = client.Close()
 		srv.LastError = initErr.Error()
 		srv.UpdatedAt = now
 		_ = s.mcpDAO.UpdateContext(ctx, srv)
@@ -283,11 +304,14 @@ func (s *ToolsService) SyncMCPServer(ctx context.Context, id uint) (*localmodel.
 	}
 	remoteTools, listErr := client.ListTools(syncCtx)
 	if listErr != nil {
+		_ = client.Close()
 		srv.LastError = listErr.Error()
 		srv.UpdatedAt = now
 		_ = s.mcpDAO.UpdateContext(ctx, srv)
 		return nil, listErr
 	}
+	cfgHash := mcpServerConfigHash(srv.Transport, srv.Endpoint, token, headers)
+	s.mcpPool.Store(srv.ID, cfgHash, client)
 
 	cached := make([]localmodel.MCPToolCacheItem, 0, len(remoteTools))
 	for _, rt := range remoteTools {
@@ -296,10 +320,14 @@ func (s *ToolsService) SyncMCPServer(ctx context.Context, id uint) (*localmodel.
 			schema = map[string]any{"type": "object", "properties": map[string]any{}}
 		}
 		cached = append(cached, localmodel.MCPToolCacheItem{
-			Name:        rt.Name,
-			ToolKey:     buildMCPToolKey(srv.ID, rt.Name),
-			Description: strings.TrimSpace(rt.Description),
-			InputSchema: schema,
+			Name:            rt.Name,
+			ToolKey:         buildMCPToolKey(srv.ID, rt.Name),
+			Description:     strings.TrimSpace(rt.Description),
+			InputSchema:     schema,
+			ReadOnlyHint:    rt.ReadOnlyHint,
+			DestructiveHint: rt.DestructiveHint,
+			IdempotentHint:  rt.IdempotentHint,
+			OpenWorldHint:   rt.OpenWorldHint,
 		})
 	}
 	srv.CachedTools = cached
@@ -311,6 +339,144 @@ func (s *ToolsService) SyncMCPServer(ctx context.Context, id uint) (*localmodel.
 	}
 	masked := s.maskMCPServer(*srv)
 	return &masked, nil
+}
+
+func (s *ToolsService) getMCPSession(ctx context.Context, srv localmodel.AIMCPServer) (*MCPClient, error) {
+	if _, err := webhookx.ValidateEndpoint(ctx, srv.Endpoint, s.policy); err != nil {
+		return nil, err
+	}
+	token, err := s.decryptToken(srv.AuthToken, srv.AuthTokenIV)
+	if err != nil {
+		return nil, err
+	}
+	headers, _, err := parseHeadersJSON(srv.HeadersJSON)
+	if err != nil {
+		return nil, err
+	}
+	if oauthURL := strings.TrimSpace(headers["oauth_token_url"]); oauthURL != "" {
+		if _, err := webhookx.ValidateEndpoint(ctx, oauthURL, s.policy); err != nil {
+			return nil, fmt.Errorf("invalid oauth_token_url: %w", err)
+		}
+	}
+	cfgHash := mcpServerConfigHash(srv.Transport, srv.Endpoint, token, headers)
+	return s.mcpPool.GetOrConnect(ctx, srv.ID, cfgHash, func(dialCtx context.Context) (*MCPClient, error) {
+		client := NewMCPClientWithTransport(srv.Transport, srv.Endpoint, token, headers, s.policy, 20*time.Second)
+		if err := client.Initialize(dialCtx); err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		return client, nil
+	})
+}
+
+func (s *ToolsService) loadEnabledMCPServer(ctx context.Context, serverID uint) (*localmodel.AIMCPServer, error) {
+	srv, err := s.mcpDAO.GetContext(ctx, serverID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrMCPServerNotFound
+		}
+		return nil, err
+	}
+	if !srv.Enabled {
+		return nil, fmt.Errorf("%w: MCP server %d is disabled", ErrInvalidToolConfig, serverID)
+	}
+	return srv, nil
+}
+
+// ListMCPResources returns available MCP resources from serverID.
+func (s *ToolsService) ListMCPResources(ctx context.Context, serverID uint) ([]MCPResourceItem, error) {
+	srv, err := s.loadEnabledMCPServer(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.getMCPSession(ctx, *srv)
+	if err != nil {
+		return nil, err
+	}
+	items, err := client.ListResources(ctx)
+	if err != nil {
+		s.mcpPool.Invalidate(srv.ID)
+		client, dialErr := s.getMCPSession(ctx, *srv)
+		if dialErr != nil {
+			return nil, err
+		}
+		return client.ListResources(ctx)
+	}
+	return items, nil
+}
+
+// ReadMCPResource reads one resource URI from serverID.
+func (s *ToolsService) ReadMCPResource(ctx context.Context, serverID uint, uri string) (*MCPResourceContentResult, error) {
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return nil, fmt.Errorf("%w: resource uri is required", ErrInvalidToolConfig)
+	}
+	srv, err := s.loadEnabledMCPServer(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.getMCPSession(ctx, *srv)
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.ReadResource(ctx, uri)
+	if err != nil {
+		s.mcpPool.Invalidate(srv.ID)
+		client, dialErr := s.getMCPSession(ctx, *srv)
+		if dialErr != nil {
+			return nil, err
+		}
+		return client.ReadResource(ctx, uri)
+	}
+	return res, nil
+}
+
+// ListMCPPrompts lists prompt templates exposed by serverID.
+func (s *ToolsService) ListMCPPrompts(ctx context.Context, serverID uint) ([]MCPPromptItem, error) {
+	srv, err := s.loadEnabledMCPServer(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.getMCPSession(ctx, *srv)
+	if err != nil {
+		return nil, err
+	}
+	items, err := client.ListPrompts(ctx)
+	if err != nil {
+		s.mcpPool.Invalidate(srv.ID)
+		client, dialErr := s.getMCPSession(ctx, *srv)
+		if dialErr != nil {
+			return nil, err
+		}
+		return client.ListPrompts(ctx)
+	}
+	return items, nil
+}
+
+// GetMCPPrompt renders a prompt template exposed by serverID.
+func (s *ToolsService) GetMCPPrompt(ctx context.Context, serverID uint, name string, args map[string]string) (*MCPPromptResult, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: prompt name is required", ErrInvalidToolConfig)
+	}
+	srv, err := s.loadEnabledMCPServer(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.getMCPSession(ctx, *srv)
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.GetPrompt(ctx, name, args)
+	if err != nil {
+		s.mcpPool.Invalidate(srv.ID)
+		client, dialErr := s.getMCPSession(ctx, *srv)
+		if dialErr != nil {
+			return nil, err
+		}
+		return client.GetPrompt(ctx, name, args)
+	}
+	return res, nil
 }
 
 func buildMCPToolKey(serverID uint, remoteName string) string {
@@ -539,12 +705,17 @@ func (s *ToolsService) mcpToolDefinition(srv localmodel.AIMCPServer, item localm
 	if desc == "" {
 		desc = fmt.Sprintf("MCP 工具 %s", item.Name)
 	}
+	// Only MCP tools explicitly annotated readOnlyHint=true and not destructive
+	// bypass HITL approval (and become eligible for parallel read-only batching).
+	// Unannotated or mutating MCP tools remain fail-closed with RequiresApproval=true.
+	readOnly := item.ReadOnlyHint && (item.DestructiveHint == nil || !*item.DestructiveHint)
+	requiresApproval := !readOnly
 	return agentcore.ToolDefinition{
 		Schema:           agentcore.ToolSpecSchema,
 		Name:             toolKey,
 		Description:      fmt.Sprintf("[MCP:%s] %s", srv.Name, desc),
-		ReadOnly:         false,
-		RequiresApproval: true,
+		ReadOnly:         readOnly,
+		RequiresApproval: requiresApproval,
 		TimeoutMS:        25_000,
 		InputSchema:      agentcore.MustJSONValue(schema),
 	}
@@ -589,27 +760,46 @@ func (s *ToolsService) executeMCPTool(ctx context.Context, srv localmodel.AIMCPS
 	if _, err := webhookx.ValidateEndpoint(ctx, srv.Endpoint, s.policy); err != nil {
 		return nil, agentcore.NewRecoverableToolError("unsafe_endpoint", err.Error())
 	}
-	token, err := s.decryptToken(srv.AuthToken, srv.AuthTokenIV)
-	if err != nil {
-		return nil, err
-	}
-	headers, _, err := parseHeadersJSON(srv.HeadersJSON)
-	if err != nil {
-		return nil, err
-	}
 	var argMap map[string]any
 	if len(bytes.TrimSpace(args)) > 0 {
 		if err := json.Unmarshal(args, &argMap); err != nil {
 			return nil, agentcore.NewRecoverableToolError("invalid_arguments", err.Error())
 		}
 	}
-	client := NewMCPClient(srv.Endpoint, token, headers, s.policy, 20*time.Second)
-	if err := client.Initialize(ctx); err != nil {
+	var rpcMeta map[string]any
+	callCtx := ctx
+	if execMeta, ok := agentcore.ToolExecutionMetaFromContext(ctx); ok && strings.TrimSpace(execMeta.IdempotencyKey) != "" {
+		idem := strings.TrimSpace(execMeta.IdempotencyKey)
+		callCtx = withMCPRequestHeaders(ctx, map[string]string{
+			"Idempotency-Key":   idem,
+			"X-Idempotency-Key": idem,
+		})
+		rpcMeta = map[string]any{"idempotencyKey": idem}
+	}
+
+	client, err := s.getMCPSession(callCtx, srv)
+	if err != nil {
 		return nil, agentcore.NewRecoverableToolError("mcp_init_failed", err.Error())
 	}
-	raw, err := client.CallTool(ctx, remoteName, argMap)
+	raw, err := client.CallToolWithMeta(callCtx, remoteName, argMap, rpcMeta)
 	if err != nil {
-		return nil, agentcore.NewRecoverableToolError("mcp_call_failed", err.Error())
+		var toolErr *MCPToolResultError
+		if errors.As(err, &toolErr) {
+			return nil, agentcore.NewRecoverableToolError("mcp_tool_error", toolErr.Error())
+		}
+		// Stale pooled session: invalidate and retry once with a fresh session.
+		s.mcpPool.Invalidate(srv.ID)
+		freshClient, dialErr := s.getMCPSession(callCtx, srv)
+		if dialErr != nil {
+			return nil, agentcore.NewRecoverableToolError("mcp_call_failed", err.Error())
+		}
+		raw, err = freshClient.CallToolWithMeta(callCtx, remoteName, argMap, rpcMeta)
+		if err != nil {
+			if errors.As(err, &toolErr) {
+				return nil, agentcore.NewRecoverableToolError("mcp_tool_error", toolErr.Error())
+			}
+			return nil, agentcore.NewRecoverableToolError("mcp_call_failed", err.Error())
+		}
 	}
 	if len(raw) > 60_000 {
 		raw = raw[:60_000]
@@ -670,6 +860,11 @@ func (s *ToolsService) executeCustomTool(ctx context.Context, ct localmodel.AICu
 			continue
 		}
 		req.Header.Set(k, v)
+	}
+	if execMeta, ok := agentcore.ToolExecutionMetaFromContext(ctx); ok && strings.TrimSpace(execMeta.IdempotencyKey) != "" {
+		idem := strings.TrimSpace(execMeta.IdempotencyKey)
+		req.Header.Set("Idempotency-Key", idem)
+		req.Header.Set("X-Idempotency-Key", idem)
 	}
 
 	resp, err := client.Do(req)

@@ -77,6 +77,19 @@ type Config struct {
 	SIPDomain      string
 	SIPWSSURL      string
 	ICEServersJSON string
+	// TURN 临时凭据配置（RFC TURN REST HMAC-SHA1，供 WebRTC 穿透 4G/严格 NAT）。
+	TurnURLs       []string
+	TurnSecret     string
+	TurnTTLSeconds int
+
+	// 录音 S3/MinIO 合规归档配置（可选；默认 90 天保留期）。
+	RecordingArchiveEnabled bool
+	RecordingMinIOEndpoint  string
+	RecordingMinIOAccessKey string
+	RecordingMinIOSecretKey string
+	RecordingMinIOBucket    string
+	RecordingMinIOUseSSL    bool
+	RecordingRetentionDays  int
 
 	// AutoQCEnabled 挂机/录音就绪后自动对常规通话入队转写质检（需已配 ASR）。
 	AutoQCEnabled bool
@@ -90,6 +103,30 @@ type Config struct {
 	AIBaseURL   string
 	AIAPIKey    string
 	AIChatModel string
+
+	// Real-time Voice AI Gateway (Phase 1): pluggable streaming ASR, concurrency bound, and ai-service KB assist.
+	StreamASRProvider string
+	StreamASRWSURL    string
+	StreamASRAPIKey   string
+	StreamASRModel    string
+	VoiceMaxStreams   int
+	AIServiceBaseURL  string
+	AIInternalToken   string
+	// Optional ticket-service base URL for voicebot handoff auto-ticket creation (empty=disabled).
+	TicketBaseURL string
+
+	// Optional Redis backend for distributed ACD queues, presence, and leader leases.
+	RedisHost     string
+	RedisPort     int
+	RedisPassword string
+	RedisDB       int
+
+	// Phase 3 Kamailio SBC & rtpengine cluster topology metadata (optional, defaults disabled/empty).
+	SBCEnabled       bool
+	SBCHost          string
+	SBCWSSURL        string
+	RTPEngineEnabled bool
+	RTPEngineHost    string
 }
 
 func Load() Config {
@@ -147,6 +184,17 @@ func build() Config {
 		SIPDomain:      strings.TrimSpace(getenv("CC_SIP_DOMAIN", "")),
 		SIPWSSURL:      strings.TrimSpace(getenv("CC_SIP_WSS_URL", "")),
 		ICEServersJSON: strings.TrimSpace(getenv("CC_ICE_SERVERS_JSON", "")),
+		TurnURLs:       ParseTurnURLs(getenv("CC_TURN_URLS", "")),
+		TurnSecret:     getSecret("CC_TURN_SECRET", ""),
+		TurnTTLSeconds: int(getenvInt64("CC_TURN_TTL_SECONDS", 3600)),
+
+		RecordingArchiveEnabled: resolveRecordingArchiveEnabled(),
+		RecordingMinIOEndpoint:  strings.TrimSpace(getenv("CC_RECORDING_MINIO_ENDPOINT", getenv("UPLOAD_MINIO_ENDPOINT", ""))),
+		RecordingMinIOAccessKey: getSecret("CC_RECORDING_MINIO_ACCESS_KEY", getSecret("UPLOAD_MINIO_ACCESS_KEY", "")),
+		RecordingMinIOSecretKey: getSecret("CC_RECORDING_MINIO_SECRET_KEY", getSecret("UPLOAD_MINIO_SECRET_KEY", "")),
+		RecordingMinIOBucket:    strings.TrimSpace(getenv("CC_RECORDING_MINIO_BUCKET", getenv("UPLOAD_MINIO_BUCKET", "go-admin-kit"))),
+		RecordingMinIOUseSSL:    parseEnvBool("CC_RECORDING_MINIO_USE_SSL", parseEnvBool("UPLOAD_MINIO_USE_SSL", false)),
+		RecordingRetentionDays:  int(getenvInt64("CC_RECORDING_RETENTION_DAYS", 90)),
 
 		AutoQCEnabled: strings.EqualFold(getenv("CC_AUTO_QC_ENABLED", "false"), "true") || getenv("CC_AUTO_QC_ENABLED", "") == "1",
 		QCLLMProvider: strings.ToLower(getenv("CC_QC_LLM_PROVIDER", "")),
@@ -157,6 +205,26 @@ func build() Config {
 		AIBaseURL:     strings.TrimRight(getenv("AI_BASE_URL", ""), "/"),
 		AIAPIKey:      getSecret("AI_API_KEY", ""),
 		AIChatModel:   getenv("AI_CHAT_MODEL", ""),
+
+		StreamASRProvider: strings.ToLower(getenv("CC_STREAM_ASR_PROVIDER", "")),
+		StreamASRWSURL:    strings.TrimSpace(getenv("CC_STREAM_ASR_WS_URL", "")),
+		StreamASRAPIKey:   getSecret("CC_STREAM_ASR_API_KEY", ""),
+		StreamASRModel:    strings.TrimSpace(getenv("CC_STREAM_ASR_MODEL", "")),
+		VoiceMaxStreams:   int(getenvInt64("CC_VOICE_MAX_STREAMS", 64)),
+		AIServiceBaseURL:  strings.TrimRight(getenv("CC_AI_BASE_URL", getenv("AI_SERVICE_URL", "")), "/"),
+		AIInternalToken:   getSecret("CC_AI_INTERNAL_TOKEN", getSecret("AI_INTERNAL_TOKEN", getSecret("INTERNAL_SERVICE_TOKEN", ""))),
+		TicketBaseURL:     strings.TrimRight(getenv("CC_TICKET_BASE_URL", ""), "/"),
+
+		RedisHost:     strings.TrimSpace(getenv("CC_REDIS_HOST", getenv("REDIS_HOST", ""))),
+		RedisPort:     int(getenvInt64("CC_REDIS_PORT", getenvInt64("REDIS_PORT", 6379))),
+		RedisPassword: getSecret("CC_REDIS_PASSWORD", getSecret("REDIS_PASSWORD", "")),
+		RedisDB:       int(getenvInt64("CC_REDIS_DB", getenvInt64("REDIS_DB", 0))),
+
+		SBCEnabled:       parseEnvBool("CC_SBC_ENABLED", false),
+		SBCHost:          strings.TrimSpace(getenv("CC_SBC_HOST", "")),
+		SBCWSSURL:        strings.TrimSpace(getenv("CC_SBC_WSS_URL", "")),
+		RTPEngineEnabled: parseEnvBool("CC_RTPENGINE_ENABLED", false),
+		RTPEngineHost:    strings.TrimSpace(getenv("CC_RTPENGINE_HOST", "")),
 	}
 }
 
@@ -225,6 +293,9 @@ func sanitize(c *Config) []string {
 	if strings.TrimSpace(c.InternalToken) != "" {
 		blank("CC_INTERNAL_TOKEN", &c.InternalToken, "POST /api/v1/cc/internal/voice-notify is refused (503)")
 	}
+	if c.AIServiceBaseURL != "" && strings.TrimSpace(c.AIInternalToken) != "" {
+		blank("CC_AI_INTERNAL_TOKEN", &c.AIInternalToken, "real-time KB agent assist is disabled")
+	}
 	return warnings
 }
 
@@ -266,4 +337,27 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func parseEnvBool(key string, fallback bool) bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	if v == "" {
+		return fallback
+	}
+	switch v {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}
+
+func resolveRecordingArchiveEnabled() bool {
+	raw := strings.TrimSpace(strings.ToLower(os.Getenv("CC_RECORDING_ARCHIVE_ENABLED")))
+	if raw != "" {
+		return raw == "true" || raw == "1" || raw == "yes" || raw == "on"
+	}
+	return strings.TrimSpace(getenv("CC_RECORDING_MINIO_ENDPOINT", getenv("UPLOAD_MINIO_ENDPOINT", ""))) != ""
 }

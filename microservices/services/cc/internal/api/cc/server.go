@@ -7,21 +7,28 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
+	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"encoding/json"
-
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/cc/internal/acd"
 	"github.com/go-admin-kit/services/cc/internal/authjwt"
 	"github.com/go-admin-kit/services/cc/internal/config"
+	"github.com/go-admin-kit/services/cc/internal/dialer"
 	"github.com/go-admin-kit/services/cc/internal/fsclient"
 	"github.com/go-admin-kit/services/cc/internal/hub"
+	ccstorage "github.com/go-admin-kit/services/cc/internal/storage"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
+	"github.com/go-admin-kit/services/cc/internal/voicebot"
+	"github.com/go-admin-kit/services/cc/internal/voicegw"
 	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	"github.com/go-admin-kit/services/shared/pkg/wsticket"
 )
@@ -55,16 +62,107 @@ type Server struct {
 	// 空=内部端点 503，拒绝裸奔。
 	InternalToken string
 	// WebPhone 软电话配置与自动质检/LLM 质检选项
-	SIPDomain      string
-	SIPWSSURL      string
-	ICEServersJSON string
-	AutoQCEnabled  bool
-	QCLLMURL       string
-	QCLLMKey       string
-	QCLLMModel     string
+	SIPDomain         string
+	SIPWSSURL         string
+	ICEServersJSON    string
+	TurnURLs          []string
+	TurnSecret        string
+	TurnTTL           time.Duration
+	AutoQCEnabled     bool
+	QCLLMURL          string
+	QCLLMKey          string
+	QCLLMModel        string
+	RecordingStore    ccstorage.RecordingStore
+	RecordingArchiver *RecordingArchiver
 	// WSTickets 签发与单次消费 /api/v1/cc/ws 握手票据（避免长期 JWT 暴露在 URL Query 中）。
 	WSTickets     *wsticket.Store
 	wsTicketsOnce sync.Once
+	// VoiceGW handles FreeSWITCH mod_audio_stream real-time audio AI sessions.
+	VoiceGW     *voicegw.Gateway
+	voiceGWOnce sync.Once
+	// ACD drives distributed queueing, omnichannel agent capacity, and routing.
+	ACD     *acd.Engine
+	acdOnce sync.Once
+	// Dialer drives progressive/predictive outbound pacing and caller-ID pool rotation.
+	Dialer     *dialer.Worker
+	dialerOnce sync.Once
+	// VoiceBot orchestrates Phase 4 AI Voicebot sessions, streaming TTS, barge-in, and ACD handoff.
+	VoiceBot     *voicebot.Engine
+	voiceBotOnce sync.Once
+	// Phase 3 Kamailio SBC / rtpengine topology metadata & tenant concurrent call quota metrics.
+	SBCEnabled              bool
+	SBCHost                 string
+	SBCWSSURL               string
+	RTPEngineEnabled        bool
+	RTPEngineHost           string
+	tenantCallLimitRejected atomic.Uint64
+}
+
+func (s *Server) acdEngine() *acd.Engine {
+	s.acdOnce.Do(func() {
+		if s.ACD == nil {
+			s.ACD = acd.NewEngine(acd.EngineConfig{
+				Store: s.Store,
+				FS:    s.FS,
+				Hub:   s.Hub,
+			})
+		}
+	})
+	return s.ACD
+}
+
+func (s *Server) dialerWorker() *dialer.Worker {
+	s.dialerOnce.Do(func() {
+		if s.Dialer == nil {
+			s.Dialer = dialer.NewWorker(dialer.WorkerConfig{
+				Store: s.Store,
+				ACD:   s.acdEngine(),
+				FS:    s.FS,
+				Hub:   s.Hub,
+			})
+		}
+	})
+	return s.Dialer
+}
+
+func (s *Server) voiceBotEngine() *voicebot.Engine {
+	s.voiceBotOnce.Do(func() {
+		if s.VoiceBot == nil {
+			var tts voicebot.TTSSynthesizer
+			if s.Speech != nil {
+				tts = voicebot.NewOpenAITTSSynthesizer(s.Speech.Settings, nil)
+			}
+			s.VoiceBot = voicebot.NewEngine(voicebot.EngineConfig{
+				Store: s.Store,
+				FS:    s.FS,
+				Hub:   s.Hub,
+				ACD:   s.acdEngine(),
+				TTS:   tts,
+			})
+		}
+	})
+	return s.VoiceBot
+}
+
+func (s *Server) voiceGateway() *voicegw.Gateway {
+	s.voiceGWOnce.Do(func() {
+		if s.VoiceGW == nil {
+			var speechFn voicegw.SpeechConfigFunc
+			if s.Speech != nil {
+				speechFn = s.Speech.Settings
+			}
+			vb := s.voiceBotEngine()
+			s.VoiceGW = voicegw.NewGateway(voicegw.GatewayConfig{
+				Store:           s.Store,
+				Hub:             s.Hub,
+				ASR:             voicegw.NewChunkedHTTPASR(speechFn, nil),
+				FS:              s.FS,
+				OnCustomerAudio: vb.OnCustomerAudioActivity,
+				OnTranscript:    vb.OnLiveTranscript,
+			})
+		}
+	})
+	return s.VoiceGW
 }
 
 func (s *Server) wsTicketStore() *wsticket.Store {
@@ -154,16 +252,42 @@ func (s *Server) Webhook(c *gin.Context) {
 	// 原始事件留档（含 call.test 等非话单事件）
 	_ = s.Store.LogWebhook(c.Request.Context(), env.Event, callID, string(raw))
 
-	if !strings.HasPrefix(env.Event, "call.") && env.Event != "recording.ready" {
-		ok(c, gin.H{"accepted": true, "stored": false})
-		return
-	}
-	if env.Event == "call.test" || callID == "" {
+	if env.Event == "call.test" {
 		ok(c, gin.H{"accepted": true, "stored": false})
 		return
 	}
 
 	now := time.Now()
+	switch env.Event {
+	case "fs.restarted":
+		s.pushRealtimePayload(c.Request.Context(), env.Event, env.Payload, now)
+		ok(c, gin.H{"accepted": true, "stored": false, "broadcast": true})
+		return
+	case "agent.registered", "agent.unregistered", "queue.event",
+		"call.bridged", "call.unbridged", "call.hold", "call.unhold", "call.dtmf",
+		"voice.stream.started", "voice.stream.stopped":
+		s.pushRealtimePayload(c.Request.Context(), env.Event, env.Payload, now)
+		ok(c, gin.H{"accepted": true, "stored": false, "broadcast": true})
+		return
+	case "call.amd":
+		if callID != "" && s.Dialer != nil {
+			tid := store.EnsureTenant(uintFrom(env.Payload["tenant_id"]))
+			s.Dialer.OnCallEvent(c.Request.Context(), "call.amd", tid, callID, env.Payload)
+		}
+		s.pushRealtimePayload(c.Request.Context(), env.Event, env.Payload, now)
+		ok(c, gin.H{"accepted": true, "stored": false, "broadcast": true})
+		return
+	case "call.ringing", "call.answered", "call.hangup", "call.early_media",
+		"recording.ready", "recording.paused", "recording.resumed":
+		if callID == "" {
+			ok(c, gin.H{"accepted": true, "stored": false})
+			return
+		}
+	default:
+		ok(c, gin.H{"accepted": true, "stored": false})
+		return
+	}
+
 	rec := &store.Call{
 		TenantID:  store.EnsureTenant(uintFrom(env.Payload["tenant_id"])),
 		CallID:    callID,
@@ -174,16 +298,20 @@ func (s *Server) Webhook(c *gin.Context) {
 		Queue:     strFrom(env.Payload["queue"]),
 		Recording: strFrom(env.Payload["recording"]),
 	}
-	// 租户归属：payload 未带 tenant_id 时按分机跨租户反查（坐席分机 > 主叫分机，
+	// 租户归属：payload 未带 tenant_id 时先按已有话单，再按分机跨租户反查（坐席分机 > 主叫分机，
 	// 与 CDR 路径 resolveCDRTenant 同口径），保证话单/计费归对租户账。
 	if uintFrom(env.Payload["tenant_id"]) == 0 {
-		for _, ext := range []string{rec.AgentExt, rec.Caller} {
-			if ext == "" {
-				continue
-			}
-			if bound, err := s.Store.GetAgentByExtensionAny(c.Request.Context(), ext); err == nil && bound != nil {
-				rec.TenantID = bound.TenantID
-				break
+		if existing, err := s.Store.GetCallAny(c.Request.Context(), callID); err == nil && existing != nil && existing.TenantID > 0 {
+			rec.TenantID = existing.TenantID
+		} else {
+			for _, ext := range []string{rec.AgentExt, rec.Caller} {
+				if ext == "" {
+					continue
+				}
+				if bound, err := s.Store.GetAgentByExtensionAny(c.Request.Context(), ext); err == nil && bound != nil {
+					rec.TenantID = bound.TenantID
+					break
+				}
 			}
 		}
 	}
@@ -207,8 +335,13 @@ func (s *Server) Webhook(c *gin.Context) {
 		if d, ok := env.Payload["duration_sec"].(float64); ok {
 			rec.DurationSec = int(d)
 		}
+		applyWebhookQuality(rec, env.Payload)
 	case "recording.ready":
 		rec.Status = "recording_ready"
+	case "recording.paused":
+		rec.RecordingPaused = true
+	case "recording.resumed":
+		rec.RecordingPaused = false
 	case "call.early_media":
 		rec.HangupClass = strFrom(env.Payload["class"])
 		if !validEarlyMediaClass(rec.HangupClass) {
@@ -234,6 +367,7 @@ func (s *Server) Webhook(c *gin.Context) {
 	}
 	if env.Event == "recording.ready" {
 		s.maybeEnqueueVoiceQC(c.Request.Context(), saved)
+		s.maybeEnqueueRecordingArchive(saved)
 	}
 	// Positive or absent billsec keeps the call budget until durable CDR settlement.
 	billsec, hasBillsec := env.Payload["duration_sec"].(float64)
@@ -243,8 +377,36 @@ func (s *Server) Webhook(c *gin.Context) {
 			return
 		}
 	}
-	// 入库成功后推 WS（毫秒弹屏）。仅推 ringing/answered/hangup 三类实时事件，
-	// recording.ready 等非坐席关心的不推。推送异步、失败不影响 webhook 响应。
+	// Drive distributed ACD and predictive dialer state machines from real FreeSWITCH webhooks.
+	switch env.Event {
+	case "call.answered":
+		if s.ACD != nil {
+			s.ACD.OnCallAnswered(c.Request.Context(), saved.TenantID, saved.CallID, saved.AgentExt)
+		}
+		if s.Dialer != nil {
+			s.Dialer.OnCallEvent(c.Request.Context(), "call.answered", saved.TenantID, saved.CallID, env.Payload)
+		}
+		if vbID := uintFrom(env.Payload["voicebot_id"]); vbID > 0 && s.VoiceBot != nil && !s.VoiceBot.HasActiveSession(saved.TenantID, saved.CallID) {
+			go func(tid uint64, cid, caller string, botID uint64) {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				if _, err := s.VoiceBot.StartSession(bgCtx, tid, cid, caller, botID); err != nil {
+					log.Printf("webhook auto-start voicebot call=%s bot=%d: %v", cid, botID, err)
+				}
+			}(saved.TenantID, saved.CallID, saved.Caller, vbID)
+		}
+	case "call.hangup":
+		if s.VoiceBot != nil {
+			s.VoiceBot.OnCallHangup(c.Request.Context(), saved.TenantID, saved.CallID)
+		}
+		if s.ACD != nil {
+			s.ACD.OnCallHangup(c.Request.Context(), saved.TenantID, saved.CallID, saved.AgentExt)
+		}
+		if s.Dialer != nil {
+			s.Dialer.OnCallEvent(c.Request.Context(), "call.hangup", saved.TenantID, saved.CallID, env.Payload)
+		}
+	}
+	// 入库成功后推 WS（毫秒弹屏与实时状态同步）。recording.ready 等非实时事件不推。
 	if pushType := realtimeEventType(env.Event); pushType != "" {
 		s.pushCallEvent(pushType, saved)
 	}
@@ -254,33 +416,119 @@ func (s *Server) Webhook(c *gin.Context) {
 // realtimeEventType 把 webhook event 映射为推给前端的实时事件类型；非实时事件返回空。
 func realtimeEventType(event string) string {
 	switch event {
-	case "call.ringing", "call.answered", "call.hangup":
+	case "call.ringing", "call.answered", "call.hangup", "recording.paused", "recording.resumed":
 		return event
 	default:
 		return ""
 	}
 }
 
-// pushCallEvent 组装并按事件归属租户投递一条话务事件（含号码/客户名，绝不全平台
-// 广播）。caller_name 从 cc_contacts 富化（入方向按主叫号，出方向按被叫号；查不到
-// 留空）。放 goroutine 里跑，绝不阻塞 webhook 热路径；Hub 为空（单测）直接跳过。
-func (s *Server) pushCallEvent(eventType string, rec *store.Call) {
+// pushRealtimePayload broadcasts non-persisted Phase 0 real-time events
+// (bridged/unbridged/hold/unhold/dtmf/agent.registered/unregistered/queue.event/fs.restarted)
+// to the resolved tenant (or all connections for global fs.restarted).
+func (s *Server) pushRealtimePayload(ctx context.Context, eventType string, payload map[string]any, now time.Time) {
 	if s.Hub == nil {
 		return
 	}
 	ev := hub.Event{
 		Type:      eventType,
-		CallID:    rec.CallID,
-		Direction: rec.Direction,
-		Caller:    rec.Caller,
-		Callee:    rec.Callee,
-		AgentExt:  rec.AgentExt,
-		Queue:     rec.Queue,
-		BillSec:   rec.DurationSec,
-		TS:        time.Now().UnixMilli(),
+		CallID:    strFrom(payload["call_id"]),
+		Direction: strFrom(payload["direction"]),
+		Caller:    strFrom(payload["caller"]),
+		Callee:    strFrom(payload["callee"]),
+		AgentExt:  firstNonEmpty(strFrom(payload["agent_ext"]), strFrom(payload["ext"]), strFrom(payload["user"]), strFrom(payload["reg_user"])),
+		Queue:     firstNonEmpty(strFrom(payload["queue"]), strFrom(payload["cc_queue"])),
+		Digit:     firstNonEmpty(strFrom(payload["digit"]), strFrom(payload["dtmf_digit"])),
+		Mode:      strFrom(payload["mode"]),
+		Payload:   clonePayloadMap(payload),
+		TS:        now.UnixMilli(),
+	}
+	switch eventType {
+	case "voice.stream.started":
+		v := true
+		ev.Streaming = &v
+	case "voice.stream.stopped":
+		v := false
+		ev.Streaming = &v
+	}
+	explicitTenant := uintFrom(payload["tenant_id"])
+	if eventType == "fs.restarted" && explicitTenant == 0 {
+		s.Hub.BroadcastAll(ev)
+		return
+	}
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		tenantID := explicitTenant
+		if ev.CallID != "" && s.Store != nil {
+			if existing, err := s.Store.GetCallAny(bgCtx, ev.CallID); err == nil && existing != nil {
+				if tenantID == 0 && existing.TenantID > 0 {
+					tenantID = existing.TenantID
+				}
+				ev.Direction = firstNonEmpty(ev.Direction, existing.Direction)
+				ev.Caller = firstNonEmpty(ev.Caller, existing.Caller)
+				ev.Callee = firstNonEmpty(ev.Callee, existing.Callee)
+				ev.AgentExt = firstNonEmpty(ev.AgentExt, existing.AgentExt)
+				ev.Queue = firstNonEmpty(ev.Queue, existing.Queue)
+				if existing.AgentUserID != nil && *existing.AgentUserID > 0 {
+					ev.AgentUserID = *existing.AgentUserID
+				}
+			}
+		}
+		if s.Store != nil && (tenantID == 0 || ev.AgentUserID == 0) {
+			for _, ext := range []string{ev.AgentExt, ev.Caller} {
+				if ext == "" {
+					continue
+				}
+				if bound, err := s.Store.GetAgentByExtensionAny(bgCtx, ext); err == nil && bound != nil {
+					if tenantID == 0 {
+						tenantID = bound.TenantID
+					}
+					if ev.AgentUserID == 0 && ext == ev.AgentExt {
+						ev.AgentUserID = bound.UserID
+					}
+					break
+				}
+			}
+		}
+		tenantID = store.EnsureTenant(tenantID)
+		s.Hub.BroadcastTenant(tenantID, ev)
+	}()
+}
+
+// pushCallEvent 组装并按事件归属租户投递一条话务事件（含号码/客户名，绝不全平台
+// 广播）。caller_name 从 cc_contacts 富化（入方向按主叫号，出方向按被叫号；查不到
+// 留空）。放 goroutine 里跑，绝不阻塞 webhook 热路径；Hub 为空（单测）直接跳过。
+func (s *Server) pushCallEvent(eventType string, rec *store.Call) {
+	if s.Hub == nil || rec == nil {
+		return
+	}
+	ev := hub.Event{
+		Type:        eventType,
+		CallID:      rec.CallID,
+		Direction:   rec.Direction,
+		Caller:      rec.Caller,
+		Callee:      rec.Callee,
+		AgentExt:    rec.AgentExt,
+		Queue:       rec.Queue,
+		BillSec:     rec.DurationSec,
+		GatewayName: rec.GatewayName,
+		TS:          time.Now().UnixMilli(),
 	}
 	if rec.AgentUserID != nil && *rec.AgentUserID > 0 {
 		ev.AgentUserID = *rec.AgentUserID
+	}
+	if rec.MOS != nil {
+		mosVal := *rec.MOS
+		ev.MOS = &mosVal
+	}
+	switch eventType {
+	case "recording.paused":
+		paused := true
+		ev.RecordingPaused = &paused
+	case "recording.resumed":
+		paused := false
+		ev.RecordingPaused = &paused
 	}
 	// 弹屏显名：入方向查主叫、出方向查被叫。查库放同一 goroutine，用后台 ctx。
 	lookupNum := rec.Caller
@@ -290,12 +538,12 @@ func (s *Server) pushCallEvent(eventType string, rec *store.Call) {
 	tenantID := store.EnsureTenant(rec.TenantID)
 	go func() {
 		ctx := context.Background()
-		if ev.AgentUserID == 0 && ev.AgentExt != "" {
+		if ev.AgentUserID == 0 && ev.AgentExt != "" && s.Store != nil {
 			if a, err := s.Store.GetAgentByExtension(ctx, tenantID, ev.AgentExt); err == nil && a != nil {
 				ev.AgentUserID = a.UserID
 			}
 		}
-		if lookupNum != "" {
+		if lookupNum != "" && s.Store != nil {
 			if name, err := s.Store.LookupContactName(ctx, tenantID, lookupNum); err == nil {
 				ev.CallerName = name
 			}
@@ -431,4 +679,69 @@ func uintFrom(v any) uint64 {
 		}
 	}
 	return 0
+}
+
+func floatFrom(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		if !math.IsNaN(n) && !math.IsInf(n, 0) {
+			return n, true
+		}
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(n), 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return f, true
+		}
+	}
+	return 0, false
+}
+
+func intFrom(v any) (int, bool) {
+	f, ok := floatFrom(v)
+	if !ok {
+		return 0, false
+	}
+	return int(math.Round(f)), true
+}
+
+func applyWebhookQuality(rec *store.Call, payload map[string]any) {
+	if rec == nil || len(payload) == 0 {
+		return
+	}
+	if mos, ok := floatFrom(payload["mos"]); ok && mos > 0 && mos <= 5.0 {
+		v := math.Round(mos*100) / 100
+		rec.MOS = &v
+	}
+	if jitter, ok := floatFrom(payload["jitter_ms"]); ok && jitter >= 0 {
+		v := math.Round(jitter*100) / 100
+		rec.JitterMS = &v
+	}
+	if loss, ok := floatFrom(payload["packet_loss_pct"]); ok && loss >= 0 && loss <= 100 {
+		v := math.Round(loss*100) / 100
+		rec.PacketLossPct = &v
+	}
+	if pdd, ok := intFrom(payload["pdd_ms"]); ok && pdd >= 0 {
+		v := pdd
+		rec.PDDMS = &v
+	}
+	if disp := strings.TrimSpace(strFrom(payload["hangup_disposition"])); disp != "" {
+		rec.HangupDisposition = store.TruncateRunes(disp, 64)
+	}
+	if gw := strings.TrimSpace(strFrom(payload["gateway_name"])); gw != "" {
+		rec.GatewayName = store.TruncateRunes(gw, 128)
+	}
+}
+
+func clonePayloadMap(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }

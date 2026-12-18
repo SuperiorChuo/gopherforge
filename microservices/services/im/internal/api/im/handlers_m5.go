@@ -56,8 +56,13 @@ func (s *Server) VisitorRateConversation(c *gin.Context) {
 	if refreshed, err := s.Store.GetConversationByPublicID(conv.PublicID.String()); err == nil {
 		conv = refreshed
 	}
-	s.AgentHub.Publish(conv.TenantID, gin.H{"type": "conversation.updated", "payload": conv})
-	s.Hub.Publish(conv.PublicID.String(), gin.H{"type": "conversation.updated", "payload": conv})
+	s.publishConversationPatchToAllParties(conv, false)
+	s.writePipeline().EmitDomainEvent(c.Request.Context(), "conversation.rated", conv.TenantID, conv.PublicID.String(), gin.H{
+		"conversation_id": conv.ID,
+		"agent_user_id":   agentUserIDValue(conv.AgentUserID),
+		"skill_group_id":  skillGroupIDValue(conv.SkillGroupID),
+		"rating_score":    req.Score,
+	})
 	// 低分即时推站内信（≤3 星 → 接待坐席）
 	s.pushLowRating(conv, req.Score, req.Comment)
 	OK(c, gin.H{"rated": true, "score": req.Score})

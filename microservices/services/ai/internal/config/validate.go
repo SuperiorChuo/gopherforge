@@ -29,13 +29,22 @@ func validate(cfg Config) error {
 	if cfg.Encryption.Key != "" && len(cfg.Encryption.Key) != 32 {
 		return fmt.Errorf("ENCRYPTION_KEY must be exactly 32 bytes (got %d)", len(cfg.Encryption.Key))
 	}
-	if cfg.AI.Provider != "" && cfg.AI.Provider != "openai" && cfg.AI.Provider != "anthropic" {
-		return fmt.Errorf("AI_PROVIDER must be one of: openai, anthropic")
+	if cfg.AI.Provider != "" && !isSupportedAIProvider(cfg.AI.Provider) {
+		return fmt.Errorf("AI_PROVIDER must be one of: openai, openai_responses, anthropic, gemini, azure")
 	}
-	if cfg.AI.EmbedProvider != "" && cfg.AI.EmbedProvider != "openai" && cfg.AI.EmbedProvider != "anthropic" {
-		return fmt.Errorf("AI_EMBED_PROVIDER must be one of: openai, anthropic")
+	if cfg.AI.EmbedProvider != "" && !isSupportedAIProvider(cfg.AI.EmbedProvider) {
+		return fmt.Errorf("AI_EMBED_PROVIDER must be one of: openai, openai_responses, anthropic, gemini, azure")
 	}
 	return nil
+}
+
+func isSupportedAIProvider(name string) bool {
+	switch name {
+	case "openai", "openai_responses", "anthropic", "gemini", "azure":
+		return true
+	default:
+		return false
+	}
 }
 
 // 凭证校验函数已迁移至 shared/pkg/secretstrength，此处保留薄包装以兼容调用方。

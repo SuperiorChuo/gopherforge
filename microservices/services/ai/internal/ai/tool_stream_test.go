@@ -157,14 +157,23 @@ func TestAnthropicStreamToolsTextAndToolUse(t *testing.T) {
 
 		provider := NewAnthropicProvider(server.URL, "k", "claude-test")
 		var chunks []string
+		var toolDeltas int
 		resp, err := provider.StreamTools(context.Background(), ToolChatRequest{
 			Messages: []ToolChatMessage{{Role: RoleUser, Content: "lookup"}},
 		}, func(d ToolChatDelta) error {
-			chunks = append(chunks, d.Content)
+			if d.Content != "" {
+				chunks = append(chunks, d.Content)
+			}
+			if d.ToolCall != nil {
+				toolDeltas++
+			}
 			return nil
 		})
 		if err != nil {
 			t.Fatalf("Anthropic StreamTools error: %v", err)
+		}
+		if toolDeltas == 0 {
+			t.Fatalf("expected streamed ToolCall deltas, got 0")
 		}
 		if strings.Join(chunks, "|") != "先查|文档" || resp.Content != "先查文档" || resp.StopReason != "tool_use" {
 			t.Fatalf("unexpected text stream: chunks=%v resp=%+v", chunks, resp)

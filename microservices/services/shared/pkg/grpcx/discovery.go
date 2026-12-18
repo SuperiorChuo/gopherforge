@@ -22,7 +22,15 @@ import (
 // ConsulAddr 默认 Consul 地址（go-admin-kit-net 上容器名）。
 const ConsulAddr = "go-admin-kit-consul:8500"
 
-const defaultCacheTTL = 10 * time.Second
+const (
+	defaultCacheTTL          = 10 * time.Second
+	defaultAutoProbeTimeout  = 500 * time.Millisecond
+)
+
+// dnsLookupHost 可测：GRPC_DNS_PREFIX=auto 时探测 tasks.<host> 是否可解析。
+var dnsLookupHost = func(ctx context.Context, host string) ([]string, error) {
+	return net.DefaultResolver.LookupHost(ctx, host)
+}
 
 // defaultDNSTargets maps internal gRPC service names to their Docker Swarm /
 // Compose DNS aliases and default gRPC ports so services can use native gRPC
@@ -64,7 +72,7 @@ func isConsulDisabled(consulAddr string) bool {
 	return false
 }
 
-func dnsTargetForService(serviceName string) (string, error) {
+func dnsTargetForService(ctx context.Context, serviceName string) (string, error) {
 	envKey := "GRPC_DNS_TARGET_" + strings.ToUpper(strings.ReplaceAll(serviceName, "-", "_"))
 	if override := strings.TrimSpace(os.Getenv(envKey)); override != "" {
 		if strings.Contains(override, "://") {
@@ -76,7 +84,23 @@ func dnsTargetForService(serviceName string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("grpcx: 未知 DNS gRPC 服务名 %s", serviceName)
 	}
-	if prefix := strings.TrimSpace(os.Getenv("GRPC_DNS_PREFIX")); prefix != "" {
+	prefix := strings.TrimSpace(os.Getenv("GRPC_DNS_PREFIX"))
+	if strings.EqualFold(prefix, "auto") {
+		if host, port, err := net.SplitHostPort(hostPort); err == nil {
+			probeCtx := ctx
+			if probeCtx == nil {
+				probeCtx = context.Background()
+			}
+			probeCtx, cancel := context.WithTimeout(probeCtx, defaultAutoProbeTimeout)
+			defer cancel()
+			tasksHost := "tasks." + host
+			if addrs, err := dnsLookupHost(probeCtx, tasksHost); err == nil && len(addrs) > 0 {
+				return "dns:///" + net.JoinHostPort(tasksHost, port), nil
+			}
+		}
+		return "dns:///" + hostPort, nil
+	}
+	if prefix != "" {
 		hostPort = prefix + hostPort
 	}
 	return "dns:///" + hostPort, nil
@@ -133,7 +157,7 @@ func NewResolver(consulAddr string) (*Resolver, error) {
 
 func (r *Resolver) Resolve(ctx context.Context, serviceName string) (string, error) {
 	if r.dnsMode {
-		return dnsTargetForService(serviceName)
+		return dnsTargetForService(ctx, serviceName)
 	}
 	if addr, ok := r.lookupCache(serviceName); ok {
 		return addr, nil

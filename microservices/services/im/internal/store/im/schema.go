@@ -31,6 +31,7 @@ func (s *Store) migrate() error {
 			&model.KBMiss{},
 			&model.KBDailyStat{},
 			&model.SensitiveWord{},
+			&model.PushDevice{},
 		); err != nil {
 			return err
 		}

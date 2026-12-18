@@ -11,6 +11,7 @@
     "test:codegen:contract": "node --test tests/codegen-contract.test.mjs",
     "test:cc-wss": "node --test ../freeswitch-cc/scripts/check-wss.test.mjs",
     "test:frontend-runtime-config": "node --test tests/frontend-runtime-config.test.mjs",
+    "test:im-sdk": "cd sdk/im && npm test && cd ../.. && node --test tests/im-sdk-parity.test.mjs",
     "smoke:api": "node tests/api-smoke.mjs",
     "e2e:api": "node tests/api-smoke.mjs",
     "e2e:frontend": "cd web && npm run build",

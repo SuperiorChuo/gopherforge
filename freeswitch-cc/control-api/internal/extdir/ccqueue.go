@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/SuperiorChuo/go-freeswitch-cc/control-api/internal/store"
@@ -20,9 +21,11 @@ import (
 
 const ccQueuesFile = "queues.xml"
 
-func renderCCQueues(queues []store.CCQueue, agents []store.CCQueueAgent) string {
+// RenderCCQueuesInner renders the <queues>, <agents>, and <tiers> XML sections
+// without an outer <include> wrapper so both disk sync and mod_xml_curl share it.
+func RenderCCQueuesInner(queues []store.CCQueue, agents []store.CCQueueAgent) string {
 	var b strings.Builder
-	b.WriteString("<include>\n  <queues>\n")
+	b.WriteString("  <queues>\n")
 	for _, q := range queues {
 		moh := q.MOHSound
 		if moh == "" {
@@ -44,7 +47,7 @@ func renderCCQueues(queues []store.CCQueue, agents []store.CCQueueAgent) string 
       <param name="tier-rule-no-agent-no-wait" value="true"/>
       <param name="discard-abandoned-after" value="60"/>
       <param name="abandoned-resume-allowed" value="%t"/>
-`, q.Name, strategy, xmlEscaper.Replace(moh), q.MaxWaitTime, q.MaxWaitTime, q.TierRulesApply, max(q.TierRuleWaitSec, 0), q.AbandonedResumeAllowed)
+`, xmlEscaper.Replace(q.Name), xmlEscaper.Replace(strategy), xmlEscaper.Replace(moh), q.MaxWaitTime, q.MaxWaitTime, q.TierRulesApply, max(q.TierRuleWaitSec, 0), q.AbandonedResumeAllowed)
 		// 周期播报音：仅在配置了音源与频率时输出
 		if q.AnnounceSound != "" && q.AnnounceFrequency > 0 {
 			fmt.Fprintf(&b, "      <param name=\"announce-sound\" value=\"%s\"/>\n", xmlEscaper.Replace(q.AnnounceSound))
@@ -66,14 +69,20 @@ func renderCCQueues(queues []store.CCQueue, agents []store.CCQueueAgent) string 
 		b.WriteString("    </queue>\n")
 	}
 	b.WriteString("  </queues>\n  <agents>\n")
-	// 同一分机可挂多个队列，agent 只声明一次
+	// 同一分机可挂多个队列，agent 只声明一次（按分机排序以保证输出确定性）
 	seen := map[string]store.CCQueueAgent{}
 	for _, a := range agents {
 		if prev, ok := seen[a.Ext]; !ok || a.WrapUpTime > prev.WrapUpTime {
 			seen[a.Ext] = a
 		}
 	}
-	for ext, a := range seen {
+	exts := make([]string, 0, len(seen))
+	for ext := range seen {
+		exts = append(exts, ext)
+	}
+	sort.Strings(exts)
+	for _, ext := range exts {
+		a := seen[ext]
 		wrapUp := a.WrapUpTime
 		if wrapUp <= 0 {
 			wrapUp = 10
@@ -96,39 +105,48 @@ func renderCCQueues(queues []store.CCQueue, agents []store.CCQueueAgent) string 
 			noAnswerDelay = 10
 		}
 		fmt.Fprintf(&b, `    <agent name="%s@default" type="callback" contact="[call_timeout=15]user/%s" status="Logged Out" max-no-answer="%d" wrap-up-time="%d" reject-delay-time="%d" busy-delay-time="%d" no-answer-delay-time="%d"/>
-`, ext, ext, maxNoAnswer, wrapUp, rejectDelay, busyDelay, noAnswerDelay)
+`, xmlEscaper.Replace(ext), xmlEscaper.Replace(ext), maxNoAnswer, wrapUp, rejectDelay, busyDelay, noAnswerDelay)
 	}
 	b.WriteString("  </agents>\n  <tiers>\n")
 	for _, a := range agents {
 		level := max(a.Level, 1)
 		pos := max(a.Position, 1)
 		fmt.Fprintf(&b, `    <tier agent="%s@default" queue="%s@default" level="%d" position="%d"/>
-`, a.Ext, a.QueueName, level, pos)
+`, xmlEscaper.Replace(a.Ext), xmlEscaper.Replace(a.QueueName), level, pos)
 	}
-	b.WriteString("  </tiers>\n</include>\n")
+	b.WriteString("  </tiers>\n")
+	return b.String()
+}
+
+func renderCCQueues(queues []store.CCQueue, agents []store.CCQueueAgent) string {
+	return "<include>\n" + RenderCCQueuesInner(queues, agents) + "</include>\n"
+}
+
+// RenderQueueDialplanExtension renders the queue access-number <extension> fragment.
+func RenderQueueDialplanExtension(q store.CCQueue) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `  <extension name="ccq_%s">
+    <condition field="destination_number" expression="^%s$">
+      <action application="answer"/>
+      <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="cc_record_path=$${recordings_dir}/${uuid}.wav"/>
+      <action application="export" data="execute_on_answer=record_session $${recordings_dir}/${uuid}.wav"/>
+      <action application="set" data="cc_queue_joined=%s"/>
+      <action application="callcenter" data="%s@default"/>
+`, xmlEscaper.Replace(q.Name), xmlEscaper.Replace(q.AccessNumber), xmlEscaper.Replace(q.Name), xmlEscaper.Replace(q.Name))
+	// max-wait-time 到点 callcenter 应用返回，续接超时目的地
+	if q.TimeoutNumber != "" {
+		fmt.Fprintf(&b, "      <action application=\"transfer\" data=\"%s XML default\"/>\n", xmlEscaper.Replace(q.TimeoutNumber))
+	} else {
+		b.WriteString("      <action application=\"playback\" data=\"ivr/ivr-no_one_is_available_to_take_your_call.wav\"/>\n      <action application=\"hangup\"/>\n")
+	}
+	b.WriteString("    </condition>\n  </extension>\n")
 	return b.String()
 }
 
 func renderQueueDialplan(q store.CCQueue) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, `<!-- 队列 %s：拨 %s 进队（mod_callcenter），接通即录音 -->
-<include>
-  <extension name="ccq_%s">
-    <condition field="destination_number" expression="^%s$">
-      <action application="answer"/>
-      <action application="set" data="RECORD_STEREO=true"/>
-      <action application="export" data="execute_on_answer=record_session $${recordings_dir}/${uuid}.wav"/>
-      <action application="set" data="cc_queue_joined=%s"/>
-      <action application="callcenter" data="%s@default"/>
-`, q.Name, q.AccessNumber, q.Name, q.AccessNumber, q.Name, q.Name)
-	// max-wait-time 到点 callcenter 应用返回，续接超时目的地
-	if q.TimeoutNumber != "" {
-		fmt.Fprintf(&b, "      <action application=\"transfer\" data=\"%s XML default\"/>\n", q.TimeoutNumber)
-	} else {
-		b.WriteString("      <action application=\"playback\" data=\"ivr/ivr-no_one_is_available_to_take_your_call.wav\"/>\n      <action application=\"hangup\"/>\n")
-	}
-	b.WriteString("    </condition>\n  </extension>\n</include>\n")
-	return b.String()
+	return fmt.Sprintf("<!-- 队列 %s：拨 %s 进队（mod_callcenter），接通即录音 -->\n<include>\n%s</include>\n",
+		q.Name, q.AccessNumber, RenderQueueDialplanExtension(q))
 }
 
 // SyncCCQueues rewrites the consolidated queues file plus per-queue dialplans.

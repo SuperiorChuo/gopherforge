@@ -1,0 +1,14 @@
+{
+  "name": "@gopherforge/im-sdk-react",
+  "version": "2.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  },
+  "dependencies": {
+    "@gopherforge/im-sdk-core": "workspace:*"
+  }
+}

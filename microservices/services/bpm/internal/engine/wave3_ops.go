@@ -637,7 +637,10 @@ func (e *Engine) invokeWebhook(work pendingAutoWork) (*webhookOutcome, error) {
 	}, nil
 }
 
-// invokeAIReview 在 DB 事务之外执行 AI 审查自动化节点：调用配置的 OpenAI 兼容端点对表单快照做风险预审。
+// invokeAIReview 在 DB 事务之外执行 AI 审查自动化节点：
+// 当 AIAPIBase 指向平台内部 ai-service（未显式指定 /v1 或 /chat/completions 后缀）时，
+// 统一走 ai-service 的 /api/v1/ai/internal/bot/complete 走 Model Fabric（多供应商故障转移 + 计量审计）；
+// 若显式配置外部 OpenAI 兼容端点（/v1 或 /chat/completions）或内部端点返回 404/405，则回退 /v1/chat/completions。
 func (e *Engine) invokeAIReview(work pendingAutoWork) (*aiReviewOutcome, error) {
 	node := work.Node
 	if node == nil || node.AIReview == nil {
@@ -645,17 +648,94 @@ func (e *Engine) invokeAIReview(work pendingAutoWork) (*aiReviewOutcome, error) 
 	}
 	cfg := node.AIReview
 	baseURL := strings.TrimRight(strings.TrimSpace(e.AIAPIBase), "/")
+	modelName := strings.TrimSpace(cfg.Model)
+	if modelName == "" {
+		modelName = strings.TrimSpace(e.AIModel)
+	}
+	systemPrompt := "你是企业审批流程 AI 初审助手。请简洁输出中文审查建议（不超过 200 字），并明确指出是否存在明显合规/金额/缺失风险。"
+	userPrompt := fmt.Sprintf("审批标题：%s\n审查要求：%s\n表单快照：%s", work.Title, cfg.Prompt, string(work.FormSnapshot))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	lowerBase := strings.ToLower(baseURL)
+	explicitOpenAI := strings.HasSuffix(lowerBase, "/chat/completions") || strings.HasSuffix(lowerBase, "/v1")
+	if !explicitOpenAI {
+		outcome, fallback, err := e.callInternalBotAIReview(ctx, baseURL, work.TenantID, modelName, systemPrompt, userPrompt)
+		if err == nil {
+			return outcome, nil
+		}
+		if !fallback {
+			return nil, err
+		}
+	}
+	return e.callOpenAICompatAIReview(ctx, baseURL, modelName, systemPrompt, userPrompt)
+}
+
+func (e *Engine) callInternalBotAIReview(
+	ctx context.Context,
+	baseURL string,
+	tenantID uint64,
+	modelName string,
+	systemPrompt string,
+	userPrompt string,
+) (*aiReviewOutcome, bool, error) {
 	endpoint := baseURL
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		if strings.HasSuffix(endpoint, "/v1") {
+	if !strings.HasSuffix(strings.ToLower(endpoint), "/api/v1/ai/internal/bot/complete") {
+		endpoint += "/api/v1/ai/internal/bot/complete"
+	}
+	temp := 0.1
+	payload := map[string]any{
+		"tenant_id":   tenantID,
+		"model":       modelName,
+		"system":      systemPrompt,
+		"stream":      false,
+		"temperature": temp,
+		"messages": []map[string]string{
+			{"role": "user", "content": userPrompt},
+		},
+	}
+	reqBody, _ := json.Marshal(payload)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, false, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if tok := strings.TrimSpace(e.AIInternalToken); tok != "" {
+		httpReq.Header.Set("X-Internal-Token", tok)
+	}
+	if tenantID > 0 {
+		httpReq.Header.Set("X-Auth-Tenant-ID", strconv.FormatUint(tenantID, 10))
+	}
+	resp, err := bpmAIReviewHTTPClient.Do(httpReq)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return nil, true, fmt.Errorf("AI internal bot endpoint unavailable: HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
+		return nil, false, fmt.Errorf("AI review HTTP %d", resp.StatusCode)
+	}
+	return parseAIReviewResponse(raw, modelName)
+}
+
+func (e *Engine) callOpenAICompatAIReview(
+	ctx context.Context,
+	baseURL string,
+	modelName string,
+	systemPrompt string,
+	userPrompt string,
+) (*aiReviewOutcome, error) {
+	endpoint := baseURL
+	if !strings.HasSuffix(strings.ToLower(endpoint), "/chat/completions") {
+		if strings.HasSuffix(strings.ToLower(endpoint), "/v1") {
 			endpoint += "/chat/completions"
 		} else {
 			endpoint += "/v1/chat/completions"
 		}
-	}
-	modelName := strings.TrimSpace(cfg.Model)
-	if modelName == "" {
-		modelName = strings.TrimSpace(e.AIModel)
 	}
 	if modelName == "" {
 		modelName = "gpt-4o-mini"
@@ -664,12 +744,10 @@ func (e *Engine) invokeAIReview(work pendingAutoWork) (*aiReviewOutcome, error) 
 		"model":       modelName,
 		"temperature": 0.1,
 		"messages": []map[string]string{
-			{"role": "system", "content": "你是企业审批流程 AI 初审助手。请简洁输出中文审查建议（不超过 200 字），并明确指出是否存在明显合规/金额/缺失风险。"},
-			{"role": "user", "content": fmt.Sprintf("审批标题：%s\n审查要求：%s\n表单快照：%s", work.Title, cfg.Prompt, string(work.FormSnapshot))},
+			{"role": "system", "content": systemPrompt},
+			{"role": "user", "content": userPrompt},
 		},
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
 	if err != nil {
 		return nil, err
@@ -688,18 +766,51 @@ func (e *Engine) invokeAIReview(work pendingAutoWork) (*aiReviewOutcome, error) 
 	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("AI review HTTP %d", resp.StatusCode)
 	}
-	var parsed struct {
+	outcome, _, err := parseAIReviewResponse(raw, modelName)
+	return outcome, err
+}
+
+func parseAIReviewResponse(raw []byte, fallbackModel string) (*aiReviewOutcome, bool, error) {
+	var internalResp struct {
+		Code int `json:"code"`
+		Data *struct {
+			Content string `json:"content"`
+			Model   string `json:"model"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &internalResp); err == nil && internalResp.Data != nil && strings.TrimSpace(internalResp.Data.Content) != "" {
+		modelUsed := strings.TrimSpace(internalResp.Data.Model)
+		if modelUsed == "" {
+			modelUsed = fallbackModel
+		}
+		if modelUsed == "" {
+			modelUsed = "default"
+		}
+		return &aiReviewOutcome{
+			Model:   modelUsed,
+			Summary: strings.TrimSpace(internalResp.Data.Content),
+		}, false, nil
+	}
+	var oaiResp struct {
+		Model   string `json:"model"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
-		return nil, fmt.Errorf("AI review response invalid")
+	if err := json.Unmarshal(raw, &oaiResp); err == nil && len(oaiResp.Choices) > 0 {
+		modelUsed := strings.TrimSpace(oaiResp.Model)
+		if modelUsed == "" {
+			modelUsed = fallbackModel
+		}
+		if modelUsed == "" {
+			modelUsed = "gpt-4o-mini"
+		}
+		return &aiReviewOutcome{
+			Model:   modelUsed,
+			Summary: strings.TrimSpace(oaiResp.Choices[0].Message.Content),
+		}, false, nil
 	}
-	return &aiReviewOutcome{
-		Model:   modelName,
-		Summary: strings.TrimSpace(parsed.Choices[0].Message.Content),
-	}, nil
+	return nil, false, fmt.Errorf("AI review response invalid")
 }

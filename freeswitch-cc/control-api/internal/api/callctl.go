@@ -2,7 +2,10 @@ package api
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -20,6 +23,8 @@ var (
 	valetSlotRe = regexp.MustCompile(`^61[0-9]{2}$`)
 	// dtmfDigitsRe DTMF 串：仅 0-9*#，1-32 位
 	dtmfDigitsRe = regexp.MustCompile(`^[0-9*#]{1,32}$`)
+	// recordPathRe 限制显式传入的录音路径必须位于 FreeSWITCH 录音目录下，防路径穿越/ESL 注入
+	recordPathRe = regexp.MustCompile(`^/var/lib/freeswitch/recordings/[A-Za-z0-9._-]{1,128}\.wav$`)
 )
 
 type transferReq struct {
@@ -210,4 +215,110 @@ func (s *Server) sendDTMF(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "reply": strings.TrimSpace(out)})
+}
+
+type recordingToggleReq struct {
+	Path string `json:"path"`
+}
+
+// pauseCallRecording handles POST /v1/calls/:uuid/recording/pause —
+// executes `uuid_record <uuid> mask <recording_path>` for PCI/PII privacy masking.
+func (s *Server) pauseCallRecording(c *gin.Context) {
+	s.toggleCallRecordingMask(c, true)
+}
+
+// resumeCallRecording handles POST /v1/calls/:uuid/recording/resume —
+// executes `uuid_record <uuid> unmask <recording_path>` to resume recording audio.
+func (s *Server) resumeCallRecording(c *gin.Context) {
+	s.toggleCallRecordingMask(c, false)
+}
+
+func (s *Server) toggleCallRecordingMask(c *gin.Context, pause bool) {
+	callUUID := c.Param("uuid")
+	if !uuidRe.MatchString(callUUID) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid call_id"})
+		return
+	}
+
+	var req recordingToggleReq
+	if c.Request.Body != nil {
+		if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+	}
+
+	path := strings.TrimSpace(req.Path)
+	if path != "" {
+		if !recordPathRe.MatchString(path) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid recording path"})
+			return
+		}
+	} else {
+		path = s.resolveRecordingPath(callUUID)
+	}
+	if hasControlChars(path) || strings.ContainsAny(path, " \t") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid recording path"})
+		return
+	}
+
+	verb := "unmask"
+	if pause {
+		verb = "mask"
+	}
+	out, err := s.ESL.API(fmt.Sprintf("uuid_record %s %s %s", callUUID, verb, path))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	if strings.HasPrefix(out, "-ERR") {
+		c.JSON(http.StatusBadGateway, gin.H{"error": strings.TrimSpace(out)})
+		return
+	}
+
+	// PCI/PII privacy sync: pause/resume any active mod_audio_stream on this call
+	// so sensitive card numbers or secrets never reach real-time ASR either.
+	if pause {
+		if _, err := s.AudioStreams().PauseForRecording(callUUID); err != nil {
+			log.Printf("recording pause: audio stream pause uuid=%s: %v", callUUID, err)
+		}
+	} else {
+		if _, err := s.AudioStreams().ResumeForRecording(callUUID); err != nil {
+			log.Printf("recording resume: audio stream resume uuid=%s: %v", callUUID, err)
+		}
+	}
+
+	if s.Bridge != nil {
+		s.Bridge.EmitRecordingPaused(callUUID, path, pause)
+	} else if s.Hook != nil && s.Hook.Enabled() {
+		event := "recording.resumed"
+		if pause {
+			event = "recording.paused"
+		}
+		_ = s.Hook.Send(event, map[string]any{
+			"call_id":          callUUID,
+			"recording_paused": pause,
+			"path":             path,
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"call_id":          callUUID,
+		"recording_paused": pause,
+		"path":             path,
+	})
+}
+
+func (s *Server) resolveRecordingPath(callUUID string) string {
+	if s.Bridge != nil {
+		if p := strings.TrimSpace(s.Bridge.RecordingPath(callUUID)); p != "" {
+			return p
+		}
+	}
+	if s.Store != nil {
+		if rec, err := s.Store.GetCall(callUUID); err == nil && strings.TrimSpace(rec.Recording) != "" {
+			return strings.TrimSpace(rec.Recording)
+		}
+	}
+	return fmt.Sprintf("/var/lib/freeswitch/recordings/%s.wav", callUUID)
 }

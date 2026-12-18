@@ -2,13 +2,28 @@ package config
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"gorm.io/gorm"
 )
+
+// DefaultTurnTTL is the default validity window for RFC TURN REST ephemeral credentials (1 hour).
+const DefaultTurnTTL = 3600 * time.Second
+
+// ICEServer matches the WebRTC RTCIceServer JSON shape returned to the WebPhone.
+type ICEServer struct {
+	URLs       []string `json:"urls"`
+	Username   string   `json:"username,omitempty"`
+	Credential string   `json:"credential,omitempty"`
+}
 
 // CCWebPhoneSettingKey system_settings 软电话配置键（热生效，环境变量兜底）。
 // ValueJSON 支持字段：
@@ -23,6 +38,67 @@ type WebPhoneSettings struct {
 	SIPWSSURL     string
 	ICEServers    []map[string]any
 	HasICEServers bool
+	TurnURLs      []string
+	TurnSecret    string
+	TurnTTL       time.Duration
+}
+
+// WebPhoneConfig aliases WebPhoneSettings for callers referring to the Phase 0 name.
+type WebPhoneConfig = WebPhoneSettings
+
+// ParseTurnURLs splits a comma-separated CC_TURN_URLS string into trimmed non-empty URLs.
+func ParseTurnURLs(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+// BuildICEServers generates RFC TURN REST (draft-uberti-behave-turn-rest-00 / coturn use-auth-secret)
+// HMAC-SHA1 ephemeral TURN credentials when both TurnURLs and TurnSecret are configured.
+// Returns an empty non-nil slice when TURN is not configured.
+func (s WebPhoneSettings) BuildICEServers(ext string, now time.Time) []ICEServer {
+	secret := strings.TrimSpace(s.TurnSecret)
+	if secret == "" || len(s.TurnURLs) == 0 {
+		return []ICEServer{}
+	}
+	urls := make([]string, 0, len(s.TurnURLs))
+	for _, u := range s.TurnURLs {
+		if trimmed := strings.TrimSpace(u); trimmed != "" {
+			urls = append(urls, trimmed)
+		}
+	}
+	if len(urls) == 0 {
+		return []ICEServer{}
+	}
+	ttl := s.TurnTTL
+	if ttl <= 0 {
+		ttl = DefaultTurnTTL
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	exp := now.Add(ttl).Unix()
+	user := strings.TrimSpace(ext)
+	if user == "" {
+		user = "webphone"
+	}
+	username := fmt.Sprintf("%d:%s", exp, user)
+	mac := hmac.New(sha1.New, []byte(secret))
+	_, _ = mac.Write([]byte(username))
+	credential := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return []ICEServer{{
+		URLs:       urls,
+		Username:   username,
+		Credential: credential,
+	}}
 }
 
 // DefaultICEServers 未配置任何 ICE 服务器时的兜底 STUN 列表（不单一绑定 Google STUN）。
@@ -117,9 +193,85 @@ func NewWebPhoneReader(db *gorm.DB, envDomain, envWSS, envICEServersJSON string)
 			SIPWSSURL:     strings.TrimSpace(envWSS),
 			ICEServers:    ice,
 			HasICEServers: hasICE,
+			TurnTTL:       DefaultTurnTTL,
 		},
 		ttl: 30 * time.Second,
 	}
+}
+
+// WithTurn attaches environment fallback TURN settings (CC_TURN_URLS, CC_TURN_SECRET, CC_TURN_TTL_SECONDS).
+func (r *WebPhoneReader) WithTurn(urls []string, secret string, ttl time.Duration) *WebPhoneReader {
+	if r == nil {
+		return nil
+	}
+	cleaned := make([]string, 0, len(urls))
+	for _, u := range urls {
+		if trimmed := strings.TrimSpace(u); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	if ttl <= 0 {
+		ttl = DefaultTurnTTL
+	}
+	r.mu.Lock()
+	r.env.TurnURLs = cleaned
+	r.env.TurnSecret = strings.TrimSpace(secret)
+	r.env.TurnTTL = ttl
+	r.loaded = false
+	r.mu.Unlock()
+	return r
+}
+
+func parseTurnURLsAny(raw any) ([]string, bool) {
+	if raw == nil {
+		return nil, false
+	}
+	switch v := raw.(type) {
+	case string:
+		return ParseTurnURLs(v), true
+	case []string:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+		return out, true
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					out = append(out, trimmed)
+				}
+			}
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func parseTurnTTLAny(raw any) (time.Duration, bool) {
+	switch v := raw.(type) {
+	case float64:
+		if v > 0 {
+			return time.Duration(int64(v)) * time.Second, true
+		}
+	case int:
+		if v > 0 {
+			return time.Duration(v) * time.Second, true
+		}
+	case int64:
+		if v > 0 {
+			return time.Duration(v) * time.Second, true
+		}
+	case string:
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && n > 0 {
+			return time.Duration(n) * time.Second, true
+		}
+	}
+	return 0, false
 }
 
 // Settings 返回当前生效的软电话配置（30s 缓存；DB 不可用时回落缓存或环境变量）。
@@ -157,6 +309,17 @@ func (r *WebPhoneReader) Settings(ctx context.Context) WebPhoneSettings {
 					if parsed, ok := parseICEServersAny(rawICEJSON); ok {
 						s.ICEServers = parsed
 						s.HasICEServers = true
+					}
+				}
+				if rawTurnURLs, exists := m["turn_urls"]; exists {
+					if parsed, ok := parseTurnURLsAny(rawTurnURLs); ok {
+						s.TurnURLs = parsed
+					}
+				}
+				s.TurnSecret = strSetting(m, "turn_secret", s.TurnSecret)
+				if rawTTL, exists := m["turn_ttl_seconds"]; exists {
+					if ttl, ok := parseTurnTTLAny(rawTTL); ok {
+						s.TurnTTL = ttl
 					}
 				}
 			}

@@ -12,6 +12,9 @@ export type WebPhoneSnapshot = {
   state: PhoneState
   ext: string
   peer: string
+  activeCallId: string
+  recordingPaused: boolean
+  recordingBusy: boolean
   muted: boolean
   held: boolean
   dtmfSent: string
@@ -49,29 +52,67 @@ function parseIceServersValue(raw: unknown): RTCIceServer[] | null {
   return null
 }
 
+function normalizeIceServers(servers: RTCIceServer[]): RTCIceServer[] {
+  return servers
+    .filter((entry) => {
+      if (!entry || entry.urls == null) return false
+      if (typeof entry.urls === 'string') return entry.urls.trim() !== ''
+      if (Array.isArray(entry.urls)) return entry.urls.some((u) => typeof u === 'string' && u.trim() !== '')
+      return false
+    })
+    .map((entry) => {
+      const urls = typeof entry.urls === 'string'
+        ? entry.urls.trim()
+        : entry.urls.map((u) => u.trim()).filter(Boolean)
+      const normalized: RTCIceServer = { urls }
+      if (entry.username) normalized.username = entry.username
+      if (entry.credential) normalized.credential = entry.credential
+      return normalized
+    })
+}
+
+export function hasExpiredTurnCredentials(
+  iceServers?: WebPhoneConfig['ice_servers'],
+  nowSec = Math.floor(Date.now() / 1000),
+): boolean {
+  if (!Array.isArray(iceServers) || iceServers.length === 0) return false
+  for (const server of iceServers) {
+    const username = typeof server?.username === 'string' ? server.username : ''
+    const match = /^(\d{9,11}):/.exec(username)
+    if (match) {
+      const exp = Number(match[1])
+      // 提前 60 秒刷新临时 TURN 凭据，避免通话建立时凭据过期导致 ICE 失败。
+      if (Number.isFinite(exp) && exp <= nowSec + 60) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 /**
  * 解析 WebRTC ICE 服务器列表（支持后端显式下发 `[]` 关闭公共 STUN，适用于纯内网部署）：
- * 1. 后端 `/api/v1/cc/webphone/config` 下发的 `ice_servers`（任意数组，含空数组）
+ * 1. 后端 `/api/v1/cc/webphone/config` 下发的 `ice_servers`（含动态 TURN 凭据或空数组）
  * 2. 运行时注入 `window.__GAK_RUNTIME_CONFIG__.ccIceServers`
  * 3. 构建期 `VITE_CC_ICE_SERVERS_JSON`
  * 4. 兜底多服务商 STUN（不再单一硬编码且无法覆盖）
  */
 export function resolveIceServers(cfg?: WebPhoneConfig | null): RTCIceServer[] {
   if (cfg && Array.isArray(cfg.ice_servers)) {
-    return cfg.ice_servers
+    return normalizeIceServers(cfg.ice_servers)
   }
   if (typeof window !== 'undefined') {
     const runtimeConfig = (window as RuntimeConfigWindow).__GAK_RUNTIME_CONFIG__
     const runtimeIce = parseIceServersValue(runtimeConfig?.ccIceServers)
     if (runtimeIce !== null) {
-      return runtimeIce
+      return normalizeIceServers(runtimeIce)
     }
   }
   const envIce = parseIceServersValue(
     (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_CC_ICE_SERVERS_JSON,
   )
   if (envIce !== null) {
-    return envIce
+    return normalizeIceServers(envIce)
   }
   return DEFAULT_ICE_SERVERS
 }
@@ -117,6 +158,9 @@ export class WebPhoneStore {
     state: 'unregistered',
     ext: '',
     peer: '',
+    activeCallId: '',
+    recordingPaused: false,
+    recordingBusy: false,
     muted: false,
     held: false,
     dtmfSent: '',
@@ -201,6 +245,9 @@ export class WebPhoneStore {
         this.session = null
         this.update({
           peer: '',
+          activeCallId: '',
+          recordingPaused: false,
+          recordingBusy: false,
           muted: false,
           held: false,
           dtmfSent: '',
@@ -232,6 +279,9 @@ export class WebPhoneStore {
         state: 'unregistered',
         ext: '',
         peer: '',
+        activeCallId: '',
+        recordingPaused: false,
+        recordingBusy: false,
         muted: false,
         held: false,
         dtmfSent: '',
@@ -264,7 +314,8 @@ export class WebPhoneStore {
     }
 
     this.update({ state: 'registering' })
-    const cfg = this.snap.configLoaded ? this.snap.config : await this.loadConfig()
+    const shouldReloadConfig = !this.snap.configLoaded || hasExpiredTurnCredentials(this.snap.config?.ice_servers)
+    const cfg = shouldReloadConfig ? await this.loadConfig(true) : this.snap.config
     if (seq !== this.registerSeq) return
 
     const ws = resolveWsServer(cfg?.wss_url)
@@ -297,8 +348,13 @@ export class WebPhoneStore {
           onInvite: (invitation: Invitation) => {
             if (this.ua !== ua) return
             const from = invitation.remoteIdentity.uri.user ?? t('未知')
+            const req = (invitation as unknown as { request?: { getHeader?: (name: string) => string | undefined } }).request
+            const sipCallUuid = (req?.getHeader?.('X-FS-UUID') || req?.getHeader?.('X-Call-UUID') || '').trim()
             this.wireSession(invitation, from, SessionState)
-            this.update({ state: 'ringing' })
+            this.update({
+              state: 'ringing',
+              ...(sipCallUuid ? { activeCallId: sipCallUuid, recordingPaused: false } : {}),
+            })
             message.info(t('来电：{{from}}', { from }))
           },
         },
@@ -412,6 +468,57 @@ export class WebPhoneStore {
       if (s.track?.kind === 'audio') s.track.enabled = !nextMuted
     })
     this.update({ muted: nextMuted })
+  }
+
+  setActiveCall(callId: string, recordingPaused?: boolean) {
+    const cid = callId.trim()
+    if (!cid) return
+    const nextPaused = typeof recordingPaused === 'boolean'
+      ? recordingPaused
+      : this.snap.activeCallId === cid
+        ? this.snap.recordingPaused
+        : false
+    if (this.snap.activeCallId === cid && this.snap.recordingPaused === nextPaused) return
+    this.update({ activeCallId: cid, recordingPaused: nextPaused })
+  }
+
+  syncRecordingPaused(callId: string, paused: boolean) {
+    const cid = callId.trim()
+    if (!cid) return
+    const isCurrentCall = this.snap.activeCallId === cid
+    const canAdoptCall = !this.snap.activeCallId && (this.snap.state === 'incall' || this.snap.state === 'ringing' || this.snap.state === 'calling')
+    if (!isCurrentCall && !canAdoptCall) return
+    if (this.snap.activeCallId === cid && this.snap.recordingPaused === paused) return
+    this.update({ activeCallId: cid, recordingPaused: paused })
+  }
+
+  clearActiveCall(callId?: string) {
+    const cid = callId?.trim() || ''
+    if (cid && this.snap.activeCallId && this.snap.activeCallId !== cid) return
+    if (!this.snap.activeCallId && !this.snap.recordingPaused && !this.snap.recordingBusy) return
+    this.update({ activeCallId: '', recordingPaused: false, recordingBusy: false })
+  }
+
+  async toggleRecordingPause(callIdOverride?: string): Promise<boolean | null> {
+    const t = i18n.t.bind(i18n)
+    const callId = (callIdOverride || this.snap.activeCallId).trim()
+    if (!callId || this.snap.recordingBusy) return null
+    const nextPaused = !this.snap.recordingPaused
+    this.update({ recordingBusy: true })
+    try {
+      const api = await import('@/api/cc')
+      const res = nextPaused
+        ? await api.pauseCallRecording(callId)
+        : await api.resumeCallRecording(callId)
+      const paused = Boolean(res?.recording_paused ?? nextPaused)
+      this.update({ activeCallId: callId, recordingPaused: paused, recordingBusy: false })
+      message.success(paused ? t('已暂停录音（隐私保护）') : t('已恢复录音'))
+      return paused
+    } catch (e) {
+      this.update({ recordingBusy: false })
+      message.error(t('录音隐私控制失败：{{err}}', { err: (e as Error)?.message || t('请重试') }))
+      return null
+    }
   }
 
   async toggleHold() {

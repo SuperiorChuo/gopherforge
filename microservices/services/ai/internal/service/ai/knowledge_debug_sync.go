@@ -25,11 +25,13 @@ func ComputeContentHash(content string) string {
 
 // DebugRetrievalRequest parameterizes a 3-way RAG retrieval inspection run.
 type DebugRetrievalRequest struct {
-	Query        string `json:"query"`
-	TopK         int    `json:"top_k"`
-	CollectionID *uint  `json:"collection_id"`
-	UseReranker  *bool  `json:"use_reranker"`
-	SkipVector   bool   `json:"skip_vector"`
+	Query        string   `json:"query"`
+	TopK         int      `json:"top_k"`
+	CollectionID *uint    `json:"collection_id"`
+	Tags         []string `json:"tags,omitempty"`
+	MinScore     float64  `json:"min_score,omitempty"`
+	UseReranker  *bool    `json:"use_reranker"`
+	SkipVector   bool     `json:"skip_vector"`
 }
 
 // DebugRetrievalTimings breaks down retrieval latency across each pipeline stage.
@@ -112,9 +114,9 @@ func (s *KnowledgeService) DebugRetrieval(ctx context.Context, req DebugRetrieva
 		candidateTopK = 20
 	}
 
-	// Stage 1: Keyword / BM25 recall
+	// Stage 1: Keyword / BM25 recall (with optional Tags filter)
 	tKW := time.Now()
-	kwMatches, err := s.documents.KeywordSearchChunksFilteredContext(ctx, query, candidateTopK, req.CollectionID)
+	kwMatches, err := s.documents.KeywordSearchChunksV2Context(ctx, query, candidateTopK, req.CollectionID, req.Tags)
 	resp.Timings.KeywordMs = time.Since(tKW).Milliseconds()
 	if err != nil {
 		return nil, fmt.Errorf("keyword search chunks: %w", err)
@@ -129,7 +131,7 @@ func (s *KnowledgeService) DebugRetrieval(ctx context.Context, req DebugRetrieva
 		resp.DegradedReason = "embed_unconfigured"
 	} else {
 		tEmbed := time.Now()
-		vectors, embedErr := embedder.Embed(ctx, []string{query})
+		vectors, embedErr := s.embedTexts(ctx, []string{query})
 		resp.Timings.EmbedMs = time.Since(tEmbed).Milliseconds()
 		if embedErr != nil {
 			if ctx.Err() != nil {
@@ -139,7 +141,13 @@ func (s *KnowledgeService) DebugRetrieval(ctx context.Context, req DebugRetrieva
 			resp.DegradedReason = classifyEmbedDegradation(embedErr)
 		} else if len(vectors) > 0 && len(vectors[0]) > 0 {
 			tVec := time.Now()
-			vMatches, vecErr := s.documents.SearchChunksFilteredContext(ctx, vectors[0], candidateTopK, req.CollectionID)
+			vMatches, vecErr := s.documents.SearchChunksV2Context(ctx, aidao.VectorSearchOptions{
+				Embedding:           vectors[0],
+				TopK:                candidateTopK,
+				CollectionID:        req.CollectionID,
+				Tags:                req.Tags,
+				EnableIterativeScan: len(req.Tags) > 0,
+			})
 			resp.Timings.VectorMs = time.Since(tVec).Milliseconds()
 			if vecErr != nil {
 				if ctx.Err() != nil {
@@ -209,6 +217,9 @@ func (s *KnowledgeService) DebugRetrieval(ctx context.Context, req DebugRetrieva
 			finalMatches = reranked
 		}
 	}
+	if req.MinScore > 0 {
+		finalMatches = filterMatchesByMinScore(finalMatches, req.MinScore)
+	}
 	if len(finalMatches) > topK {
 		finalMatches = finalMatches[:topK]
 	}
@@ -257,13 +268,16 @@ func (s *KnowledgeService) DebugRetrieval(ctx context.Context, req DebugRetrieva
 
 // SyncURLDocumentResult reports the outcome of an incremental URL refresh.
 type SyncURLDocumentResult struct {
-	ID          uint      `json:"id"`
-	Title       string    `json:"title"`
-	Changed     bool      `json:"changed"`
-	SyncStatus  string    `json:"sync_status"`
-	ChunkCount  int       `json:"chunk_count"`
-	ContentHash string    `json:"content_hash"`
-	SyncedAt    time.Time `json:"synced_at"`
+	ID             uint      `json:"id"`
+	Title          string    `json:"title"`
+	Changed        bool      `json:"changed"`
+	SyncStatus     string    `json:"sync_status"`
+	ChunkCount     int       `json:"chunk_count"`
+	ReusedChunks   int       `json:"reused_chunks,omitempty"`
+	EmbeddedChunks int       `json:"embedded_chunks,omitempty"`
+	EmbedModel     string    `json:"embed_model,omitempty"`
+	ContentHash    string    `json:"content_hash"`
+	SyncedAt       time.Time `json:"synced_at"`
 }
 
 // SyncURLDocument re-fetches a URL-sourced KB document and skips re-embedding
@@ -323,39 +337,40 @@ func (s *KnowledgeService) SyncURLDocument(
 		}, nil
 	}
 
-	// Content changed — update body, re-chunk, and re-embed.
+	// Content changed — compute chunk-level diff embeddings BEFORE touching DB
+	// so any upstream embed failure preserves existing vectors intact.
 	cSize, cOverlap := normalizeChunkParams(doc.ChunkSize, doc.ChunkOverlap)
-	if err := s.documents.DeleteChunksContext(ctx, doc.ID); err != nil {
-		return nil, err
-	}
-	chunkCount, embedErr := s.storeChunksWithConfig(ctx, doc.ID, parsed.Content, cSize, cOverlap)
+	richChunks, stats, embedErr := s.prepareAndEmbedChunksWithDiff(ctx, doc.ID, doc.Title, parsed.Content, cSize, cOverlap, false, !force)
 	if embedErr != nil {
 		_ = s.documents.UpdateSyncMetadataContext(ctx, doc.ID, map[string]any{
 			"last_synced_at": &now,
 			"sync_status":    "error",
-			"status":         localmodel.AIDocStatusFailed,
 			"error_msg":      embedErr.Error(),
 		})
 		return nil, embedErr
 	}
-	_ = s.documents.UpdateSyncMetadataContext(ctx, doc.ID, map[string]any{
-		"content":        parsed.Content,
-		"content_hash":   newHash,
-		"chunk_count":    chunkCount,
-		"status":         localmodel.AIDocStatusReady,
-		"error_msg":      "",
+	doc.Content = parsed.Content
+	doc.ContentHash = newHash
+	doc.ChunkSize = cSize
+	doc.ChunkOverlap = cOverlap
+	doc.UpdatedAt = now
+	if err := s.documents.ReplaceDocumentChunksV2Context(ctx, doc, false, richChunks, map[string]any{
 		"last_synced_at": &now,
 		"sync_status":    "synced",
-		"updated_at":     now,
-	})
+	}); err != nil {
+		return nil, err
+	}
 	return &SyncURLDocumentResult{
-		ID:          doc.ID,
-		Title:       doc.Title,
-		Changed:     true,
-		SyncStatus:  "synced",
-		ChunkCount:  chunkCount,
-		ContentHash: newHash,
-		SyncedAt:    now,
+		ID:             doc.ID,
+		Title:          doc.Title,
+		Changed:        true,
+		SyncStatus:     "synced",
+		ChunkCount:     stats.TotalChunks,
+		ReusedChunks:   stats.ReusedChunks,
+		EmbeddedChunks: stats.EmbeddedChunks,
+		EmbedModel:     stats.EmbedModel,
+		ContentHash:    newHash,
+		SyncedAt:       now,
 	}, nil
 }
 

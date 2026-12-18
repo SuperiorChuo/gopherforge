@@ -185,6 +185,8 @@ func writeTenantSettingServiceError(c *gin.Context, operation string, err error)
 		response.BadRequest(c, systemsvc.ErrInvalidSystemSettingKey.Error())
 	case errors.Is(err, systemsvc.ErrTenantContextRequired):
 		response.BadRequest(c, systemsvc.ErrTenantContextRequired.Error())
+	case errors.Is(err, systemsvc.ErrTenantSettingInvalid):
+		response.BadRequest(c, systemsvc.ErrTenantSettingInvalid.Error())
 	default:
 		internalServerError(c, operation, err)
 	}

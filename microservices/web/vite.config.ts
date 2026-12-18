@@ -81,6 +81,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
+      '@gopherforge/im-sdk-core': path.resolve(import.meta.dirname, './src/lib/im-sdk/core/index.ts'),
+      '@gopherforge/im-sdk-react': path.resolve(import.meta.dirname, './src/lib/im-sdk/react/index.ts'),
     },
   },
   build: {

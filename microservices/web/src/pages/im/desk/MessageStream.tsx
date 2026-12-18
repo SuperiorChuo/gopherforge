@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Popconfirm, Space, Tag, Typography } from 'antd'
-import { LockOutlined, TranslationOutlined } from '@ant-design/icons'
+import { Button, Input, Popconfirm, Space, Tag, Typography } from 'antd'
+import { EditOutlined, LockOutlined, RollbackOutlined, TranslationOutlined } from '@ant-design/icons'
 import GlassEmpty from '@/components/common/GlassEmpty'
 import { translateImText, type ImConversation, type ImMessage } from '@/api/im'
 import { message } from '@/utils/feedback'
@@ -17,9 +17,30 @@ import { parseQAReport, renderContent, type SavedContacts } from './helpers'
 
 const { Text } = Typography
 
+const QUICK_EMOJIS = ['👍', '❤️', '😂', '🙏']
+
+function parseReactionMap(raw: unknown): Record<string, string[]> {
+  if (!raw) return {}
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, string[]>
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, string[]>
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return {}
+}
+
 type MessageStreamProps = {
   active: ImConversation | null
   messages: ImMessage[]
+  myUserId?: number
   hasMore?: boolean
   loadingOlder?: boolean
   onLoadOlder?: () => void
@@ -31,11 +52,15 @@ type MessageStreamProps = {
   visitorTypingPreview?: string
   onQuickSaveContact: (hit: ContactHit) => void
   onRecall: (msg: ImMessage) => void
+  onReply?: (msg: ImMessage) => void
+  onEdit?: (msg: ImMessage, newText: string) => Promise<void>
+  onToggleReaction?: (msg: ImMessage, emoji: string) => void
 }
 
 const MessageStream = memo(function MessageStream({
   active,
   messages,
+  myUserId,
   hasMore,
   loadingOlder,
   onLoadOlder,
@@ -47,11 +72,36 @@ const MessageStream = memo(function MessageStream({
   visitorTypingPreview,
   onQuickSaveContact,
   onRecall,
+  onReply,
+  onEdit,
+  onToggleReaction,
 }: MessageStreamProps) {
   const { t } = useTranslation()
   const [translations, setTranslations] = useState<Record<number, string>>({})
   const [translatingId, setTranslatingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editDraft, setEditDraft] = useState('')
+  const [editSaving, setEditSaving] = useState(false)
   const qaCard = useMemo(() => parseQAReport(active?.qa_report), [active?.qa_report])
+  const msgBySeq = useMemo(() => {
+    const map = new Map<number, ImMessage>()
+    for (const m of messages) {
+      if (m.seq > 0) map.set(m.seq, m)
+    }
+    return map
+  }, [messages])
+
+  async function saveInlineEdit(m: ImMessage) {
+    if (!onEdit || !editDraft.trim()) return
+    setEditSaving(true)
+    try {
+      await onEdit(m, editDraft.trim())
+      setEditingId(null)
+      setEditDraft('')
+    } finally {
+      setEditSaving(false)
+    }
+  }
 
   async function onTranslateMessage(m: ImMessage) {
     const plain = messagePlainText(m.content).trim()
@@ -172,6 +222,18 @@ const MessageStream = memo(function MessageStream({
         const msgHits =
           m.sender_type === 'visitor' ? extractContacts(messagePlainText(m.content)) : []
         const msgUnsaved = msgHits.filter((h) => !isHitSaved(h))
+        const quoted = m.reply_to_seq ? msgBySeq.get(m.reply_to_seq) : undefined
+        const reactions = parseReactionMap(m.reactions)
+        const reactionEntries = Object.entries(reactions).filter(
+          ([, actors]) => Array.isArray(actors) && actors.length > 0,
+        )
+        const myActorKey = myUserId ? `agent:${myUserId}` : ''
+        const canEdit =
+          !!onEdit &&
+          m.sender_type === 'agent' &&
+          m.msg_type === 'text' &&
+          active?.status !== 'closed' &&
+          (!myUserId || !m.sender_id || m.sender_id === myUserId)
         return (
           <div
             key={m.id}
@@ -184,6 +246,11 @@ const MessageStream = memo(function MessageStream({
                 </Tag>
               ) : null}
               {m.sender_type} · #{m.seq}
+              {m.edited_at ? (
+                <Tag variant="filled" style={{ fontSize: 10.5, marginInlineStart: 6 }}>
+                  {t('已编辑')}
+                </Tag>
+              ) : null}
               {m.feedback === 'up' ? (
                 <Tag color="green" variant="filled" style={{ fontSize: 11, marginInlineStart: 6 }}>
                   👍 {t('访客点赞')}
@@ -205,6 +272,31 @@ const MessageStream = memo(function MessageStream({
                   {t('译文')}
                 </Button>
               ) : null}
+              {onReply && m.msg_type !== 'event' && active?.status !== 'closed' ? (
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<RollbackOutlined />}
+                  style={{ padding: '0 4px', fontSize: 11 }}
+                  onClick={() => onReply(m)}
+                >
+                  {t('回复')}
+                </Button>
+              ) : null}
+              {canEdit ? (
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<EditOutlined />}
+                  style={{ padding: '0 4px', fontSize: 11 }}
+                  onClick={() => {
+                    setEditingId(m.id)
+                    setEditDraft(messagePlainText(m.content))
+                  }}
+                >
+                  {t('编辑')}
+                </Button>
+              ) : null}
               {m.sender_type === 'agent' && !isInternal && m.msg_type !== 'event' && active?.status !== 'closed' ? (
                 <Popconfirm title={t('撤回这条消息？（2 分钟内）')} onConfirm={() => onRecall(m)}>
                   <Button type="link" size="small" style={{ padding: '0 4px', fontSize: 11 }}>
@@ -213,7 +305,76 @@ const MessageStream = memo(function MessageStream({
                 </Popconfirm>
               ) : null}
             </div>
-            <div>{renderContent(m.content, m.sender_type === 'visitor', t, m.msg_type)}</div>
+            {m.reply_to_seq ? (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  padding: '3px 8px',
+                  marginBottom: 4,
+                  borderLeft: '3px solid var(--ant-color-primary, #4f46e5)',
+                  background: 'rgba(15, 23, 42, 0.05)',
+                  borderRadius: 4,
+                }}
+              >
+                {t('引用')} #{m.reply_to_seq}
+                {quoted ? `：${messagePlainText(quoted.content).slice(0, 60)}` : ''}
+              </div>
+            ) : null}
+            {editingId === m.id ? (
+              <Space orientation="vertical" size={6} style={{ width: '100%', marginTop: 4 }}>
+                <Input.TextArea
+                  size="small"
+                  autoSize={{ minRows: 1, maxRows: 4 }}
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                />
+                <Space size={6}>
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={editSaving}
+                    onClick={() => void saveInlineEdit(m)}
+                  >
+                    {t('保存修改')}
+                  </Button>
+                  <Button size="small" onClick={() => setEditingId(null)}>
+                    {t('取消')}
+                  </Button>
+                </Space>
+              </Space>
+            ) : (
+              <div>{renderContent(m.content, m.sender_type === 'visitor', t, m.msg_type)}</div>
+            )}
+            {reactionEntries.length > 0 || (onToggleReaction && m.msg_type !== 'event' && active?.status !== 'closed') ? (
+              <Space size={4} wrap style={{ marginTop: 6 }}>
+                {reactionEntries.map(([emoji, actors]) => {
+                  const mine = !!myActorKey && actors.includes(myActorKey)
+                  return (
+                    <Tag
+                      key={emoji}
+                      color={mine ? 'processing' : 'default'}
+                      style={{ cursor: onToggleReaction ? 'pointer' : 'default', margin: 0 }}
+                      onClick={() => onToggleReaction?.(m, emoji)}
+                    >
+                      {emoji} {actors.length}
+                    </Tag>
+                  )
+                })}
+                {onToggleReaction && m.msg_type !== 'event' && active?.status !== 'closed'
+                  ? QUICK_EMOJIS.filter((e) => !reactions[e]?.length).map((emoji) => (
+                      <Button
+                        key={emoji}
+                        type="text"
+                        size="small"
+                        style={{ padding: '0 4px', fontSize: 12, opacity: 0.65 }}
+                        onClick={() => onToggleReaction(m, emoji)}
+                      >
+                        {emoji}
+                      </Button>
+                    ))
+                  : null}
+              </Space>
+            ) : null}
             {translations[m.id] ? (
               <div className="im-msg-translation">
                 <span className="im-msg-translation-label">{t('AI 译文')}：</span>
@@ -243,7 +404,11 @@ const MessageStream = memo(function MessageStream({
               <div
                 className={`im-msg-read${(active?.visitor_last_read_seq ?? 0) >= m.seq ? ' is-read' : ''}`}
               >
-                {(active?.visitor_last_read_seq ?? 0) >= m.seq ? t('已读') : t('未读')}
+                {(active?.visitor_last_read_seq ?? 0) >= m.seq
+                  ? `✓✓ ${t('已读')}`
+                  : (active?.visitor_last_delivered_seq ?? 0) >= m.seq
+                    ? `✓✓ ${t('已送达')}`
+                    : `✓ ${t('已发送')}`}
               </div>
             ) : null}
           </div>

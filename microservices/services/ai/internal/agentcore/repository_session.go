@@ -16,6 +16,7 @@ type createRunSessionPlan struct {
 	ParentRunID   *uint64
 	CreateSession bool
 	Instructions  string
+	DryRunTools   bool
 }
 
 func (r *Repository) GetSession(ctx context.Context, id uint64) (*AgentSession, error) {
@@ -24,7 +25,11 @@ func (r *Repository) GetSession(ctx context.Context, id uint64) (*AgentSession, 
 		return nil, err
 	}
 	var session AgentSession
-	err = r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&session).Error
+	err = applyOwnerScope(
+		r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id),
+		ctx,
+		"created_by",
+	).First(&session).Error
 	if err != nil {
 		return nil, normalizeDBError(err)
 	}
@@ -37,7 +42,11 @@ func (r *Repository) ListSessions(ctx context.Context, definitionID uint64, page
 		return nil, 0, err
 	}
 	page, pageSize = pageBounds(page, pageSize)
-	query := r.db.WithContext(ctx).Model(&AgentSession{}).Where("tenant_id = ?", tenantID)
+	query := applyOwnerScope(
+		r.db.WithContext(ctx).Model(&AgentSession{}).Where("tenant_id = ?", tenantID),
+		ctx,
+		"created_by",
+	)
 	if definitionID != 0 {
 		query = query.Where("agent_definition_id = ?", definitionID)
 	}
@@ -107,6 +116,9 @@ func (r *Repository) CreateRunWithSession(ctx context.Context, run AgentRun, pla
 			if findErr := tx.Where("tenant_id = ? AND id = ?", tenantID, *plan.ParentRunID).First(&parent).Error; findErr != nil {
 				return normalizeDBError(findErr)
 			}
+			if !canAttachToOwner(ctx, run.RequestedBy, parent.RequestedBy) {
+				return ErrNotFound
+			}
 			if parent.AgentDefinitionID != run.AgentDefinitionID {
 				return fmt.Errorf("%w: parent run belongs to another agent", ErrValidation)
 			}
@@ -131,6 +143,9 @@ func (r *Repository) CreateRunWithSession(ctx context.Context, run AgentRun, pla
 				First(&loaded).Error; findErr != nil {
 				return normalizeDBError(findErr)
 			}
+			if !canAttachToOwner(ctx, run.RequestedBy, loaded.CreatedBy) {
+				return ErrNotFound
+			}
 			if loaded.AgentDefinitionID != run.AgentDefinitionID {
 				return fmt.Errorf("%w: session belongs to another agent", ErrValidation)
 			}
@@ -154,6 +169,9 @@ func (r *Repository) CreateRunWithSession(ctx context.Context, run AgentRun, pla
 					}
 					return findErr
 				}
+				if !canAttachToOwner(ctx, run.RequestedBy, parent.RequestedBy) {
+					return ErrNotFound
+				}
 				if parent.Status != RunSucceeded {
 					return fmt.Errorf("%w: parent run is not succeeded", ErrConflict)
 				}
@@ -169,12 +187,42 @@ func (r *Repository) CreateRunWithSession(ctx context.Context, run AgentRun, pla
 				pid := historyRuns[0].ID
 				resolvedParentID = &pid
 			}
+			// Load compact tool-result digests for prior session turns so follow-up
+			// runs retain key tool observations rather than dropping all tool context.
+			toolDigests := make(map[uint64][]string, len(historyRuns))
+			if len(historyRuns) > 0 {
+				runIDs := make([]uint64, len(historyRuns))
+				for i, hr := range historyRuns {
+					runIDs[i] = hr.ID
+				}
+				var priorCalls []AgentToolCall
+				if callErr := tx.Select("run_id", "tool_name", "result").
+					Where("tenant_id = ? AND run_id IN ? AND status = ?", tenantID, runIDs, StepSucceeded).
+					Order("id ASC").Limit(maxSessionHistoryTurns * 4).Find(&priorCalls).Error; callErr == nil {
+					for _, pc := range priorCalls {
+						if len(toolDigests[pc.RunID]) >= 3 {
+							continue
+						}
+						preview := truncate(strings.TrimSpace(string(pc.Result)), 200)
+						toolDigests[pc.RunID] = append(toolDigests[pc.RunID], fmt.Sprintf("%s => %s", pc.ToolName, preview))
+					}
+				}
+			}
 			// Reverse to chronological order (oldest -> newest).
 			priorTurns = make([]sessionTurn, 0, len(historyRuns))
 			for i := len(historyRuns) - 1; i >= 0; i-- {
+				assistantText := historyRuns[i].Output
+				if digests := toolDigests[historyRuns[i].ID]; len(digests) > 0 {
+					digestNote := "[Prior tool results: " + strings.Join(digests, "; ") + "]"
+					if assistantText != "" {
+						assistantText = digestNote + "\n" + assistantText
+					} else {
+						assistantText = digestNote
+					}
+				}
 				priorTurns = append(priorTurns, sessionTurn{
 					user:      historyRuns[i].Input,
-					assistant: historyRuns[i].Output,
+					assistant: assistantText,
 				})
 			}
 			sid := loaded.ID
@@ -209,6 +257,7 @@ func (r *Repository) CreateRunWithSession(ctx context.Context, run AgentRun, pla
 		if cpErr != nil {
 			return cpErr
 		}
+		checkpoint.DryRunTools = plan.DryRunTools
 		checkpointJSON, cpJSONErr := NewJSONValue(checkpoint)
 		if cpJSONErr != nil {
 			return cpJSONErr

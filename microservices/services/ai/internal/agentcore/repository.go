@@ -31,8 +31,8 @@ func (r *Repository) DB() *gorm.DB { return r.db }
 
 func (r *Repository) AutoMigrateForTest() error {
 	return r.db.AutoMigrate(
-		&AgentDefinition{}, &AgentVersion{}, &AgentVersionTool{}, &AgentSession{}, &AgentRun{},
-		&AgentStep{}, &AgentToolCall{}, &AgentToolApproval{}, &RunEvent{},
+		&AgentDefinition{}, &AgentVersion{}, &AgentVersionTool{}, &AgentReleaseChannel{},
+		&AgentSession{}, &AgentRun{}, &AgentStep{}, &AgentToolCall{}, &AgentToolApproval{}, &RunEvent{},
 	)
 }
 
@@ -145,7 +145,7 @@ func (r *Repository) PublishVersion(
 	if spec.Tools == nil {
 		spec.Tools = []string{}
 	}
-	if !validDatabaseID(definitionID) || !validDatabaseID(actorID) || !validDatabaseID(spec.ModelID) || spec.Schema != AgentSpecSchema || spec.Name == "" || utf8.RuneCountInString(spec.Name) > 100 || spec.Instructions == "" || utf8.RuneCountInString(spec.Instructions) > 20_000 || spec.MaxSteps < 1 || spec.MaxSteps > 32 || spec.TimeoutSeconds < 10 || spec.TimeoutSeconds > 600 || !validSHA256(specHash) {
+	if !validDatabaseID(definitionID) || !validDatabaseID(actorID) || !validDatabaseID(spec.ModelID) || spec.Schema != AgentSpecSchema || spec.Name == "" || utf8.RuneCountInString(spec.Name) > 100 || spec.Instructions == "" || utf8.RuneCountInString(spec.Instructions) > 20_000 || spec.MaxSteps < 1 || spec.MaxSteps > maxStepsUpperBound || spec.TimeoutSeconds < 10 || spec.TimeoutSeconds > 600 || !validSHA256(specHash) {
 		return nil, ErrValidation
 	}
 	for _, name := range spec.Tools {
@@ -287,7 +287,11 @@ func (r *Repository) GetRun(ctx context.Context, id uint64) (*AgentRun, error) {
 		return nil, err
 	}
 	var run AgentRun
-	err = r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&run).Error
+	err = applyOwnerScope(
+		r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id),
+		ctx,
+		"requested_by",
+	).First(&run).Error
 	if err != nil {
 		return nil, normalizeDBError(err)
 	}
@@ -313,7 +317,11 @@ func (r *Repository) ListRunsFiltered(ctx context.Context, filter RunListFilter,
 		return nil, 0, err
 	}
 	page, pageSize = pageBounds(page, pageSize)
-	query := r.db.WithContext(ctx).Model(&AgentRun{}).Where("tenant_id = ?", tenantID)
+	query := applyOwnerScope(
+		r.db.WithContext(ctx).Model(&AgentRun{}).Where("tenant_id = ?", tenantID),
+		ctx,
+		"requested_by",
+	)
 	if filter.DefinitionID != 0 {
 		query = query.Where("agent_definition_id = ?", filter.DefinitionID)
 	}
@@ -340,8 +348,11 @@ func (r *Repository) RequestCancel(ctx context.Context, id uint64) (*AgentRun, e
 	now := r.now().UTC()
 	var result AgentRun
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tenant_id = ? AND id = ?", tenantID, id).First(&result).Error; err != nil {
+		if err := applyOwnerScope(
+			tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, id),
+			ctx,
+			"requested_by",
+		).First(&result).Error; err != nil {
 			return normalizeDBError(err)
 		}
 		if result.IsTerminal() || result.CancelRequestedAt != nil {
@@ -349,7 +360,8 @@ func (r *Repository) RequestCancel(ctx context.Context, id uint64) (*AgentRun, e
 		}
 		updates := map[string]any{"cancel_requested_at": now, "updated_at": now}
 		wasWaitingApproval := result.Status == RunWaitingApproval
-		if result.Status == RunQueued || wasWaitingApproval {
+		wasWaitingSubAgent := result.Status == RunWaitingSubAgent
+		if result.Status == RunQueued || wasWaitingApproval || wasWaitingSubAgent {
 			updates["status"] = RunCancelled
 			updates["finished_at"] = now
 			updates["lease_owner"] = ""
@@ -362,21 +374,30 @@ func (r *Repository) RequestCancel(ctx context.Context, id uint64) (*AgentRun, e
 		if err := tx.Model(&AgentRun{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error; err != nil {
 			return err
 		}
-		if wasWaitingApproval {
+		if wasWaitingApproval || wasWaitingSubAgent {
 			if err := cancelPendingApprovalsAndWaitingSteps(tx, tenantID, id, now); err != nil {
 				return err
 			}
+		}
+		if err := cascadeCancelChildRuns(tx, tenantID, id, now, 1); err != nil {
+			return err
 		}
 		result.CancelRequestedAt = &now
 		if err := appendEvent(tx, tenantID, id, nil, "run.cancel_requested", map[string]any{}, now); err != nil {
 			return err
 		}
 		if result.Status == RunCancelled {
-			payload := map[string]any{"before_start": !wasWaitingApproval}
+			payload := map[string]any{"before_start": !wasWaitingApproval && !wasWaitingSubAgent}
 			if wasWaitingApproval {
 				payload["waiting_approval"] = true
 			}
-			return appendEvent(tx, tenantID, id, nil, "run.cancelled", payload, now)
+			if wasWaitingSubAgent {
+				payload["waiting_subagent"] = true
+			}
+			if err := appendEvent(tx, tenantID, id, nil, "run.cancelled", payload, now); err != nil {
+				return err
+			}
+			return wakeParentOnChildFinish(tx, result, RunCancelled, "", "cancelled", "child run cancelled", now)
 		}
 		return nil
 	})

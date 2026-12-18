@@ -7,11 +7,11 @@ import "gorm.io/gorm"
 func runningStepsForFailure(tx *gorm.DB, run AgentRun, expected *AgentStep) ([]AgentStep, error) {
 	var steps []AgentStep
 	if err := tx.Where("tenant_id = ? AND run_id = ? AND status = ?", run.TenantID, run.ID, StepRunning).
-		Order("ordinal ASC").Limit(33).Find(&steps).Error; err != nil {
+		Order("ordinal ASC").Limit(maxRecordedSteps + 1).Find(&steps).Error; err != nil {
 		return nil, err
 	}
-	// 发布约束最多32步；额外一行用于发现损坏账本，不静默留下部分running记录。
-	if len(steps) > 32 {
+	// 额外一行用于发现损坏账本，不静默留下部分running记录。
+	if len(steps) > maxRecordedSteps {
 		return nil, ErrConflict
 	}
 	if expected != nil {

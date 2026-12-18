@@ -2,16 +2,20 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/cc/internal/authjwt"
 	"github.com/go-admin-kit/services/cc/internal/config"
+	ccstorage "github.com/go-admin-kit/services/cc/internal/storage"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
 )
 
@@ -134,47 +138,100 @@ func (s *Server) WebPhoneConfig(c *gin.Context) {
 	if wp.SIPWSSURL == "" && strings.TrimSpace(s.SIPWSSURL) != "" {
 		wp.SIPWSSURL = strings.TrimSpace(s.SIPWSSURL)
 	}
+	if wp.SIPWSSURL == "" && s.SBCEnabled && strings.TrimSpace(s.SBCWSSURL) != "" {
+		wp.SIPWSSURL = strings.TrimSpace(s.SBCWSSURL)
+	}
+	if s.Store != nil {
+		if d, dErr := s.Store.GetSipDomain(c.Request.Context(), agent.TenantID); dErr == nil && d != nil && d.Enabled {
+			if dom := strings.TrimSpace(d.Domain); dom != "" {
+				wp.SIPDomain = dom
+			}
+			if sbcURL := strings.TrimSpace(d.SBCWSSURL); sbcURL != "" {
+				wp.SIPWSSURL = sbcURL
+			} else if s.SBCEnabled && strings.TrimSpace(s.SBCWSSURL) != "" {
+				wp.SIPWSSURL = strings.TrimSpace(s.SBCWSSURL)
+			}
+		} else if dErr != nil && !store.IsNotFound(dErr) && !isMissingTableError(dErr) {
+			log.Printf("cc webphone: load tenant=%d sip domain failed: %v", agent.TenantID, dErr)
+		}
+	}
 	if !wp.HasICEServers && strings.TrimSpace(s.ICEServersJSON) != "" {
 		if parsed, ok := config.ParseICEServersJSON(s.ICEServersJSON); ok {
 			wp.ICEServers = parsed
 			wp.HasICEServers = true
 		}
 	}
-	resp := gin.H{
-		"extension":    "",
-		"display_name": "",
-		"sip_password": "",
-		"sip_domain":   wp.SIPDomain,
-		"wss_url":      wp.SIPWSSURL,
-		"ice_servers":  wp.EffectiveICEServers(),
-		"fs_enabled":   s.FS.Enabled(),
+	if len(wp.TurnURLs) == 0 && len(s.TurnURLs) > 0 {
+		wp.TurnURLs = s.TurnURLs
 	}
+	if wp.TurnSecret == "" && strings.TrimSpace(s.TurnSecret) != "" {
+		wp.TurnSecret = strings.TrimSpace(s.TurnSecret)
+	}
+	if wp.TurnTTL <= 0 && s.TurnTTL > 0 {
+		wp.TurnTTL = s.TurnTTL
+	}
+
 	bound, err := s.Store.GetAgentByUser(c.Request.Context(), agent.TenantID, agent.UserID)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "load agent binding failed")
 		return
 	}
+	ext := ""
+	displayName := ""
 	if bound != nil && bound.Extension != "" {
-		resp["extension"] = bound.Extension
-		resp["display_name"] = bound.DisplayName
-		if s.FS.Enabled() {
-			if out, fsErr := s.FS.Get(c.Request.Context(), "/v1/extensions"); fsErr == nil {
-				if rawList, ok := out["list"].([]any); ok {
-					for _, item := range rawList {
-						m, ok := item.(map[string]any)
-						if !ok {
-							continue
-						}
-						if strFrom(m["ext"]) == bound.Extension {
-							resp["sip_password"] = strFrom(m["password"])
-							break
-						}
+		ext = bound.Extension
+		displayName = bound.DisplayName
+	}
+
+	iceServers := buildWebPhoneICEServers(wp, ext, time.Now())
+	resp := gin.H{
+		"extension":    ext,
+		"display_name": displayName,
+		"sip_password": "",
+		"sip_domain":   wp.SIPDomain,
+		"wss_url":      wp.SIPWSSURL,
+		"ice_servers":  iceServers,
+		"fs_enabled":   s.FS.Enabled(),
+	}
+	if ext != "" && s.FS.Enabled() {
+		if out, fsErr := s.FS.Get(c.Request.Context(), "/v1/extensions"); fsErr == nil {
+			if rawList, ok := out["list"].([]any); ok {
+				for _, item := range rawList {
+					m, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					if strFrom(m["ext"]) == ext {
+						resp["sip_password"] = strFrom(m["password"])
+						break
 					}
 				}
 			}
 		}
 	}
 	ok(c, resp)
+}
+
+func buildWebPhoneICEServers(wp config.WebPhoneSettings, ext string, now time.Time) any {
+	turnServers := wp.BuildICEServers(ext, now)
+	if len(turnServers) > 0 {
+		if wp.HasICEServers && len(wp.ICEServers) > 0 {
+			combined := wp.EffectiveICEServers()
+			for _, ts := range turnServers {
+				entry := map[string]any{"urls": ts.URLs}
+				if ts.Username != "" {
+					entry["username"] = ts.Username
+				}
+				if ts.Credential != "" {
+					entry["credential"] = ts.Credential
+				}
+				combined = append(combined, entry)
+			}
+			return combined
+		}
+		return turnServers
+	}
+	return wp.EffectiveICEServers()
 }
 
 // FSRegistrations handles GET /api/v1/cc/fs/registrations — 分机注册在线状态。
@@ -305,11 +362,39 @@ func (s *Server) FSOriginate(c *gin.Context) {
 		return
 	}
 
+	ctx := c.Request.Context()
+	// Enforce multi-tenant SIP domain concurrent call quota before reserving prepaid budget.
+	var tenantDomainCfg *store.SipDomain
+	if s.Store != nil {
+		d, dErr := s.Store.GetSipDomain(ctx, agent.TenantID)
+		if dErr == nil && d != nil && d.Enabled {
+			tenantDomainCfg = d
+			if d.MaxConcurrentCalls > 0 {
+				activeCalls, cntErr := s.Store.CountTenantActiveCalls(ctx, agent.TenantID)
+				if cntErr != nil {
+					fail(c, http.StatusInternalServerError, "check tenant concurrent call limit failed")
+					return
+				}
+				if activeCalls >= d.MaxConcurrentCalls {
+					s.tenantCallLimitRejected.Add(1)
+					fail(c, http.StatusTooManyRequests, "tenant concurrent call limit reached")
+					return
+				}
+			}
+		} else if dErr != nil && !store.IsNotFound(dErr) && !isMissingTableError(dErr) {
+			fail(c, http.StatusInternalServerError, "load tenant sip domain failed")
+			return
+		}
+	}
+
 	// 预付费拦截与并发预扣：账户冻结→403；命中费率且有效可用额（余额+透支额度-在途预占）
 	// 不足 1 个计费步长+接通费→402。放行后预占最低单步费用并注入 execute_on_answer 定时挂断。
 	// tenant_id 随发起注入 cc_tenant_id 通道变量（转售计费显式归属，CDR 带回）。
 	body := gin.H{"from_ext": req.FromExt, "to": req.To, "gateway": req.Gateway, "tenant_id": agent.TenantID}
-	ctx := c.Request.Context()
+	if tenantDomainCfg != nil {
+		body["tenant_domain"] = tenantDomainCfg.Domain
+		body["tenant_max_calls"] = tenantDomainCfg.MaxConcurrentCalls
+	}
 	rate, err := s.Store.MatchRate(ctx, agent.TenantID, req.To)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "match rate failed")
@@ -778,7 +863,8 @@ func (s *Server) FSRecordings(c *gin.Context) {
 	ok(c, out)
 }
 
-// FSRecordingFile handles GET /api/v1/cc/fs/recordings/:file — 流式透传 wav（支持 Range/206）。
+// FSRecordingFile handles GET /api/v1/cc/fs/recordings/:file — 优先从 S3/MinIO 归档流式播放（支持 Range/206），
+// 未归档或未开启对象存储时平滑回落 control-api 流式透传。
 // 归属校验：普通租户仅当该文件出现在本租户话单（cc_calls.recording）里才放行；
 // 平台管理员全放。
 func (s *Server) FSRecordingFile(c *gin.Context) {
@@ -786,17 +872,15 @@ func (s *Server) FSRecordingFile(c *gin.Context) {
 	if !authorized {
 		return
 	}
-	if !s.FS.Enabled() {
-		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
-		return
-	}
 	file := c.Param("file")
 	if !fsRecordFile.MatchString(file) {
 		fail(c, http.StatusBadRequest, "invalid file name")
 		return
 	}
+	var call *store.Call
 	if !isPlatformAdmin(agent) {
-		if _, err := s.Store.FindCallByRecording(c.Request.Context(), agent.TenantID, file); err != nil {
+		found, err := s.Store.FindCallByRecording(c.Request.Context(), agent.TenantID, file)
+		if err != nil {
 			if store.IsNotFound(err) {
 				fail(c, http.StatusForbidden, "recording not in your tenant")
 			} else {
@@ -804,8 +888,127 @@ func (s *Server) FSRecordingFile(c *gin.Context) {
 			}
 			return
 		}
+		call = found
+	} else if s.Store != nil {
+		if found, err := s.Store.FindCallByRecordingAny(c.Request.Context(), file); err == nil {
+			call = found
+		}
+	}
+
+	if s.RecordingStore != nil && call != nil && strings.TrimSpace(call.RecordingStorageKey) != "" {
+		rsc, meta, err := s.RecordingStore.Open(c.Request.Context(), call.RecordingStorageKey)
+		if err == nil {
+			defer func() { _ = rsc.Close() }()
+			ct := meta.ContentType
+			if ct == "" {
+				ct = "audio/wav"
+			}
+			c.Header("Content-Type", ct)
+			c.Header("X-Recording-Storage", s.RecordingStore.Type())
+			if call.RecordingSHA256 != "" {
+				c.Header("X-Recording-SHA256", call.RecordingSHA256)
+				c.Header("ETag", `"`+call.RecordingSHA256+`"`)
+			}
+			modTime := meta.ModTime
+			if modTime.IsZero() {
+				modTime = call.UpdatedAt
+			}
+			http.ServeContent(c.Writer, c.Request, file, modTime, rsc)
+			return
+		}
+		log.Printf("cc recording archive open key=%s fallback to control-api: %v", call.RecordingStorageKey, err)
+		if !s.FS.Enabled() {
+			if errors.Is(err, ccstorage.ErrNotFound) {
+				fail(c, http.StatusNotFound, "archived recording not found")
+			} else {
+				fail(c, http.StatusBadGateway, "load archived recording failed")
+			}
+			return
+		}
+	}
+
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
 	}
 	s.proxyAudioStream(c, "/v1/recordings/"+file)
+}
+
+// PauseCallRecording handles POST /api/v1/cc/calls/:uuid/recording/pause —
+// 隐私合规暂停录音（PCI/PII 敏感信息采集时临时遮罩录音），校验租户归属后代理 control-api，
+// 持久化 recording_paused=true 并通过 WS 广播 recording.paused 事件。
+func (s *Server) PauseCallRecording(c *gin.Context) {
+	s.setCallRecordingPaused(c, true)
+}
+
+// ResumeCallRecording handles POST /api/v1/cc/calls/:uuid/recording/resume —
+// 恢复已暂停的通话录音，校验租户归属后代理 control-api，
+// 持久化 recording_paused=false 并通过 WS 广播 recording.resumed 事件。
+func (s *Server) ResumeCallRecording(c *gin.Context) {
+	s.setCallRecordingPaused(c, false)
+}
+
+func (s *Server) setCallRecordingPaused(c *gin.Context, paused bool) {
+	agent, authorized := s.requireAgent(c)
+	if !authorized {
+		return
+	}
+	callUUID := strings.TrimSpace(c.Param("uuid"))
+	if !fsUUIDRe.MatchString(callUUID) {
+		fail(c, http.StatusBadRequest, "invalid call uuid")
+		return
+	}
+	if !s.FS.Enabled() {
+		fail(c, http.StatusBadRequest, "CC_FS_API_BASE is not configured")
+		return
+	}
+
+	var call *store.Call
+	if !isPlatformAdmin(agent) {
+		found, err := s.Store.GetCall(c.Request.Context(), agent.TenantID, callUUID)
+		if err != nil {
+			if store.IsNotFound(err) {
+				fail(c, http.StatusForbidden, "call not in your tenant")
+			} else {
+				fail(c, http.StatusInternalServerError, "load call failed")
+			}
+			return
+		}
+		call = found
+	} else if s.Store != nil {
+		if found, err := s.Store.GetCallAny(c.Request.Context(), callUUID); err == nil {
+			call = found
+		}
+	}
+
+	var err error
+	if paused {
+		_, err = s.FS.PauseRecording(c.Request.Context(), callUUID)
+	} else {
+		_, err = s.FS.ResumeRecording(c.Request.Context(), callUUID)
+	}
+	if err != nil {
+		fail(c, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	eventType := "recording.resumed"
+	if paused {
+		eventType = "recording.paused"
+	}
+	if call != nil && s.Store != nil {
+		if updated, uErr := s.Store.SetCallRecordingPaused(c.Request.Context(), call.TenantID, callUUID, paused); uErr == nil && updated != nil {
+			call = updated
+		}
+		s.pushCallEvent(eventType, call)
+	} else {
+		s.pushCallEvent(eventType, &store.Call{
+			TenantID:        agent.TenantID,
+			CallID:          callUUID,
+			RecordingPaused: paused,
+		})
+	}
+	ok(c, gin.H{"call_id": callUUID, "recording_paused": paused})
 }
 
 // ---- 语音信箱留言 ----

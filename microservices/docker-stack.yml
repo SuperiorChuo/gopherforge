@@ -20,6 +20,35 @@
 #   stack deploy 用的是同一套名字，不会错位）；要直接消费 registry 里的镜像再加
 #   IMAGE_PREFIX=ghcr.io/<owner>/<repo>/go-admin-kit，注意 swarm-redeploy.sh 用的是
 #   --resolve-image never，跨机拉取请改走 docker stack deploy --with-registry-auth。
+x-service-env: &service-env
+  GOMAXPROCS: "2"
+  GOMEMLIMIT: "230MiB"
+  LOG_FILE_ENABLED: "false"
+  CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
+  GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
+  GRPC_DNS_PREFIX: ${GRPC_DNS_PREFIX:-auto}
+  APP_ENV: ${APP_ENV:-development}
+  DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
+  DB_PORT: "${GAK_DB_PORT:-5432}"
+  GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
+  DB_NAME: ${POSTGRES_DB:-go_admin_kit}
+  DB_SSLMODE: ${DB_SSLMODE:-disable}
+  JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
+  TZ: ${TZ:-Asia/Shanghai}
+  TRACING_ENABLED: ${TRACING_ENABLED:-false}
+  TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
+
+x-core-db-env: &core-db-env
+  GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
+  DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
+  DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
+
+x-redis-env: &redis-env
+  REDIS_HOST: go-admin-kit-redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+  REDIS_DB: ${REDIS_DB:-0}
+
 services:
   auth-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-auth-service:${IMAGE_TAG:-latest}
@@ -29,28 +58,10 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8082
       SHUTDOWN_DRAIN_SECONDS: "5"
       NATS_URL: nats://go-admin-kit-nats:4222
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       JWT_PREVIOUS_SECRETS: ${JWT_PREVIOUS_SECRETS:-}
       JWT_REFRESH_TOKEN_ROTATION: ${JWT_REFRESH_TOKEN_ROTATION:-true}
       PASSWORD_MAX_AGE_DAYS: ${PASSWORD_MAX_AGE_DAYS:-90}
@@ -74,9 +85,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-auth
     stop_grace_period: 25s
     healthcheck:
@@ -129,35 +137,14 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8083
       SHUTDOWN_DRAIN_SECONDS: "5"
       NATS_URL: nats://go-admin-kit-nats:4222
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-identity
     stop_grace_period: 25s
     healthcheck:
@@ -211,27 +198,9 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8086
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       UPLOAD_STORAGE_TYPE: ${UPLOAD_STORAGE_TYPE:-local}
       UPLOAD_LOCAL_PATH: ${UPLOAD_LOCAL_PATH:-./uploads}
       UPLOAD_PUBLIC_BASE_URL: ${UPLOAD_PUBLIC_BASE_URL:-/uploads}
@@ -251,9 +220,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-file
     volumes:
     - go_admin_kit_uploads:/app/uploads
@@ -315,28 +281,13 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *redis-env]
       APP_PORT: 8087
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${AI_DB_SCOPE:-off}
       DB_USER: ${AI_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${AI_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: ai_svc,public
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       # 跨服务用户显示名/存在性查询经 identity owner API（禁止 JOIN users）
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
@@ -354,9 +305,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-ai
     stop_grace_period: 25s
     healthcheck:
@@ -414,27 +362,16 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8095
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${NOTIFY_DB_SCOPE:-off}
       DB_USER: ${NOTIFY_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${NOTIFY_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: notify_svc,public
       REDIS_HOST: go-admin-kit-redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
@@ -449,9 +386,6 @@ services:
       NOTIFY_SMTP_FROM: ${NOTIFY_SMTP_FROM:-}
       NOTIFY_SMS_MODE: ${NOTIFY_SMS_MODE:-}
       NOTIFY_DEFAULT_CHANNELS: ${NOTIFY_DEFAULT_CHANNELS:-inbox}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-notify
     stop_grace_period: 25s
     healthcheck:
@@ -508,29 +442,15 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
+      <<: [*service-env, *redis-env]
       IP2REGION_XDB: /app/data/ip2region.xdb
-      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8088
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${IM_DB_SCOPE:-off}
       DB_USER: ${IM_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${IM_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: im_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-im
       NATS_URL: ${NATS_URL:-nats://go-admin-kit-nats:4222}
       IM_RETENTION_DAYS: ${IM_RETENTION_DAYS:-180}
@@ -571,7 +491,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1
@@ -597,7 +517,7 @@ services:
         traefik.http.routers.im.entrypoints: web,websecure
         traefik.http.routers.im.priority: '100'
         traefik.http.routers.im.middlewares: auth-chain@docker
-        traefik.http.routers.im-open.rule: PathPrefix(`/api/v1/im/visitor`) || PathPrefix(`/api/v1/im/conversations`) || PathPrefix(`/api/v1/im/widget`) || PathPrefix(`/api/v1/im/attachments`)
+        traefik.http.routers.im-open.rule: PathPrefix(`/api/v1/im/visitor`) || PathPrefix(`/api/v1/im/conversations`) || PathPrefix(`/api/v1/im/widget`) || PathPrefix(`/api/v1/im/attachments`) || PathPrefix(`/api/v1/im/routing`) || PathPrefix(`/api/v1/im/channels`) || PathPrefix(`/api/v1/im/push`)
         traefik.http.routers.im-open.entrypoints: web,websecure
         traefik.http.routers.im-open.priority: '110'
         traefik.http.routers.im-open.middlewares: auth-sanitize@docker
@@ -674,12 +594,7 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: [*service-env, *core-db-env, *redis-env]
       APP_PORT: 8081
       SHUTDOWN_DRAIN_SECONDS: "5"
       GATEWAY_TRAEFIK_URL: http://go-admin-kit-gateway:8080
@@ -691,20 +606,7 @@ services:
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WECOM_WEBHOOK_URL: ${ALERT_WECOM_WEBHOOK_URL:-}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: monitor_svc,public
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       JWT_REFRESH_TOKEN_ROTATION: ${JWT_REFRESH_TOKEN_ROTATION:-true}
       UPLOAD_STORAGE_TYPE: ${UPLOAD_STORAGE_TYPE:-local}
       UPLOAD_LOCAL_PATH: ${UPLOAD_LOCAL_PATH:-./uploads}
@@ -740,13 +642,10 @@ services:
       DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD: ${DEFAULT_ADMIN_FORCE_CHANGE_PASSWORD:-false}
       DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
       TRACING_SERVICE_NAME: go-admin-kit-monitor
       TRACING_ENVIRONMENT: ${TRACING_ENVIRONMENT:-development}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SAMPLE_RATIO: ${TRACING_SAMPLE_RATIO:-1.0}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
     stop_grace_period: 25s
     healthcheck:
       test:
@@ -798,13 +697,8 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
+      <<: [*service-env, *core-db-env, *redis-env]
       IP2REGION_XDB: /app/data/ip2region.xdb
-      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8084
       SHUTDOWN_DRAIN_SECONDS: "5"
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -820,19 +714,6 @@ services:
       EDGE_CERT_CLEAR_LEGACY_SECRETS: ${EDGE_CERT_CLEAR_LEGACY_SECRETS:-false}
       CODEGEN_REPO_ROOT: ${CODEGEN_REPO_ROOT:-/app/repository-snapshot}
       CODEGEN_WRITE_ENABLED: ${CODEGEN_WRITE_ENABLED:-false}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       EMAIL_NOTIFICATION_ENABLED: ${EMAIL_NOTIFICATION_ENABLED:-false}
       EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
       EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
@@ -843,9 +724,6 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-system
     volumes:
     - ./data:/app/data:ro
@@ -918,15 +796,10 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
+      <<: [*service-env, *core-db-env, *redis-env]
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
       IP2REGION_XDB: /app/data/ip2region.xdb
-      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8085
       SHUTDOWN_DRAIN_SECONDS: "5"
       NATS_URL: nats://go-admin-kit-nats:4222
@@ -937,26 +810,10 @@ services:
       WEBHOOK_BATCH_SIZE: ${WEBHOOK_BATCH_SIZE:-50}
       WEBHOOK_MAX_ATTEMPTS: ${WEBHOOK_MAX_ATTEMPTS:-5}
       WEBHOOK_REQUEST_TIMEOUT_SECONDS: ${WEBHOOK_REQUEST_TIMEOUT_SECONDS:-10}
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
-      GAK_DB_SCOPE: ${CORE_DB_SCOPE:-off}
-      DB_USER: ${CORE_DB_USER:-${POSTGRES_USER:-postgres}}
-      DB_PASSWORD: ${CORE_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: audit_svc,public
-      REDIS_HOST: go-admin-kit-redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:3002,http://127.0.0.1:3002}
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-audit
     volumes:
     - ./data:/app/data:ro
@@ -1015,24 +872,13 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8089
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${CC_DB_SCOPE:-off}
       DB_USER: ${CC_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${CC_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: cc_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       CC_WEBHOOK_SECRET: ${CC_WEBHOOK_SECRET:-}
       CC_FS_API_BASE: ${CC_FS_API_BASE:-}
       CC_FS_TOKEN: ${CC_FS_TOKEN:-}
@@ -1070,9 +916,6 @@ services:
       CC_BALANCE_WARN_USER: ${CC_BALANCE_WARN_USER:-1}
       CC_AUTO_FREEZE: ${CC_AUTO_FREEZE:-false}
       CC_WEBHOOK_LOG_KEEP_DAYS: ${CC_WEBHOOK_LOG_KEEP_DAYS:-30}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-cc
     stop_grace_period: 25s
     healthcheck:
@@ -1130,31 +973,17 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8094
       SHUTDOWN_DRAIN_SECONDS: "5"
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${TICKET_DB_SCOPE:-off}
       DB_USER: ${TICKET_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${TICKET_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: ticket_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       NOTIFY_API_BASE: ${NOTIFY_API_BASE:-http://go-admin-kit-notify:8095}
       NOTIFY_INTERNAL_TOKEN: ${NOTIFY_INTERNAL_TOKEN:-}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8087}
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-ticket
     stop_grace_period: 25s
     healthcheck:
@@ -1211,25 +1040,14 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: "230MiB"
-      LOG_FILE_ENABLED: "false"
-      CONSUL_ADDR: ${CONSUL_ADDR:-disabled}
-      GRPC_DISCOVERY_MODE: ${GRPC_DISCOVERY_MODE:-dns}
-      APP_ENV: ${APP_ENV:-development}
+      <<: *service-env
       APP_PORT: 8096
       SHUTDOWN_DRAIN_SECONDS: "5"
       NATS_URL: nats://go-admin-kit-nats:4222
-      DB_HOST: ${GAK_DB_HOST:-go-admin-kit-postgres}
-      DB_PORT: "${GAK_DB_PORT:-5432}"
-      GAK_SCHEMA_MODE: ${GAK_SCHEMA_MODE:-auto}
       GAK_DB_SCOPE: ${BPM_DB_SCOPE:-off}
       DB_USER: ${BPM_DB_USER:-${POSTGRES_USER:-postgres}}
       DB_PASSWORD: ${BPM_DB_PASSWORD:-${POSTGRES_PASSWORD:-123456}}
-      DB_NAME: ${POSTGRES_DB:-go_admin_kit}
-      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_SEARCH_PATH: bpm_svc,public
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-32-chars}
       BPM_INTERNAL_TOKEN: ${BPM_INTERNAL_TOKEN:-}
       IDENTITY_API_BASE: http://go-admin-kit-identity:8083
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
@@ -1239,9 +1057,6 @@ services:
       AI_API_BASE: ${AI_API_BASE:-http://ai-service:8087}
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
       BPM_TIMEOUT_SCAN_INTERVAL: ${BPM_TIMEOUT_SCAN_INTERVAL:-5m}
-      TZ: ${TZ:-Asia/Shanghai}
-      TRACING_ENABLED: ${TRACING_ENABLED:-false}
-      TRACING_OTLP_ENDPOINT: ${TRACING_OTLP_ENDPOINT:-otel-collector:4317}
       TRACING_SERVICE_NAME: go-admin-kit-bpm
     stop_grace_period: 25s
     healthcheck:

@@ -40,6 +40,8 @@ type Handler struct {
 	tools     *aisvc.ToolsService
 	agents    *agentcore.Service
 	studio    *aisvc.AgentStudioService
+	workflows *aisvc.WorkflowService
+	memories  *aisvc.MemoryService
 	images    *aisvc.ImageStore
 }
 
@@ -93,6 +95,16 @@ func (h *Handler) SetAgentService(svc *agentcore.Service) {
 // SetAgentStudioService injects the Agent triggers & eval suite service.
 func (h *Handler) SetAgentStudioService(svc *aisvc.AgentStudioService) {
 	h.studio = svc
+}
+
+// SetWorkflowService injects the independent AI DAG workflow orchestration service.
+func (h *Handler) SetWorkflowService(svc *aisvc.WorkflowService) {
+	h.workflows = svc
+}
+
+// SetMemoryService injects the durable long-term Agent memory store.
+func (h *Handler) SetMemoryService(svc *aisvc.MemoryService) {
+	h.memories = svc
 }
 
 // SetImageStore injects the generated image persistence store.

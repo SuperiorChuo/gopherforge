@@ -99,8 +99,10 @@ const (
 
 // AIProvider 供应商枚举
 const (
-	AIProviderOpenAI    = "openai"
-	AIProviderAnthropic = "anthropic"
-	AIProviderAzure     = "azure"
-	AIProviderCustom    = "custom"
+	AIProviderOpenAI          = "openai"
+	AIProviderOpenAIResponses = "openai_responses"
+	AIProviderAnthropic       = "anthropic"
+	AIProviderGemini          = "gemini"
+	AIProviderAzure           = "azure"
+	AIProviderCustom          = "custom"
 )

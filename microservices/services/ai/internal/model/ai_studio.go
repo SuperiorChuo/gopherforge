@@ -7,8 +7,11 @@ import (
 
 const (
 	AgentTriggerSchedule = "schedule"
+	AgentTriggerCron     = "cron"
 	AgentTriggerWebhook  = "webhook"
+	AgentTriggerEvent    = "event"
 
+	AgentEvalRunQueued    = "queued"
 	AgentEvalRunRunning   = "running"
 	AgentEvalRunCompleted = "completed"
 	AgentEvalRunFailed    = "failed"
@@ -22,8 +25,11 @@ type AIAgentTrigger struct {
 	AgentID         uint64     `gorm:"not null;index" json:"agent_id"`
 	Name            string     `gorm:"size:120;not null" json:"name"`
 	Description     string     `gorm:"size:255;not null;default:''" json:"description"`
-	TriggerType     string     `gorm:"size:24;not null;default:'schedule'" json:"trigger_type"` // schedule | webhook
+	TriggerType     string     `gorm:"size:24;not null;default:'schedule'" json:"trigger_type"` // schedule | cron | webhook | event
 	IntervalMinutes int        `gorm:"not null;default:60" json:"interval_minutes"`
+	CronExpr        string     `gorm:"size:64;not null;default:''" json:"cron_expr,omitempty"`
+	EventSource     string     `gorm:"size:64;not null;default:'';index" json:"event_source,omitempty"`
+	PinnedVersionID *uint64    `json:"pinned_version_id,omitempty"`
 	WebhookToken    string     `gorm:"size:96;not null;default:'';index" json:"webhook_token,omitempty"`
 	InputTemplate   string     `gorm:"type:text;not null;default:''" json:"input_template"`
 	Enabled         bool       `gorm:"not null;default:true" json:"enabled"`
@@ -56,9 +62,12 @@ type AIAgentEvalSuite struct {
 	AgentID     uint64          `gorm:"not null;index" json:"agent_id"`
 	Name        string          `gorm:"size:120;not null" json:"name"`
 	Description string          `gorm:"type:text;not null;default:''" json:"description"`
-	CasesJSON   string          `gorm:"column:cases_json;type:text;not null;default:'[]'" json:"-"`
-	Cases       []AgentEvalCase `gorm:"-" json:"cases"`
-	CreatedBy   uint64          `gorm:"not null;default:0" json:"created_by"`
+	CasesJSON         string          `gorm:"column:cases_json;type:text;not null;default:'[]'" json:"-"`
+	Cases             []AgentEvalCase `gorm:"-" json:"cases"`
+	PinnedVersionID   *uint64         `json:"pinned_version_id,omitempty"`
+	DryRunSideEffects bool            `gorm:"not null;default:true" json:"dry_run_side_effects"`
+	UseLLMJudge       bool            `gorm:"not null;default:false" json:"use_llm_judge"`
+	CreatedBy         uint64          `gorm:"not null;default:0" json:"created_by"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
@@ -94,6 +103,9 @@ type AgentEvalCaseResult struct {
 	HitForbidden     []string `json:"hit_forbidden,omitempty"`
 	UsedTools        []string `json:"used_tools,omitempty"`
 	MissingTools     []string `json:"missing_tools,omitempty"`
+	JudgeScore       int      `json:"judge_score,omitempty"`
+	JudgeReason      string   `json:"judge_reason,omitempty"`
+	JudgeMode        string   `json:"judge_mode,omitempty"`
 	Error            string   `json:"error,omitempty"`
 }
 
@@ -108,9 +120,14 @@ type AIAgentEvalRun struct {
 	TotalCases   int                   `gorm:"not null;default:0" json:"total_cases"`
 	PassedCases  int                   `gorm:"not null;default:0" json:"passed_cases"`
 	PassRate     float64               `gorm:"not null;default:0" json:"pass_rate"`
-	AvgLatencyMs int64                 `gorm:"not null;default:0" json:"avg_latency_ms"`
-	TotalTokens  int64                 `gorm:"not null;default:0" json:"total_tokens"`
-	ResultsJSON  string                `gorm:"column:results_json;type:text;not null;default:'[]'" json:"-"`
+	AvgLatencyMs   int64                 `gorm:"not null;default:0" json:"avg_latency_ms"`
+	TotalTokens    int64                 `gorm:"not null;default:0" json:"total_tokens"`
+	DryRun         bool                  `gorm:"not null;default:false" json:"dry_run"`
+	AvgJudgeScore  float64               `gorm:"not null;default:0" json:"avg_judge_score,omitempty"`
+	LeaseOwner     string                `gorm:"size:128;not null;default:''" json:"-"`
+	LeaseExpiresAt *time.Time            `json:"lease_expires_at,omitempty"`
+	Attempt        int                   `gorm:"not null;default:0" json:"attempt,omitempty"`
+	ResultsJSON    string                `gorm:"column:results_json;type:text;not null;default:'[]'" json:"-"`
 	Results      []AgentEvalCaseResult `gorm:"-" json:"results"`
 	ErrorMsg     string                `gorm:"type:text;not null;default:''" json:"error_msg,omitempty"`
 	CreatedBy    uint64                `gorm:"not null;default:0" json:"created_by"`

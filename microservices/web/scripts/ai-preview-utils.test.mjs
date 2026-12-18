@@ -168,8 +168,8 @@ test('Wave 2 web core invariants: WS guards, RouteTabsBar, menu-defs, lazy shell
 
   const imSock = read('src/pages/im/desk/useImDeskSocket.ts')
   assert.match(imSock, /\/api\/v1\/im\/ws\/ticket/)
-  assert.match(imSock, /\?ticket=/)
-  assert.match(imSock, /\?token=/)
+  assert.match(imSock, /[?&]ticket=/)
+  assert.match(imSock, /[?&]token=/)
 
   const viteCfg = read('vite.config.ts')
   assert.match(viteCfg, /name:\s*'react-vendor'/)

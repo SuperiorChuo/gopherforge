@@ -143,13 +143,19 @@ export function generatePromptTTS(data: { name: string; text: string; voice?: st
 
 // ---- WebPhone 软电话自动配置 ----
 
+export type WebPhoneIceServer = {
+  urls: string | string[]
+  username?: string
+  credential?: string
+}
+
 export type WebPhoneConfig = {
   extension: string
   display_name?: string
   sip_password: string
   sip_domain: string
   wss_url: string
-  ice_servers: RTCIceServer[]
+  ice_servers?: WebPhoneIceServer[]
   fs_enabled: boolean
 }
 

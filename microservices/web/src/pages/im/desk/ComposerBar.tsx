@@ -41,6 +41,7 @@ import {
   suggestAgentReply,
   translateImText,
   updateQuickReply,
+  type ImPresence,
   type ImQuickReply,
   type ImRichCardPayload,
 } from '@/api/im'
@@ -52,7 +53,14 @@ type ComposerBarProps = {
   agentName?: string
   siteName?: string
   toggleInternalSeq?: number
-  onSendText: (text: string, opts?: { visibility?: 'public' | 'internal' }) => Promise<void>
+  replyTo?: { seq: number; preview: string } | null
+  onClearReply?: () => void
+  onlineAgents?: ImPresence[]
+  myUserId?: number
+  onSendText: (
+    text: string,
+    opts?: { visibility?: 'public' | 'internal'; replyToSeq?: number; mentionAgentIds?: number[] },
+  ) => Promise<void>
   onSendCard?: (card: ImRichCardPayload) => Promise<void>
   onPickFile: (file: File) => Promise<boolean>
   onTypingChange?: (typing: boolean) => void
@@ -84,6 +92,10 @@ const ComposerBar = memo(function ComposerBar({
   agentName,
   siteName,
   toggleInternalSeq,
+  replyTo,
+  onClearReply,
+  onlineAgents,
+  myUserId,
   onSendText,
   onSendCard,
   onPickFile,
@@ -92,6 +104,7 @@ const ComposerBar = memo(function ComposerBar({
   const { t } = useTranslation()
   const [text, setText] = useState('')
   const [internalMode, setInternalMode] = useState(false)
+  const [mentionIds, setMentionIds] = useState<number[]>([])
   const [translateOpen, setTranslateOpen] = useState(false)
   const [translating, setTranslating] = useState(false)
   const [targetLang, setTargetLang] = useState('en')
@@ -355,9 +368,17 @@ const ComposerBar = memo(function ComposerBar({
   async function handleSend() {
     const body = text.trim()
     if (disabled || !body) return
+    const curReplySeq = replyTo?.seq
+    const curMentions = mentionIds.length > 0 ? [...mentionIds] : undefined
     setText('')
+    setMentionIds([])
+    onClearReply?.()
     notifyTyping(false)
-    await onSendText(body, { visibility: internalMode ? 'internal' : 'public' })
+    await onSendText(body, {
+      visibility: internalMode ? 'internal' : 'public',
+      replyToSeq: curReplySeq,
+      mentionAgentIds: curMentions,
+    })
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -787,6 +808,24 @@ const ComposerBar = memo(function ComposerBar({
               {t('内部备注')}
             </Button>
           </Tooltip>
+          {onlineAgents && onlineAgents.length > 0 ? (
+            <Select
+              mode="multiple"
+              size="small"
+              maxTagCount="responsive"
+              disabled={disabled}
+              style={{ minWidth: 130, maxWidth: 220 }}
+              placeholder={t('@提及坐席')}
+              value={mentionIds}
+              onChange={setMentionIds}
+              options={onlineAgents
+                .filter((a) => !myUserId || a.agent_user_id !== myUserId)
+                .map((a) => ({
+                  value: a.agent_user_id,
+                  label: `@${a.display_name || `#${a.agent_user_id}`}`,
+                }))}
+            />
+          ) : null}
         </Space>
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
           {internalMode
@@ -794,6 +833,32 @@ const ComposerBar = memo(function ComposerBar({
             : t('Enter 发送 · Shift+Enter 换行 · Ctrl+V 粘贴截图')}
         </Typography.Text>
       </div>
+
+      {replyTo ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '4px 10px',
+            marginBottom: 6,
+            borderRadius: 6,
+            background: 'rgba(79, 70, 229, 0.08)',
+            fontSize: 12,
+          }}
+        >
+          <span>
+            {t('回复')} #{replyTo.seq}：{replyTo.preview.slice(0, 64)}
+          </span>
+          <Button
+            type="text"
+            size="small"
+            icon={<CloseOutlined />}
+            onClick={() => onClearReply?.()}
+          />
+        </div>
+      ) : null}
 
       <div className="im-desk-input">
         <Popover

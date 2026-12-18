@@ -4,9 +4,80 @@
 // 再建立 WebSocket（不把长期 Access JWT 拼入 URL Query，兼容 HttpOnly Cookie 会话），
 // 把话务事件 call.ringing/answered/hangup 广播给订阅者。多处订阅共享同一条连接（引用计数）。
 import { createCcWsTicket } from '@/api/cc'
+import type {
+  CcVoicebotSession,
+  CcVoicebotToolCall,
+  CcVoicebotTurn,
+  LiveAlert,
+  LiveAssistSuggestion,
+  LiveTranscriptSegment,
+} from '@/api/cc'
+
+export type CcWsEventType =
+  | 'call.ringing'
+  | 'call.answered'
+  | 'call.hangup'
+  | 'call.bridged'
+  | 'call.unbridged'
+  | 'call.hold'
+  | 'call.unhold'
+  | 'call.dtmf'
+  | 'recording.paused'
+  | 'recording.resumed'
+  | 'agent.registered'
+  | 'agent.unregistered'
+  | 'queue.event'
+  | 'fs.restarted'
+  | 'call.transcript'
+  | 'call.assist'
+  | 'call.alert'
+  | 'call.alert.acked'
+  | 'call.amd'
+  | 'voice.stream.started'
+  | 'voice.stream.stopped'
+  | 'acd.queue.updated'
+  | 'acd.call.assigned'
+  | 'acd.agent.state'
+  | 'dialer.pacing.updated'
+  | 'voicebot.turn'
+  | 'voicebot.tool_call'
+  | 'voicebot.barge_in'
+  | 'voicebot.handoff'
+
+export const CC_WS_EVENT_TYPES = new Set<string>([
+  'call.ringing',
+  'call.answered',
+  'call.hangup',
+  'call.bridged',
+  'call.unbridged',
+  'call.hold',
+  'call.unhold',
+  'call.dtmf',
+  'recording.paused',
+  'recording.resumed',
+  'agent.registered',
+  'agent.unregistered',
+  'queue.event',
+  'fs.restarted',
+  'call.transcript',
+  'call.assist',
+  'call.alert',
+  'call.alert.acked',
+  'call.amd',
+  'voice.stream.started',
+  'voice.stream.stopped',
+  'acd.queue.updated',
+  'acd.call.assigned',
+  'acd.agent.state',
+  'dialer.pacing.updated',
+  'voicebot.turn',
+  'voicebot.tool_call',
+  'voicebot.barge_in',
+  'voicebot.handoff',
+])
 
 export interface CcCallEvent {
-  type: 'call.ringing' | 'call.answered' | 'call.hangup'
+  type: CcWsEventType
   call_id: string
   direction: string
   caller: string
@@ -16,6 +87,50 @@ export interface CcCallEvent {
   queue?: string
   caller_name?: string
   bill_sec?: number
+  recording_paused?: boolean
+  digit?: string
+  mos?: number
+  gateway_name?: string
+  payload?: Record<string, unknown>
+  id?: number
+  seq?: number
+  speaker?: string
+  text?: string
+  is_final?: boolean
+  confidence?: number
+  started_ms?: number
+  ended_ms?: number
+  query?: string
+  kind?: string
+  severity?: string
+  rule_name?: string
+  matched_text?: string
+  acknowledged?: boolean
+  hangup_triggered?: boolean
+  mode?: string
+  created_at?: string
+  segment?: LiveTranscriptSegment
+  suggestions?: LiveAssistSuggestion[]
+  alert?: LiveAlert
+  alert_id?: number
+  acknowledged_by?: number
+  amd_result?: string
+  amd_latency_ms?: number
+  streaming?: boolean
+  bot_id?: number
+  bot_name?: string
+  summary?: string
+  handoff_reason?: string
+  handoff_queue_id?: number
+  queue_id?: number
+  ticket_id?: number
+  turn_count?: number
+  barge_in_count?: number
+  tool_calls?: CcVoicebotToolCall[]
+  turns?: CcVoicebotTurn[]
+  voicebot_session?: CcVoicebotSession
+  voicebot_turn?: CcVoicebotTurn
+  voicebot_tool_call?: CcVoicebotToolCall
   ts: number
 }
 
@@ -74,7 +189,7 @@ function handleOnline() {
 function attachRecoveryListeners() {
   if (recoveryAttached || typeof window === 'undefined') return
   recoveryAttached = true
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', handleVisibilityChange)
   }
   window.addEventListener('online', handleOnline)
@@ -83,7 +198,7 @@ function attachRecoveryListeners() {
 function detachRecoveryListeners() {
   if (!recoveryAttached || typeof window === 'undefined') return
   recoveryAttached = false
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
   }
   window.removeEventListener('online', handleOnline)
@@ -101,7 +216,8 @@ function scheduleReconnect() {
 }
 
 async function connect() {
-  if (import.meta.env.VITE_DEMO === '1' || handlers.size === 0 || connecting) return
+  const isDemo = (import.meta as { env?: { VITE_DEMO?: string } }).env?.VITE_DEMO === '1'
+  if (isDemo || handlers.size === 0 || connecting) return
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
   connecting = true
   let ticket = ''
@@ -154,7 +270,7 @@ async function connect() {
       return
     }
     if (!msg || typeof msg.type !== 'string') return
-    if (msg.type === 'call.ringing' || msg.type === 'call.answered' || msg.type === 'call.hangup') {
+    if (CC_WS_EVENT_TYPES.has(msg.type)) {
       const ev = msg as CcCallEvent
       handlers.forEach((h) => {
         try {

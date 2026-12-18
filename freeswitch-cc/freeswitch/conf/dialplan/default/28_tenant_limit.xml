@@ -1,0 +1,30 @@
+<!-- Phase 3: Multi-tenant SIP domain propagation and per-tenant mod_hash concurrent call limit.
+     1. Propagates Kamailio SBC X-Tenant-Domain header (strict hostname format) into cc_tenant_domain
+        when unset, falling back to ${domain_name}.
+     2. Defaults cc_tenant_id to "default" when unset so the mod_hash key is never empty.
+     3. Whenever cc_tenant_max_calls matches ^[1-9]\d*$, enforces the per-tenant concurrency quota
+        via FreeSWITCH mod_hash limit and rejects excess calls with !USER_BUSY.
+        Empty or 0 skips the limit cleanly (zero regression for single-tenant deployments). -->
+<include>
+  <extension name="cc_tenant_domain_from_sbc" continue="true">
+    <condition field="${cc_tenant_domain}" expression="^$"/>
+    <condition field="${sip_h_X-Tenant-Domain}" expression="^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$">
+      <action application="set" data="cc_tenant_domain=${sip_h_X-Tenant-Domain}" inline="true"/>
+    </condition>
+  </extension>
+  <extension name="cc_tenant_domain_default" continue="true">
+    <condition field="${cc_tenant_domain}" expression="^$">
+      <action application="set" data="cc_tenant_domain=${domain_name}" inline="true"/>
+    </condition>
+  </extension>
+  <extension name="cc_tenant_id_default" continue="true">
+    <condition field="${cc_tenant_id}" expression="^$">
+      <action application="set" data="cc_tenant_id=default" inline="true"/>
+    </condition>
+  </extension>
+  <extension name="cc_tenant_concurrency_limit" continue="true">
+    <condition field="${cc_tenant_max_calls}" expression="^[1-9]\d*$">
+      <action application="limit" data="hash cc_tenant_${cc_tenant_domain} ${cc_tenant_id} ${cc_tenant_max_calls} !USER_BUSY"/>
+    </condition>
+  </extension>
+</include>

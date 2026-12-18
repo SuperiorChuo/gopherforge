@@ -24,29 +24,35 @@ func confFile(dir, name string) string {
 	return filepath.Join(dir, "40_conf-"+name+".xml")
 }
 
-// renderConferenceDialplan 生成单个固定会议室的接入号拨号计划。
-func renderConferenceDialplan(conf store.CCConference) string {
+// RenderConferenceExtension renders a fixed conference <extension> fragment
+// without an <include> wrapper (shared with mod_xml_curl dialplan).
+func RenderConferenceExtension(conf store.CCConference) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<!-- 会议室 %s：拨 %s 进会（mod_conference） -->
-<include>
-  <extension name="conf_%s">
+	fmt.Fprintf(&b, `  <extension name="conf_%s">
     <condition field="destination_number" expression="^%s$">
       <action application="answer"/>
-`, xmlEscaper.Replace(conf.Name), conf.Number, conf.Name, conf.Number)
+`, xmlEscaper.Replace(conf.Name), xmlEscaper.Replace(conf.Number))
 	if conf.MaxMembers > 0 {
 		fmt.Fprintf(&b, "      <action application=\"set\" data=\"max_members=%d\"/>\n", conf.MaxMembers)
 	}
 	if conf.AutoRecord {
-		fmt.Fprintf(&b, "      <action application=\"set\" data=\"conference_auto_record=$${recordings_dir}/conf-%s-${strftime(%%Y%%m%%d-%%H%%M%%S)}.wav\"/>\n", conf.Name)
+		b.WriteString("      <action application=\"set\" data=\"RECORD_STEREO=true\"/>\n")
+		fmt.Fprintf(&b, "      <action application=\"set\" data=\"conference_auto_record=$${recordings_dir}/conf-%s-${strftime(%%Y%%m%%d-%%H%%M%%S)}.wav\"/>\n", xmlEscaper.Replace(conf.Name))
 	}
 	// PIN 非空时拼 +PIN，mod_conference 用它做入会密码
 	confArg := conf.Name + "@default"
 	if conf.PIN != "" {
 		confArg += "+" + conf.PIN
 	}
-	fmt.Fprintf(&b, "      <action application=\"conference\" data=\"%s\"/>\n", confArg)
-	b.WriteString("    </condition>\n  </extension>\n</include>\n")
+	fmt.Fprintf(&b, "      <action application=\"conference\" data=\"%s\"/>\n", xmlEscaper.Replace(confArg))
+	b.WriteString("    </condition>\n  </extension>\n")
 	return b.String()
+}
+
+// renderConferenceDialplan 生成单个固定会议室的接入号拨号计划。
+func renderConferenceDialplan(conf store.CCConference) string {
+	return fmt.Sprintf("<!-- 会议室 %s：拨 %s 进会（mod_conference） -->\n<include>\n%s</include>\n",
+		xmlEscaper.Replace(conf.Name), conf.Number, RenderConferenceExtension(conf))
 }
 
 // renderDynamicConferenceDialplan 生成 39xx 随拨随建的兜底拨号计划。

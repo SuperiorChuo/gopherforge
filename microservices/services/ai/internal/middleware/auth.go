@@ -69,3 +69,20 @@ func hasRoleContext(ctx context.Context, userID uint, roleCodes ...string) bool 
 func hasAnyRequiredPermission(granted, required []string) bool {
 	return sharedmw.HasAnyRequiredPermission(granted, required)
 }
+
+// HasPermissionContext reports whether userID holds any of requiredPermissions.
+// Fails closed (false) if the permission store is unconfigured or unavailable.
+func HasPermissionContext(ctx context.Context, userID uint, requiredPermissions ...string) bool {
+	if userID == 0 || len(requiredPermissions) == 0 {
+		return false
+	}
+	deps := currentAuthDeps()
+	if deps.Permissions == nil {
+		return false
+	}
+	granted, err := deps.Permissions.GetUserPermissionsContext(ctx, userID)
+	if err != nil {
+		return false
+	}
+	return sharedmw.HasAnyRequiredPermission(granted, requiredPermissions)
+}

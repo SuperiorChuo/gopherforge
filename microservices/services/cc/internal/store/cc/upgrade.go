@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -138,19 +139,30 @@ func (s *Store) AppealQcResult(ctx context.Context, tenantID uint64, callID stri
 // ---------- 外呼任务批次与名单拨号池 ----------
 
 type CCCampaign struct {
-	ID             uint64    `gorm:"primaryKey" json:"id"`
-	TenantID       uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
-	Name           string    `gorm:"size:128;not null" json:"name"`
-	Description    string    `gorm:"size:255;not null;default:''" json:"description"`
-	Script         string    `gorm:"type:text;not null;default:''" json:"script"`
-	CallerExt      string    `gorm:"size:32;not null;default:''" json:"caller_ext"`
-	Status         string    `gorm:"size:16;not null;default:'draft'" json:"status"` // draft | running | paused | completed
-	TotalLeads     int       `gorm:"not null;default:0" json:"total_leads"`
-	DialedCount    int       `gorm:"not null;default:0" json:"dialed_count"`
-	ConnectedCount int       `gorm:"not null;default:0" json:"connected_count"`
-	CreatedBy      uint64    `gorm:"not null;default:0" json:"created_by"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID                 uint64    `gorm:"primaryKey" json:"id"`
+	TenantID           uint64    `gorm:"not null;default:1;index" json:"tenant_id"`
+	Name               string    `gorm:"size:128;not null" json:"name"`
+	Description        string    `gorm:"size:255;not null;default:''" json:"description"`
+	Script             string    `gorm:"type:text;not null;default:''" json:"script"`
+	CallerExt          string    `gorm:"size:32;not null;default:''" json:"caller_ext"`
+	Status             string    `gorm:"size:16;not null;default:'draft'" json:"status"` // draft | running | paused | completed
+	TotalLeads         int       `gorm:"not null;default:0" json:"total_leads"`
+	DialedCount        int       `gorm:"not null;default:0" json:"dialed_count"`
+	ConnectedCount     int       `gorm:"not null;default:0" json:"connected_count"`
+	DialMode           string    `gorm:"size:24;not null;default:'preview'" json:"dial_mode"` // preview | progressive | predictive
+	ACDQueueID         uint64    `gorm:"column:acd_queue_id;not null;default:0" json:"acd_queue_id"`
+	MaxConcurrency     int       `gorm:"not null;default:10" json:"max_concurrency"`
+	PacingRatio        float64   `gorm:"not null;default:1.5" json:"pacing_ratio"`
+	TargetAbandonRate  float64   `gorm:"not null;default:3.0" json:"target_abandon_rate"`
+	EnableAMD          bool      `gorm:"column:enable_amd;not null;default:false" json:"enable_amd"`
+	CallWindowStart    string    `gorm:"size:8;not null;default:''" json:"call_window_start"`
+	CallWindowEnd      string    `gorm:"size:8;not null;default:''" json:"call_window_end"`
+	MaxAttemptsPerLead int       `gorm:"not null;default:3" json:"max_attempts_per_lead"`
+	RetryIntervalMin   int       `gorm:"not null;default:30" json:"retry_interval_min"`
+	DialerRunning      bool      `gorm:"not null;default:false" json:"dialer_running"`
+	CreatedBy          uint64    `gorm:"not null;default:0" json:"created_by"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 func (CCCampaign) TableName() string { return "cc_campaigns" }
@@ -209,6 +221,18 @@ func (s *Store) GetCampaign(ctx context.Context, tenantID, id uint64) (*CCCampai
 	return &c, nil
 }
 
+// GetCampaignWorker loads a campaign by tenant and ID under dbscope.Worker for background dialer callbacks.
+func (s *Store) GetCampaignWorker(ctx context.Context, tenantID, id uint64) (*CCCampaign, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+	var c CCCampaign
+	if err := dbscope.Worker(s.db.WithContext(ctx)).Where("tenant_id = ? AND id = ?", tenantID, id).First(&c).Error; err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 func (s *Store) CreateCampaign(ctx context.Context, c *CCCampaign) error {
 	if c == nil || c.TenantID == 0 {
 		return dbscope.ErrTenantRequired
@@ -216,7 +240,212 @@ func (s *Store) CreateCampaign(ctx context.Context, c *CCCampaign) error {
 	if c.Status == "" {
 		c.Status = "draft"
 	}
+	if strings.TrimSpace(c.DialMode) == "" {
+		c.DialMode = "preview"
+	}
+	if c.MaxConcurrency <= 0 {
+		c.MaxConcurrency = 10
+	}
+	if c.PacingRatio <= 0 {
+		c.PacingRatio = 1.5
+	}
+	if c.TargetAbandonRate <= 0 {
+		c.TargetAbandonRate = 3.0
+	}
+	if c.MaxAttemptsPerLead <= 0 {
+		c.MaxAttemptsPerLead = 3
+	}
+	if c.RetryIntervalMin <= 0 {
+		c.RetryIntervalMin = 30
+	}
 	return dbscope.Tenant(s.db.WithContext(ctx), c.TenantID).Create(c).Error
+}
+
+// SetCampaignDialerRunning starts or pauses automatic outbound dialing for a campaign.
+func (s *Store) SetCampaignDialerRunning(ctx context.Context, tenantID, id uint64, running bool) (*CCCampaign, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+	camp, err := s.GetCampaign(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	updates := map[string]any{
+		"dialer_running": running,
+		"updated_at":     time.Now(),
+	}
+	if running && (camp.Status == "draft" || camp.Status == "paused") {
+		updates["status"] = "running"
+	}
+	if !running && camp.Status == "running" {
+		updates["status"] = "paused"
+	}
+	return s.UpdateCampaign(ctx, tenantID, id, updates)
+}
+
+// ListRunningDialerCampaigns lists all campaigns with dialer_running=true across tenants for the background worker.
+func (s *Store) ListRunningDialerCampaigns(ctx context.Context) ([]CCCampaign, error) {
+	return fullread.All[CCCampaign](dbscope.Worker(s.db.WithContext(ctx)).
+		Where("dialer_running = ? AND status = ?", true, "running").
+		Order("tenant_id ASC, id ASC"))
+}
+
+// ListTenantActiveDialerCampaigns lists running/dialer-active campaigns for a tenant (for wallboard telemetry).
+func (s *Store) ListTenantActiveDialerCampaigns(ctx context.Context, tenantID uint64) ([]CCCampaign, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+	return fullread.All[CCCampaign](dbscope.Tenant(s.db.WithContext(ctx), tenantID).
+		Where("tenant_id = ? AND (dialer_running = ? OR (status = ? AND dial_mode <> ?))", tenantID, true, "running", "preview").
+		Order("id DESC"))
+}
+
+// ClaimNextDialerLead atomically claims the next eligible lead for progressive/predictive auto-dialing,
+// respecting max_attempts_per_lead and retry_interval_min.
+func (s *Store) ClaimNextDialerLead(ctx context.Context, tenantID, campaignID uint64, maxAttempts, retryIntervalMin int, now time.Time) (*CCCampaignLead, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if maxAttempts <= 0 {
+		maxAttempts = 3
+	}
+	if retryIntervalMin < 0 {
+		retryIntervalMin = 0
+	}
+	retryCutoff := now.Add(-time.Duration(retryIntervalMin) * time.Minute)
+	var claimed CCCampaignLead
+	err := dbscope.Worker(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
+		q := tx.Where("tenant_id = ? AND campaign_id = ? AND status = ? AND attempts < ?",
+			tenantID, campaignID, "pending", maxAttempts).
+			Where("(attempts = 0 OR last_dialed_at IS NULL OR last_dialed_at <= ?)", retryCutoff).
+			Order("id ASC").Limit(1)
+		if tx.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		}
+		var rows []CCCampaignLead
+		if err := q.Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return ErrNoPendingLeads
+		}
+		lead := rows[0]
+		res := tx.Model(&CCCampaignLead{}).
+			Where("id = ? AND status = ?", lead.ID, "pending").
+			Updates(map[string]any{
+				"status":         "dialing",
+				"attempts":       gorm.Expr("attempts + 1"),
+				"last_dialed_at": now,
+				"updated_at":     now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNoPendingLeads
+		}
+		return tx.First(&claimed, lead.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &claimed, nil
+}
+
+// UpdateDialerLeadCallID stores the originated call UUID on a dialing lead.
+func (s *Store) UpdateDialerLeadCallID(ctx context.Context, tenantID, leadID uint64, callID string) error {
+	if tenantID == 0 {
+		return dbscope.ErrTenantRequired
+	}
+	return dbscope.Worker(s.db.WithContext(ctx)).
+		Model(&CCCampaignLead{}).
+		Where("tenant_id = ? AND id = ?", tenantID, leadID).
+		Updates(map[string]any{
+			"last_call_id": TruncateRunes(strings.TrimSpace(callID), 64),
+			"updated_at":   time.Now(),
+		}).Error
+}
+
+// CompleteOrRetryDialerLead records a dialer call outcome on a lead; retryable outcomes
+// (no_answer/busy/failed) below maxAttempts return the lead to pending for later retry.
+func (s *Store) CompleteOrRetryDialerLead(ctx context.Context, tenantID, campaignID, leadID uint64, outcomeStatus, disposition, callID string, maxAttempts int, now time.Time) (*CCCampaignLead, error) {
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if maxAttempts <= 0 {
+		maxAttempts = 3
+	}
+	var lead CCCampaignLead
+	err := dbscope.Worker(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND campaign_id = ? AND id = ?", tenantID, campaignID, leadID).First(&lead).Error; err != nil {
+			return err
+		}
+		nextStatus := outcomeStatus
+		switch outcomeStatus {
+		case "no_answer", "busy", "failed":
+			if lead.Attempts < maxAttempts {
+				nextStatus = "pending"
+			}
+		}
+		updates := map[string]any{
+			"status":         nextStatus,
+			"disposition":    TruncateRunes(strings.TrimSpace(disposition), 32),
+			"last_dialed_at": now,
+			"updated_at":     now,
+		}
+		if cid := strings.TrimSpace(callID); cid != "" {
+			updates["last_call_id"] = TruncateRunes(cid, 64)
+		}
+		if err := tx.Model(&CCCampaignLead{}).Where("id = ?", lead.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&lead, lead.ID).Error; err != nil {
+			return err
+		}
+		return s.recalcCampaignCountersTx(tx, tenantID, campaignID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &lead, nil
+}
+
+// CampaignLeadProgress returns pending and completed lead counts via SQL GROUP BY.
+func (s *Store) CampaignLeadProgress(ctx context.Context, tenantID, campaignID uint64) (pending int, completed int, err error) {
+	if tenantID == 0 {
+		return 0, 0, dbscope.ErrTenantRequired
+	}
+	type row struct {
+		Status string
+		Cnt    int64
+	}
+	var rows []row
+	if err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
+		Table("cc_campaign_leads").
+		Select("status, COUNT(*) AS cnt").
+		Where("tenant_id = ? AND campaign_id = ?", tenantID, campaignID).
+		Group("status").
+		Limit(20).
+		Scan(&rows).Error; err != nil {
+		return 0, 0, err
+	}
+	for _, r := range rows {
+		switch r.Status {
+		case "pending":
+			pending += int(r.Cnt)
+		case "dialing":
+			// in-flight, counted separately in active_dials
+		default:
+			completed += int(r.Cnt)
+		}
+	}
+	return pending, completed, nil
 }
 
 func (s *Store) UpdateCampaign(ctx context.Context, tenantID, id uint64, updates map[string]any) (*CCCampaign, error) {
@@ -444,6 +673,7 @@ func (s *Store) recalcCampaignCountersTx(tx *gorm.DB, tenantID, campaignID uint6
 		var camp CCCampaign
 		if err := tx.Select("status").Where("id = ?", campaignID).First(&camp).Error; err == nil && camp.Status == "running" {
 			updates["status"] = "completed"
+			updates["dialer_running"] = false
 		}
 	}
 	return tx.Model(&CCCampaign{}).Where("tenant_id = ? AND id = ?", tenantID, campaignID).Updates(updates).Error

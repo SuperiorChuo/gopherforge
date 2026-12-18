@@ -2,8 +2,8 @@ import request from '@/utils/request'
 import { sseGet, type SseFrame } from '@/utils/sse'
 
 export type AgentDefinitionStatus = 'active' | 'disabled'
-export type AgentRunStatus = 'queued' | 'running' | 'cancelling' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
-export type AgentStepStatus = 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+export type AgentRunStatus = 'queued' | 'running' | 'cancelling' | 'waiting_approval' | 'waiting_subagent' | 'succeeded' | 'failed' | 'cancelled'
+export type AgentStepStatus = 'running' | 'waiting_approval' | 'waiting_subagent' | 'succeeded' | 'failed' | 'cancelled'
 export type AgentApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
 
 export interface AgentDefinition {
@@ -101,7 +101,7 @@ export interface AgentStep {
   tenant_id: number
   run_id: number
   ordinal: number
-  kind: 'model' | 'tool'
+  kind: 'model' | 'tool' | 'compact' | 'subagent' | string
   status: AgentStepStatus
   name: string
   request: unknown
@@ -166,6 +166,17 @@ export interface AgentRunEvent {
   occurred_at: string
 }
 
+export interface AgentChildRunSummary {
+  id: number
+  agent_definition_id: number
+  status: AgentRunStatus
+  input: string
+  output?: string
+  error_message?: string
+  created_at: string
+  finished_at?: string
+}
+
 export interface AgentRunDetails {
   run: AgentRun
   definition: AgentDefinition
@@ -178,6 +189,10 @@ export interface AgentRunDetails {
   session?: AgentSession
   session_runs?: AgentSessionRunItem[]
   approvals?: AgentToolApproval[]
+  child_runs?: AgentChildRunSummary[]
+  total_input_tokens?: number
+  total_output_tokens?: number
+  total_cost?: number
 }
 
 export interface AgentToolDefinition {
@@ -515,3 +530,139 @@ export const listAgentEvalRuns = (params?: { suite_id?: number; agent_id?: numbe
 
 export const getAgentEvalRun = (id: number) =>
   request.get<unknown, AgentEvalRun>(`/api/v1/ai/agent-kernel/eval-runs/${id}`)
+
+// ===== Wave 4: Release Channels, Version Diff, Playground, Eval Compare & A2A =====
+
+export interface AgentReleaseChannel {
+  id?: number
+  tenant_id?: number
+  agent_definition_id: number
+  stable_version_id?: number
+  canary_version_id?: number
+  canary_weight: number
+  draft_version_id?: number
+  updated_by?: number
+  updated_at?: string
+}
+
+export interface AgentDiffLine {
+  kind: 'context' | 'add' | 'remove'
+  line_no: number
+  text: string
+}
+
+export interface AgentVersionDiff {
+  from_version: { id: number; version: number; model_id: number; created_at: string }
+  to_version: { id: number; version: number; model_id: number; created_at: string }
+  model_changed: boolean
+  tools_added: string[]
+  tools_removed: string[]
+  instructions_diff: AgentDiffLine[]
+  config_changes: Array<{ field: string; from: unknown; to: unknown }>
+}
+
+export interface AgentPlaygroundPayload {
+  instructions: string
+  model_id: number
+  tools: string[]
+  input: string
+  max_steps?: number
+  dry_run_tools?: boolean
+  reasoning_effort?: string
+  enable_prompt_cache?: boolean
+}
+
+export interface AgentPlaygroundStep {
+  kind: 'model' | 'tool'
+  name: string
+  content?: string
+  reasoning?: string
+  arguments?: unknown
+  result?: unknown
+  dry_run?: boolean
+  input_tokens?: number
+  output_tokens?: number
+  duration_ms: number
+}
+
+export interface AgentPlaygroundResult {
+  output: string
+  reasoning?: string
+  steps: AgentPlaygroundStep[]
+  total_input_tokens: number
+  total_output_tokens: number
+  total_cost: number
+  duration_ms: number
+}
+
+export interface AgentEvalRunComparison {
+  base_run_id: number
+  target_run_id: number
+  base_version_id: number
+  target_version_id: number
+  base_pass_rate: number
+  target_pass_rate: number
+  pass_rate_delta: number
+  avg_judge_score_delta: number
+  avg_latency_delta_ms: number
+  token_delta: number
+  regressed_count: number
+  improved_count: number
+  unchanged_count: number
+  cases: Array<{
+    case_id: string
+    case_name?: string
+    base_passed: boolean
+    target_passed: boolean
+    base_score: number
+    target_score: number
+    score_delta: number
+    base_latency_ms: number
+    target_latency_ms: number
+    status: 'regressed' | 'improved' | 'unchanged'
+  }>
+}
+
+export interface A2AAgentCard {
+  name: string
+  description: string
+  url: string
+  version: string
+  protocolVersion: string
+  capabilities: Record<string, unknown>
+  defaultInputModes: string[]
+  defaultOutputModes: string[]
+  skills: Array<{ id: string; name: string; description: string; tags?: string[] }>
+}
+
+export const getAgentReleaseChannel = (agentId: number) =>
+  request.get<unknown, AgentReleaseChannel>(`/api/v1/ai/agent-kernel/agents/${agentId}/channels`)
+
+export const setAgentReleaseChannel = (
+  agentId: number,
+  data: {
+    stable_version_id?: number
+    canary_version_id?: number
+    canary_weight: number
+    draft_version_id?: number
+  },
+) =>
+  request.put<unknown, AgentReleaseChannel>(`/api/v1/ai/agent-kernel/agents/${agentId}/channels`, data)
+
+export const compareAgentVersions = (agentId: number, from: number, to: number) =>
+  request.get<unknown, AgentVersionDiff>(`/api/v1/ai/agent-kernel/agents/${agentId}/versions/diff`, {
+    params: { from, to },
+  })
+
+export const runAgentPlayground = (data: AgentPlaygroundPayload) =>
+  request.post<unknown, AgentPlaygroundResult>('/api/v1/ai/agent-kernel/playground', data, {
+    timeout: 120000,
+  })
+
+export const compareAgentEvalRuns = (baseId: number, targetId: number) =>
+  request.get<unknown, AgentEvalRunComparison>('/api/v1/ai/agent-kernel/eval-runs/compare', {
+    params: { base_id: baseId, target_id: targetId },
+  })
+
+export const getAgentA2ACard = (agentId: number) =>
+  request.get<unknown, A2AAgentCard>(`/api/v1/ai/a2a/agents/${agentId}/agent-card.json`)

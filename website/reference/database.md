@@ -1,6 +1,37 @@
+---
+title: "数据库表结构与迁移目录"
+description: "GopherForge v2.4.0 PostgreSQL 18 多 Schema 架构、Goose 迁移目录（000001–000104，含 000001–000018 冻结基线与 v2.4.0 000098–000104 呼叫中心/AI/IM 增量迁移）及核心基线表结构参考。"
+---
+
 # 数据库表结构
 
-本文档由 `tools/dbdoc` 连接数据库自动生成，请勿手改；schema 变更后重新生成。
+GopherForge 在单一 PostgreSQL 18（`pgvector`）实例上按 `public` + 8 个服务专属 Schema（`audit_svc`、`monitor_svc`、`ai_svc`、`bpm_svc`、`cc_svc`、`im_svc`、`ticket_svc`、`notify_svc`）组织数据，全部 SQL 迁移由 `microservices/services/monitor/migrations/` 统一管理并由独立 `migrator` 服务执行（详见[数据库、迁移与租户隔离](/guide/database-tenancy)）。
+
+## 迁移版本范围与演进总览（`000001`–`000104`）
+
+::: warning 冻结历史基线（`000001`–`000018`）
+迁移文件 `000001`–`000018`（`v2.0.0`–`v2.2.0` 已发布迁移）由仓库 `scripts/release-migrations.py`（`v2.2.0-frozen-baseline`）锁死原文 SHA-256。**严禁修改、重命名、删除或向历史编号回填任何 SQL**；所有后续变更必须遵守 forward-only 原则按递增版本号追加，且业务表须显式带 Schema 前缀并同文件补齐 `tenant_id` 索引。
+:::
+
+| 迁移编号 | 归属 Schema | 发布版本 | 核心变更摘要 |
+|---|---|---|---|
+| `000001`–`000018` | `public` + 8 服务 Schema | `v2.0.0`–`v2.2.0`（冻结基线） | 核心 RBAC/租户/审计/监控/AI/BPM/CC/IM/Ticket/Notify 完整初始表、种子数据、PAT、组织架构、SSO/OIDC/Passkey/Step-Up 与第一阶段业务升级 |
+| `000093`–`000097` | `cc_svc` / `audit_svc` / `ai_svc` / 全部 Schema | `v2.3.0` | CC 预付费原子结算（`000093`）、审计消费回执同事务提交（`000094`）、AI 定时任务防重（`000095`）、运行时表结构收敛（`000096`）与历史库字段对齐（`000097`） |
+| **`000098`** | `cc_svc` | **`v2.4.0`**（CC Phase 0） | **`000098_cc_quality_recording_compliance.sql`**：`cc_calls` 新增 11 列（`mos`、`jitter_ms`、`packet_loss_pct`、`pdd_ms`、`hangup_disposition`、`gateway_name`、`recording_storage_key`、`recording_sha256`、`recording_size_bytes`、`recording_paused`、`recording_expires_at`）与中继质量索引 `idx_cc_calls_tenant_gw_started` |
+| **`000099`** | `cc_svc` | **`v2.4.0`**（CC Phase 1） | **`000099_cc_realtime_voice_ai.sql`**：新增实时转写分段表 `cc_live_transcript_segments` 与实时合规/情绪告警表 `cc_live_alerts`；`cc_calls` 新增 `amd_result`、`amd_latency_ms`、`ai_assist_count`、`live_alert_count` |
+| **`000100`** | `cc_svc` | **`v2.4.0`**（CC Phase 2） | **`000100_cc_acd_predictive_dialer.sql`**：新增分布式 ACD 与预测式外呼 6 张表（`cc_acd_queues`、`cc_acd_skills`、`cc_acd_agent_skills`、`cc_acd_agent_capacity`、`cc_acd_queue_events`、`cc_caller_id_pool`）；`cc_campaigns` 扩展 `dial_mode`、`acd_queue_id`、`max_concurrency`、`pacing_ratio`、`target_abandon_rate`、`enable_amd`、`call_window_start`/`end`、`max_attempts_per_lead`、`retry_interval_min`、`dialer_running` |
+| **`000101`** | `cc_svc` | **`v2.4.0`**（CC Phase 4） | **`000101_cc_ai_voicebot.sql`**：新增 AI 语音机器人配置表 `cc_voicebots` 与多轮会话/打断/工具调用/转人工交接表 `cc_voicebot_sessions` |
+| **`000102`** | `ai_svc` | **`v2.4.0`**（AI Wave 1–4） | **`000102_ai_agent_foundation_upgrade.sql`**：新增 6 张表（`agent_memories`、`ai_kb_ingest_jobs`、`agent_release_channels`、`ai_workflows`、`ai_workflow_runs`、`ai_message_feedbacks`）；扩展 `agent_runs`（`paused_ms`）、`ai_document_chunks`（`content_hash`/`heading_path`/`context_prefix`/`embed_model`/`embed_dim`/`search_tokens` + GIN 全文索引与 768/1024/1536 维 HNSW 局部向量索引）、`ai_agent_triggers`、`ai_agent_eval_suites` 与 `ai_agent_eval_runs` |
+| **`000103`** | `cc_svc` | **`v2.4.0`**（CC Phase 3） | **`000103_cc_sip_cluster_domains.sql`**：新增多租户 SIP 域配额表 `cc_sip_domains`（租户与域名双唯一索引）与无状态 FreeSWITCH 集群节点表 `cc_fs_nodes` |
+| **`000104`** | `im_svc` | **`v2.4.0`**（IM v2） | **`000104_im_million_scale_rich_and_push.sql`**：新增离线推送设备表 `im_push_devices`（APNs/FCM/Harmony/Webhook）；`im_conversations` 新增送达游标 `agent_last_delivered_seq`/`visitor_last_delivered_seq`；`im_messages` 新增富消息列 `reply_to_seq`、`edited_at`、`reactions` |
+
+各横向引擎专属 Schema 的业务语义与表约束详见对应模块文档：[FreeSWITCH 呼叫中心](/modules/cc) · [AI Agent Infra](/modules/ai) · [智能客服 IM](/modules/im)。
+
+---
+
+## 核心基线表结构明细（`tools/dbdoc` 自动生成）
+
+以下核心表结构明细由 `microservices/tools/dbdoc` 连接数据库自动生成，schema 变更后请重新执行 `dbdoc` 同步。
 
 ## 目录
 

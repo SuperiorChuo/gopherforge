@@ -25,6 +25,11 @@ func openCCTenantScopeTestStore(t *testing.T) *Store {
 		&CCRiskPolicy{}, &CCRiskListEntry{}, &CCRiskAttempt{},
 		&CCQcResult{}, &CCTranscribeJob{}, &CCVoiceNotify{},
 		&CCCampaign{}, &CCCampaignLead{}, &CCAgentStatusLog{},
+		&CCLiveTranscriptSegment{}, &CCLiveAlert{},
+		&CCACDQueue{}, &CCACDSkill{}, &CCACDAgentSkill{},
+		&CCACDAgentCapacity{}, &CCACDQueueEvent{}, &CCCallerIDPool{},
+		&Voicebot{}, &VoicebotSession{},
+		&SipDomain{}, &FsNode{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -182,6 +187,13 @@ func TestCCZeroTenantFailsClosedAndCrossTenantWorkersSucceed(t *testing.T) {
 	// Reports
 	_, err = st.ReportOverview(ctx, 0, now.Add(-time.Hour), now.Add(time.Hour))
 	assertZeroRejected("ReportOverview", err)
+	_, err = st.ReportQuality(ctx, 0, now.Add(-time.Hour), now.Add(time.Hour))
+	assertZeroRejected("ReportQuality", err)
+
+	// Recording privacy / compliance archive updates
+	_, err = st.SetCallRecordingPaused(ctx, 0, "call-t1", true)
+	assertZeroRejected("SetCallRecordingPaused", err)
+	assertZeroRejected("UpdateCallRecordingArchive", st.UpdateCallRecordingArchive(ctx, 0, "call-t1", "k", "h", 10, &now))
 
 	// Risk
 	_, err = st.GetOrCreatePolicy(ctx, 0)
@@ -243,6 +255,126 @@ func TestCCZeroTenantFailsClosedAndCrossTenantWorkersSucceed(t *testing.T) {
 	_, _, err = st.ListVoiceNotifies(ctx, 0, 1, 20)
 	assertZeroRejected("ListVoiceNotifies", err)
 
+	// Real-time voice AI live transcript, alerts, AMD & counters
+	assertZeroRejected("AppendLiveTranscriptSegment", st.AppendLiveTranscriptSegment(ctx, &CCLiveTranscriptSegment{TenantID: 0, CallID: "call-t1", Seq: 1, Text: "x"}))
+	_, err = st.ListLiveTranscriptSegments(ctx, 0, "call-t1", 50)
+	assertZeroRejected("ListLiveTranscriptSegments", err)
+	assertZeroRejected("CreateLiveAlert", st.CreateLiveAlert(ctx, &CCLiveAlert{TenantID: 0, CallID: "call-t1", Kind: "compliance"}))
+	_, _, err = st.ListLiveAlerts(ctx, ListLiveAlertsQuery{TenantID: 0})
+	assertZeroRejected("ListLiveAlerts", err)
+	_, err = st.AckLiveAlert(ctx, 0, 1, 1)
+	assertZeroRejected("AckLiveAlert", err)
+	assertZeroRejected("UpdateCallAMD", st.UpdateCallAMD(ctx, 0, "call-t1", "machine", 420))
+	assertZeroRejected("IncrementCallAIAssistCount", st.IncrementCallAIAssistCount(ctx, 0, "call-t1"))
+	assertZeroRejected("IncrementCallLiveAlertCount", st.IncrementCallLiveAlertCount(ctx, 0, "call-t1"))
+
+	// Distributed ACD, omnichannel capacity, caller-ID pool & predictive dialer fail-closed checks
+	_, err = st.ListACDQueues(ctx, 0)
+	assertZeroRejected("ListACDQueues", err)
+	_, err = st.GetACDQueue(ctx, 0, 1)
+	assertZeroRejected("GetACDQueue", err)
+	assertZeroRejected("CreateACDQueue", st.CreateACDQueue(ctx, &CCACDQueue{TenantID: 0, Name: "bad"}))
+	_, err = st.UpdateACDQueue(ctx, 0, 1, map[string]any{"name": "bad"})
+	assertZeroRejected("UpdateACDQueue", err)
+	assertZeroRejected("DeleteACDQueue", st.DeleteACDQueue(ctx, 0, 1))
+	_, err = st.ListACDSkills(ctx, 0)
+	assertZeroRejected("ListACDSkills", err)
+	assertZeroRejected("CreateACDSkill", st.CreateACDSkill(ctx, &CCACDSkill{TenantID: 0, Name: "bad"}))
+	assertZeroRejected("DeleteACDSkill", st.DeleteACDSkill(ctx, 0, 1))
+	_, err = st.ListACDAgentSkills(ctx, 0, 0, 0)
+	assertZeroRejected("ListACDAgentSkills", err)
+	_, err = st.SetACDAgentSkills(ctx, 0, 1, nil)
+	assertZeroRejected("SetACDAgentSkills", err)
+	_, err = st.ListACDAgentCapacities(ctx, 0)
+	assertZeroRejected("ListACDAgentCapacities", err)
+	_, err = st.UpsertACDAgentState(ctx, 0, 1, AgentCapacityUpdate{State: "ready"})
+	assertZeroRejected("UpsertACDAgentState", err)
+	_, err = st.AdjustAgentSlot(ctx, 0, 1, "voice", 1)
+	assertZeroRejected("AdjustAgentSlot", err)
+	assertZeroRejected("RecordACDQueueEvent", st.RecordACDQueueEvent(ctx, &CCACDQueueEvent{TenantID: 0, QueueID: 1, CallID: "c", Outcome: "answered"}))
+	_, err = st.AggregateACDQueueEvents(ctx, 0, 0, now.Add(-time.Hour))
+	assertZeroRejected("AggregateACDQueueEvents", err)
+	_, err = st.ListCallerIDs(ctx, 0)
+	assertZeroRejected("ListCallerIDs", err)
+	assertZeroRejected("CreateCallerID", st.CreateCallerID(ctx, &CCCallerIDPool{TenantID: 0, Number: "0101"}))
+	_, err = st.UpdateCallerID(ctx, 0, 1, map[string]any{"label": "bad"})
+	assertZeroRejected("UpdateCallerID", err)
+	assertZeroRejected("DeleteCallerID", st.DeleteCallerID(ctx, 0, 1))
+	_, err = st.SetCampaignDialerRunning(ctx, 0, camp1.ID, true)
+	assertZeroRejected("SetCampaignDialerRunning", err)
+	_, _, err = st.CampaignLeadProgress(ctx, 0, camp1.ID)
+	assertZeroRejected("CampaignLeadProgress", err)
+
+	// AI Voicebot & VoicebotSession fail-closed checks
+	_, err = st.ListVoicebots(ctx, 0)
+	assertZeroRejected("ListVoicebots", err)
+	_, err = st.GetVoicebot(ctx, 0, 1)
+	assertZeroRejected("GetVoicebot", err)
+	_, err = st.GetVoicebotByCode(ctx, 0, "bot1")
+	assertZeroRejected("GetVoicebotByCode", err)
+	assertZeroRejected("CreateVoicebot", st.CreateVoicebot(ctx, &Voicebot{TenantID: 0, Name: "bad"}))
+	_, err = st.UpdateVoicebot(ctx, 0, 1, map[string]any{"name": "bad"})
+	assertZeroRejected("UpdateVoicebot", err)
+	assertZeroRejected("DeleteVoicebot", st.DeleteVoicebot(ctx, 0, 1))
+	assertZeroRejected("CreateVoicebotSession", st.CreateVoicebotSession(ctx, &VoicebotSession{TenantID: 0, CallID: "c", BotID: 1}))
+	_, err = st.GetVoicebotSession(ctx, 0, 1)
+	assertZeroRejected("GetVoicebotSession", err)
+	_, err = st.GetVoicebotSessionByCallID(ctx, 0, "call-t1")
+	assertZeroRejected("GetVoicebotSessionByCallID", err)
+	_, err = st.UpdateVoicebotSession(ctx, 0, 1, map[string]any{"status": "completed"})
+	assertZeroRejected("UpdateVoicebotSession", err)
+	_, _, err = st.ListVoicebotSessions(ctx, ListVoicebotSessionsQuery{TenantID: 0})
+	assertZeroRejected("ListVoicebotSessions", err)
+
+	// Multi-tenant SIP domain & active calls fail-closed checks
+	_, err = st.GetSipDomain(ctx, 0)
+	assertZeroRejected("GetSipDomain", err)
+	_, err = st.UpsertSipDomain(ctx, 0, &SipDomain{Domain: "zero.sip.example.com", Enabled: true})
+	assertZeroRejected("UpsertSipDomain", err)
+	_, err = st.CountTenantActiveCalls(ctx, 0)
+	assertZeroRejected("CountTenantActiveCalls", err)
+
+	// Seed & verify cross-tenant isolation on SIP domains + platform-admin reads
+	if _, err := st.UpsertSipDomain(ctx, 1, &SipDomain{
+		Domain: "t1.sip.example.com", DisplayName: "T1 SIP", MaxConcurrentCalls: 20, MaxRegistrations: 50, Enabled: true,
+	}); err != nil {
+		t.Fatalf("seed sip domain t1: %v", err)
+	}
+	if _, err := st.GetSipDomain(ctx, 2); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("tenant 2 GetSipDomain(t1) err = %v, want ErrRecordNotFound", err)
+	}
+	if allDomains, err := st.ListAllSipDomains(ctx); err != nil || len(allDomains) != 1 || allDomains[0].TenantID != 1 {
+		t.Fatalf("ListAllSipDomains = (%+v, %v), want 1 domain for tenant 1", allDomains, err)
+	}
+	if err := st.CreateFsNode(ctx, &FsNode{Name: "fs-scope-1", ESLHost: "10.0.0.1"}); err != nil {
+		t.Fatalf("CreateFsNode: %v", err)
+	}
+	if nodes, err := st.ListFsNodes(ctx); err != nil || len(nodes) != 1 || nodes[0].Name != "fs-scope-1" {
+		t.Fatalf("ListFsNodes = (%+v, %v), want 1 node", nodes, err)
+	}
+
+	// Seed & verify cross-tenant isolation on live transcript & live alerts
+	if err := st.AppendLiveTranscriptSegment(ctx, &CCLiveTranscriptSegment{TenantID: 1, CallID: "call-t1", Seq: 1, Speaker: "customer", Text: "hello t1"}); err != nil {
+		t.Fatalf("seed live segment t1: %v", err)
+	}
+	al1 := &CCLiveAlert{TenantID: 1, CallID: "call-t1", Kind: "compliance", Severity: "critical", RuleName: "forbidden", MatchedText: "bad"}
+	if err := st.CreateLiveAlert(ctx, al1); err != nil {
+		t.Fatalf("seed live alert t1: %v", err)
+	}
+	if segs, err := st.ListLiveTranscriptSegments(ctx, 2, "call-t1", 50); err != nil || len(segs) != 0 {
+		t.Fatalf("tenant 2 ListLiveTranscriptSegments(t1) = (%d, %v), want 0", len(segs), err)
+	}
+	if alerts, total, err := st.ListLiveAlerts(ctx, ListLiveAlertsQuery{TenantID: 2}); err != nil || total != 0 || len(alerts) != 0 {
+		t.Fatalf("tenant 2 ListLiveAlerts = (%d, %d, %v), want 0", len(alerts), total, err)
+	}
+	if _, err := st.AckLiveAlert(ctx, 2, al1.ID, 22); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("tenant 2 AckLiveAlert(t1) err = %v, want ErrRecordNotFound", err)
+	}
+	acked, err := st.AckLiveAlert(ctx, 1, al1.ID, 11)
+	if err != nil || !acked.Acknowledged || acked.AcknowledgedBy != 11 {
+		t.Fatalf("tenant 1 AckLiveAlert = (%+v, %v)", acked, err)
+	}
+
 	// Conflicting request tenant context vs argument must fail closed.
 	t2Ctx := tenant.WithContext(ctx, 2)
 	if _, _, err := st.ListCalls(t2Ctx, ListCallsQuery{TenantID: 1}); !errors.Is(err, dbscope.ErrTenantConflict) {
@@ -250,6 +382,12 @@ func TestCCZeroTenantFailsClosedAndCrossTenantWorkersSucceed(t *testing.T) {
 	}
 	if _, err := st.ListBills(t2Ctx, 0, ""); !errors.Is(err, dbscope.ErrTenantConflict) {
 		t.Fatalf("ListBills(t2Ctx, 0) err = %v, want ErrTenantConflict", err)
+	}
+	if _, err := st.GetSipDomain(t2Ctx, 1); !errors.Is(err, dbscope.ErrTenantConflict) {
+		t.Fatalf("GetSipDomain(t2Ctx, 1) err = %v, want ErrTenantConflict", err)
+	}
+	if _, err := st.UpsertSipDomain(t2Ctx, 1, &SipDomain{Domain: "conflict.sip.example.com", Enabled: true}); !errors.Is(err, dbscope.ErrTenantConflict) {
+		t.Fatalf("UpsertSipDomain(t2Ctx, 1) err = %v, want ErrTenantConflict", err)
 	}
 
 	// Cross-tenant isolation between tenant 1 and tenant 2.

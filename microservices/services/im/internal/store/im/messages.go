@@ -304,6 +304,12 @@ func (s *Store) ListMessages(conversationID uint64, afterSeq int64, limit int) (
 
 // ListMessagesVisible 按可见性拉取会话消息；includeInternal=false 用于访客端，严格过滤坐席内部备注。
 func (s *Store) ListMessagesVisible(conversationID uint64, afterSeq int64, limit int, includeInternal bool) ([]model.Message, error) {
+	list, _, err := s.ListMessagesAfterPage(conversationID, afterSeq, limit, includeInternal)
+	return list, err
+}
+
+// ListMessagesAfterPage 支持断线补拉（seq > afterSeq）分页，返回按 seq 升序的消息与 hasMore。
+func (s *Store) ListMessagesAfterPage(conversationID uint64, afterSeq int64, limit int, includeInternal bool) ([]model.Message, bool, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -315,8 +321,14 @@ func (s *Store) ListMessagesVisible(conversationID uint64, afterSeq int64, limit
 		q = q.Where("seq > ?", afterSeq)
 	}
 	var list []model.Message
-	err := q.Order("seq ASC").Limit(limit).Find(&list).Error
-	return list, err
+	if err := q.Order("seq ASC").Limit(limit + 1).Find(&list).Error; err != nil {
+		return nil, false, err
+	}
+	hasMore := len(list) > limit
+	if hasMore {
+		list = list[:limit]
+	}
+	return list, hasMore, nil
 }
 
 // ListMessagesPage 支持向上翻页（beforeSeq > 0）及首屏最新 N 条拉取，返回按 seq 升序的消息列表与 hasMore。

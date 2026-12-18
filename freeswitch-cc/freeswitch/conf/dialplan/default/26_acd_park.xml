@@ -1,0 +1,36 @@
+<!-- Phase 2: Distributed ACD park & MOH extension.
+     Inbound or predictive-dialer answered legs are transferred/routed to
+     `acd_park XML default`. Channels are answered (idempotent), stereo
+     recording is enabled, an optional `${cc_acd_announcement}` is played,
+     and MOH (`${cc_acd_moh}`, defaulting to `local_stream://moh`) loops
+     while parked — cleanly interruptible by Go ACD's `&bridge(<uuid>)`. -->
+<include>
+  <extension name="cc_acd_park_defaults" continue="true">
+    <condition field="destination_number" expression="^acd_park$"/>
+    <condition field="${cc_acd_moh}" expression="^$">
+      <action application="set" data="cc_acd_moh=local_stream://moh" inline="true"/>
+    </condition>
+  </extension>
+  <extension name="cc_acd_park_announce" continue="true">
+    <condition field="destination_number" expression="^acd_park$"/>
+    <condition field="${cc_acd_announcement}" expression="^.+$">
+      <action application="answer"/>
+      <action application="set" data="cc_acd_parked=1"/>
+      <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="playback_terminators=none"/>
+      <action application="playback" data="${cc_acd_announcement}"/>
+      <action application="unset" data="cc_acd_announcement"/>
+    </condition>
+  </extension>
+  <extension name="acd_park">
+    <condition field="destination_number" expression="^acd_park$">
+      <action application="answer"/>
+      <action application="set" data="cc_acd_parked=1"/>
+      <action application="set" data="RECORD_STEREO=true"/>
+      <action application="set" data="hangup_after_bridge=true"/>
+      <action application="set" data="playback_terminators=none"/>
+      <action application="endless_playback" data="${cc_acd_moh}"/>
+      <action application="park"/>
+    </condition>
+  </extension>
+</include>

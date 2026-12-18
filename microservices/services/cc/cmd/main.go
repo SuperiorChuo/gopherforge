@@ -10,17 +10,24 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/cc/internal/acd"
 	"github.com/go-admin-kit/services/cc/internal/api/cc"
 	"github.com/go-admin-kit/services/cc/internal/authjwt"
 	"github.com/go-admin-kit/services/cc/internal/config"
+	"github.com/go-admin-kit/services/cc/internal/dialer"
 	"github.com/go-admin-kit/services/cc/internal/fsclient"
 	"github.com/go-admin-kit/services/cc/internal/hub"
+	ccstorage "github.com/go-admin-kit/services/cc/internal/storage"
 	"github.com/go-admin-kit/services/cc/internal/store/cc"
+	"github.com/go-admin-kit/services/cc/internal/voicebot"
+	"github.com/go-admin-kit/services/cc/internal/voicegw"
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
+	sharedredis "github.com/go-admin-kit/services/shared/pkg/redis"
 	"github.com/go-admin-kit/services/shared/pkg/wsticket"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -66,9 +73,34 @@ func main() {
 		}
 	}
 
+	var recStore ccstorage.RecordingStore
+	if cfg.RecordingArchiveEnabled && cfg.RecordingMinIOEndpoint != "" {
+		initCtx, initCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ms, msErr := ccstorage.NewMinIO(initCtx, ccstorage.MinIOConfig{
+			Endpoint:  cfg.RecordingMinIOEndpoint,
+			AccessKey: cfg.RecordingMinIOAccessKey,
+			SecretKey: cfg.RecordingMinIOSecretKey,
+			Bucket:    cfg.RecordingMinIOBucket,
+			UseSSL:    cfg.RecordingMinIOUseSSL,
+		})
+		initCancel()
+		if msErr != nil {
+			log.Printf("WARNING: cc recording archive MinIO init failed (falling back to control-api streaming): %v", msErr)
+		} else {
+			recStore = ms
+			log.Printf("cc-service recording archive enabled: minio bucket=%q retention_days=%d", cfg.RecordingMinIOBucket, cfg.RecordingRetentionDays)
+		}
+	}
+
+	fsClient := fsclient.New(cfg.FSAPIBase, cfg.FSAPIToken)
+	turnTTL := time.Duration(cfg.TurnTTLSeconds) * time.Second
+	if turnTTL <= 0 {
+		turnTTL = config.DefaultTurnTTL
+	}
+
 	srv := &api.Server{
 		Store:            st,
-		FS:               fsclient.New(cfg.FSAPIBase, cfg.FSAPIToken),
+		FS:               fsClient,
 		Secret:           cfg.JWTSecret,
 		WebhookSecret:    cfg.WebhookSecret,
 		CDRAuth:          cfg.CDRAuth,
@@ -96,15 +128,100 @@ func main() {
 			Model:    cfg.AIChatModel,
 		}),
 		// 软电话配置：DB（system_settings cc.webphone）热配置优先，env 兜底
-		WebPhone:       config.NewWebPhoneReader(st.DB(), cfg.SIPDomain, cfg.SIPWSSURL, cfg.ICEServersJSON),
+		WebPhone:       config.NewWebPhoneReader(st.DB(), cfg.SIPDomain, cfg.SIPWSSURL, cfg.ICEServersJSON).WithTurn(cfg.TurnURLs, cfg.TurnSecret, turnTTL),
 		InternalToken:  cfg.InternalToken,
 		SIPDomain:      cfg.SIPDomain,
 		SIPWSSURL:      cfg.SIPWSSURL,
 		ICEServersJSON: cfg.ICEServersJSON,
-		AutoQCEnabled:  cfg.AutoQCEnabled,
-		WSTickets:      wsticket.NewStore(),
+		TurnURLs:       cfg.TurnURLs,
+		TurnSecret:     cfg.TurnSecret,
+		TurnTTL:        turnTTL,
+		AutoQCEnabled:    cfg.AutoQCEnabled,
+		RecordingStore:   recStore,
+		WSTickets:        wsticket.NewStore(),
+		SBCEnabled:       cfg.SBCEnabled,
+		SBCHost:          cfg.SBCHost,
+		SBCWSSURL:        cfg.SBCWSSURL,
+		RTPEngineEnabled: cfg.RTPEngineEnabled,
+		RTPEngineHost:    cfg.RTPEngineHost,
 	}
-	log.Printf("cc-service fs_api=%q webhook_signed=%v", cfg.FSAPIBase, cfg.WebhookSecret != "")
+	if recStore != nil {
+		srv.RecordingArchiver = api.NewRecordingArchiver(st, fsClient, recStore, api.RecordingArchiverOptions{
+			RetentionDays: cfg.RecordingRetentionDays,
+		})
+	}
+	streamASR := voicegw.NewStreamingASR(voicegw.ASRFactoryConfig{
+		Provider: cfg.StreamASRProvider,
+		WSURL:    cfg.StreamASRWSURL,
+		APIKey:   cfg.StreamASRAPIKey,
+		Model:    cfg.StreamASRModel,
+		SpeechFn: srv.Speech.Settings,
+	})
+	kbClient := voicegw.NewKBClient(cfg.AIServiceBaseURL, cfg.AIInternalToken, nil)
+
+	var acdRedis *goredis.Client
+	if cfg.RedisHost != "" {
+		rc, _, rerr := sharedredis.NewClient(sharedredis.Config{
+			Host:     cfg.RedisHost,
+			Port:     cfg.RedisPort,
+			Password: cfg.RedisPassword,
+			DB:       cfg.RedisDB,
+			PoolSize: 16,
+		})
+		if rerr != nil {
+			log.Printf("WARNING: cc redis client init failed (falling back to in-memory ACD state): %v", rerr)
+		} else if rc != nil {
+			pingCtx, pingCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if perr := rc.Ping(pingCtx).Err(); perr != nil {
+				log.Printf("WARNING: cc redis ping failed (falling back to in-memory ACD state): %v", perr)
+				_ = rc.Close()
+			} else {
+				acdRedis = rc
+			}
+			pingCancel()
+		}
+	}
+	acdState := acd.NewStateBackend(acdRedis)
+	srv.ACD = acd.NewEngine(acd.EngineConfig{
+		Store: st,
+		State: acdState,
+		FS:    fsClient,
+		Hub:   srv.Hub,
+	})
+	srv.Dialer = dialer.NewWorker(dialer.WorkerConfig{
+		Store: st,
+		ACD:   srv.ACD,
+		State: acdState,
+		FS:    fsClient,
+		Hub:   srv.Hub,
+	})
+	voicebotAgent := voicebot.NewAgentClient(cfg.AIServiceBaseURL, cfg.AIInternalToken, nil)
+	voicebotTTS := voicebot.NewOpenAITTSSynthesizer(srv.Speech.Settings, nil)
+	voicebotTicket := voicebot.NewTicketClient(cfg.TicketBaseURL, nil)
+	srv.VoiceBot = voicebot.NewEngine(voicebot.EngineConfig{
+		Store:  st,
+		FS:     fsClient,
+		Hub:    srv.Hub,
+		ACD:    srv.ACD,
+		Agent:  voicebotAgent,
+		TTS:    voicebotTTS,
+		Ticket: voicebotTicket,
+	})
+	srv.VoiceGW = voicegw.NewGateway(voicegw.GatewayConfig{
+		Store:      st,
+		Hub:        srv.Hub,
+		ASR:        streamASR,
+		KB:         kbClient,
+		FS:         fsClient,
+		MaxStreams: cfg.VoiceMaxStreams,
+		OnAMD: func(ctx context.Context, tenantID uint64, callID, amdResult string) {
+			srv.Dialer.OnCallEvent(ctx, "call.amd", tenantID, callID, map[string]any{"amd_result": amdResult})
+		},
+		OnCustomerAudio: srv.VoiceBot.OnCustomerAudioActivity,
+		OnTranscript:    srv.VoiceBot.OnLiveTranscript,
+	})
+	log.Printf("cc-service fs_api=%q webhook_signed=%v voice_asr=%s kb_assist=%v voicebot_ai=%v voicebot_ticket=%v max_streams=%d acd_redis=%v",
+		cfg.FSAPIBase, cfg.WebhookSecret != "", streamASR.Name(), kbClient.Enabled(), voicebotAgent.Enabled(), voicebotTicket.Enabled(), cfg.VoiceMaxStreams, acdRedis != nil)
 
 	// OpenTelemetry tracing (noop when TRACING_ENABLED != "true").
 	shutdownTracing, err := observability.InitTracerFromEnv(context.Background(), "cc")
@@ -116,7 +233,23 @@ func main() {
 	r := gin.New()
 	r.Use(observability.GinTracing("cc", "request_id"))
 	// HTTP 指标（GET /metrics，Prometheus 抓取）；先于 Logger 注册，抓取不刷访问日志
-	metrics.Install(r)
+	if metrics.Enabled() {
+		r.GET(metrics.Path, func(c *gin.Context) {
+			var b strings.Builder
+			rendered := metrics.Render()
+			b.WriteString(rendered)
+			if len(rendered) > 0 && !strings.HasSuffix(rendered, "\n") {
+				b.WriteByte('\n')
+			}
+			srv.VoiceGW.WriteMetrics(&b)
+			srv.ACD.WriteMetrics(&b)
+			srv.Dialer.WriteMetrics(&b)
+			srv.VoiceBot.WriteMetrics(&b)
+			srv.WriteClusterMetrics(c.Request.Context(), &b)
+			c.Data(http.StatusOK, "text/plain; version=0.0.4; charset=utf-8", []byte(b.String()))
+		})
+		r.Use(metrics.Middleware())
+	}
 	// 健康探针每 10s 一次；成功探测不进访问日志，失败（>=400）仍记录
 	r.Use(gin.Recovery(), gin.LoggerWithConfig(gin.LoggerConfig{
 		Skip: func(c *gin.Context) bool {
@@ -145,6 +278,11 @@ func main() {
 	})
 	go srv.RunVoiceNotifyLoop(loopCtx)
 	go srv.RunSettlementLoop(loopCtx)
+	go srv.ACD.Start(loopCtx)
+	go srv.Dialer.Start(loopCtx)
+	if srv.RecordingArchiver != nil {
+		srv.RecordingArchiver.Start(loopCtx)
+	}
 
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.AppPort,
@@ -159,8 +297,16 @@ func main() {
 	}()
 
 	sh := graceful.New(graceful.WithTimeout(10 * time.Second))
+	sh.Register("voicegw", func(ctx context.Context) error {
+		srv.VoiceGW.CloseAll()
+		srv.VoiceBot.CloseAll()
+		return nil
+	})
 	sh.Register("workers", func(ctx context.Context) error {
 		loopCancel()
+		if acdRedis != nil {
+			_ = acdRedis.Close()
+		}
 		return nil
 	})
 	sh.Register("http", func(ctx context.Context) error {

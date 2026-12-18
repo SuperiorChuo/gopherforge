@@ -32,9 +32,12 @@ var (
 	ErrGatewayScopeDenied    = errors.New("API key lacks required scope")
 	ErrGatewayModelDenied    = errors.New("API key is not permitted to use this model")
 	ErrGatewayAgentDenied    = errors.New("API key is not permitted to invoke this agent")
-	ErrGatewayRateLimited    = errors.New("rate limit exceeded (RPM/TPM)")
-	ErrGatewayBudgetExceeded = errors.New("monthly API key budget exceeded")
+	ErrGatewayRateLimited        = errors.New("rate limit exceeded (RPM/TPM)")
+	ErrGatewayBudgetExceeded     = errors.New("monthly API key budget exceeded")
+	ErrGatewayConcurrencyLimited = errors.New("too many concurrent requests for this API key")
 )
+
+const defaultGatewayMaxConcurrentPerKey = 32
 
 type apiKeyStore interface {
 	Create(ctx context.Context, key *localmodel.AIApiKey) error
@@ -67,14 +70,19 @@ type CreateGatewayKeyResult struct {
 	PlaintextKey string               `json:"plaintext_key"`
 }
 
-// GatewayService manages tenant AI API keys, enforces RPM/TPM/budget limits,
-// and dispatches signed completion webhooks for programmatic Agent runs.
+// GatewayService manages tenant AI API keys, enforces RPM/TPM/budget/concurrency
+// limits with pre-call reservation + post-call settlement, and dispatches signed
+// completion webhooks for programmatic Agent runs.
 type GatewayService struct {
-	store         apiKeyStore
-	redis         *goredis.Client
-	mu            sync.Mutex
-	memCounters   map[string]memWindowCounter
-	webhookPolicy webhookx.Policy
+	store               apiKeyStore
+	redis               *goredis.Client
+	mu                  sync.Mutex
+	memCounters         map[string]memWindowCounter
+	lastPrune           time.Time
+	activeInflight      map[uint64]int
+	inflightSpend       map[uint64]float64
+	maxConcurrentPerKey int
+	webhookPolicy       webhookx.Policy
 }
 
 type memWindowCounter struct {
@@ -88,10 +96,23 @@ func NewGatewayService(db *gorm.DB, rdb *goredis.Client) *GatewayService {
 		store = aidao.NewAPIKeyDAO(db)
 	}
 	return &GatewayService{
-		store:       store,
-		redis:       rdb,
-		memCounters: map[string]memWindowCounter{},
+		store:               store,
+		redis:               rdb,
+		memCounters:         map[string]memWindowCounter{},
+		activeInflight:      map[uint64]int{},
+		inflightSpend:       map[uint64]float64{},
+		maxConcurrentPerKey: defaultGatewayMaxConcurrentPerKey,
 	}
+}
+
+// SetMaxConcurrentPerKey adjusts the per-API-key concurrent request cap.
+func (s *GatewayService) SetMaxConcurrentPerKey(n int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.maxConcurrentPerKey = n
+	s.mu.Unlock()
 }
 
 func (s *GatewayService) CreateKey(ctx context.Context, tenantID, userID uint, req CreateGatewayKeyRequest) (*CreateGatewayKeyResult, error) {
@@ -236,7 +257,7 @@ func (s *GatewayService) Authenticate(ctx context.Context, rawKey string, requir
 	return key, nil
 }
 
-// CheckModelAllowed verifies whether key permits modelName.
+// CheckModelAllowed verifies whether key permits modelName (empty skips pre-check).
 func (s *GatewayService) CheckModelAllowed(key *localmodel.AIApiKey, modelName string) error {
 	if key == nil || len(key.AllowedModels) == 0 || strings.TrimSpace(modelName) == "" {
 		return nil
@@ -247,6 +268,19 @@ func (s *GatewayService) CheckModelAllowed(key *localmodel.AIApiKey, modelName s
 		}
 	}
 	return ErrGatewayModelDenied
+}
+
+// CheckResolvedModelAllowed strictly verifies the final resolved model name
+// against key.AllowedModels. Unlike CheckModelAllowed, an empty resolved model
+// is rejected when the key has an explicit allowlist.
+func (s *GatewayService) CheckResolvedModelAllowed(key *localmodel.AIApiKey, resolvedModel string) error {
+	if key == nil || len(key.AllowedModels) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(resolvedModel) == "" {
+		return ErrGatewayModelDenied
+	}
+	return s.CheckModelAllowed(key, resolvedModel)
 }
 
 // CheckAgentAllowed verifies whether key permits agentID.
@@ -260,6 +294,151 @@ func (s *GatewayService) CheckAgentAllowed(key *localmodel.AIApiKey, agentID uin
 		}
 	}
 	return ErrGatewayAgentDenied
+}
+
+// GatewayReservation tracks pre-reserved TPM tokens, in-flight monthly budget,
+// and a per-key concurrency slot until Settle or Release is called.
+type GatewayReservation struct {
+	service         *GatewayService
+	key             *localmodel.AIApiKey
+	tpmWindowKey    string
+	estimatedTokens int
+	estimatedCost   float64
+	once            sync.Once
+}
+
+// ReserveRequest performs pre-call concurrency, estimated TPM, and monthly
+// budget reservation so concurrent bursts cannot overshoot limits before
+// upstream calls complete. Always defer res.Release() and call res.Settle(...)
+// once actual usage is known.
+func (s *GatewayService) ReserveRequest(
+	ctx context.Context,
+	key *localmodel.AIApiKey,
+	estimatedTokens int,
+	estimatedCost float64,
+) (*GatewayReservation, error) {
+	if s == nil || key == nil {
+		return &GatewayReservation{}, nil
+	}
+	if estimatedTokens < 0 {
+		estimatedTokens = 0
+	}
+	if estimatedCost < 0 {
+		estimatedCost = 0
+	}
+	now := time.Now().UTC()
+	currentMonth := now.Format("2006-01")
+
+	s.mu.Lock()
+	if s.activeInflight == nil {
+		s.activeInflight = map[uint64]int{}
+	}
+	if s.inflightSpend == nil {
+		s.inflightSpend = map[uint64]float64{}
+	}
+	capLimit := s.maxConcurrentPerKey
+	if capLimit <= 0 {
+		capLimit = defaultGatewayMaxConcurrentPerKey
+	}
+	if s.activeInflight[key.ID] >= capLimit {
+		s.mu.Unlock()
+		return nil, ErrGatewayConcurrencyLimited
+	}
+	if key.MonthlyBudget > 0 {
+		spent := 0.0
+		if key.SpentMonth == currentMonth {
+			spent = key.SpentThisMonth
+		}
+		if spent+s.inflightSpend[key.ID]+estimatedCost > key.MonthlyBudget && (spent > 0 || s.inflightSpend[key.ID] > 0 || estimatedCost > key.MonthlyBudget) {
+			s.mu.Unlock()
+			return nil, ErrGatewayBudgetExceeded
+		}
+	}
+	s.activeInflight[key.ID]++
+	s.inflightSpend[key.ID] += estimatedCost
+	s.mu.Unlock()
+
+	var tpmKey string
+	if key.TPMLimit > 0 && estimatedTokens > 0 {
+		tpmKey = fmt.Sprintf("ai:gw:tpm:%d:%d", key.ID, now.Unix()/60)
+		newTotal, err := s.incrementCounter(ctx, tpmKey, int64(estimatedTokens), 70*time.Second)
+		if err == nil && newTotal > int64(key.TPMLimit) {
+			// Roll back reservation on rejection.
+			_, _ = s.incrementCounter(ctx, tpmKey, -int64(estimatedTokens), 70*time.Second)
+			s.releaseInflightLocked(key.ID, estimatedCost)
+			return nil, ErrGatewayRateLimited
+		}
+	}
+	return &GatewayReservation{
+		service:         s,
+		key:             key,
+		tpmWindowKey:    tpmKey,
+		estimatedTokens: estimatedTokens,
+		estimatedCost:   estimatedCost,
+	}, nil
+}
+
+func (s *GatewayService) releaseInflightLocked(keyID uint64, estimatedCost float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur := s.activeInflight[keyID]; cur <= 1 {
+		delete(s.activeInflight, keyID)
+	} else {
+		s.activeInflight[keyID] = cur - 1
+	}
+	if next := s.inflightSpend[keyID] - estimatedCost; next <= 1e-9 {
+		delete(s.inflightSpend, keyID)
+	} else {
+		s.inflightSpend[keyID] = next
+	}
+}
+
+// Settle reconciles reserved TPM/budget with actual token consumption and cost.
+func (r *GatewayReservation) Settle(ctx context.Context, actualTokens int, actualCost float64) {
+	if r == nil || r.service == nil || r.key == nil {
+		return
+	}
+	r.once.Do(func() {
+		if actualTokens < 0 {
+			actualTokens = 0
+		}
+		if actualCost < 0 {
+			actualCost = 0
+		}
+		now := time.Now().UTC()
+		if r.key.TPMLimit > 0 {
+			delta := int64(actualTokens - r.estimatedTokens)
+			targetKey := r.tpmWindowKey
+			if targetKey == "" {
+				targetKey = fmt.Sprintf("ai:gw:tpm:%d:%d", r.key.ID, now.Unix()/60)
+			}
+			if delta != 0 {
+				_, _ = r.service.incrementCounter(ctx, targetKey, delta, 70*time.Second)
+			}
+		}
+		if r.service.store != nil && actualCost > 0 {
+			recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			_ = r.service.store.RecordSpend(recCtx, r.key.ID, actualCost, now)
+		}
+		r.service.releaseInflightLocked(r.key.ID, r.estimatedCost)
+	})
+}
+
+// Release frees the concurrency slot and rolls back unused reservations if
+// Settle was never called (e.g., upstream error before output).
+func (r *GatewayReservation) Release() {
+	if r == nil || r.service == nil || r.key == nil {
+		return
+	}
+	r.once.Do(func() {
+		if r.tpmWindowKey != "" && r.estimatedTokens > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_, _ = r.service.incrementCounter(ctx, r.tpmWindowKey, -int64(r.estimatedTokens), 70*time.Second)
+		}
+		r.service.releaseInflightLocked(r.key.ID, r.estimatedCost)
+	})
 }
 
 // RecordUsage updates TPM window counters and monthly spend for key.
@@ -316,23 +495,46 @@ func (s *GatewayService) DeliverAgentRunWebhook(ctx context.Context, url, secret
 	return nil
 }
 
+func (s *GatewayService) pruneMemCountersLocked(now time.Time) {
+	if len(s.memCounters) == 0 {
+		return
+	}
+	if len(s.memCounters) <= 256 && now.Sub(s.lastPrune) < time.Minute {
+		return
+	}
+	for k, v := range s.memCounters {
+		if now.After(v.expiresAt) {
+			delete(s.memCounters, k)
+		}
+	}
+	s.lastPrune = now
+}
+
 func (s *GatewayService) incrementCounter(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
 	if s.redis != nil {
 		pipe := s.redis.Pipeline()
 		incr := pipe.IncrBy(ctx, key, delta)
 		pipe.Expire(ctx, key, ttl)
 		if _, err := pipe.Exec(ctx); err == nil {
-			return incr.Val(), nil
+			val := incr.Val()
+			if val < 0 {
+				val = 0
+			}
+			return val, nil
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
+	s.pruneMemCountersLocked(now)
 	c := s.memCounters[key]
 	if now.After(c.expiresAt) {
 		c = memWindowCounter{count: 0, expiresAt: now.Add(ttl)}
 	}
 	c.count += delta
+	if c.count < 0 {
+		c.count = 0
+	}
 	s.memCounters[key] = c
 	return c.count, nil
 }
@@ -340,13 +542,19 @@ func (s *GatewayService) incrementCounter(ctx context.Context, key string, delta
 func (s *GatewayService) readCounter(ctx context.Context, key string) int64 {
 	if s.redis != nil {
 		if val, err := s.redis.Get(ctx, key).Int64(); err == nil {
+			if val < 0 {
+				return 0
+			}
 			return val
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now()
+	s.pruneMemCountersLocked(now)
 	c, ok := s.memCounters[key]
-	if !ok || time.Now().After(c.expiresAt) {
+	if !ok || now.After(c.expiresAt) {
+		delete(s.memCounters, key)
 		return 0
 	}
 	return c.count
@@ -361,7 +569,7 @@ func normalizeGatewayScopes(raw string) string {
 	if strings.TrimSpace(raw) == "" {
 		return "chat,embeddings,models,agents"
 	}
-	allowed := map[string]bool{"chat": true, "embeddings": true, "models": true, "agents": true, "*": true}
+	allowed := map[string]bool{"chat": true, "embeddings": true, "models": true, "agents": true, "rerank": true, "*": true}
 	seen := map[string]bool{}
 	var out []string
 	for _, part := range strings.Split(raw, ",") {

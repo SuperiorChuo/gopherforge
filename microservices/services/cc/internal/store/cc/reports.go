@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"math"
 	"sort"
 	"sync/atomic"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -500,5 +501,159 @@ func (s *Store) ReportOverview(ctx context.Context, tenantID uint64, from, to ti
 }
 
 func round1(v float64) float64 {
-	return float64(int(v*10+0.5)) / 10
+	return math.Round(v*10) / 10
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+// QualitySummary 通话质量聚合汇总指标（ASR/ACD/PDD/MOS/丢包/抖动）。
+type QualitySummary struct {
+	TotalCalls       int     `json:"total_calls"`
+	AnsweredCalls    int     `json:"answered_calls"`
+	ASRPct           float64 `json:"asr_pct"`
+	AvgACDSec        float64 `json:"avg_acd_sec"`
+	AvgPDDMS         float64 `json:"avg_pdd_ms"`
+	AvgMOS           float64 `json:"avg_mos"`
+	PoorMOSCalls     int     `json:"poor_mos_calls"`
+	AvgPacketLossPct float64 `json:"avg_packet_loss_pct"`
+	AvgJitterMS      float64 `json:"avg_jitter_ms"`
+}
+
+// GatewayQualityRow 按 SIP 中继网关维度的通话质量指标。
+type GatewayQualityRow struct {
+	GatewayName string `json:"gateway_name"`
+	QualitySummary
+}
+
+// ReportQuality 是 GET /api/v1/cc/reports/quality 的完整响应结构。
+type ReportQuality struct {
+	From      string              `json:"from"`
+	To        string              `json:"to"`
+	Summary   QualitySummary      `json:"summary"`
+	ByGateway []GatewayQualityRow `json:"by_gateway"`
+}
+
+// ReportQuality 按中继网关维度下推 SQL GROUP BY 聚合通话质量指标（严格单租户隔离 + 最大 90 天窗口 + 有界返回）。
+func (s *Store) ReportQuality(ctx context.Context, tenantID uint64, from, to time.Time) (*ReportQuality, error) {
+	if s.db == nil {
+		return nil, errors.New("cc reports: database is not initialized")
+	}
+	if !to.After(from) || to.Sub(from) > MaxReportRange {
+		return nil, ErrInvalidReportRange
+	}
+	if tenantID == 0 {
+		return nil, dbscope.ErrTenantRequired
+	}
+
+	type qualityGroupRow struct {
+		GatewayName   string
+		TotalCalls    int
+		AnsweredCalls int
+		DurSum        int64
+		PDDSum        int64
+		PDDCnt        int
+		MOSSum        float64
+		MOSCnt        int
+		PoorMOSCalls  int
+		LossSum       float64
+		LossCnt       int
+		JitterSum     float64
+		JitterCnt     int
+	}
+
+	var rows []qualityGroupRow
+	err := dbscope.Tenant(s.db.WithContext(ctx), tenantID).
+		Table("cc_calls").
+		Select(`COALESCE(gateway_name, '') AS gateway_name,
+			COUNT(*) AS total_calls,
+			COALESCE(SUM(CASE WHEN answered_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS answered_calls,
+			COALESCE(SUM(CASE WHEN answered_at IS NOT NULL AND duration_sec > 0 THEN duration_sec ELSE 0 END), 0) AS dur_sum,
+			COALESCE(SUM(CASE WHEN pdd_ms IS NOT NULL THEN pdd_ms ELSE 0 END), 0) AS pdd_sum,
+			COALESCE(SUM(CASE WHEN pdd_ms IS NOT NULL THEN 1 ELSE 0 END), 0) AS pdd_cnt,
+			COALESCE(SUM(CASE WHEN mos IS NOT NULL AND mos > 0 THEN mos ELSE 0 END), 0) AS mos_sum,
+			COALESCE(SUM(CASE WHEN mos IS NOT NULL AND mos > 0 THEN 1 ELSE 0 END), 0) AS mos_cnt,
+			COALESCE(SUM(CASE WHEN mos IS NOT NULL AND mos > 0 AND mos < 3.5 THEN 1 ELSE 0 END), 0) AS poor_mos_calls,
+			COALESCE(SUM(CASE WHEN packet_loss_pct IS NOT NULL THEN packet_loss_pct ELSE 0 END), 0) AS loss_sum,
+			COALESCE(SUM(CASE WHEN packet_loss_pct IS NOT NULL THEN 1 ELSE 0 END), 0) AS loss_cnt,
+			COALESCE(SUM(CASE WHEN jitter_ms IS NOT NULL THEN jitter_ms ELSE 0 END), 0) AS jitter_sum,
+			COALESCE(SUM(CASE WHEN jitter_ms IS NOT NULL THEN 1 ELSE 0 END), 0) AS jitter_cnt`).
+		Where("tenant_id = ?", tenantID).
+		Where("(started_at >= ? AND started_at < ?) OR (started_at IS NULL AND created_at >= ? AND created_at < ?)",
+			from, to, from, to).
+		Group("COALESCE(gateway_name, '')").
+		Order("total_calls DESC, gateway_name ASC").
+		Limit(fullread.BatchSize).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	buildSummary := func(total, answered int, durSum, pddSum int64, pddCnt int, mosSum float64, mosCnt, poorCnt int, lossSum float64, lossCnt int, jitterSum float64, jitterCnt int) QualitySummary {
+		sum := QualitySummary{
+			TotalCalls:    total,
+			AnsweredCalls: answered,
+			PoorMOSCalls:  poorCnt,
+		}
+		if total > 0 {
+			sum.ASRPct = round1(float64(answered) * 100 / float64(total))
+		}
+		if answered > 0 {
+			sum.AvgACDSec = round1(float64(durSum) / float64(answered))
+		}
+		if pddCnt > 0 {
+			sum.AvgPDDMS = round1(float64(pddSum) / float64(pddCnt))
+		}
+		if mosCnt > 0 {
+			sum.AvgMOS = round2(mosSum / float64(mosCnt))
+		}
+		if lossCnt > 0 {
+			sum.AvgPacketLossPct = round2(lossSum / float64(lossCnt))
+		}
+		if jitterCnt > 0 {
+			sum.AvgJitterMS = round1(jitterSum / float64(jitterCnt))
+		}
+		return sum
+	}
+
+	out := &ReportQuality{
+		From:      from.Format("2006-01-02"),
+		To:        to.AddDate(0, 0, -1).Format("2006-01-02"),
+		ByGateway: make([]GatewayQualityRow, 0, len(rows)),
+	}
+	var (
+		totCalls, totAnswered, totPDDCnt, totMOSCnt, totPoor, totLossCnt, totJitterCnt int
+		totDurSum, totPDDSum                                                           int64
+		totMOSSum, totLossSum, totJitterSum                                            float64
+	)
+	for _, r := range rows {
+		totCalls += r.TotalCalls
+		totAnswered += r.AnsweredCalls
+		totDurSum += r.DurSum
+		totPDDSum += r.PDDSum
+		totPDDCnt += r.PDDCnt
+		totMOSSum += r.MOSSum
+		totMOSCnt += r.MOSCnt
+		totPoor += r.PoorMOSCalls
+		totLossSum += r.LossSum
+		totLossCnt += r.LossCnt
+		totJitterSum += r.JitterSum
+		totJitterCnt += r.JitterCnt
+
+		out.ByGateway = append(out.ByGateway, GatewayQualityRow{
+			GatewayName: r.GatewayName,
+			QualitySummary: buildSummary(
+				r.TotalCalls, r.AnsweredCalls, r.DurSum,
+				r.PDDSum, r.PDDCnt, r.MOSSum, r.MOSCnt, r.PoorMOSCalls,
+				r.LossSum, r.LossCnt, r.JitterSum, r.JitterCnt,
+			),
+		})
+	}
+	out.Summary = buildSummary(
+		totCalls, totAnswered, totDurSum,
+		totPDDSum, totPDDCnt, totMOSSum, totMOSCnt, totPoor,
+		totLossSum, totLossCnt, totJitterSum, totJitterCnt,
+	)
+	return out, nil
 }

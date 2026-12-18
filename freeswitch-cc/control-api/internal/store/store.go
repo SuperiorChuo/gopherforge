@@ -10,22 +10,30 @@ import (
 )
 
 type Call struct {
-	ID          uint64     `gorm:"primaryKey" json:"id"`
-	CallID      string     `gorm:"size:64;uniqueIndex" json:"call_id"`
-	Direction   string     `gorm:"size:16" json:"direction"`
-	Caller      string     `gorm:"size:64" json:"caller"`
-	Callee      string     `gorm:"size:64" json:"callee"`
-	AgentExt    string     `gorm:"size:32" json:"agent_ext"`
-	Queue       string     `gorm:"size:64" json:"queue"`
-	Status      string     `gorm:"size:32" json:"status"`
-	DurationSec int        `json:"duration_sec"`
-	Recording   string     `gorm:"size:512" json:"recording"`
-	RawEvent    string     `gorm:"type:text" json:"raw_event,omitempty"`
-	StartedAt   *time.Time `json:"started_at,omitempty"`
-	AnsweredAt  *time.Time `json:"answered_at,omitempty"`
-	EndedAt     *time.Time `json:"ended_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID                uint64     `gorm:"primaryKey" json:"id"`
+	CallID            string     `gorm:"size:64;uniqueIndex" json:"call_id"`
+	Direction         string     `gorm:"size:16" json:"direction"`
+	Caller            string     `gorm:"size:64" json:"caller"`
+	Callee            string     `gorm:"size:64" json:"callee"`
+	AgentExt          string     `gorm:"size:32" json:"agent_ext"`
+	Queue             string     `gorm:"size:64" json:"queue"`
+	Status            string     `gorm:"size:32" json:"status"`
+	DurationSec       int        `json:"duration_sec"`
+	Recording         string     `gorm:"size:512" json:"recording"`
+	RecordingPaused   bool       `json:"recording_paused,omitempty"`
+	MOS               *float64   `json:"mos,omitempty"`
+	QualityPct        *float64   `json:"quality_pct,omitempty"`
+	JitterMS          *float64   `json:"jitter_ms,omitempty"`
+	PacketLossPct     *float64   `json:"packet_loss_pct,omitempty"`
+	PDDMS             *int       `json:"pdd_ms,omitempty"`
+	HangupDisposition string     `gorm:"size:64" json:"hangup_disposition,omitempty"`
+	GatewayName       string     `gorm:"size:128" json:"gateway_name,omitempty"`
+	RawEvent          string     `gorm:"type:text" json:"raw_event,omitempty"`
+	StartedAt         *time.Time `json:"started_at,omitempty"`
+	AnsweredAt        *time.Time `json:"answered_at,omitempty"`
+	EndedAt           *time.Time `json:"ended_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 func (Call) TableName() string { return "cc_calls" }
@@ -56,7 +64,69 @@ func (s *Store) UpsertCall(c *Call) error {
 		return err
 	}
 	c.ID = existing.ID
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = existing.CreatedAt
+	}
+	if c.Direction == "" {
+		c.Direction = existing.Direction
+	}
+	if c.Caller == "" {
+		c.Caller = existing.Caller
+	}
+	if c.Callee == "" {
+		c.Callee = existing.Callee
+	}
+	if c.AgentExt == "" {
+		c.AgentExt = existing.AgentExt
+	}
+	if c.Queue == "" {
+		c.Queue = existing.Queue
+	}
+	if c.Recording == "" {
+		c.Recording = existing.Recording
+	}
+	if c.DurationSec == 0 {
+		c.DurationSec = existing.DurationSec
+	}
+	if c.MOS == nil {
+		c.MOS = existing.MOS
+	}
+	if c.QualityPct == nil {
+		c.QualityPct = existing.QualityPct
+	}
+	if c.JitterMS == nil {
+		c.JitterMS = existing.JitterMS
+	}
+	if c.PacketLossPct == nil {
+		c.PacketLossPct = existing.PacketLossPct
+	}
+	if c.PDDMS == nil {
+		c.PDDMS = existing.PDDMS
+	}
+	if c.HangupDisposition == "" {
+		c.HangupDisposition = existing.HangupDisposition
+	}
+	if c.GatewayName == "" {
+		c.GatewayName = existing.GatewayName
+	}
+	if c.StartedAt == nil {
+		c.StartedAt = existing.StartedAt
+	}
+	if c.AnsweredAt == nil {
+		c.AnsweredAt = existing.AnsweredAt
+	}
+	if c.EndedAt == nil {
+		c.EndedAt = existing.EndedAt
+	}
 	return s.db.Save(c).Error
+}
+
+func (s *Store) GetCall(callID string) (*Call, error) {
+	var c Call
+	if err := s.db.Where("call_id = ?", callID).First(&c).Error; err != nil {
+		return nil, err
+	}
+	return &c, nil
 }
 
 func (s *Store) ListCalls(limit int) ([]Call, error) {

@@ -70,7 +70,8 @@ func (s *AgentStudioService) FireDueScheduledTriggers(ctx context.Context, limit
 func (s *AgentStudioService) enqueueScheduledOccurrences(ctx context.Context, now time.Time, limit int) error {
 	return dbscope.Worker(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var due []localmodel.AIAgentTrigger
-		q := tx.Where("trigger_type = ? AND enabled = ? AND interval_minutes > 0 AND next_run_at <= ?", localmodel.AgentTriggerSchedule, true, now).
+		q := tx.Where("trigger_type IN ? AND enabled = ? AND (interval_minutes > 0 OR cron_expr <> '') AND next_run_at <= ?",
+			[]string{localmodel.AgentTriggerSchedule, localmodel.AgentTriggerCron}, true, now).
 			Order("next_run_at, id").Limit(limit)
 		if tx.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
@@ -80,17 +81,21 @@ func (s *AgentStudioService) enqueueScheduledOccurrences(ctx context.Context, no
 		}
 		for _, row := range due {
 			when := row.NextRunAt.UTC()
-			actor := row.CreatedBy
-			if actor == 0 {
-				actor = 1
+			if row.CreatedBy == 0 {
+				log.Printf("agent schedule: skipping trigger %d with missing owner (created_by=0)", row.ID)
+				continue
 			}
-			job := scheduledOccurrence{TenantID: row.TenantID, TriggerID: row.ID, ScheduledAt: when, ActorID: actor, AgentID: row.AgentID,
+			job := scheduledOccurrence{TenantID: row.TenantID, TriggerID: row.ID, ScheduledAt: when, ActorID: row.CreatedBy, AgentID: row.AgentID,
 				Input: renderTriggerInput(row.InputTemplate, ""), NextAttemptAt: now}
 			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "trigger_id"}, {Name: "scheduled_at"}}, DoNothing: true}).Create(&job).Error; err != nil {
 				return err
 			}
-			next := when.Add(time.Duration(row.IntervalMinutes) * time.Minute)
-			if err := tx.Model(&row).Where("next_run_at = ?", when).Update("next_run_at", next).Error; err != nil {
+			next, calcErr := computeNextScheduleTime(row.CronExpr, row.IntervalMinutes, when)
+			if calcErr != nil || next == nil {
+				fallback := when.Add(time.Duration(max(row.IntervalMinutes, 60)) * time.Minute)
+				next = &fallback
+			}
+			if err := tx.Model(&row).Where("next_run_at = ?", when).Update("next_run_at", *next).Error; err != nil {
 				return err
 			}
 		}
@@ -121,7 +126,16 @@ func (s *AgentStudioService) deliverScheduledOccurrence(ctx context.Context, id 
 	// exactly the same key, input and actor. The kernel already persists its idempotency decision.
 	key := fmt.Sprintf("schedule-%d-%d", job.TriggerID, job.ScheduledAt.UnixNano())
 	jobDB := dbscope.Tenant(s.db.WithContext(ctx), uint64(job.TenantID))
-	res, err := s.agents.CreateRun(tenant.WithContext(ctx, job.TenantID), job.AgentID, job.ActorID, agentcore.CreateRunInput{Input: job.Input, IdempotencyKey: key})
+	var pinnedVersionID *uint64
+	var triggerRow localmodel.AIAgentTrigger
+	if loadErr := jobDB.Select("pinned_version_id").Where("id = ? AND tenant_id = ?", job.TriggerID, job.TenantID).First(&triggerRow).Error; loadErr == nil {
+		pinnedVersionID = triggerRow.PinnedVersionID
+	}
+	res, err := s.agents.CreateRun(tenant.WithContext(ctx, job.TenantID), job.AgentID, job.ActorID, agentcore.CreateRunInput{
+		Input:          job.Input,
+		VersionID:      pinnedVersionID,
+		IdempotencyKey: key,
+	})
 	fence := func(tx *gorm.DB) *gorm.DB {
 		return tx.Model(&scheduledOccurrence{}).Where("id = ? AND run_id = 0 AND attempts = ?", id, job.Attempts+1)
 	}

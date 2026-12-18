@@ -249,3 +249,31 @@ test('基础服务 identity/system/file/audit 在网关启用 ForwardAuth 且保
   assert.match(compose, /traefik\.http\.routers\.cc-open\.middlewares:\s*auth-sanitize\b/)
   assert.match(stack, /traefik\.http\.routers\.cc-open\.middlewares:\s*auth-sanitize@docker\b/)
 })
+
+test('Consul 收口为可选 profile，Compose 与 Swarm 默认统一走原生 DNS 发现并共享公共 env 锚点', () => {
+  const infra = readFileSync(new URL('../docker-compose.infra.yml', import.meta.url), 'utf8')
+  const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8')
+  const stack = readFileSync(new URL('../docker-stack.yml', import.meta.url), 'utf8')
+  const allinone = readFileSync(new URL('../docker-stack.allinone.yml', import.meta.url), 'utf8')
+
+  const consulBlock = infra.split('  go-admin-kit-consul:')[1]?.split(/\n  [\w-]+:|\nnetworks:/)[0]
+  assert.ok(consulBlock, 'docker-compose.infra.yml 缺少 go-admin-kit-consul')
+  assert.match(consulBlock, /profiles:\s*\n\s*-\s*consul\b/, 'go-admin-kit-consul 必须挂 consul profile')
+
+  for (const [name, content] of [
+    ['docker-compose.yml', compose],
+    ['docker-stack.yml', stack],
+  ]) {
+    assert.match(content, /^x-service-env:\s*&service-env\b/m, `${name} 缺少 x-service-env 锚点`)
+    assert.match(content, /CONSUL_ADDR:\s*\$\{CONSUL_ADDR:-disabled\}/, `${name} 未默认关闭 Consul`)
+    assert.match(content, /GRPC_DISCOVERY_MODE:\s*\$\{GRPC_DISCOVERY_MODE:-dns\}/, `${name} 未默认启用 DNS 发现`)
+    for (const svc of ['auth', 'identity', 'file', 'ai', 'notify', 'im', 'monitor', 'system', 'audit', 'cc', 'ticket', 'bpm']) {
+      const block = content.split(`  ${svc}-service:`)[1]?.split(/\n  [\w-]+:|\nnetworks:/)[0]
+      assert.ok(block, `${name} 缺少 ${svc}-service`)
+      assert.match(block, /<<:\s*(?:\*service-env|\[[^\]]*\*service-env[^\]]*\])/, `${name} ${svc}-service 未复用 *service-env`)
+    }
+  }
+
+  assert.match(stack, /GRPC_DNS_PREFIX:\s*\$\{GRPC_DNS_PREFIX:-auto\}/, 'docker-stack.yml 应默认启用 GRPC_DNS_PREFIX=auto')
+  assert.match(allinone, /GRPC_DNS_PREFIX:\s*\$\{GRPC_DNS_PREFIX:-auto\}/, 'docker-stack.allinone.yml 应默认启用 GRPC_DNS_PREFIX=auto')
+})

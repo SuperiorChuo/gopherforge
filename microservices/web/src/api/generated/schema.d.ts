@@ -5,6 +5,9 @@ export interface paths {
   "/.well-known/acme-challenge/{token}": {
     get: operations["getWellKnownAcmeChallengeToken"];
   };
+  "/api/v1/ai/a2a/agents/{id}/agent-card.json": {
+    get: operations["getApiV1AiA2aAgentsIdAgentCardJson"];
+  };
   "/api/v1/ai/agent-kernel/agents": {
     get: operations["getApiV1AiAgentKernelAgents"];
     post: operations["postApiV1AiAgentKernelAgents"];
@@ -13,6 +16,10 @@ export interface paths {
     get: operations["getApiV1AiAgentKernelAgentsId"];
     patch: operations["patchApiV1AiAgentKernelAgentsId"];
   };
+  "/api/v1/ai/agent-kernel/agents/{id}/channels": {
+    get: operations["getApiV1AiAgentKernelAgentsIdChannels"];
+    put: operations["putApiV1AiAgentKernelAgentsIdChannels"];
+  };
   "/api/v1/ai/agent-kernel/agents/{id}/runs": {
     post: operations["postApiV1AiAgentKernelAgentsIdRuns"];
   };
@@ -20,11 +27,17 @@ export interface paths {
     get: operations["getApiV1AiAgentKernelAgentsIdVersions"];
     post: operations["postApiV1AiAgentKernelAgentsIdVersions"];
   };
+  "/api/v1/ai/agent-kernel/agents/{id}/versions/diff": {
+    get: operations["getApiV1AiAgentKernelAgentsIdVersionsDiff"];
+  };
   "/api/v1/ai/agent-kernel/approvals": {
     get: operations["getApiV1AiAgentKernelApprovals"];
   };
   "/api/v1/ai/agent-kernel/eval-runs": {
     get: operations["getApiV1AiAgentKernelEvalRuns"];
+  };
+  "/api/v1/ai/agent-kernel/eval-runs/compare": {
+    get: operations["getApiV1AiAgentKernelEvalRunsCompare"];
   };
   "/api/v1/ai/agent-kernel/eval-runs/{id}": {
     get: operations["getApiV1AiAgentKernelEvalRunsId"];
@@ -39,6 +52,16 @@ export interface paths {
   };
   "/api/v1/ai/agent-kernel/eval-suites/{id}/run": {
     post: operations["postApiV1AiAgentKernelEvalSuitesIdRun"];
+  };
+  "/api/v1/ai/agent-kernel/memories": {
+    get: operations["getApiV1AiAgentKernelMemories"];
+    post: operations["postApiV1AiAgentKernelMemories"];
+  };
+  "/api/v1/ai/agent-kernel/memories/{id}": {
+    delete: operations["deleteApiV1AiAgentKernelMemoriesId"];
+  };
+  "/api/v1/ai/agent-kernel/playground": {
+    post: operations["postApiV1AiAgentKernelPlayground"];
   };
   "/api/v1/ai/agent-kernel/runs": {
     get: operations["getApiV1AiAgentKernelRuns"];
@@ -70,6 +93,9 @@ export interface paths {
   "/api/v1/ai/agent-kernel/triggers": {
     get: operations["getApiV1AiAgentKernelTriggers"];
     post: operations["postApiV1AiAgentKernelTriggers"];
+  };
+  "/api/v1/ai/agent-kernel/triggers/dispatch-event": {
+    post: operations["postApiV1AiAgentKernelTriggersDispatchEvent"];
   };
   "/api/v1/ai/agent-kernel/triggers/{id}": {
     delete: operations["deleteApiV1AiAgentKernelTriggersId"];
@@ -106,6 +132,15 @@ export interface paths {
   "/api/v1/ai/conversations/{id}/messages": {
     get: operations["getApiV1AiConversationsIdMessages"];
   };
+  "/api/v1/ai/conversations/{id}/messages/{msg_id}/edit": {
+    post: operations["postApiV1AiConversationsIdMessagesMsgIdEdit"];
+  };
+  "/api/v1/ai/conversations/{id}/messages/{msg_id}/feedback": {
+    post: operations["postApiV1AiConversationsIdMessagesMsgIdFeedback"];
+  };
+  "/api/v1/ai/conversations/{id}/regenerate": {
+    post: operations["postApiV1AiConversationsIdRegenerate"];
+  };
   "/api/v1/ai/custom-tools": {
     get: operations["getApiV1AiCustomTools"];
     post: operations["postApiV1AiCustomTools"];
@@ -113,6 +148,12 @@ export interface paths {
   "/api/v1/ai/custom-tools/{id}": {
     delete: operations["deleteApiV1AiCustomToolsId"];
     put: operations["putApiV1AiCustomToolsId"];
+  };
+  "/api/v1/ai/gateway/v1/a2a/agents/{id}": {
+    post: operations["postApiV1AiGatewayV1A2aAgentsId"];
+  };
+  "/api/v1/ai/gateway/v1/a2a/agents/{id}/agent-card.json": {
+    get: operations["getApiV1AiGatewayV1A2aAgentsIdAgentCardJson"];
   };
   "/api/v1/ai/gateway/v1/agents/runs/{run_id}": {
     get: operations["getApiV1AiGatewayV1AgentsRunsRunId"];
@@ -126,8 +167,17 @@ export interface paths {
   "/api/v1/ai/gateway/v1/embeddings": {
     post: operations["postApiV1AiGatewayV1Embeddings"];
   };
+  "/api/v1/ai/gateway/v1/messages": {
+    post: operations["postApiV1AiGatewayV1Messages"];
+  };
   "/api/v1/ai/gateway/v1/models": {
     get: operations["getApiV1AiGatewayV1Models"];
+  };
+  "/api/v1/ai/gateway/v1/rerank": {
+    post: operations["postApiV1AiGatewayV1Rerank"];
+  };
+  "/api/v1/ai/gateway/v1/responses": {
+    post: operations["postApiV1AiGatewayV1Responses"];
   };
   "/api/v1/ai/gateway/webhooks/triggers/{token}": {
     post: operations["postApiV1AiGatewayWebhooksTriggersToken"];
@@ -143,6 +193,9 @@ export interface paths {
   };
   "/api/v1/ai/internal/kb/search": {
     post: operations["postApiV1AiInternalKbSearch"];
+  };
+  "/api/v1/ai/kb/agentic-search": {
+    post: operations["postApiV1AiKbAgenticSearch"];
   };
   "/api/v1/ai/kb/collections": {
     get: operations["getApiV1AiKbCollections"];
@@ -179,6 +232,18 @@ export interface paths {
   "/api/v1/ai/kb/documents/{id}/sync": {
     post: operations["postApiV1AiKbDocumentsIdSync"];
   };
+  "/api/v1/ai/kb/eval": {
+    post: operations["postApiV1AiKbEval"];
+  };
+  "/api/v1/ai/kb/ingest-jobs": {
+    get: operations["getApiV1AiKbIngestJobs"];
+  };
+  "/api/v1/ai/kb/ingest-jobs/{id}": {
+    get: operations["getApiV1AiKbIngestJobsId"];
+  };
+  "/api/v1/ai/kb/migrate-embeddings": {
+    post: operations["postApiV1AiKbMigrateEmbeddings"];
+  };
   "/api/v1/ai/kb/search": {
     post: operations["postApiV1AiKbSearch"];
   };
@@ -192,6 +257,18 @@ export interface paths {
   "/api/v1/ai/mcp-servers/{id}": {
     delete: operations["deleteApiV1AiMcpServersId"];
     put: operations["putApiV1AiMcpServersId"];
+  };
+  "/api/v1/ai/mcp-servers/{id}/prompts": {
+    get: operations["getApiV1AiMcpServersIdPrompts"];
+  };
+  "/api/v1/ai/mcp-servers/{id}/prompts/get": {
+    post: operations["postApiV1AiMcpServersIdPromptsGet"];
+  };
+  "/api/v1/ai/mcp-servers/{id}/resources": {
+    get: operations["getApiV1AiMcpServersIdResources"];
+  };
+  "/api/v1/ai/mcp-servers/{id}/resources/read": {
+    post: operations["postApiV1AiMcpServersIdResourcesRead"];
   };
   "/api/v1/ai/mcp-servers/{id}/sync": {
     post: operations["postApiV1AiMcpServersIdSync"];
@@ -238,6 +315,30 @@ export interface paths {
   };
   "/api/v1/ai/usage/stats/top-users": {
     get: operations["getApiV1AiUsageStatsTopUsers"];
+  };
+  "/api/v1/ai/workflow-runs": {
+    get: operations["getApiV1AiWorkflowRuns"];
+  };
+  "/api/v1/ai/workflow-runs/{run_id}": {
+    get: operations["getApiV1AiWorkflowRunsRunId"];
+  };
+  "/api/v1/ai/workflow-runs/{run_id}/cancel": {
+    post: operations["postApiV1AiWorkflowRunsRunIdCancel"];
+  };
+  "/api/v1/ai/workflow-runs/{run_id}/resume": {
+    post: operations["postApiV1AiWorkflowRunsRunIdResume"];
+  };
+  "/api/v1/ai/workflows": {
+    get: operations["getApiV1AiWorkflows"];
+    post: operations["postApiV1AiWorkflows"];
+  };
+  "/api/v1/ai/workflows/{id}": {
+    delete: operations["deleteApiV1AiWorkflowsId"];
+    get: operations["getApiV1AiWorkflowsId"];
+    put: operations["putApiV1AiWorkflowsId"];
+  };
+  "/api/v1/ai/workflows/{id}/runs": {
+    post: operations["postApiV1AiWorkflowsIdRuns"];
   };
   "/api/v1/auth/login": {
     post: operations["postApiV1AuthLogin"];
@@ -459,6 +560,45 @@ export interface paths {
   "/api/v1/captcha/verify": {
     post: operations["postApiV1CaptchaVerify"];
   };
+  "/api/v1/cc/acd/agents/capacity": {
+    get: operations["getApiV1CcAcdAgentsCapacity"];
+  };
+  "/api/v1/cc/acd/agents/me/state": {
+    put: operations["putApiV1CcAcdAgentsMeState"];
+  };
+  "/api/v1/cc/acd/agents/skills": {
+    get: operations["getApiV1CcAcdAgentsSkills"];
+  };
+  "/api/v1/cc/acd/agents/{user_id}/skills": {
+    put: operations["putApiV1CcAcdAgentsUserIdSkills"];
+  };
+  "/api/v1/cc/acd/enqueue": {
+    post: operations["postApiV1CcAcdEnqueue"];
+  };
+  "/api/v1/cc/acd/omnichannel/slot": {
+    post: operations["postApiV1CcAcdOmnichannelSlot"];
+  };
+  "/api/v1/cc/acd/queues": {
+    get: operations["getApiV1CcAcdQueues"];
+    post: operations["postApiV1CcAcdQueues"];
+  };
+  "/api/v1/cc/acd/queues/{id}": {
+    delete: operations["deleteApiV1CcAcdQueuesId"];
+    put: operations["putApiV1CcAcdQueuesId"];
+  };
+  "/api/v1/cc/acd/queues/{id}/stats": {
+    get: operations["getApiV1CcAcdQueuesIdStats"];
+  };
+  "/api/v1/cc/acd/skills": {
+    get: operations["getApiV1CcAcdSkills"];
+    post: operations["postApiV1CcAcdSkills"];
+  };
+  "/api/v1/cc/acd/skills/{id}": {
+    delete: operations["deleteApiV1CcAcdSkillsId"];
+  };
+  "/api/v1/cc/acd/wallboard": {
+    get: operations["getApiV1CcAcdWallboard"];
+  };
   "/api/v1/cc/agents": {
     get: operations["getApiV1CcAgents"];
   };
@@ -509,11 +649,49 @@ export interface paths {
   "/api/v1/cc/billing/txns": {
     get: operations["getApiV1CcBillingTxns"];
   };
+  "/api/v1/cc/caller-ids": {
+    get: operations["getApiV1CcCallerIds"];
+    post: operations["postApiV1CcCallerIds"];
+  };
+  "/api/v1/cc/caller-ids/{id}": {
+    delete: operations["deleteApiV1CcCallerIdsId"];
+    put: operations["putApiV1CcCallerIdsId"];
+  };
   "/api/v1/cc/calls": {
     get: operations["getApiV1CcCalls"];
   };
   "/api/v1/cc/calls/{call_id}/wrap-up": {
     put: operations["putApiV1CcCallsCallIdWrapUp"];
+  };
+  "/api/v1/cc/calls/{uuid}/live-transcript": {
+    get: operations["getApiV1CcCallsUuidLiveTranscript"];
+  };
+  "/api/v1/cc/calls/{uuid}/recording/pause": {
+    post: operations["postApiV1CcCallsUuidRecordingPause"];
+  };
+  "/api/v1/cc/calls/{uuid}/recording/resume": {
+    post: operations["postApiV1CcCallsUuidRecordingResume"];
+  };
+  "/api/v1/cc/calls/{uuid}/voice-stream/start": {
+    post: operations["postApiV1CcCallsUuidVoiceStreamStart"];
+  };
+  "/api/v1/cc/calls/{uuid}/voice-stream/stop": {
+    post: operations["postApiV1CcCallsUuidVoiceStreamStop"];
+  };
+  "/api/v1/cc/calls/{uuid}/voicebot/handoff": {
+    post: operations["postApiV1CcCallsUuidVoicebotHandoff"];
+  };
+  "/api/v1/cc/calls/{uuid}/voicebot/session": {
+    get: operations["getApiV1CcCallsUuidVoicebotSession"];
+  };
+  "/api/v1/cc/calls/{uuid}/voicebot/start": {
+    post: operations["postApiV1CcCallsUuidVoicebotStart"];
+  };
+  "/api/v1/cc/calls/{uuid}/voicebot/stop": {
+    post: operations["postApiV1CcCallsUuidVoicebotStop"];
+  };
+  "/api/v1/cc/calls/{uuid}/voicebot/turn": {
+    post: operations["postApiV1CcCallsUuidVoicebotTurn"];
   };
   "/api/v1/cc/campaigns": {
     get: operations["getApiV1CcCampaigns"];
@@ -522,6 +700,15 @@ export interface paths {
   "/api/v1/cc/campaigns/{id}": {
     delete: operations["deleteApiV1CcCampaignsId"];
     put: operations["putApiV1CcCampaignsId"];
+  };
+  "/api/v1/cc/campaigns/{id}/dialer/pause": {
+    post: operations["postApiV1CcCampaignsIdDialerPause"];
+  };
+  "/api/v1/cc/campaigns/{id}/dialer/start": {
+    post: operations["postApiV1CcCampaignsIdDialerStart"];
+  };
+  "/api/v1/cc/campaigns/{id}/dialer/stats": {
+    get: operations["getApiV1CcCampaignsIdDialerStats"];
   };
   "/api/v1/cc/campaigns/{id}/leads": {
     get: operations["getApiV1CcCampaignsIdLeads"];
@@ -540,6 +727,23 @@ export interface paths {
   };
   "/api/v1/cc/cid": {
     get: operations["getApiV1CcCid"];
+  };
+  "/api/v1/cc/cluster/nodes": {
+    get: operations["getApiV1CcClusterNodes"];
+    post: operations["postApiV1CcClusterNodes"];
+  };
+  "/api/v1/cc/cluster/nodes/{id}": {
+    delete: operations["deleteApiV1CcClusterNodesId"];
+    put: operations["putApiV1CcClusterNodesId"];
+  };
+  "/api/v1/cc/cluster/nodes/{id}/drain": {
+    post: operations["postApiV1CcClusterNodesIdDrain"];
+  };
+  "/api/v1/cc/cluster/sip-domains": {
+    get: operations["getApiV1CcClusterSipDomains"];
+  };
+  "/api/v1/cc/cluster/topology": {
+    get: operations["getApiV1CcClusterTopology"];
   };
   "/api/v1/cc/contacts": {
     get: operations["getApiV1CcContacts"];
@@ -715,6 +919,15 @@ export interface paths {
   "/api/v1/cc/internal/voice-notify": {
     post: operations["postApiV1CcInternalVoiceNotify"];
   };
+  "/api/v1/cc/internal/voice-stream": {
+    get: operations["getApiV1CcInternalVoiceStream"];
+  };
+  "/api/v1/cc/live-alerts": {
+    get: operations["getApiV1CcLiveAlerts"];
+  };
+  "/api/v1/cc/live-alerts/{id}/ack": {
+    post: operations["postApiV1CcLiveAlertsIdAck"];
+  };
   "/api/v1/cc/lookup": {
     get: operations["getApiV1CcLookup"];
   };
@@ -752,6 +965,9 @@ export interface paths {
   "/api/v1/cc/reports/overview": {
     get: operations["getApiV1CcReportsOverview"];
   };
+  "/api/v1/cc/reports/quality": {
+    get: operations["getApiV1CcReportsQuality"];
+  };
   "/api/v1/cc/risk/lists": {
     get: operations["getApiV1CcRiskLists"];
     post: operations["postApiV1CcRiskLists"];
@@ -763,9 +979,27 @@ export interface paths {
     get: operations["getApiV1CcRiskPolicy"];
     put: operations["putApiV1CcRiskPolicy"];
   };
+  "/api/v1/cc/sip-domain": {
+    get: operations["getApiV1CcSipDomain"];
+    put: operations["putApiV1CcSipDomain"];
+  };
   "/api/v1/cc/voice": {
     get: operations["getApiV1CcVoice"];
     post: operations["postApiV1CcVoice"];
+  };
+  "/api/v1/cc/voicebot/sessions": {
+    get: operations["getApiV1CcVoicebotSessions"];
+  };
+  "/api/v1/cc/voicebot/sessions/{id}": {
+    get: operations["getApiV1CcVoicebotSessionsId"];
+  };
+  "/api/v1/cc/voicebots": {
+    get: operations["getApiV1CcVoicebots"];
+    post: operations["postApiV1CcVoicebots"];
+  };
+  "/api/v1/cc/voicebots/{id}": {
+    delete: operations["deleteApiV1CcVoicebotsId"];
+    put: operations["putApiV1CcVoicebotsId"];
   };
   "/api/v1/cc/webhook": {
     post: operations["postApiV1CcWebhook"];
@@ -1150,15 +1384,30 @@ export interface paths {
   "/api/v1/im/attachments": {
     post: operations["postApiV1ImAttachments"];
   };
+  "/api/v1/im/channels/{channel}/webhook": {
+    post: operations["postApiV1ImChannelsChannelWebhook"];
+  };
   "/api/v1/im/conversations": {
     post: operations["postApiV1ImConversations"];
+  };
+  "/api/v1/im/conversations/{public_id}/call/invite": {
+    post: operations["postApiV1ImConversationsPublicIdCallInvite"];
+  };
+  "/api/v1/im/conversations/{public_id}/delivered": {
+    post: operations["postApiV1ImConversationsPublicIdDelivered"];
   };
   "/api/v1/im/conversations/{public_id}/messages": {
     get: operations["getApiV1ImConversationsPublicIdMessages"];
     post: operations["postApiV1ImConversationsPublicIdMessages"];
   };
+  "/api/v1/im/conversations/{public_id}/messages/{id}": {
+    put: operations["putApiV1ImConversationsPublicIdMessagesId"];
+  };
   "/api/v1/im/conversations/{public_id}/messages/{id}/feedback": {
     post: operations["postApiV1ImConversationsPublicIdMessagesIdFeedback"];
+  };
+  "/api/v1/im/conversations/{public_id}/messages/{id}/reactions": {
+    post: operations["postApiV1ImConversationsPublicIdMessagesIdReactions"];
   };
   "/api/v1/im/conversations/{public_id}/messages/{id}/recall": {
     post: operations["postApiV1ImConversationsPublicIdMessagesIdRecall"];
@@ -1181,11 +1430,23 @@ export interface paths {
   "/api/v1/im/offline-message": {
     post: operations["postApiV1ImOfflineMessage"];
   };
+  "/api/v1/im/push/devices": {
+    post: operations["postApiV1ImPushDevices"];
+  };
+  "/api/v1/im/push/devices/{token}": {
+    delete: operations["deleteApiV1ImPushDevicesToken"];
+  };
+  "/api/v1/im/routing/cell": {
+    get: operations["getApiV1ImRoutingCell"];
+  };
   "/api/v1/im/visitor/profile": {
     put: operations["putApiV1ImVisitorProfile"];
   };
   "/api/v1/im/visitor/session": {
     post: operations["postApiV1ImVisitorSession"];
+  };
+  "/api/v1/im/visitor/ws/ticket": {
+    post: operations["postApiV1ImVisitorWsTicket"];
   };
   "/api/v1/im/widget/config": {
     get: operations["getApiV1ImWidgetConfig"];
@@ -2036,6 +2297,41 @@ export interface operations {
       };
     };
   };
+  "getApiV1AiA2aAgentsIdAgentCardJson": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["A2AAgentCardEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AiAgentKernelAgents": {
     parameters: {
       query: {
@@ -2172,6 +2468,81 @@ export interface operations {
       };
     };
   };
+  "getApiV1AiAgentKernelAgentsIdChannels": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentReleaseChannelEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1AiAgentKernelAgentsIdChannels": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetAgentReleaseChannelRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentReleaseChannelEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1AiAgentKernelAgentsIdRuns": {
     parameters: {
       path: {
@@ -2277,6 +2648,45 @@ export interface operations {
       };
     };
   };
+  "getApiV1AiAgentKernelAgentsIdVersionsDiff": {
+    parameters: {
+      path: {
+        id: number;
+      };
+      query: {
+        from?: number;
+        to?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentVersionDiffEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AiAgentKernelApprovals": {
     parameters: {
       query: {
@@ -2329,6 +2739,42 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiAgentKernelEvalRunsCompare": {
+    parameters: {
+      query: {
+        base_id?: number;
+        target_id?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentEvalRunComparisonEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2534,6 +2980,136 @@ export interface operations {
         };
       };
       "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiAgentKernelMemories": {
+    parameters: {
+      query: {
+        scope?: string;
+        agent_definition_id?: number;
+        category?: string;
+        q?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentMemoryListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelMemories": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentMemoryCreateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentMemoryEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AiAgentKernelMemoriesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentMemoryDeleteResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelPlayground": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentPlaygroundRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentPlaygroundResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -2885,6 +3461,36 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AgentTriggerEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiAgentKernelTriggersDispatchEvent": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentEventDispatchRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AgentEventDispatchResultEnvelope"];
         };
       };
       "400": {
@@ -3329,6 +3935,128 @@ export interface operations {
       };
     };
   };
+  "postApiV1AiConversationsIdMessagesMsgIdEdit": {
+    parameters: {
+      path: {
+        id: number;
+        msg_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AiChatRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "text/event-stream": components["schemas"]["SSEEventStreamPayload"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiConversationsIdMessagesMsgIdFeedback": {
+    parameters: {
+      path: {
+        id: number;
+        msg_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AiMessageFeedbackRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AiMessageFeedbackEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiConversationsIdRegenerate": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AiChatRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "text/event-stream": components["schemas"]["SSEEventStreamPayload"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AiCustomTools": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -3435,6 +4163,76 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AICustomToolEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiGatewayV1A2aAgentsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["A2ARPCRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["A2ARPCResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiGatewayV1A2aAgentsIdAgentCardJson": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["A2AAgentCard"];
         };
       };
       "400": {
@@ -3589,12 +4387,102 @@ export interface operations {
       };
     };
   };
+  "postApiV1AiGatewayV1Messages": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AnthropicMessagesRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AnthropicMessagesResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1AiGatewayV1Models": {
     security: [{"BearerAuth":[]}];
     responses: {
       "200": {
         content: {
           "application/json": components["schemas"]["OpenAIModelListResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiGatewayV1Rerank": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GatewayRerankRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["GatewayRerankResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiGatewayV1Responses": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenAIResponsesRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["OpenAIResponsesResponse"];
         };
       };
       "400": {
@@ -3629,7 +4517,7 @@ export interface operations {
     responses: {
       "200": {
         content: {
-          "application/json": components["schemas"]["AgentTriggerFireResultEnvelope"];
+          "application/json": components["schemas"]["AgentWebhookTriggerFireResultEnvelope"];
         };
       };
       "400": {
@@ -3755,6 +4643,36 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AiKbSearchResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiKbAgenticSearch": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AiKbAgenticSearchRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AiKbAgenticSearchResponseEnvelope"];
         };
       };
       "400": {
@@ -4284,6 +5202,134 @@ export interface operations {
       };
     };
   };
+  "postApiV1AiKbEval": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AiKbEvalRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AiKbEvalReportEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiKbIngestJobs": {
+    parameters: {
+      query: {
+        page?: number;
+        page_size?: number;
+        status?: string;
+        document_id?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AiKbIngestJobPageEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiKbIngestJobsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AiKbIngestJobEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiKbMigrateEmbeddings": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AiKbMigrateEmbeddingsRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AiKbMigrateEmbeddingsResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1AiKbSearch": {
     requestBody: {
       content: {
@@ -4450,6 +5496,156 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AIMCPServerEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiMcpServersIdPrompts": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["MCPPromptListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiMcpServersIdPromptsGet": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MCPGetPromptRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["MCPPromptResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiMcpServersIdResources": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["MCPResourceListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiMcpServersIdResourcesRead": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MCPReadResourceRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["MCPResourceContentResultEnvelope"];
         };
       };
       "400": {
@@ -5048,6 +6244,351 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiWorkflowRuns": {
+    parameters: {
+      query: {
+        workflow_id?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowRunListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiWorkflowRunsRunId": {
+    parameters: {
+      path: {
+        run_id: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowRunEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiWorkflowRunsRunIdCancel": {
+    parameters: {
+      path: {
+        run_id: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowRunEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiWorkflowRunsRunIdResume": {
+    parameters: {
+      path: {
+        run_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AIWorkflowRunResumeRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowRunEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiWorkflows": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiWorkflows": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AIWorkflowSaveRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1AiWorkflowsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1AiWorkflowsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1AiWorkflowsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AIWorkflowSaveRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1AiWorkflowsIdRuns": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AIWorkflowRunStartRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIWorkflowRunEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -7646,6 +9187,477 @@ export interface operations {
       };
     };
   };
+  "getApiV1CcAcdAgentsCapacity": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDAgentCapacityListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcAcdAgentsMeState": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDAgentStateUpdateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDAgentCapacityEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcAcdAgentsSkills": {
+    parameters: {
+      query: {
+        user_id?: number;
+        queue_id?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDAgentSkillListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcAcdAgentsUserIdSkills": {
+    parameters: {
+      path: {
+        user_id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDAgentSkillsSetRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDAgentSkillsResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcAcdEnqueue": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDEnqueueRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDEnqueueResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcAcdOmnichannelSlot": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDOmnichannelSlotRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDAgentCapacityEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcAcdQueues": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDQueueListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcAcdQueues": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDQueueCreateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDQueueEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1CcAcdQueuesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcAcdQueuesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDQueueUpdateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDQueueEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcAcdQueuesIdStats": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDQueueStatsEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcAcdSkills": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDSkillListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcAcdSkills": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcACDSkillCreateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDSkillEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1CcAcdSkillsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcAcdWallboard": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcACDWallboardEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1CcAgents": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -8187,6 +10199,136 @@ export interface operations {
       };
     };
   };
+  "getApiV1CcCallerIds": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcCallerIDListEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallerIds": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcCallerIDCreateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcCallerIDEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1CcCallerIdsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcCallerIdsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcCallerIDUpdateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcCallerIDEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1CcCalls": {
     parameters: {
       query: {
@@ -8239,6 +10381,361 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["CcCallEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcCallsUuidLiveTranscript": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcCallLiveTranscriptEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidRecordingPause": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcRecordingPrivacyResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidRecordingResume": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcRecordingPrivacyResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidVoiceStreamStart": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoiceStreamStartRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoiceStreamStateResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidVoiceStreamStop": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoiceStreamStateResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidVoicebotHandoff": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoicebotHandoffRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotHandoffResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcCallsUuidVoicebotSession": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotCallSessionResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidVoicebotStart": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoicebotStartRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotSessionResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidVoicebotStop": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoicebotStopRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotSessionResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCallsUuidVoicebotTurn": {
+    parameters: {
+      path: {
+        uuid: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoicebotTurnRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotTurnResponseEnvelope"];
         };
       };
       "400": {
@@ -8376,6 +10873,111 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["CcCampaignEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCampaignsIdDialerPause": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcDialerControlResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcCampaignsIdDialerStart": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcDialerControlResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcCampaignsIdDialerStats": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcDialerPacingStatsEnvelope"];
         };
       };
       "400": {
@@ -8580,6 +11182,226 @@ export interface operations {
       "200": {
         content: {
           "text/plain": components["schemas"]["PlainTextPayload"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcClusterNodes": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcFsNodeListResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcClusterNodes": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcFsNodeSaveRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcFsNodeResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1CcClusterNodesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcClusterNodesId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcFsNodeSaveRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcFsNodeResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcClusterNodesIdDrain": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcFsNodeDrainRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcFsNodeResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcClusterSipDomains": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcSipDomainListResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcClusterTopology": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcClusterTopologyResponseEnvelope"];
         };
       };
       "400": {
@@ -10742,6 +13564,119 @@ export interface operations {
       };
     };
   };
+  "getApiV1CcInternalVoiceStream": {
+    parameters: {
+      query: {
+        call_id?: string;
+        tenant_id?: number;
+        mode?: "live" | "amd" | "bot";
+        mix_type?: "mono" | "stereo" | "mixed";
+        rate?: "8000" | "8k" | "16000" | "16k";
+        ts?: number;
+        sig?: string;
+        direction?: string;
+        caller?: string;
+        callee?: string;
+        agent_ext?: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["WebSocketUpgradeResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcLiveAlerts": {
+    parameters: {
+      query: {
+        call_id?: string;
+        acknowledged?: boolean;
+        page?: number;
+        page_size?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcLiveAlertPageEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcLiveAlertsIdAck": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcLiveAlertAckResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1CcLookup": {
     parameters: {
       query: {
@@ -11169,6 +14104,37 @@ export interface operations {
       };
     };
   };
+  "getApiV1CcReportsQuality": {
+    parameters: {
+      query: {
+        from?: string;
+        to?: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcReportQualityEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1CcRiskLists": {
     security: [{"BearerAuth":[]}];
     responses: {
@@ -11314,6 +14280,61 @@ export interface operations {
       };
     };
   };
+  "getApiV1CcSipDomain": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcTenantSipDomainResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcSipDomain": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcSipDomainSaveRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcSipDomainResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "getApiV1CcVoice": {
     parameters: {
       query: {
@@ -11364,6 +14385,205 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcVoicebotSessions": {
+    parameters: {
+      query: {
+        bot_id?: number;
+        status?: "active" | "completed" | "handed_off" | "failed";
+        call_id?: string;
+        page?: number;
+        page_size?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotSessionListResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcVoicebotSessionsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotSessionResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1CcVoicebots": {
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotListResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1CcVoicebots": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoicebotSaveRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1CcVoicebotsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "putApiV1CcVoicebotsId": {
+    parameters: {
+      path: {
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CcVoicebotUpdateRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["CcVoicebotResponseEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16102,6 +19322,49 @@ export interface operations {
       };
     };
   };
+  "postApiV1ImChannelsChannelWebhook": {
+    parameters: {
+      path: {
+        channel: string;
+      };
+      query: {
+        app_key?: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImOmnichannelWebhookRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImOmnichannelWebhookResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1ImConversations": {
     requestBody: {
       content: {
@@ -16121,6 +19384,86 @@ export interface operations {
         };
       };
       "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImConversationsPublicIdCallInvite": {
+    parameters: {
+      path: {
+        public_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImCallInviteRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImCallInviteResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImConversationsPublicIdDelivered": {
+    parameters: {
+      path: {
+        public_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImDeliveredRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImDeliveredResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
         content: {
           "application/json": components["schemas"]["ApiResponse"];
         };
@@ -16212,6 +19555,47 @@ export interface operations {
       };
     };
   };
+  "putApiV1ImConversationsPublicIdMessagesId": {
+    parameters: {
+      path: {
+        public_id: string;
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImEditMessageRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImMessageEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "postApiV1ImConversationsPublicIdMessagesIdFeedback": {
     parameters: {
       path: {
@@ -16229,6 +19613,47 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["ImMessageEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImConversationsPublicIdMessagesIdReactions": {
+    parameters: {
+      path: {
+        public_id: string;
+        id: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImMessageReactionRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImMessageReactionResultEnvelope"];
         };
       };
       "400": {
@@ -16492,6 +19917,97 @@ export interface operations {
       };
     };
   };
+  "postApiV1ImPushDevices": {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImPushDeviceRegisterRequest"];
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImPushDeviceEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "deleteApiV1ImPushDevicesToken": {
+    parameters: {
+      path: {
+        token: string;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DeletedResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "getApiV1ImRoutingCell": {
+    parameters: {
+      query: {
+        app_key?: string;
+        tenant_id?: number;
+      };
+    };
+    security: [{"BearerAuth":[]}];
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImCellRouteResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
   "putApiV1ImVisitorProfile": {
     requestBody: {
       content: {
@@ -16531,6 +20047,30 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["ImVisitorSessionResultEnvelope"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components["schemas"]["ApiResponse"];
+        };
+      };
+    };
+  };
+  "postApiV1ImVisitorWsTicket": {
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["ImVisitorWsTicketResultEnvelope"];
         };
       };
       "400": {
@@ -26834,6 +30374,34 @@ export interface operations {
 
 export interface components {
   schemas: {
+    A2AAgentCard: {
+      capabilities?: Record<string, unknown>;
+      defaultInputModes?: string[];
+      defaultOutputModes?: string[];
+      description?: string;
+      name: string;
+      protocolVersion?: string;
+      skills: Record<string, unknown>[];
+      url: string;
+      version: string;
+    };
+    A2AAgentCardEnvelope: {
+      code: number;
+      data: components["schemas"]["A2AAgentCard"];
+      message: string;
+    };
+    A2ARPCRequest: {
+      id?: unknown;
+      jsonrpc?: string;
+      method: string;
+      params?: Record<string, unknown>;
+    };
+    A2ARPCResponse: {
+      error?: Record<string, unknown>;
+      id?: unknown;
+      jsonrpc: string;
+      result?: Record<string, unknown>;
+    };
     AICustomTool: {
       created_at: string;
       description: string;
@@ -27117,6 +30685,78 @@ export interface components {
       user_id: number;
       username: string;
     };
+    AIWorkflow: {
+      created_at?: string;
+      created_by?: number;
+      description?: string;
+      edges: Record<string, unknown>[];
+      id: number;
+      name: string;
+      nodes: Record<string, unknown>[];
+      status: "draft" | "published" | "archived";
+      tenant_id?: number;
+      updated_at?: string;
+      version: number;
+    };
+    AIWorkflowEnvelope: {
+      code: number;
+      data: components["schemas"]["AIWorkflow"];
+      message: string;
+    };
+    AIWorkflowList: {
+      list: components["schemas"]["AIWorkflow"][];
+    };
+    AIWorkflowListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIWorkflowList"];
+      message: string;
+    };
+    AIWorkflowRun: {
+      context_json?: string;
+      created_at?: string;
+      created_by?: number;
+      current_node_id?: string;
+      error_msg?: string;
+      finished_at?: string;
+      id: number;
+      input_json?: string;
+      node_traces: Record<string, unknown>[];
+      output?: string;
+      started_at?: string;
+      status: "running" | "waiting_hitl" | "succeeded" | "failed" | "cancelled";
+      tenant_id?: number;
+      updated_at?: string;
+      workflow_id: number;
+      workflow_version?: number;
+    };
+    AIWorkflowRunEnvelope: {
+      code: number;
+      data: components["schemas"]["AIWorkflowRun"];
+      message: string;
+    };
+    AIWorkflowRunList: {
+      list: components["schemas"]["AIWorkflowRun"][];
+    };
+    AIWorkflowRunListEnvelope: {
+      code: number;
+      data: components["schemas"]["AIWorkflowRunList"];
+      message: string;
+    };
+    AIWorkflowRunResumeRequest: {
+      approved?: boolean;
+      comment?: string;
+      input?: Record<string, unknown>;
+    };
+    AIWorkflowRunStartRequest: {
+      input?: Record<string, unknown>;
+    };
+    AIWorkflowSaveRequest: {
+      description?: string;
+      edges?: Record<string, unknown>[];
+      name: string;
+      nodes: Record<string, unknown>[];
+      status?: "draft" | "published" | "archived";
+    };
     ActiveSessionItem: {
       browser?: string;
       ip: string;
@@ -27156,6 +30796,16 @@ export interface components {
       code: number;
       data: components["schemas"]["AgentApprovalList"];
       message: string;
+    };
+    AgentChildRunSummary: {
+      agent_definition_id: number;
+      created_at: string;
+      error_message?: string;
+      finished_at?: string;
+      id: number;
+      input: string;
+      output?: string;
+      status: string;
     };
     AgentDefinition: {
       agent_key: string;
@@ -27247,6 +30897,27 @@ export interface components {
       total_tokens: number;
       version_id: number;
     };
+    AgentEvalRunComparison: {
+      avg_judge_score_delta?: number;
+      avg_latency_delta_ms?: number;
+      base_pass_rate?: number;
+      base_run_id: number;
+      base_version_id?: number;
+      cases: Record<string, unknown>[];
+      improved_count?: number;
+      pass_rate_delta?: number;
+      regressed_count?: number;
+      target_pass_rate?: number;
+      target_run_id: number;
+      target_version_id?: number;
+      token_delta?: number;
+      unchanged_count?: number;
+    };
+    AgentEvalRunComparisonEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentEvalRunComparison"];
+      message: string;
+    };
     AgentEvalRunEnvelope: {
       code: number;
       data: components["schemas"]["AgentEvalRun"];
@@ -27289,6 +30960,107 @@ export interface components {
       cases?: components["schemas"]["AgentEvalCase"][];
       description?: string;
       name?: string;
+    };
+    AgentEventDispatchRequest: {
+      event_source: string;
+      payload?: string;
+    };
+    AgentEventDispatchResult: {
+      fired: number;
+      runs: components["schemas"]["AgentRun"][];
+    };
+    AgentEventDispatchResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentEventDispatchResult"];
+      message: string;
+    };
+    AgentMemory: {
+      agent_definition_id?: number;
+      category: "fact" | "preference" | "procedure" | "episode";
+      content: string;
+      created_at: string;
+      id: number;
+      importance: number;
+      scope: "user" | "agent" | "tenant";
+      source_run_id?: number;
+      tenant_id: number;
+      updated_at: string;
+      user_id?: number;
+    };
+    AgentMemoryCreateRequest: {
+      agent_definition_id?: number;
+      category?: "fact" | "preference" | "procedure" | "episode";
+      content: string;
+      importance?: number;
+      scope?: "user" | "agent" | "tenant";
+      source_run_id?: number;
+      user_id?: number;
+    };
+    AgentMemoryDeleteResult: {
+      id: number;
+    };
+    AgentMemoryDeleteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentMemoryDeleteResult"];
+      message: string;
+    };
+    AgentMemoryEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentMemory"];
+      message: string;
+    };
+    AgentMemoryList: {
+      items: components["schemas"]["AgentMemory"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    AgentMemoryListEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentMemoryList"];
+      message: string;
+    };
+    AgentPlaygroundRequest: {
+      dry_run_tools?: boolean;
+      enable_prompt_cache?: boolean;
+      history?: Record<string, unknown>[];
+      input: string;
+      instructions: string;
+      max_steps?: number;
+      model_id: number;
+      output_schema?: Record<string, unknown>;
+      reasoning_effort?: string;
+      tools?: string[];
+    };
+    AgentPlaygroundResult: {
+      duration_ms?: number;
+      output: string;
+      reasoning?: string;
+      steps: Record<string, unknown>[];
+      total_cost?: number;
+      total_input_tokens?: number;
+      total_output_tokens?: number;
+    };
+    AgentPlaygroundResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentPlaygroundResult"];
+      message: string;
+    };
+    AgentReleaseChannel: {
+      agent_definition_id: number;
+      canary_version_id?: number;
+      canary_weight: number;
+      draft_version_id?: number;
+      id?: number;
+      stable_version_id?: number;
+      tenant_id?: number;
+      updated_at?: string;
+      updated_by?: number;
+    };
+    AgentReleaseChannelEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentReleaseChannel"];
+      message: string;
     };
     AgentRun: {
       agent_definition_id: number;
@@ -27333,6 +31105,7 @@ export interface components {
     };
     AgentRunDetails: {
       approvals?: components["schemas"]["AgentToolApproval"][];
+      child_runs?: components["schemas"]["AgentChildRunSummary"][];
       definition: components["schemas"]["AgentDefinition"];
       events: components["schemas"]["AgentRunEvent"][];
       events_has_more: boolean;
@@ -27342,6 +31115,9 @@ export interface components {
       session_runs?: components["schemas"]["AgentSessionRunItem"][];
       steps: components["schemas"]["AgentStep"][];
       tool_calls: components["schemas"]["AgentToolCall"][];
+      total_cost?: number;
+      total_input_tokens?: number;
+      total_output_tokens?: number;
       version: components["schemas"]["AgentVersion"];
     };
     AgentRunDetailsEnvelope: {
@@ -27418,7 +31194,7 @@ export interface components {
       finished_at?: string;
       id: number;
       input_tokens: number;
-      kind: "model" | "tool";
+      kind: "model" | "tool" | "compact" | "subagent";
       name: string;
       ordinal: number;
       output_tokens: number;
@@ -27547,6 +31323,20 @@ export interface components {
       tools: string[];
       version: number;
     };
+    AgentVersionDiff: {
+      config_changes?: Record<string, unknown>[];
+      from_version: Record<string, unknown>;
+      instructions_diff?: Record<string, unknown>[];
+      model_changed: boolean;
+      to_version: Record<string, unknown>;
+      tools_added?: string[];
+      tools_removed?: string[];
+    };
+    AgentVersionDiffEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentVersionDiff"];
+      message: string;
+    };
     AgentVersionEnvelope: {
       code: number;
       data: components["schemas"]["AgentVersion"];
@@ -27556,6 +31346,18 @@ export interface components {
     AgentVersionListEnvelope: {
       code: number;
       data: components["schemas"]["AgentVersionList"];
+      message: string;
+    };
+    AgentWebhookTriggerFireResult: {
+      agent_id: number;
+      created_at: string;
+      reused: boolean;
+      run_id: number;
+      status: string;
+    };
+    AgentWebhookTriggerFireResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AgentWebhookTriggerFireResult"];
       message: string;
     };
     AiActiveModelsSummary: {
@@ -27662,10 +31464,42 @@ export interface components {
       data: components["schemas"]["AiImageGenerateResult"];
       message: string;
     };
+    AiKbAgenticSearchHop: {
+      degraded?: boolean;
+      hit_count: number;
+      hop: number;
+      queries: string[];
+    };
+    AiKbAgenticSearchRequest: {
+      collection_id?: number;
+      max_hops?: number;
+      min_score?: number;
+      query: string;
+      tags?: string[];
+      top_k?: number;
+      use_reranker?: boolean;
+    };
+    AiKbAgenticSearchResponse: {
+      citations: components["schemas"]["AiKbCitation"][];
+      degraded?: boolean;
+      effective_mode: string;
+      hops: components["schemas"]["AiKbAgenticSearchHop"][];
+      list: components["schemas"]["AiKbSearchResultItem"][];
+      original_query: string;
+      rerank_model?: string;
+      reranked?: boolean;
+      rewritten_queries: string[];
+    };
+    AiKbAgenticSearchResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbAgenticSearchResponse"];
+      message: string;
+    };
     AiKbCitation: {
       chunk_index: number;
       citation: string;
       document_id: number;
+      index?: number;
       match_type: string;
       matched_terms?: string[];
       score: number;
@@ -27725,7 +31559,9 @@ export interface components {
     };
     AiKbDebugRetrievalRequest: {
       collection_id?: number;
+      min_score?: number;
       query: string;
+      tags?: string[];
       top_k?: number;
       use_reranker?: boolean;
     };
@@ -27770,7 +31606,12 @@ export interface components {
     AiKbDocumentChunk: {
       chunk_index: number;
       content: string;
+      content_hash?: string;
+      context_prefix?: string;
       document_id: number;
+      embed_dim?: number;
+      embed_model?: string;
+      heading_path?: string;
       id: number;
     };
     AiKbDocumentChunkList: components["schemas"]["AiKbDocumentChunk"][];
@@ -27813,6 +31654,54 @@ export interface components {
       data: components["schemas"]["AiKbDocumentWriteResult"];
       message: string;
     };
+    AiKbEvalCase: {
+      expected_doc_ids?: number[];
+      expected_keywords?: string[];
+      generated_answer?: string;
+      query: string;
+      reference_answer?: string;
+    };
+    AiKbEvalCaseResult: {
+      faithfulness?: number;
+      faithfulness_mode?: string;
+      faithfulness_notes?: string;
+      hit_count: number;
+      mrr: number;
+      ndcg_at_k: number;
+      passed: boolean;
+      precision_at_k: number;
+      query: string;
+      recall_at_k: number;
+      retrieved_doc_ids: number[];
+    };
+    AiKbEvalReport: {
+      avg_faithfulness?: number;
+      avg_mrr: number;
+      avg_ndcg_at_k: number;
+      avg_precision_at_k: number;
+      avg_recall_at_k: number;
+      duration_ms: number;
+      passed_cases: number;
+      results: components["schemas"]["AiKbEvalCaseResult"][];
+      top_k: number;
+      total_cases: number;
+    };
+    AiKbEvalReportEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbEvalReport"];
+      message: string;
+    };
+    AiKbEvalRequest: {
+      cases: components["schemas"]["AiKbEvalCase"][];
+      collection_id?: number;
+      evaluate_faithfulness?: boolean;
+      min_score?: number;
+      mode?: "hybrid" | "vector" | "keyword";
+      tags?: string[];
+      top_k?: number;
+      use_agentic?: boolean;
+      use_reranker?: boolean;
+    };
     AiKbImportUrlRequest: {
       chunk_overlap?: number;
       chunk_size?: number;
@@ -27822,6 +31711,59 @@ export interface components {
       title?: string;
       url: string;
     };
+    AiKbIngestJob: {
+      attempt: number;
+      collection_id?: number;
+      created_at: string;
+      document_id: number;
+      embedded_chunks: number;
+      error_msg?: string;
+      finished_at?: string;
+      id: number;
+      job_type: "ingest" | "reindex" | "sync_url" | "migrate_embeddings";
+      max_attempts: number;
+      reused_chunks: number;
+      started_at?: string;
+      status: "queued" | "running" | "succeeded" | "failed";
+      target_embed_model?: string;
+      tenant_id: number;
+      total_chunks: number;
+      updated_at: string;
+    };
+    AiKbIngestJobEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbIngestJob"];
+      message: string;
+    };
+    AiKbIngestJobPage: {
+      list: components["schemas"]["AiKbIngestJob"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    AiKbIngestJobPageEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbIngestJobPage"];
+      message: string;
+    };
+    AiKbMigrateEmbeddingsRequest: {
+      collection_id?: number;
+      contextual_retrieval?: boolean;
+      limit?: number;
+      sync_now?: boolean;
+    };
+    AiKbMigrateEmbeddingsResult: {
+      matched_documents: number;
+      migrated_sync?: number;
+      queued_jobs: number[];
+      target_embed_dim?: number;
+      target_embed_model: string;
+    };
+    AiKbMigrateEmbeddingsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["AiKbMigrateEmbeddingsResult"];
+      message: string;
+    };
     AiKbReindexRequest: {
       chunk_overlap?: number;
       chunk_size?: number;
@@ -27829,8 +31771,10 @@ export interface components {
     };
     AiKbSearchRequest: {
       collection_id?: number;
+      min_score?: number;
       mode?: "hybrid" | "vector" | "keyword";
       query: string;
+      tags?: string[];
       tenant_id?: number;
       top_k?: number;
       use_reranker?: boolean;
@@ -27893,6 +31837,26 @@ export interface components {
       code: number;
       data: components["schemas"]["AiLogsInsightResult"];
       message: string;
+    };
+    AiMessageFeedback: {
+      comment?: string;
+      conversation_id: number;
+      created_at?: string;
+      id: number;
+      message_id: number;
+      rating: "up" | "down";
+      tenant_id?: number;
+      updated_at?: string;
+      user_id?: number;
+    };
+    AiMessageFeedbackEnvelope: {
+      code: number;
+      data: components["schemas"]["AiMessageFeedback"];
+      message: string;
+    };
+    AiMessageFeedbackRequest: {
+      comment?: string;
+      rating: "up" | "down";
     };
     AiStatus: {
       active_models?: components["schemas"]["AiActiveModelsSummary"];
@@ -27983,6 +31947,28 @@ export interface components {
       code: number;
       data: components["schemas"]["MonitorAlertSummary"];
       message: string;
+    };
+    AnthropicMessagesRequest: {
+      max_tokens?: number;
+      messages: Record<string, unknown>[];
+      model?: string;
+      stop_sequences?: string[];
+      stream?: boolean;
+      system?: unknown;
+      temperature?: number;
+      thinking?: Record<string, unknown>;
+      tool_choice?: unknown;
+      tools?: Record<string, unknown>[];
+      top_p?: number;
+    };
+    AnthropicMessagesResponse: {
+      content: Record<string, unknown>[];
+      id: string;
+      model: string;
+      role: string;
+      stop_reason?: string;
+      type: string;
+      usage?: Record<string, unknown>;
     };
     ApiResponse: {
       code: number;
@@ -28559,6 +32545,231 @@ export interface components {
       code: string;
       key: string;
     };
+    CcACDAgentCapacity: {
+      active_im_slots: number;
+      active_voice_slots: number;
+      extension: string;
+      id: number;
+      last_call_ended_at?: string;
+      max_im_slots: number;
+      max_voice_slots: number;
+      state: "ready" | "busy" | "wrap_up" | "break" | "offline";
+      state_changed_at: string;
+      tenant_id: number;
+      updated_at: string;
+      user_id: number;
+      voice_blocks_im: boolean;
+      wrap_up_until?: string;
+    };
+    CcACDAgentCapacityEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDAgentCapacity"];
+      message: string;
+    };
+    CcACDAgentCapacityList: {
+      list: components["schemas"]["CcACDAgentCapacity"][];
+    };
+    CcACDAgentCapacityListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDAgentCapacityList"];
+      message: string;
+    };
+    CcACDAgentSkill: {
+      created_at: string;
+      id: number;
+      priority: number;
+      proficiency: number;
+      queue_id: number;
+      skill_id: number;
+      tenant_id: number;
+      updated_at: string;
+      user_id: number;
+    };
+    CcACDAgentSkillInput: {
+      priority?: number;
+      proficiency?: number;
+      queue_id?: number;
+      skill_id: number;
+    };
+    CcACDAgentSkillList: {
+      list: components["schemas"]["CcACDAgentSkill"][];
+    };
+    CcACDAgentSkillListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDAgentSkillList"];
+      message: string;
+    };
+    CcACDAgentSkillsResult: {
+      skills: components["schemas"]["CcACDAgentSkill"][];
+      user_id: number;
+    };
+    CcACDAgentSkillsResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDAgentSkillsResult"];
+      message: string;
+    };
+    CcACDAgentSkillsSetRequest: {
+      skills: components["schemas"]["CcACDAgentSkillInput"][];
+    };
+    CcACDAgentStateUpdateRequest: {
+      max_im_slots?: number;
+      max_voice_slots?: number;
+      state: "ready" | "busy" | "wrap_up" | "break" | "offline";
+      voice_blocks_im?: boolean;
+    };
+    CcACDEnqueueRequest: {
+      call_id: string;
+      caller_number?: string;
+      priority?: number;
+      queue_id: number;
+      required_skill_ids?: number[];
+      vip?: boolean;
+    };
+    CcACDEnqueueResult: {
+      call_id: string;
+      entered_at: string;
+      position: number;
+      queue_id: number;
+    };
+    CcACDEnqueueResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDEnqueueResult"];
+      message: string;
+    };
+    CcACDOmnichannelSlotRequest: {
+      channel: "voice" | "im";
+      delta: -1 | 1;
+      user_id: number;
+    };
+    CcACDQueue: {
+      code: string;
+      created_at: string;
+      description: string;
+      enabled: boolean;
+      id: number;
+      max_wait_sec: number;
+      moh_prompt: string;
+      name: string;
+      overflow_action: "voicemail" | "callback" | "im" | "queue" | "hangup";
+      overflow_target: string;
+      ring_timeout_sec: number;
+      service_level_sec: number;
+      sticky_agent_days: number;
+      strategy: "longest_idle" | "skill_weighted" | "round_robin" | "sticky_first";
+      tenant_id: number;
+      updated_at: string;
+      wrap_up_sec: number;
+    };
+    CcACDQueueCreateRequest: {
+      code?: string;
+      description?: string;
+      enabled?: boolean;
+      max_wait_sec?: number;
+      moh_prompt?: string;
+      name: string;
+      overflow_action?: "voicemail" | "callback" | "im" | "queue" | "hangup";
+      overflow_target?: string;
+      ring_timeout_sec?: number;
+      service_level_sec?: number;
+      sticky_agent_days?: number;
+      strategy?: "longest_idle" | "skill_weighted" | "round_robin" | "sticky_first";
+      wrap_up_sec?: number;
+    };
+    CcACDQueueEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDQueue"];
+      message: string;
+    };
+    CcACDQueueList: {
+      list: components["schemas"]["CcACDQueue"][];
+    };
+    CcACDQueueListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDQueueList"];
+      message: string;
+    };
+    CcACDQueueStats: {
+      abandon_rate_pct: number;
+      abandoned_count: number;
+      answered_count: number;
+      avg_speed_of_answer_ms: number;
+      busy_agents: number;
+      max_wait_ms: number;
+      overflow_count: number;
+      queue_code: string;
+      queue_id: number;
+      queue_name: string;
+      ready_agents: number;
+      service_level_pct: number;
+      total_offered: number;
+      waiting_count: number;
+      wrap_up_agents: number;
+    };
+    CcACDQueueStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDQueueStats"];
+      message: string;
+    };
+    CcACDQueueUpdateRequest: {
+      code?: string;
+      description?: string;
+      enabled?: boolean;
+      max_wait_sec?: number;
+      moh_prompt?: string;
+      name?: string;
+      overflow_action?: "voicemail" | "callback" | "im" | "queue" | "hangup";
+      overflow_target?: string;
+      ring_timeout_sec?: number;
+      service_level_sec?: number;
+      sticky_agent_days?: number;
+      strategy?: "longest_idle" | "skill_weighted" | "round_robin" | "sticky_first";
+      wrap_up_sec?: number;
+    };
+    CcACDSkill: {
+      code: string;
+      created_at: string;
+      description: string;
+      id: number;
+      name: string;
+      tenant_id: number;
+      updated_at: string;
+    };
+    CcACDSkillCreateRequest: {
+      code?: string;
+      description?: string;
+      name: string;
+    };
+    CcACDSkillEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDSkill"];
+      message: string;
+    };
+    CcACDSkillList: {
+      list: components["schemas"]["CcACDSkill"][];
+    };
+    CcACDSkillListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDSkillList"];
+      message: string;
+    };
+    CcACDWallboard: {
+      active_campaigns: components["schemas"]["CcDialerPacingStats"][];
+      agents: components["schemas"]["CcACDAgentCapacity"][];
+      queues: components["schemas"]["CcACDQueueStats"][];
+      summary: components["schemas"]["CcACDWallboardSummary"];
+    };
+    CcACDWallboardEnvelope: {
+      code: number;
+      data: components["schemas"]["CcACDWallboard"];
+      message: string;
+    };
+    CcACDWallboardSummary: {
+      busy_agents: number;
+      overall_abandon_pct: number;
+      overall_sl_pct: number;
+      ready_agents: number;
+      total_waiting: number;
+    };
     CcAccountOverviewList: {
       list: components["schemas"]["CcBillingAccount"][];
       total: number;
@@ -28749,6 +32960,9 @@ export interface components {
     };
     CcCall: {
       agent_ext?: string;
+      ai_assist_count?: number;
+      amd_latency_ms?: number;
+      amd_result?: string;
       answered_at?: string;
       call_id: string;
       callback_at?: string;
@@ -28760,11 +32974,23 @@ export interface components {
       disposition?: string;
       duration_sec: number;
       ended_at?: string;
+      gateway_name?: string;
       hangup_cause?: string;
       hangup_class?: string;
+      hangup_disposition?: string;
       id: number;
+      jitter_ms?: number;
+      live_alert_count?: number;
+      mos?: number;
+      packet_loss_pct?: number;
+      pdd_ms?: number;
       queue?: string;
       recording?: string;
+      recording_expires_at?: string;
+      recording_paused?: boolean;
+      recording_sha256?: string;
+      recording_size_bytes?: number;
+      recording_storage_key?: string;
       started_at?: string;
       status: string;
       tags_json?: string;
@@ -28802,6 +33028,19 @@ export interface components {
       data: components["schemas"]["CcCall"];
       message: string;
     };
+    CcCallLiveTranscript: {
+      alerts: components["schemas"]["CcLiveAlert"][];
+      amd_latency_ms: number;
+      amd_result: string;
+      call_id: string;
+      segments: components["schemas"]["CcLiveTranscriptSegment"][];
+      streaming: boolean;
+    };
+    CcCallLiveTranscriptEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCallLiveTranscript"];
+      message: string;
+    };
     CcCallPage: {
       list: components["schemas"]["CcCall"][];
       page: number;
@@ -28819,17 +33058,75 @@ export interface components {
       tags?: string[];
       wrap_up_note?: string;
     };
+    CcCallerID: {
+      cooldown_sec: number;
+      created_at: string;
+      daily_limit: number;
+      enabled: boolean;
+      gateway_name: string;
+      id: number;
+      label: string;
+      last_used_at?: string;
+      number: string;
+      tenant_id: number;
+      updated_at: string;
+      used_date: string;
+      used_today: number;
+      weight: number;
+    };
+    CcCallerIDCreateRequest: {
+      cooldown_sec?: number;
+      daily_limit?: number;
+      enabled?: boolean;
+      gateway_name?: string;
+      label?: string;
+      number: string;
+      weight?: number;
+    };
+    CcCallerIDEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCallerID"];
+      message: string;
+    };
+    CcCallerIDList: {
+      list: components["schemas"]["CcCallerID"][];
+    };
+    CcCallerIDListEnvelope: {
+      code: number;
+      data: components["schemas"]["CcCallerIDList"];
+      message: string;
+    };
+    CcCallerIDUpdateRequest: {
+      cooldown_sec?: number;
+      daily_limit?: number;
+      enabled?: boolean;
+      gateway_name?: string;
+      label?: string;
+      number?: string;
+      weight?: number;
+    };
     CcCampaign: {
+      acd_queue_id?: number;
+      call_window_end?: string;
+      call_window_start?: string;
       caller_ext?: string;
       connected_count: number;
       created_at: string;
       created_by: number;
       description?: string;
+      dial_mode?: "preview" | "progressive" | "predictive";
       dialed_count: number;
+      dialer_running?: boolean;
+      enable_amd?: boolean;
       id: number;
+      max_attempts_per_lead?: number;
+      max_concurrency?: number;
       name: string;
+      pacing_ratio?: number;
+      retry_interval_min?: number;
       script?: string;
       status: string;
+      target_abandon_rate?: number;
       tenant_id: number;
       total_leads: number;
       updated_at: string;
@@ -28892,11 +33189,46 @@ export interface components {
       message: string;
     };
     CcCampaignSaveRequest: {
+      acd_queue_id?: number;
+      call_window_end?: string;
+      call_window_start?: string;
       caller_ext?: string;
       description?: string;
+      dial_mode?: "preview" | "progressive" | "predictive";
+      dialer_running?: boolean;
+      enable_amd?: boolean;
+      max_attempts_per_lead?: number;
+      max_concurrency?: number;
       name?: string;
+      pacing_ratio?: number;
+      retry_interval_min?: number;
       script?: string;
       status?: "draft" | "running" | "paused" | "completed";
+      target_abandon_rate?: number;
+    };
+    CcClusterTopology: {
+      active_nodes: number;
+      dispatcher_preview: string;
+      draining_nodes: number;
+      nodes: components["schemas"]["CcFsNode"][];
+      offline_nodes: number;
+      rtpengine_enabled: boolean;
+      rtpengine_host: string;
+      sbc_enabled: boolean;
+      sbc_host: string;
+      sbc_wss_url: string;
+      total_active_calls: number;
+      total_max_calls: number;
+      total_nodes: number;
+      utilization_pct: number;
+    };
+    CcClusterTopologyResponse: {
+      topology: components["schemas"]["CcClusterTopology"];
+    };
+    CcClusterTopologyResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcClusterTopologyResponse"];
+      message: string;
     };
     CcConference: {
       active: boolean;
@@ -28960,6 +33292,39 @@ export interface components {
       name: string;
       number: string;
       remark?: string;
+    };
+    CcDialerControlResult: {
+      campaign_id: number;
+      dial_mode: "preview" | "progressive" | "predictive";
+      running: boolean;
+    };
+    CcDialerControlResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcDialerControlResult"];
+      message: string;
+    };
+    CcDialerPacingStats: {
+      abandon_rate_pct: number;
+      acd_queue_id: number;
+      active_dials: number;
+      answer_rate_pct: number;
+      campaign_id: number;
+      configured_pacing_ratio: number;
+      current_pacing_ratio: number;
+      dial_mode: "preview" | "progressive" | "predictive";
+      idle_agents: number;
+      in_call_window: boolean;
+      leads_completed: number;
+      leads_pending: number;
+      name: string;
+      running: boolean;
+      target_abandon_rate: number;
+      throttled: boolean;
+    };
+    CcDialerPacingStatsEnvelope: {
+      code: number;
+      data: components["schemas"]["CcDialerPacingStats"];
+      message: string;
     };
     CcEarlyMediaClassifyResult: {
       blocked: boolean;
@@ -29119,6 +33484,50 @@ export interface components {
       name: string;
       timeout_ms?: number;
     };
+    CcFsNode: {
+      active_calls: number;
+      created_at: string;
+      esl_host: string;
+      esl_port: number;
+      id: number;
+      last_heartbeat_at?: string | null;
+      max_calls: number;
+      name: string;
+      region: string;
+      sip_uri: string;
+      status: "active" | "draining" | "offline";
+      updated_at: string;
+      weight: number;
+    };
+    CcFsNodeDrainRequest: {
+      drain?: boolean;
+    };
+    CcFsNodeListResponse: {
+      items: components["schemas"]["CcFsNode"][];
+    };
+    CcFsNodeListResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsNodeListResponse"];
+      message: string;
+    };
+    CcFsNodeResponse: {
+      node: components["schemas"]["CcFsNode"];
+    };
+    CcFsNodeResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcFsNodeResponse"];
+      message: string;
+    };
+    CcFsNodeSaveRequest: {
+      esl_host?: string;
+      esl_port?: number;
+      max_calls?: number;
+      name?: string;
+      region?: string;
+      sip_uri?: string;
+      status?: "active" | "draining" | "offline";
+      weight?: number;
+    };
     CcFsOriginateRequest: {
       from_ext: string;
       gateway?: string;
@@ -29216,6 +33625,18 @@ export interface components {
       action: "start" | "stop";
       call_id: string;
     };
+    CcGatewayQualityRow: {
+      answered_calls: number;
+      asr_pct: number;
+      avg_acd_sec: number;
+      avg_jitter_ms: number;
+      avg_mos: number;
+      avg_packet_loss_pct: number;
+      avg_pdd_ms: number;
+      gateway_name: string;
+      poor_mos_calls: number;
+      total_calls: number;
+    };
     CcGenerateBillsRequest: {
       period: string;
     };
@@ -29227,6 +33648,11 @@ export interface components {
       code: number;
       data: components["schemas"]["CcGenerateBillsResult"];
       message: string;
+    };
+    CcICEServer: {
+      credential?: string;
+      urls: string | string[];
+      username?: string;
     };
     CcInternalRiskCheckRequest: {
       call_id?: string;
@@ -29269,6 +33695,54 @@ export interface components {
       code: number;
       data: components["schemas"]["CcLeadOutcomeResult"];
       message: string;
+    };
+    CcLiveAlert: {
+      acknowledged: boolean;
+      acknowledged_by?: number;
+      call_id: string;
+      created_at: string;
+      id: number;
+      kind: "compliance" | "sentiment" | "amd";
+      matched_text: string;
+      rule_name: string;
+      severity: "info" | "warn" | "critical";
+      speaker?: string;
+      tenant_id?: number;
+    };
+    CcLiveAlertAckResult: {
+      acknowledged: boolean;
+      acknowledged_by: number;
+      call_id: string;
+      id: number;
+    };
+    CcLiveAlertAckResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcLiveAlertAckResult"];
+      message: string;
+    };
+    CcLiveAlertPage: {
+      list: components["schemas"]["CcLiveAlert"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcLiveAlertPageEnvelope: {
+      code: number;
+      data: components["schemas"]["CcLiveAlertPage"];
+      message: string;
+    };
+    CcLiveTranscriptSegment: {
+      call_id: string;
+      confidence: number;
+      created_at: string;
+      ended_ms: number;
+      id: number;
+      is_final: boolean;
+      seq: number;
+      speaker: "customer" | "agent" | "unknown";
+      started_ms: number;
+      tenant_id?: number;
+      text: string;
     };
     CcLookup: {
       contact: { name: string; remark: string; } | null;
@@ -29455,6 +33929,17 @@ export interface components {
       data: components["schemas"]["CcQcTranscript"];
       message: string;
     };
+    CcQualitySummary: {
+      answered_calls: number;
+      asr_pct: number;
+      avg_acd_sec: number;
+      avg_jitter_ms: number;
+      avg_mos: number;
+      avg_packet_loss_pct: number;
+      avg_pdd_ms: number;
+      poor_mos_calls: number;
+      total_calls: number;
+    };
     CcQueue: {
       abandoned_resume_allowed?: boolean;
       access_number: string;
@@ -29566,6 +34051,15 @@ export interface components {
       amount_fen: number;
       remark?: string;
     };
+    CcRecordingPrivacyResult: {
+      call_id: string;
+      recording_paused: boolean;
+    };
+    CcRecordingPrivacyResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcRecordingPrivacyResult"];
+      message: string;
+    };
     CcReportOverview: {
       abandoned: number;
       agent_leaderboard: { agent_ext: string; answered: number; avg_talk_sec: number; total_talk_sec: number; }[];
@@ -29587,6 +34081,17 @@ export interface components {
     CcReportOverviewEnvelope: {
       code: number;
       data: components["schemas"]["CcReportOverview"];
+      message: string;
+    };
+    CcReportQuality: {
+      by_gateway: components["schemas"]["CcGatewayQualityRow"][];
+      from: string;
+      summary: components["schemas"]["CcQualitySummary"];
+      to: string;
+    };
+    CcReportQualityEnvelope: {
+      code: number;
+      data: components["schemas"]["CcReportQuality"];
       message: string;
     };
     CcRingGroup: {
@@ -29674,6 +34179,53 @@ export interface components {
       outbound_start: string;
       outbound_weekdays: string;
     };
+    CcSipDomain: {
+      created_at: string;
+      display_name: string;
+      domain: string;
+      enabled: boolean;
+      id: number;
+      max_concurrent_calls: number;
+      max_registrations: number;
+      rtp_profile: "rtpengine" | "direct" | "coturn";
+      sbc_wss_url: string;
+      tenant_id: number;
+      updated_at: string;
+    };
+    CcSipDomainListResponse: {
+      items: components["schemas"]["CcSipDomain"][];
+    };
+    CcSipDomainListResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcSipDomainListResponse"];
+      message: string;
+    };
+    CcSipDomainResponse: {
+      domain: components["schemas"]["CcSipDomain"];
+    };
+    CcSipDomainResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcSipDomainResponse"];
+      message: string;
+    };
+    CcSipDomainSaveRequest: {
+      display_name?: string;
+      domain: string;
+      enabled?: boolean;
+      max_concurrent_calls: number;
+      max_registrations: number;
+      rtp_profile?: "rtpengine" | "direct" | "coturn";
+      sbc_wss_url?: string;
+    };
+    CcTenantSipDomainResponse: {
+      active_calls: number;
+      domain: components["schemas"]["CcSipDomain"] | null;
+    };
+    CcTenantSipDomainResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcTenantSipDomainResponse"];
+      message: string;
+    };
     CcTimeRoute: {
       access_number: string;
       closed_prompt?: string;
@@ -29739,6 +34291,198 @@ export interface components {
       data: components["schemas"]["CcVoiceNotifyList"];
       message: string;
     };
+    CcVoiceStreamStartRequest: {
+      mix_type?: "stereo" | "mixed" | "mono";
+      mode?: "live" | "amd" | "bot";
+      sample_rate?: "8k" | "8000" | "16k" | "16000";
+    };
+    CcVoiceStreamStateResult: {
+      call_id: string;
+      streaming: boolean;
+    };
+    CcVoiceStreamStateResultEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoiceStreamStateResult"];
+      message: string;
+    };
+    CcVoicebot: {
+      agent_id: number;
+      asr_provider: "chunked_http" | "funasr" | "openai_realtime";
+      auto_create_ticket: boolean;
+      barge_in_enabled: boolean;
+      code: string;
+      collection_id: number;
+      created_at: string;
+      enable_tools: boolean;
+      enabled: boolean;
+      greeting: string;
+      handoff_keywords: string;
+      handoff_queue_id: number;
+      id: number;
+      max_turns: number;
+      model_id: number;
+      name: string;
+      silence_timeout_ms: number;
+      system_prompt: string;
+      tenant_id: number;
+      tts_model: string;
+      updated_at: string;
+      voice_name: string;
+    };
+    CcVoicebotCallSessionResponse: {
+      session: components["schemas"]["CcVoicebotSession"] | null;
+    };
+    CcVoicebotCallSessionResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotCallSessionResponse"];
+      message: string;
+    };
+    CcVoicebotHandoffRequest: {
+      queue_id?: number;
+      reason?: string;
+    };
+    CcVoicebotHandoffResponse: {
+      enqueued: boolean;
+      queue_id: number;
+      session: components["schemas"]["CcVoicebotSession"];
+      ticket_id: number;
+    };
+    CcVoicebotHandoffResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotHandoffResponse"];
+      message: string;
+    };
+    CcVoicebotListResponse: {
+      items: components["schemas"]["CcVoicebot"][];
+    };
+    CcVoicebotListResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotListResponse"];
+      message: string;
+    };
+    CcVoicebotResponse: {
+      voicebot: components["schemas"]["CcVoicebot"];
+    };
+    CcVoicebotResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotResponse"];
+      message: string;
+    };
+    CcVoicebotSaveRequest: {
+      agent_id?: number;
+      asr_provider?: "chunked_http" | "funasr" | "openai_realtime";
+      auto_create_ticket?: boolean;
+      barge_in_enabled?: boolean;
+      code?: string;
+      collection_id?: number;
+      enable_tools?: boolean;
+      enabled?: boolean;
+      greeting?: string;
+      handoff_keywords?: string;
+      handoff_queue_id?: number;
+      max_turns?: number;
+      model_id?: number;
+      name: string;
+      silence_timeout_ms?: number;
+      system_prompt?: string;
+      tts_model?: string;
+      voice_name?: string;
+    };
+    CcVoicebotSession: {
+      agent_id: number;
+      barge_in_count: number;
+      bot_id: number;
+      bot_name: string;
+      call_id: string;
+      caller_number: string;
+      created_at: string;
+      ended_at?: string;
+      handoff_queue_id: number;
+      handoff_reason: string;
+      id: number;
+      started_at: string;
+      status: "active" | "completed" | "handed_off" | "failed";
+      summary: string;
+      tenant_id: number;
+      ticket_id: number;
+      tool_calls: components["schemas"]["CcVoicebotToolCall"][];
+      turn_count: number;
+      turns: components["schemas"]["CcVoicebotTurn"][];
+      updated_at: string;
+    };
+    CcVoicebotSessionListResponse: {
+      items: components["schemas"]["CcVoicebotSession"][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    CcVoicebotSessionListResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotSessionListResponse"];
+      message: string;
+    };
+    CcVoicebotSessionResponse: {
+      session: components["schemas"]["CcVoicebotSession"];
+    };
+    CcVoicebotSessionResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotSessionResponse"];
+      message: string;
+    };
+    CcVoicebotStartRequest: {
+      bot_id: number;
+      caller_number?: string;
+    };
+    CcVoicebotStopRequest: {
+      reason?: string;
+    };
+    CcVoicebotToolCall: {
+      arguments?: string;
+      duration_ms?: number;
+      name: string;
+      result?: string;
+      status?: string;
+    };
+    CcVoicebotTurn: {
+      barge_in?: boolean;
+      role: "user" | "assistant";
+      text: string;
+      timestamp?: string;
+    };
+    CcVoicebotTurnRequest: {
+      text: string;
+    };
+    CcVoicebotTurnResponse: {
+      handed_off: boolean;
+      reply: string;
+      session: components["schemas"]["CcVoicebotSession"];
+      tool_calls: components["schemas"]["CcVoicebotToolCall"][];
+    };
+    CcVoicebotTurnResponseEnvelope: {
+      code: number;
+      data: components["schemas"]["CcVoicebotTurnResponse"];
+      message: string;
+    };
+    CcVoicebotUpdateRequest: {
+      agent_id?: number;
+      asr_provider?: "chunked_http" | "funasr" | "openai_realtime";
+      auto_create_ticket?: boolean;
+      barge_in_enabled?: boolean;
+      code?: string;
+      collection_id?: number;
+      enable_tools?: boolean;
+      enabled?: boolean;
+      greeting?: string;
+      handoff_keywords?: string;
+      handoff_queue_id?: number;
+      max_turns?: number;
+      model_id?: number;
+      name?: string;
+      silence_timeout_ms?: number;
+      system_prompt?: string;
+      tts_model?: string;
+      voice_name?: string;
+    };
     CcVoicemail: {
       ext: string;
       file: string;
@@ -29758,7 +34502,7 @@ export interface components {
       display_name?: string;
       extension: string;
       fs_enabled: boolean;
-      ice_servers: Record<string, unknown>[];
+      ice_servers: components["schemas"]["CcICEServer"][];
       sip_domain: string;
       sip_password: string;
       wss_url: string;
@@ -30658,6 +35402,19 @@ export interface components {
       threshold: number;
       value: number;
     };
+    GatewayRerankRequest: {
+      documents: unknown[];
+      model?: string;
+      query: string;
+      return_documents?: boolean;
+      top_n?: number;
+    };
+    GatewayRerankResponse: {
+      id: string;
+      meta?: Record<string, unknown>;
+      model: string;
+      results: { document?: string; index: number; relevance_score: number; }[];
+    };
     GatewayRevision: {
       actor_id?: number;
       created_at?: string;
@@ -30866,11 +35623,45 @@ export interface components {
       data: components["schemas"]["ImAttachment"];
       message: string;
     };
+    ImCallInviteRequest: {
+      cc_call_id?: string;
+      media?: "audio" | "video";
+    };
+    ImCallInviteResult: {
+      call_id: string;
+      caller_id: number;
+      caller_role: "agent" | "visitor";
+      cc_call_id?: string;
+      conversation_public_id: string;
+      ice_servers: components["schemas"]["ImICEServer"][];
+      media: "audio" | "video";
+      seq: number;
+    };
+    ImCallInviteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImCallInviteResult"];
+      message: string;
+    };
+    ImCellRouteResult: {
+      api_base?: string;
+      cell_id: string;
+      centrifugo_endpoint?: string;
+      endpoint: string;
+      region?: string;
+      transport: "embedded" | "centrifugo";
+      ws_endpoint?: string;
+    };
+    ImCellRouteResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImCellRouteResult"];
+      message: string;
+    };
     ImCloseConversationRequest: {
       reason?: string;
     };
     ImConversation: {
       agent_display_name?: string;
+      agent_last_delivered_seq?: number;
       agent_last_read_seq?: number;
       agent_user_id?: number;
       assigned_at?: string;
@@ -30901,6 +35692,7 @@ export interface components {
       summary?: string;
       unread_count?: number;
       visitor_id: number;
+      visitor_last_delivered_seq?: number;
       visitor_last_read_seq?: number;
       visitor_name?: string;
       visitor_phone?: string;
@@ -30916,6 +35708,30 @@ export interface components {
       context?: Record<string, unknown>;
       skill_group_code?: string;
       skill_group_id?: number;
+    };
+    ImDeliveredRequest: {
+      seq?: number;
+    };
+    ImDeliveredResult: {
+      agent_last_delivered_seq: number;
+      conversation_public_id: string;
+      receiver: "agent" | "visitor";
+      seq: number;
+      visitor_last_delivered_seq: number;
+    };
+    ImDeliveredResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImDeliveredResult"];
+      message: string;
+    };
+    ImEditMessageRequest: {
+      content?: Record<string, unknown>;
+      text?: string;
+    };
+    ImICEServer: {
+      credential?: string;
+      urls: string | string[];
+      username?: string;
     };
     ImKBMiss: {
       conversation_public_id?: string;
@@ -30969,14 +35785,18 @@ export interface components {
       message: string;
     };
     ImMessage: {
+      client_msg_id?: string;
       content: string;
       conversation_id: number;
       conversation_public_id?: string;
       conversation_status?: string;
       created_at: string;
+      edited_at?: string;
       feedback?: string;
       id: number;
       msg_type: string;
+      reactions?: string;
+      reply_to_seq?: number;
       sender_id?: number;
       sender_type: string;
       seq: number;
@@ -30989,6 +35809,19 @@ export interface components {
     };
     ImMessageFeedbackRequest: {
       feedback: "up" | "down";
+    };
+    ImMessageReactionRequest: {
+      emoji: string;
+    };
+    ImMessageReactionResult: {
+      added: boolean;
+      message: components["schemas"]["ImMessage"];
+      reactions: Record<string, string[]>;
+    };
+    ImMessageReactionResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImMessageReactionResult"];
+      message: string;
     };
     ImMessageSearchResult: {
       keyword: string;
@@ -31026,6 +35859,29 @@ export interface components {
       data: components["schemas"]["ImOfflineMessageResult"];
       message: string;
     };
+    ImOmnichannelWebhookRequest: {
+      app_key?: string;
+      content?: string;
+      display_name?: string;
+      external_msg_id?: string;
+      external_user_id?: string;
+      media_url?: string;
+      msg_type?: "text" | "image" | "file";
+      text?: string;
+      url?: string;
+      [key: string]: unknown;
+    };
+    ImOmnichannelWebhookResult: {
+      channel?: string;
+      conversation_public_id: string;
+      message: components["schemas"]["ImMessage"];
+      replayed?: boolean;
+    };
+    ImOmnichannelWebhookResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImOmnichannelWebhookResult"];
+      message: string;
+    };
     ImPresence: {
       agent_user_id: number;
       assigned_count?: number;
@@ -31049,6 +35905,29 @@ export interface components {
     ImPresenceUpdateRequest: {
       display_name?: string;
       status: string;
+    };
+    ImPushDevice: {
+      actor_id: number;
+      actor_type: "visitor" | "agent";
+      bundle_id?: string;
+      created_at: string;
+      device_token: string;
+      enabled: boolean;
+      id: number;
+      last_active_at: string;
+      platform: "apns" | "fcm" | "harmony" | "webhook";
+      tenant_id: number;
+      updated_at: string;
+    };
+    ImPushDeviceEnvelope: {
+      code: number;
+      data: components["schemas"]["ImPushDevice"];
+      message: string;
+    };
+    ImPushDeviceRegisterRequest: {
+      bundle_id?: string;
+      device_token: string;
+      platform: "apns" | "fcm" | "harmony" | "webhook";
     };
     ImQAReportList: {
       days: number;
@@ -31516,6 +36395,24 @@ export interface components {
       data: components["schemas"]["ImVisitorTagsPayload"];
       message: string;
     };
+    ImVisitorWsTicketResult: {
+      api_base?: string;
+      cell_id?: string;
+      centrifugo_endpoint?: string;
+      endpoint?: string;
+      expires_in: number;
+      region?: string;
+      ticket: string;
+      token?: string;
+      token_expires_in?: number;
+      transport: "embedded" | "centrifugo";
+      ws_endpoint?: string;
+    };
+    ImVisitorWsTicketResultEnvelope: {
+      code: number;
+      data: components["schemas"]["ImVisitorWsTicketResult"];
+      message: string;
+    };
     ImWidgetConfig: {
       app_key: string;
       bot_enabled: boolean;
@@ -31892,6 +36789,77 @@ export interface components {
     };
     LogoutRequest: {
       refresh_token?: string;
+    };
+    MCPGetPromptRequest: {
+      arguments?: Record<string, unknown>;
+      name: string;
+    };
+    MCPPromptArgument: {
+      description?: string;
+      name: string;
+      required?: boolean;
+    };
+    MCPPromptItem: {
+      arguments?: components["schemas"]["MCPPromptArgument"][];
+      description?: string;
+      name: string;
+      title?: string;
+    };
+    MCPPromptList: {
+      list: components["schemas"]["MCPPromptItem"][];
+    };
+    MCPPromptListEnvelope: {
+      code: number;
+      data: components["schemas"]["MCPPromptList"];
+      message: string;
+    };
+    MCPPromptMessage: {
+      content: string;
+      role: string;
+    };
+    MCPPromptResult: {
+      description?: string;
+      messages: components["schemas"]["MCPPromptMessage"][];
+      name: string;
+    };
+    MCPPromptResultEnvelope: {
+      code: number;
+      data: components["schemas"]["MCPPromptResult"];
+      message: string;
+    };
+    MCPReadResourceRequest: {
+      uri: string;
+    };
+    MCPResourceContent: {
+      blob_base64?: string;
+      mime_type?: string;
+      text?: string;
+      uri: string;
+    };
+    MCPResourceContentResult: {
+      contents: components["schemas"]["MCPResourceContent"][];
+      uri: string;
+    };
+    MCPResourceContentResultEnvelope: {
+      code: number;
+      data: components["schemas"]["MCPResourceContentResult"];
+      message: string;
+    };
+    MCPResourceItem: {
+      description?: string;
+      mime_type?: string;
+      name: string;
+      size?: number;
+      title?: string;
+      uri: string;
+    };
+    MCPResourceList: {
+      list: components["schemas"]["MCPResourceItem"][];
+    };
+    MCPResourceListEnvelope: {
+      code: number;
+      data: components["schemas"]["MCPResourceList"];
+      message: string;
     };
     MCPToolCacheItem: {
       description: string;
@@ -32909,6 +37877,30 @@ export interface components {
       object: string;
       owned_by: string;
     };
+    OpenAIResponsesRequest: {
+      input: unknown;
+      instructions?: string;
+      max_output_tokens?: number;
+      model?: string;
+      parallel_tool_calls?: boolean;
+      reasoning?: Record<string, unknown>;
+      stream?: boolean;
+      temperature?: number;
+      text?: Record<string, unknown>;
+      tool_choice?: unknown;
+      tools?: Record<string, unknown>[];
+      top_p?: number;
+    };
+    OpenAIResponsesResponse: {
+      created_at?: number;
+      id: string;
+      model: string;
+      object: string;
+      output: Record<string, unknown>[];
+      output_text?: string;
+      status: string;
+      usage?: Record<string, unknown>;
+    };
     OpenAIUsage: {
       completion_tokens?: number;
       prompt_tokens: number;
@@ -33342,9 +38334,19 @@ export interface components {
       message: string;
     };
     PublishAgentVersionRequest: {
+      allowed_sub_agents?: number[];
+      context_window_tokens?: number;
+      enable_prompt_cache?: boolean;
       instructions: string;
+      max_cost_budget?: number;
+      max_model_turns?: number;
       max_steps: number;
+      max_tokens_budget?: number;
+      max_tool_calls?: number;
+      memory_enabled?: boolean;
       model_id: number;
+      output_schema?: Record<string, unknown>;
+      reasoning_effort?: "low" | "medium" | "high";
       timeout_seconds: number;
       tools: string[];
     };
@@ -33701,6 +38703,12 @@ export interface components {
       healthy: number;
       list: components["schemas"]["ServiceHealthRow"][];
       total: number;
+    };
+    SetAgentReleaseChannelRequest: {
+      canary_version_id?: number;
+      canary_weight?: number;
+      draft_version_id?: number;
+      stable_version_id?: number;
     };
     SettingSnapshotRollbackResult: {
       restored_count: number;

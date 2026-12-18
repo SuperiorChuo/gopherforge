@@ -43,6 +43,8 @@ func DiscoverModels(ctx context.Context, provider, baseURL, apiKey, apiVersion s
 		switch prov {
 		case "anthropic":
 			rawBase = defaultAnthropicBaseURL
+		case "gemini", "google":
+			rawBase = defaultGeminiBaseURL
 		case "azure":
 			return nil, fmt.Errorf("azure provider requires base_url")
 		default:
@@ -60,6 +62,8 @@ func DiscoverModels(ctx context.Context, provider, baseURL, apiKey, apiVersion s
 	switch prov {
 	case "anthropic":
 		return discoverAnthropicModels(ctx, client, rawBase, apiKey)
+	case "gemini", "google":
+		return discoverGeminiModels(ctx, client, rawBase, apiKey)
 	case "azure":
 		return discoverAzureModels(ctx, client, rawBase, apiKey, apiVersion)
 	default:
@@ -135,6 +139,75 @@ func discoverAnthropicModels(ctx context.Context, client *http.Client, baseURL, 
 			ID:           id,
 			DisplayName:  display,
 			OwnedBy:      "anthropic",
+			Capabilities: caps,
+			IsHybrid:     IsHybridCapabilities(caps),
+		})
+	}
+	return normalizeDiscoveredModels(out), nil
+}
+
+func discoverGeminiModels(ctx context.Context, client *http.Client, baseURL, apiKey string) ([]DiscoveredModel, error) {
+	trimmed := strings.TrimRight(baseURL, "/")
+	trimmed = strings.TrimSuffix(trimmed, "/v1beta")
+	trimmed = strings.TrimSuffix(trimmed, "/v1")
+	endpoint := trimmed + "/v1beta/models?pageSize=200"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gemini models request build: %w", err)
+	}
+	if apiKey != "" {
+		req.Header.Set("x-goog-api-key", apiKey)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("gemini models request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, apiError("gemini", resp)
+	}
+	var payload struct {
+		Models []struct {
+			Name                       string   `json:"name"`
+			DisplayName                string   `json:"displayName"`
+			SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, discoverMaxBodyBytes)).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("gemini models response decode: %w", err)
+	}
+	out := make([]DiscoveredModel, 0, len(payload.Models))
+	for _, item := range payload.Models {
+		id := strings.TrimPrefix(strings.TrimSpace(item.Name), "models/")
+		if id == "" {
+			continue
+		}
+		display := strings.TrimSpace(item.DisplayName)
+		if display == "" {
+			display = formatModelDisplayName(id)
+		}
+		caps := InferModelCapabilities(id)
+		if len(item.SupportedGenerationMethods) > 0 {
+			hasEmbed := false
+			hasGen := false
+			for _, m := range item.SupportedGenerationMethods {
+				switch m {
+				case "embedContent", "batchEmbedContents":
+					hasEmbed = true
+				case "generateContent", "streamGenerateContent":
+					hasGen = true
+				}
+			}
+			if hasEmbed && !hasGen {
+				caps = []string{"embed"}
+			}
+		}
+		out = append(out, DiscoveredModel{
+			ID:           id,
+			DisplayName:  display,
+			OwnedBy:      "google",
 			Capabilities: caps,
 			IsHybrid:     IsHybridCapabilities(caps),
 		})
