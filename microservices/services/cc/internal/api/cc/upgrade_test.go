@@ -204,7 +204,9 @@ func TestOutboundCampaignFullLifecycle(t *testing.T) {
 
 func TestQcReviewScorecardAndAppealAndPresenceReport(t *testing.T) {
 	srv, r := newUpgradeTestServer(t)
-	now := time.Now().In(store.AsiaShanghai())
+	// Fixed midday timestamp in Asia/Shanghai avoids both 00:00-00:10 day wraparound
+	// and SQLite lexical timestamp comparison mismatches when CI runs in UTC.
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, store.AsiaShanghai())
 	dayStr := now.Format("2006-01-02")
 	ans := now.Add(5 * time.Second)
 	_ = srv.Store.DB().Create(&store.Call{
@@ -213,7 +215,7 @@ func TestQcReviewScorecardAndAppealAndPresenceReport(t *testing.T) {
 		Disposition: "resolved", StartedAt: &now, AnsweredAt: &ans,
 	}).Error
 	_ = srv.Store.UpsertQcResult(t.Context(), &store.CCQcResult{
-		TenantID: 1, CallID: "qc-call-100", Score: 72, QcMode: "llm+keyword", LLMSummary: "自动初评 72 分",
+		TenantID: 1, CallID: "qc-call-100", Score: 72, QcMode: "llm+keyword", LLMSummary: "自动初评 72 分", CreatedAt: now,
 	})
 
 	// 1. 坐席发起申诉
