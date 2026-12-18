@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
+	identityv1 "github.com/go-admin-kit/services/api/gen/identity/v1"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	sharedmodel "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
@@ -164,5 +167,199 @@ func TestAgentIntraTenantOwnerIsolation(t *testing.T) {
 	adminRouter.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fmt.Sprintf("/runs/%d/cancel", queuedA.Run.ID), nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin POST /runs/:id/cancel = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+type stubUserWithRolesStore struct {
+	users map[uint]*sharedmodel.User
+}
+
+func (s stubUserWithRolesStore) GetUserWithRolesContext(_ context.Context, id uint) (*sharedmodel.User, error) {
+	if u, ok := s.users[id]; ok {
+		return u, nil
+	}
+	return nil, errors.New("user not found")
+}
+
+type stubDataScopeStore struct {
+	depts []sharedmodel.Department
+}
+
+func (s stubDataScopeStore) ListDepartments(_ context.Context) ([]sharedmodel.Department, error) {
+	return s.depts, nil
+}
+
+func (s stubDataScopeStore) ListRoleDataScopeDepartmentIDs(_ context.Context, _ []uint) ([]uint, error) {
+	return nil, nil
+}
+
+type stubIdentityDeptMembers struct {
+	orgFn     func(ctx context.Context, tenantID uint64) (*identityv1.OrgResponse, error)
+	membersFn func(ctx context.Context, deptID, tenantID uint64) ([]uint64, error)
+}
+
+func (s stubIdentityDeptMembers) Org(ctx context.Context, tenantID uint64) (*identityv1.OrgResponse, error) {
+	if s.orgFn != nil {
+		return s.orgFn(ctx, tenantID)
+	}
+	return nil, errors.New("org unavailable")
+}
+
+func (s stubIdentityDeptMembers) DepartmentMembers(ctx context.Context, deptID, tenantID uint64) ([]uint64, error) {
+	if s.membersFn != nil {
+		return s.membersFn(ctx, deptID, tenantID)
+	}
+	return nil, errors.New("department members unavailable")
+}
+
+func TestAgentDepartmentScopeUsesIdentityClient(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	env := newAgentHandlerTestEnv(t)
+
+	// Seed runs owned by:
+	// - User 9 (dept 100)
+	// - User 10 (dept 100, the caller)
+	// - User 11 (child dept 101 under dept 100)
+	// - User 12 (unrelated dept 200)
+	run9, err := env.service.CreateRun(env.ctx, env.definition.ID, 9, agentcore.CreateRunInput{
+		Input: "dept100 peer run", CreateSession: true, IdempotencyKey: "dept-iso-u9",
+	})
+	if err != nil {
+		t.Fatalf("create run9: %v", err)
+	}
+	run10, err := env.service.CreateRun(env.ctx, env.definition.ID, 10, agentcore.CreateRunInput{
+		Input: "dept100 self run", CreateSession: true, IdempotencyKey: "dept-iso-u10",
+	})
+	if err != nil {
+		t.Fatalf("create run10: %v", err)
+	}
+	run11, err := env.service.CreateRun(env.ctx, env.definition.ID, 11, agentcore.CreateRunInput{
+		Input: "dept101 child run", CreateSession: true, IdempotencyKey: "dept-iso-u11",
+	})
+	if err != nil {
+		t.Fatalf("create run11: %v", err)
+	}
+	run12, err := env.service.CreateRun(env.ctx, env.definition.ID, 12, agentcore.CreateRunInput{
+		Input: "dept200 other run", CreateSession: true, IdempotencyKey: "dept-iso-u12",
+	})
+	if err != nil {
+		t.Fatalf("create run12: %v", err)
+	}
+
+	restorePersistence := authz.SetPersistence(authz.Persistence{
+		Users: stubUserWithRolesStore{
+			users: map[uint]*sharedmodel.User{
+				10: {
+					ID:           10,
+					DepartmentID: 100,
+					Roles:        []sharedmodel.Role{{ID: 1, Code: "dept_lead", DataScope: string(authz.DataScopeDepartment)}},
+				},
+				20: {
+					ID:           20,
+					DepartmentID: 100,
+					Roles:        []sharedmodel.Role{{ID: 2, Code: "tree_lead", DataScope: string(authz.DataScopeDepartmentTree)}},
+				},
+			},
+		},
+		DataScope: stubDataScopeStore{
+			depts: []sharedmodel.Department{
+				{ID: 100, ParentID: 0},
+				{ID: 101, ParentID: 100},
+				{ID: 200, ParentID: 0},
+			},
+		},
+	})
+	t.Cleanup(restorePersistence)
+
+	handler := NewHandler(func(context.Context) StatusInfo { return StatusInfo{} }, aisvc.ChatService{}, aisvc.KnowledgeService{}, aisvc.InsightService{})
+	handler.SetAgentService(env.service)
+
+	buildRouter := func(userID uint) *gin.Engine {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			c.Request = c.Request.WithContext(tenant.WithContext(c.Request.Context(), 7))
+			c.Set("user_id", userID)
+			c.Next()
+		})
+		r.GET("/runs", handler.ListAgentRuns)
+		r.GET("/runs/:id", handler.GetAgentRun)
+		r.GET("/sessions", handler.ListAgentSessions)
+		return r
+	}
+
+	listRunIDs := func(r *gin.Engine) map[uint64]bool {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /runs = %d %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Data struct {
+				List []agentcore.AgentRun `json:"list"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal runs: %v", err)
+		}
+		got := make(map[uint64]bool, len(body.Data.List))
+		for _, item := range body.Data.List {
+			got[item.ID] = true
+		}
+		return got
+	}
+
+	// 1. Single-department scope via identityclient.Org: sees dept 100 (users 9 & 10) only,
+	//    never child dept 101 (user 11) or unrelated dept 200 (user 12).
+	handler.SetIdentityClient(stubIdentityDeptMembers{
+		orgFn: func(_ context.Context, tenantID uint64) (*identityv1.OrgResponse, error) {
+			if tenantID != 7 {
+				t.Fatalf("expected tenantID 7, got %d", tenantID)
+			}
+			return &identityv1.OrgResponse{
+				Users: []*identityv1.OrgUser{
+					{Id: 9, DepartmentId: 100},
+					{Id: 10, DepartmentId: 100},
+					{Id: 11, DepartmentId: 101},
+					{Id: 12, DepartmentId: 200},
+				},
+			}, nil
+		},
+	})
+	user10Router := buildRouter(10)
+	got := listRunIDs(user10Router)
+	if !got[run9.Run.ID] || !got[run10.Run.ID] || got[run11.Run.ID] || got[run12.Run.ID] {
+		t.Fatalf("dept scope mismatch: got=%v want only {%d, %d}", got, run9.Run.ID, run10.Run.ID)
+	}
+
+	// 2. Identity lookup failure on DataScopeDepartment must fail closed to DataScopeSelf.
+	handler.SetIdentityClient(stubIdentityDeptMembers{
+		orgFn: func(context.Context, uint64) (*identityv1.OrgResponse, error) {
+			return nil, errors.New("identity service unreachable")
+		},
+	})
+	gotFailClosed := listRunIDs(user10Router)
+	if !gotFailClosed[run10.Run.ID] || gotFailClosed[run9.Run.ID] || gotFailClosed[run11.Run.ID] || gotFailClosed[run12.Run.ID] {
+		t.Fatalf("identity outage did not fail closed to self: got=%v want only {%d}", gotFailClosed, run10.Run.ID)
+	}
+
+	// 3. DataScopeDepartmentTree falls back cleanly to DepartmentMembers when Org fails.
+	handler.SetIdentityClient(stubIdentityDeptMembers{
+		orgFn: func(context.Context, uint64) (*identityv1.OrgResponse, error) {
+			return nil, errors.New("org unavailable")
+		},
+		membersFn: func(_ context.Context, deptID, tenantID uint64) ([]uint64, error) {
+			if tenantID != 7 {
+				t.Fatalf("expected tenantID 7, got %d", tenantID)
+			}
+			if deptID == 100 {
+				return []uint64{9, 10, 11}, nil
+			}
+			return []uint64{11}, nil
+		},
+	})
+	user20Router := buildRouter(20)
+	gotTree := listRunIDs(user20Router)
+	if !gotTree[run9.Run.ID] || !gotTree[run10.Run.ID] || !gotTree[run11.Run.ID] || gotTree[run12.Run.ID] {
+		t.Fatalf("dept tree fallback mismatch: got=%v want {%d, %d, %d}", gotTree, run9.Run.ID, run10.Run.ID, run11.Run.ID)
 	}
 }

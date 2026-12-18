@@ -140,7 +140,8 @@ func (s *AgentStudioService) CreateTrigger(ctx context.Context, in TriggerInput)
 	cronExpr := strings.TrimSpace(in.CronExpr)
 	eventSource := strings.TrimSpace(in.EventSource)
 	interval := in.IntervalMinutes
-	if tType == localmodel.AgentTriggerCron {
+	switch tType {
+	case localmodel.AgentTriggerCron:
 		if cronExpr == "" {
 			return nil, fmt.Errorf("cron_expr is required for cron trigger")
 		}
@@ -148,7 +149,7 @@ func (s *AgentStudioService) CreateTrigger(ctx context.Context, in TriggerInput)
 			return nil, fmt.Errorf("invalid cron_expr: %w", err)
 		}
 		interval = 0
-	} else if tType == localmodel.AgentTriggerSchedule {
+	case localmodel.AgentTriggerSchedule:
 		if cronExpr != "" {
 			if _, err := parseCronSchedule(cronExpr); err != nil {
 				return nil, fmt.Errorf("invalid cron_expr: %w", err)
@@ -156,13 +157,13 @@ func (s *AgentStudioService) CreateTrigger(ctx context.Context, in TriggerInput)
 		} else if interval < 5 {
 			interval = 60
 		}
-	} else if tType == localmodel.AgentTriggerEvent {
+	case localmodel.AgentTriggerEvent:
 		if eventSource == "" {
 			return nil, fmt.Errorf("event_source is required for event trigger")
 		}
 		interval = 0
 		cronExpr = ""
-	} else {
+	default:
 		interval = 0
 		cronExpr = ""
 		eventSource = ""

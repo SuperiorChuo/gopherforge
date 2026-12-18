@@ -148,10 +148,6 @@ type anthropicChatMessage struct {
 	Content any    `json:"content"`
 }
 
-func buildAnthropicMessageContent(text string, images []string) any {
-	return buildAnthropicRichMessageContent(text, images, nil, "")
-}
-
 func buildAnthropicRichMessageContent(text string, images []string, richParts []ContentPart, cacheControl string) any {
 	if len(images) == 0 && len(richParts) == 0 && cacheControl == "" {
 		return text

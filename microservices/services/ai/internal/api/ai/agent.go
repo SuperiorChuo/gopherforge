@@ -16,6 +16,7 @@ import (
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	"github.com/go-admin-kit/services/ai/internal/middleware"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
@@ -37,7 +38,7 @@ func (h *Handler) requireAgentService(c *gin.Context) bool {
 // resolveAgentAccessScope resolves intra-tenant owner/department isolation for
 // Agent runs, sessions, and approvals from the authenticated Gin context.
 // Any resolution failure fails closed to DataScopeSelf (never fails open).
-func resolveAgentAccessScope(c *gin.Context, allowApproverQueue bool) (context.Context, uint, agentcore.AccessScope, bool) {
+func (h *Handler) resolveAgentAccessScope(c *gin.Context, allowApproverQueue bool) (context.Context, uint, agentcore.AccessScope, bool) {
 	userID, ok := requireUserID(c)
 	if !ok {
 		return nil, 0, agentcore.AccessScope{}, false
@@ -55,7 +56,23 @@ func resolveAgentAccessScope(c *gin.Context, allowApproverQueue bool) (context.C
 		case authz.DataScopeAll:
 			scope.All = true
 		case authz.DataScopeDepartment, authz.DataScopeDepartmentTree, authz.DataScopeCustom:
-			scope.DepartmentIDs = ds.DepartmentIDs
+			if len(ds.DepartmentIDs) == 0 {
+				scope.UserID = 0
+			} else if allowedIDs, resErr := h.resolveDepartmentUserIDs(baseCtx, uint64(tenant.FromContextOrDefault(baseCtx)), ds); resErr == nil {
+				if len(allowedIDs) > 0 {
+					scope.AllowedUserIDs = allowedIDs
+				} else {
+					scope.UserID = 0
+				}
+			} else {
+				// Fail closed to DataScopeSelf on identity lookup failure (never fail open).
+				if logger.Logger != nil {
+					logger.Warn("agent access scope department lookup failed; falling back to self",
+						logger.Err(resErr),
+						logger.Uint("user_id", userID))
+				}
+				scope.UserID = uid64
+			}
 		case authz.DataScopeSelf:
 			scope.UserID = uid64
 		default:
@@ -66,6 +83,77 @@ func resolveAgentAccessScope(c *gin.Context, allowApproverQueue bool) (context.C
 		scope.All = true
 	}
 	return agentcore.WithAccessScope(baseCtx, scope), userID, scope, true
+}
+
+func (h *Handler) resolveDepartmentUserIDs(ctx context.Context, tenantID uint64, ds authz.UserDataScope) ([]uint64, error) {
+	deptSet := make(map[uint64]struct{}, len(ds.DepartmentIDs))
+	for _, deptID := range ds.DepartmentIDs {
+		if deptID > 0 {
+			deptSet[uint64(deptID)] = struct{}{}
+		}
+	}
+	if len(deptSet) == 0 {
+		return nil, nil
+	}
+	if h == nil || h.identity == nil {
+		return nil, fmt.Errorf("identity client is not configured")
+	}
+
+	org, err := h.identity.Org(ctx, tenantID)
+	if err == nil && org != nil {
+		seen := make(map[uint64]struct{})
+		out := make([]uint64, 0)
+		for _, u := range org.GetUsers() {
+			uid := u.GetId()
+			if uid == 0 {
+				continue
+			}
+			if _, inDept := deptSet[u.GetDepartmentId()]; !inDept {
+				continue
+			}
+			if _, dup := seen[uid]; dup {
+				continue
+			}
+			seen[uid] = struct{}{}
+			out = append(out, uid)
+		}
+		return out, nil
+	}
+
+	// For department_tree, DepartmentMembers natively walks the subtree and serves
+	// as a safe fallback if Org is unavailable. Single-department and custom scopes
+	// must not widen to descendant departments, so return the error and fail closed.
+	if ds.Scope == authz.DataScopeDepartmentTree {
+		seen := make(map[uint64]struct{})
+		out := make([]uint64, 0)
+		var lastErr error
+		for deptID := range deptSet {
+			ids, memberErr := h.identity.DepartmentMembers(ctx, deptID, tenantID)
+			if memberErr != nil {
+				lastErr = memberErr
+				continue
+			}
+			for _, uid := range ids {
+				if uid == 0 {
+					continue
+				}
+				if _, dup := seen[uid]; dup {
+					continue
+				}
+				seen[uid] = struct{}{}
+				out = append(out, uid)
+			}
+		}
+		if lastErr == nil {
+			return out, nil
+		}
+		return nil, lastErr
+	}
+
+	if err != nil {
+		return nil, err
+	}
+	return nil, fmt.Errorf("identity org response is empty")
 }
 
 func parseAgentID(c *gin.Context, name string) (uint64, bool) {
@@ -314,7 +402,7 @@ func (h *Handler) CreateAgentRun(c *gin.Context) {
 	if !ok {
 		return
 	}
-	scopedCtx, userID, _, ok := resolveAgentAccessScope(c, false)
+	scopedCtx, userID, _, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -336,7 +424,7 @@ func (h *Handler) ListAgentSessions(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
-	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	scopedCtx, _, _, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -357,7 +445,7 @@ func (h *Handler) GetAgentSession(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
-	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	scopedCtx, _, _, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -377,7 +465,7 @@ func (h *Handler) ListAgentRuns(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
-	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	scopedCtx, _, _, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -415,7 +503,7 @@ func (h *Handler) GetAgentRun(c *gin.Context) {
 	if !valid {
 		return
 	}
-	scopedCtx, userID, scope, ok := resolveAgentAccessScope(c, false)
+	scopedCtx, userID, scope, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -436,7 +524,7 @@ func (h *Handler) CancelAgentRun(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
-	scopedCtx, _, _, ok := resolveAgentAccessScope(c, false)
+	scopedCtx, _, _, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -461,7 +549,7 @@ func (h *Handler) ListAgentApprovals(c *gin.Context) {
 	if !h.requireAgentService(c) {
 		return
 	}
-	scopedCtx, _, _, ok := resolveAgentAccessScope(c, true)
+	scopedCtx, _, _, ok := h.resolveAgentAccessScope(c, true)
 	if !ok {
 		return
 	}
@@ -537,7 +625,7 @@ func (h *Handler) StreamAgentRunEvents(c *gin.Context) {
 	if !valid {
 		return
 	}
-	streamCtx, userID, scope, ok := resolveAgentAccessScope(c, false)
+	streamCtx, userID, scope, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}

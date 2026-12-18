@@ -25,7 +25,7 @@ func (h *Handler) ListAgentMemories(c *gin.Context) {
 	if !h.requireMemoryService(c) {
 		return
 	}
-	_, userID, accessScope, ok := resolveAgentAccessScope(c, false)
+	_, userID, accessScope, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -71,7 +71,7 @@ func (h *Handler) CreateAgentMemory(c *gin.Context) {
 	if !h.requireMemoryService(c) {
 		return
 	}
-	_, userID, accessScope, ok := resolveAgentAccessScope(c, false)
+	_, userID, accessScope, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}
@@ -111,7 +111,7 @@ func (h *Handler) DeleteAgentMemory(c *gin.Context) {
 	if !h.requireMemoryService(c) {
 		return
 	}
-	_, userID, accessScope, ok := resolveAgentAccessScope(c, false)
+	_, userID, accessScope, ok := h.resolveAgentAccessScope(c, false)
 	if !ok {
 		return
 	}

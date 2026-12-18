@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
+	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
@@ -60,7 +61,13 @@ func RegisterMCPReadResource(registry *agentcore.ToolRegistry, readFn MCPResourc
 		}
 		res, err := readFn(ctx, input.ServerID, input.URI)
 		if err != nil {
-			return nil, agentcore.NewRecoverableToolError("mcp_resource_read_failed", err.Error())
+			if logger.Logger != nil {
+				logger.Warn("agent mcp_read_resource failed",
+					logger.Err(err),
+					logger.Uint("server_id", input.ServerID),
+					logger.String("uri", input.URI))
+			}
+			return nil, agentcore.NewRecoverableToolError("mcp_resource_read_failed", "failed to read MCP resource")
 		}
 		out, err := agentcore.NewJSONValue(res)
 		if err != nil {

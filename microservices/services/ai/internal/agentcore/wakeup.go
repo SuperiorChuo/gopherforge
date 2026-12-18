@@ -2,7 +2,6 @@ package agentcore
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -58,7 +57,6 @@ type RedisWorkNotifier struct {
 	rdb        *goredis.Client
 	instanceID string
 	pubCh      chan struct{}
-	closeOnce  sync.Once
 }
 
 // NewRedisWorkNotifier creates a cluster-aware WorkNotifier backed by Redis Pub/Sub.

@@ -36,6 +36,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
+	"github.com/go-admin-kit/services/shared/pkg/identityclient"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
@@ -289,6 +290,15 @@ func run(ctx context.Context) error {
 	)
 	handler.SetModelRouter(modelRouter)
 	handler.SetImageStore(imageStore)
+	identityAPIBase := strings.TrimSpace(os.Getenv("IDENTITY_API_BASE"))
+	if identityAPIBase == "" {
+		identityAPIBase = "http://go-admin-kit-identity:8083"
+	}
+	if idClient, err := identityclient.New(identityAPIBase, envsecret.Get("INTERNAL_TOKEN", "")); err == nil {
+		handler.SetIdentityClient(idClient)
+	} else {
+		logger.Warn("ai identity client initialization failed", logger.Err(err))
+	}
 	// Phase 3：ai 知识库检索 gRPC server（Consul 发现，供 im 机器人 RAG 调）。
 	go startAiGRPC(knowledgeSvc, configuredFunc)
 	if !aiSettingsReader.AIProviderSettings(ctx).Configured() {

@@ -656,46 +656,6 @@ func (s *KnowledgeService) indexDocumentNow(
 	return stats, nil
 }
 
-func (s *KnowledgeService) embedChunks(ctx context.Context, content string, targetSize, overlap int) ([]string, [][]float32, error) {
-	chunks := SplitIntoChunks(content, targetSize, overlap)
-	vectors := make([][]float32, 0, len(chunks))
-	for start := 0; start < len(chunks); start += embedBatchSize {
-		end := start + embedBatchSize
-		if end > len(chunks) {
-			end = len(chunks)
-		}
-		batch := chunks[start:end]
-
-		batchVectors, err := s.embedTexts(ctx, batch)
-		if err != nil {
-			return nil, nil, fmt.Errorf("embed document chunks: %w", err)
-		}
-		if len(batchVectors) != len(batch) {
-			return nil, nil, fmt.Errorf("embedding provider returned %d vectors for %d chunks", len(batchVectors), len(batch))
-		}
-		vectors = append(vectors, batchVectors...)
-	}
-	return chunks, vectors, nil
-}
-
-func (s *KnowledgeService) storeChunksWithConfig(ctx context.Context, documentID uint, content string, targetSize, overlap int) (int, error) {
-	chunks, vectors, err := s.embedChunks(ctx, content, targetSize, overlap)
-	if err != nil {
-		return 0, err
-	}
-	for i, chunkContent := range chunks {
-		chunk := &localmodel.AIDocumentChunk{
-			DocumentID: documentID,
-			ChunkIndex: i,
-			Content:    chunkContent,
-		}
-		if err := s.documents.InsertChunkContext(ctx, chunk, vectors[i]); err != nil {
-			return 0, err
-		}
-	}
-	return len(chunks), nil
-}
-
 func cleanTags(in []string) []string {
 	if len(in) == 0 {
 		return []string{}

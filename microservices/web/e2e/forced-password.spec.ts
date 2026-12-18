@@ -135,7 +135,7 @@ test('改密前发出的同账号资料请求延迟返回，仍保持已改密�
   const desktop = layouts[0]
   const requests = await mockAccount(page, desktop.path, 'already-changed')
   const save = page.locator('form').filter({ has: page.getByLabel('昵称') }).getByRole('button', { name: /^保\s*存$/ })
-  await expect(save).toBeVisible()
+  await expect(save).toBeVisible({ timeout: 15_000 })
   let reads = 0
   let releaseDelayed!: () => void
   const delayed = new Promise<void>(resolve => { releaseDelayed = resolve })

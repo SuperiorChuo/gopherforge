@@ -433,7 +433,7 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 			// Plan a contiguous batch of strictly read-only, non-approval tools
 			// for parallel execution while preserving deterministic commit order.
 			if batchLen := w.planParallelReadOnlyBatch(runCtx, checkpoint, allowedTools, effectiveStepCap, spec); batchLen >= 2 {
-				nextCP, batchErr, errCode, errMsg, errStep := w.executeParallelReadOnlyBatch(runCtx, run, checkpoint, batchLen)
+				nextCP, errCode, errMsg, errStep, batchErr := w.executeParallelReadOnlyBatch(runCtx, run, checkpoint, batchLen)
 				if batchErr != nil {
 					return fail(errCode, errMsg, errStep)
 				}
@@ -905,7 +905,7 @@ func (w *Worker) executeParallelReadOnlyBatch(
 	run AgentRun,
 	checkpoint Checkpoint,
 	batchLen int,
-) (Checkpoint, error, string, string, *AgentStep) {
+) (Checkpoint, string, string, *AgentStep, error) {
 	type preparedItem struct {
 		callIndex      int
 		call           ToolCall
@@ -926,15 +926,15 @@ func (w *Worker) executeParallelReadOnlyBatch(
 		ordinal := checkpoint.NextOrdinal + offset
 		step, startErr := w.repository.StartStep(runCtx, run, w.config.ID, ordinal, StepKindTool, call.Name, call)
 		if startErr != nil {
-			return checkpoint, startErr, "step_start_failed", "tool step could not start", nil
+			return checkpoint, "step_start_failed", "tool step could not start", nil, startErr
 		}
 		idempotencyKey, argumentsHash, legacyKey, legacyHash, keyErr := toolCallIdentity(run.ID, checkpoint.PendingModelStep, callIndex, call)
 		if keyErr != nil {
-			return checkpoint, keyErr, "tool_key_failed", "tool idempotency key could not be created", step
+			return checkpoint, "tool_key_failed", "tool idempotency key could not be created", step, keyErr
 		}
 		persistedCall, cached, beginErr := w.repository.BeginToolCallWithLegacy(runCtx, run, w.config.ID, *step, call, idempotencyKey, argumentsHash, legacyKey, legacyHash)
 		if beginErr != nil {
-			return checkpoint, beginErr, "tool_start_failed", "tool call could not start", step
+			return checkpoint, "tool_start_failed", "tool call could not start", step, beginErr
 		}
 		items[offset] = preparedItem{
 			callIndex:      callIndex,
@@ -992,7 +992,7 @@ func (w *Worker) executeParallelReadOnlyBatch(
 	for i := range items {
 		it := &items[i]
 		if it.fatalErr != nil {
-			return checkpoint, it.fatalErr, "tool_execution_failed", "tool execution failed", it.step
+			return checkpoint, "tool_execution_failed", "tool execution failed", it.step, it.fatalErr
 		}
 		checkpoint.Messages = append(checkpoint.Messages, Message{
 			Role: "tool", ToolCallID: it.call.ID, Content: string(it.result),
@@ -1006,17 +1006,17 @@ func (w *Worker) executeParallelReadOnlyBatch(
 			checkpoint.PendingModelStep = 0
 		}
 		if err := validateCheckpointSize(checkpoint); err != nil {
-			return checkpoint, err, "checkpoint_too_large", "run checkpoint exceeds limit", it.step
+			return checkpoint, "checkpoint_too_large", "run checkpoint exceeds limit", it.step, err
 		}
 		if it.recoveredCode != "" {
 			if err := w.repository.RecoverToolStep(runCtx, run, w.config.ID, *it.step, *it.persistedCall, it.result, it.recoveredCode, it.recoveredMsg, checkpoint); err != nil {
-				return checkpoint, err, "tool_commit_failed", "tool result could not be committed", it.step
+				return checkpoint, "tool_commit_failed", "tool result could not be committed", it.step, err
 			}
 		} else if err := w.repository.CompleteToolStep(runCtx, run, w.config.ID, *it.step, *it.persistedCall, it.result, checkpoint, it.cached); err != nil {
-			return checkpoint, err, "tool_commit_failed", "tool result could not be committed", it.step
+			return checkpoint, "tool_commit_failed", "tool result could not be committed", it.step, err
 		}
 	}
-	return checkpoint, nil, "", "", nil
+	return checkpoint, "", "", nil, nil
 }
 
 func completeModelSafely(models ModelPort, ctx context.Context, request ModelRequest, onDelta func(string)) (response ModelResponse, err error) {

@@ -1093,19 +1093,6 @@ func (h *Handler) finishGatewayUsageWithReservation(
 	return servedName
 }
 
-func (h *Handler) finishGatewayUsage(
-	c *gin.Context,
-	key *localmodel.AIApiKey,
-	operation string,
-	modelName string,
-	modelMeta *localmodel.AIModel,
-	usage *aiclient.Usage,
-	latencyMs int,
-	callErr error,
-) {
-	h.finishGatewayUsageWithReservation(c, key, nil, nil, operation, modelName, modelMeta, usage, latencyMs, callErr)
-}
-
 func shortRandomHex(n int) string {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {

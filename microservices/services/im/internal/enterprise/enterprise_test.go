@@ -40,15 +40,19 @@ func TestQuotaManagerLocalAndRedisMultiTenantIsolation(t *testing.T) {
 			ctx := context.Background()
 
 			// Tenant 2 has tight quota: 2 msg/sec, 1 conn
-			if !qm.AllowMessage(ctx, 2) || !qm.AllowMessage(ctx, 2) {
-				t.Fatalf("first 2 messages for tenant 2 should be allowed")
+			for i := 0; i < 2; i++ {
+				if !qm.AllowMessage(ctx, 2) {
+					t.Fatalf("first 2 messages for tenant 2 should be allowed (failed on #%d)", i+1)
+				}
 			}
 			if qm.AllowMessage(ctx, 2) {
 				t.Fatalf("3rd message in same second for tenant 2 should be rejected")
 			}
 			// Noisy tenant 2 must NOT starve tenant 1
-			if !qm.AllowMessage(ctx, 1) || !qm.AllowMessage(ctx, 1) || !qm.AllowMessage(ctx, 1) {
-				t.Fatalf("tenant 1 should retain its independent 3 msg/sec quota")
+			for i := 0; i < 3; i++ {
+				if !qm.AllowMessage(ctx, 1) {
+					t.Fatalf("tenant 1 should retain its independent 3 msg/sec quota (failed on #%d)", i+1)
+				}
 			}
 			if qm.AllowMessage(ctx, 1) {
 				t.Fatalf("4th message for tenant 1 should be rejected")

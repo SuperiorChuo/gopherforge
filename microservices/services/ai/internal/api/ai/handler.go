@@ -11,6 +11,7 @@ import (
 	"github.com/go-admin-kit/services/ai/internal/agentadapter"
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
+	identityv1 "github.com/go-admin-kit/services/api/gen/identity/v1"
 	"github.com/go-admin-kit/services/shared/pkg/response"
 )
 
@@ -26,6 +27,13 @@ type StatusInfo struct {
 
 // StatusSource resolves the current provider status.
 type StatusSource func(ctx context.Context) StatusInfo
+
+// IdentityDepartmentMemberLister is the minimal identityclient surface needed
+// to resolve department-scoped Agent visibility without querying users directly.
+type IdentityDepartmentMemberLister interface {
+	Org(ctx context.Context, tenantID uint64) (*identityv1.OrgResponse, error)
+	DepartmentMembers(ctx context.Context, deptID, tenantID uint64) ([]uint64, error)
+}
 
 // Handler groups the AI endpoints and their dependencies.
 type Handler struct {
@@ -43,6 +51,7 @@ type Handler struct {
 	workflows *aisvc.WorkflowService
 	memories  *aisvc.MemoryService
 	images    *aisvc.ImageStore
+	identity  IdentityDepartmentMemberLister
 }
 
 // NewHandler builds the AI endpoint handler.
@@ -110,6 +119,12 @@ func (h *Handler) SetMemoryService(svc *aisvc.MemoryService) {
 // SetImageStore injects the generated image persistence store.
 func (h *Handler) SetImageStore(store *aisvc.ImageStore) {
 	h.images = store
+}
+
+// SetIdentityClient injects the shared identityclient used to resolve
+// department-scoped owner IDs without issuing direct SQL against users.
+func (h *Handler) SetIdentityClient(client IdentityDepartmentMemberLister) {
+	h.identity = client
 }
 
 // SetToolRegistry injects the shared server-owned tool registry into chat.

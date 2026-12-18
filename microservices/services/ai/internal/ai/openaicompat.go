@@ -237,10 +237,6 @@ type openAIChatMessage struct {
 	Content any    `json:"content"`
 }
 
-func buildOpenAIMessageContent(text string, images []string) any {
-	return buildOpenAIRichMessageContent(text, images, nil)
-}
-
 func buildOpenAIRichMessageContent(text string, images []string, richParts []ContentPart) any {
 	if len(images) == 0 && len(richParts) == 0 {
 		return text

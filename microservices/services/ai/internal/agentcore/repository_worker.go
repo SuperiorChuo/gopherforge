@@ -260,11 +260,12 @@ func (r *Repository) StartStep(
 			return findErr
 		}
 		eventType := "step.started"
-		if kind == StepKindTool {
+		switch kind {
+		case StepKindTool:
 			eventType = "tool.started"
-		} else if kind == StepKindCompact {
+		case StepKindCompact:
 			eventType = "context.compacting"
-		} else if kind == StepKindSubAgent {
+		case StepKindSubAgent:
 			eventType = "subagent.started"
 		}
 		if !created {

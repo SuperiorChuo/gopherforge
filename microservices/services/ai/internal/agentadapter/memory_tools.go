@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-admin-kit/services/ai/internal/agentcore"
+	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
@@ -174,7 +175,13 @@ func RegisterMemoryTools(registry *agentcore.ToolRegistry, store MemoryToolStore
 		}
 		saved, err := store.SaveToolMemory(ctx, req)
 		if err != nil {
-			return nil, agentcore.NewRecoverableToolError("memory_save_failed", err.Error())
+			if logger.Logger != nil {
+				logger.Warn("agent memory_save failed",
+					logger.Err(err),
+					logger.String("scope", req.Scope),
+					logger.String("category", req.Category))
+			}
+			return nil, agentcore.NewRecoverableToolError("memory_save_failed", "failed to save agent memory")
 		}
 		return agentcore.NewJSONValue(saved)
 	})

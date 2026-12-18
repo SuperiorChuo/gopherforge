@@ -238,6 +238,13 @@ func EnsureKBV2SchemaIndexes(db *gorm.DB) error {
 	return nil
 }
 
+func aiTableRef(db *gorm.DB, table string) string {
+	if db != nil && db.Name() == "postgres" {
+		return "ai_svc." + table
+	}
+	return table
+}
+
 // ListStaleEmbeddingDocumentIDsContext finds ready documents in the current
 // tenant whose chunks were embedded with a different embed_model or embed_dim
 // (or empty embed_model), used for zero-downtime embedding model migrations.
@@ -254,10 +261,13 @@ func (d *DocumentDAO) ListStaleEmbeddingDocumentIDsContext(
 	tenantID := tenant.FromContextOrDefault(ctx)
 	db := d.dbWithContext(ctx)
 
+	docsTable := aiTableRef(db, (localmodel.AIDocument{}).TableName())
+	chunksTable := aiTableRef(db, (localmodel.AIDocumentChunk{}).TableName())
+
 	var docIDs []uint
-	q := db.Table("ai_documents AS d").
+	q := db.Table(docsTable+" AS d").
 		Select("DISTINCT d.id").
-		Joins("LEFT JOIN ai_document_chunks AS c ON c.document_id = d.id").
+		Joins("LEFT JOIN "+chunksTable+" AS c ON c.document_id = d.id").
 		Where("d.tenant_id = ?", tenantID)
 	if collectionID != nil {
 		q = q.Where("d.collection_id = ?", *collectionID)
@@ -756,7 +766,7 @@ func (j *KBIngestJobDAO) CompleteContext(
 func (j *KBIngestJobDAO) FailContext(ctx context.Context, job localmodel.AIKBIngestJob, owner, errMsg string) error {
 	now := time.Now().UTC()
 	nextStatus := localmodel.KBIngestJobFailed
-	var finishedAt *time.Time = &now
+	finishedAt := &now
 	if job.Attempt < job.MaxAttempts {
 		nextStatus = localmodel.KBIngestJobQueued
 		finishedAt = nil

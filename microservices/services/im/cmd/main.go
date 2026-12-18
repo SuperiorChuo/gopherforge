@@ -160,7 +160,6 @@ func main() {
 	if transportMode != edge.ModeEmbedded {
 		if cfg.CentrifugoAPIURL == "" || cfg.CentrifugoTokenSecret == "" {
 			log.Printf("im edge: IM_TRANSPORT=%s requires IM_CENTRIFUGO_API_URL and IM_CENTRIFUGO_TOKEN_SECRET; falling back to embedded", transportMode)
-			transportMode = edge.ModeEmbedded
 		} else {
 			centEdge = edge.NewCentrifugoPublisher(edge.CentrifugoConfig{
 				APIURL:      cfg.CentrifugoAPIURL,
@@ -365,7 +364,7 @@ func main() {
 		}
 	}
 	sqlDB, _ := st.DB().DB()
-	driverName := st.DB().Dialector.Name()
+	driverName := st.DB().Name()
 
 	// 空闲超时自动关闭：每分钟扫一轮，关掉长时间无消息的 queued/assigned 会话
 	if cfg.IdleCloseMinutes > 0 {

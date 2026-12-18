@@ -10,11 +10,15 @@ import (
 // sessions, and approvals. The zero value (Enforced=false) is unrestricted for
 // internal background workers and services; HTTP handlers MUST attach an
 // enforced scope resolved from the authenticated caller.
+//
+// Department-scoped visibility MUST be pre-resolved into AllowedUserIDs (via
+// identityclient) by the HTTP/composition layer rather than issuing direct SQL
+// queries against the identity users table inside agentcore.
 type AccessScope struct {
-	Enforced      bool
-	All           bool
-	UserID        uint64
-	DepartmentIDs []uint
+	Enforced       bool
+	All            bool
+	UserID         uint64
+	AllowedUserIDs []uint64
 }
 
 type accessScopeContextKey struct{}
@@ -36,13 +40,32 @@ func AccessScopeFromContext(ctx context.Context) (AccessScope, bool) {
 	return scope, ok
 }
 
+func normalizedAllowedUserIDs(ids []uint64) []uint64 {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[uint64]struct{}, len(ids))
+	out := make([]uint64, 0, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
 func applyOwnerScope(query *gorm.DB, ctx context.Context, ownerColumn string) *gorm.DB {
 	scope, ok := AccessScopeFromContext(ctx)
 	if !ok || !scope.Enforced || scope.All {
 		return query
 	}
-	if len(scope.DepartmentIDs) > 0 {
-		return query.Where(ownerColumn+" IN (SELECT id FROM users WHERE department_id IN ?)", scope.DepartmentIDs)
+	if allowedIDs := normalizedAllowedUserIDs(scope.AllowedUserIDs); len(allowedIDs) > 0 {
+		return query.Where(ownerColumn+" IN ?", allowedIDs)
 	}
 	if scope.UserID > 0 {
 		return query.Where(ownerColumn+" = ?", scope.UserID)
@@ -55,10 +78,10 @@ func applyApprovalOwnerScope(query *gorm.DB, ctx context.Context, tenantID uint)
 	if !ok || !scope.Enforced || scope.All {
 		return query
 	}
-	if len(scope.DepartmentIDs) > 0 {
+	if allowedIDs := normalizedAllowedUserIDs(scope.AllowedUserIDs); len(allowedIDs) > 0 {
 		return query.Where(
-			"run_id IN (SELECT id FROM agent_runs WHERE tenant_id = ? AND requested_by IN (SELECT id FROM users WHERE department_id IN ?))",
-			tenantID, scope.DepartmentIDs,
+			"run_id IN (SELECT id FROM agent_runs WHERE tenant_id = ? AND requested_by IN ?)",
+			tenantID, allowedIDs,
 		)
 	}
 	if scope.UserID > 0 {
