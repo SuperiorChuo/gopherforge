@@ -132,6 +132,10 @@ func (w *KBIngestWorker) ProcessOnce(ctx context.Context) (bool, error) {
 	if err != nil || job == nil {
 		return false, err
 	}
+	if job.TenantID == 0 {
+		_ = w.knowledge.ingestJobs.FailContext(ctx, *job, w.ownerID, "kb ingest job missing positive tenant_id")
+		return true, fmt.Errorf("kb ingest job %d missing positive tenant_id", job.ID)
+	}
 
 	jobCtx := tenant.WithContext(ctx, job.TenantID)
 	stats, execErr := w.executeJob(jobCtx, *job)

@@ -342,3 +342,24 @@ func TestNotifySendInboxPropagatesIdempotencyKeyAndRef(t *testing.T) {
 		t.Fatalf("ref = (%q, %q), want (ai_agent_tool, tool-idem-notify-abc)", gotRefType, gotRefID)
 	}
 }
+
+func TestDefaultServiceHealthEndpointsMatchCanonicalDNSAndPorts(t *testing.T) {
+	want := map[string]string{
+		"allinone-core":  "http://go-admin-kit-allinone:8080/internal/lb-health",
+		"ai-service":     "http://127.0.0.1:8087/api/v1/health/ready",
+		"notify-service": "http://go-admin-kit-notify:8095/api/v1/notify/health/ready",
+		"im-service":     "http://go-admin-kit-im:8088/api/v1/im/health/ready",
+		"ticket-service": "http://go-admin-kit-ticket:8094/api/v1/ticket/health/ready",
+		"bpm-service":    "http://go-admin-kit-bpm:8096/api/v1/bpm/health/ready",
+		"cc-service":     "http://go-admin-kit-cc:8089/api/v1/cc/health/ready",
+	}
+	eps := DefaultServiceHealthEndpoints()
+	if len(eps) != len(want) {
+		t.Fatalf("len(DefaultServiceHealthEndpoints) = %d, want %d", len(eps), len(want))
+	}
+	for _, ep := range eps {
+		if got := want[ep.Name]; got != ep.URL {
+			t.Fatalf("endpoint %s = %q, want %q", ep.Name, ep.URL, got)
+		}
+	}
+}

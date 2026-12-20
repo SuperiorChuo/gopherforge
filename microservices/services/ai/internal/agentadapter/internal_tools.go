@@ -22,6 +22,20 @@ type ServiceHealthEndpoint struct {
 	URL  string
 }
 
+// DefaultServiceHealthEndpoints returns the canonical internal DNS service names
+// and readiness probe paths matching Docker Compose, Swarm, and Kubernetes Helm deployments.
+func DefaultServiceHealthEndpoints() []ServiceHealthEndpoint {
+	return []ServiceHealthEndpoint{
+		{Name: "allinone-core", URL: "http://go-admin-kit-allinone:8080/internal/lb-health"},
+		{Name: "ai-service", URL: "http://127.0.0.1:8087/api/v1/health/ready"},
+		{Name: "notify-service", URL: "http://go-admin-kit-notify:8095/api/v1/notify/health/ready"},
+		{Name: "im-service", URL: "http://go-admin-kit-im:8088/api/v1/im/health/ready"},
+		{Name: "ticket-service", URL: "http://go-admin-kit-ticket:8094/api/v1/ticket/health/ready"},
+		{Name: "bpm-service", URL: "http://go-admin-kit-bpm:8096/api/v1/bpm/health/ready"},
+		{Name: "cc-service", URL: "http://go-admin-kit-cc:8089/api/v1/cc/health/ready"},
+	}
+}
+
 // RegisterMonitorServicesHealth registers a read-only platform observability
 // tool that probes internal microservice /health endpoints concurrently.
 func RegisterMonitorServicesHealth(registry *agentcore.ToolRegistry, endpoints []ServiceHealthEndpoint) error {
@@ -29,15 +43,7 @@ func RegisterMonitorServicesHealth(registry *agentcore.ToolRegistry, endpoints [
 		return fmt.Errorf("monitor_services_health registry is nil")
 	}
 	if len(endpoints) == 0 {
-		endpoints = []ServiceHealthEndpoint{
-			{Name: "allinone-core", URL: "http://allinone-core:8080/health"},
-			{Name: "ai-service", URL: "http://127.0.0.1:8087/health"},
-			{Name: "notify-service", URL: "http://notify-service:8086/health"},
-			{Name: "im-service", URL: "http://im-service:8088/health"},
-			{Name: "ticket-service", URL: "http://ticket-service:8089/health"},
-			{Name: "bpm-service", URL: "http://bpm-service:8090/health"},
-			{Name: "cc-service", URL: "http://cc-service:8091/health"},
-		}
+		endpoints = DefaultServiceHealthEndpoints()
 	}
 	httpClient := &http.Client{Timeout: 2500 * time.Millisecond, Transport: observability.WrapHTTPTransport(nil)}
 
@@ -131,7 +137,7 @@ func RegisterNotifySendInbox(registry *agentcore.ToolRegistry, baseURL, internal
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
-		baseURL = "http://notify-service:8086"
+		baseURL = "http://go-admin-kit-notify:8095"
 	}
 	httpClient := &http.Client{Timeout: 8 * time.Second, Transport: observability.WrapHTTPTransport(nil)}
 
@@ -225,7 +231,7 @@ func RegisterBPMStartProcess(registry *agentcore.ToolRegistry, baseURL, internal
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
-		baseURL = "http://bpm-service:8090"
+		baseURL = "http://go-admin-kit-bpm:8096"
 	}
 	httpClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.WrapHTTPTransport(nil)}
 

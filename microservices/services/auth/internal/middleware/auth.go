@@ -6,15 +6,15 @@ import (
 	"github.com/gin-gonic/gin"
 	jwt "github.com/go-admin-kit/services/shared/pkg/jwt"
 	sharedmw "github.com/go-admin-kit/services/shared/pkg/middleware"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
-type ctxKey string
-
-// TenantIDContextKey stores the authenticated tenant id in context.Context.
-const TenantIDContextKey ctxKey = "tenant_id"
+// TenantIDContextKey aligns auth-service with the shared typed tenant context key
+// so dbscope and tenant plugins observe the authenticated tenant on all auth routes.
+const TenantIDContextKey = tenant.ContextKey
 
 // PlatformAdminContextKey stores whether the authenticated actor is a platform admin.
-const PlatformAdminContextKey ctxKey = "platform_admin"
+const PlatformAdminContextKey = tenant.PlatformAdminContextKey
 
 var authOptions = sharedmw.AuthOptions{
 	TrustForwardAuth: false,

@@ -8,6 +8,7 @@ import (
 
 	localmodel "github.com/go-admin-kit/services/file/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
@@ -31,7 +32,7 @@ func (d *OperationLogDAO) CreateLogContext(ctx context.Context, log *localmodel.
 	if log != nil && log.TenantID == 0 {
 		log.TenantID = tenant.IDFromContext(ctx)
 	}
-	return d.dbWithContext(ctx).Create(log).Error
+	return dbscope.Worker(d.dbWithContext(ctx)).Create(log).Error
 }
 
 const operationLogInsertChunkSize = 100
@@ -49,7 +50,7 @@ func (d *OperationLogDAO) CreateLogsContext(ctx context.Context, logs []*localmo
 			log.TenantID = tenant.IDFromContext(ctx)
 		}
 	}
-	return d.dbWithContext(ctx).CreateInBatches(logs, operationLogInsertChunkSize).Error
+	return dbscope.Worker(d.dbWithContext(ctx)).CreateInBatches(logs, operationLogInsertChunkSize).Error
 }
 
 func (d *OperationLogDAO) GetLogByIDContext(ctx context.Context, id uint) (*localmodel.OperationLog, error) {

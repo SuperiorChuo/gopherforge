@@ -1,0 +1,144 @@
+{{- $root := . -}}
+{{- $isMicro := eq .Values.topology.mode "microservices" -}}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled (or $isMicro (not $svc.core)) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-service
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "gak.labels" $root | nindent 4 }}
+    app: {{ $name }}-service
+spec:
+  replicas: {{ ternary 1 $svc.replicas (default false $svc.singleLeaderLock) }}
+  strategy:
+    {{- if $svc.singleLeaderLock }}
+    type: Recreate
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    {{- end }}
+  selector:
+    matchLabels:
+      app: {{ $name }}-service
+  template:
+    metadata:
+      labels:
+        {{- include "gak.labels" $root | nindent 8 }}
+        app: {{ $name }}-service
+        gak.io/network-tier: backend
+    spec:
+      terminationGracePeriodSeconds: 15
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $svc.uid }}
+      containers:
+        - name: {{ $name }}
+          image: "{{ $root.Values.global.imagePrefix }}-{{ $svc.imageSuffix }}:{{ $root.Values.global.imageTag }}"
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.httpPort }}
+            {{- if gt (int $svc.grpcPort) 0 }}
+            - name: grpc
+              containerPort: {{ $svc.grpcPort }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "gak.configMapName" $root }}
+          env:
+            - name: APP_PORT
+              value: {{ $svc.httpPort | quote }}
+            {{- if gt (int $svc.grpcPort) 0 }}
+            - name: GRPC_PORT
+              value: {{ $svc.grpcPort | quote }}
+            {{- end }}
+            - name: DB_SEARCH_PATH
+              value: {{ $svc.searchPath | quote }}
+            {{- range $ek, $ev := $svc.extraEnv }}
+            - name: {{ $ek }}
+              value: {{ $ev | quote }}
+            {{- end }}
+            {{- include "gak.domainDbEnv" (dict "root" $root "domain" $svc.domain) | nindent 12 }}
+            {{- include "gak.commonSecretEnv" $root | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: {{ $svc.readyPath }}
+              port: {{ $svc.httpPort }}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: {{ $svc.livePath }}
+              port: {{ $svc.httpPort }}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+{{- end }}
+{{- end }}
+{{- if .Values.frontend.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    app: frontend
+spec:
+  replicas: {{ .Values.frontend.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        {{- include "gak.labels" . | nindent 8 }}
+        app: frontend
+        gak.io/network-tier: frontend
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.frontend.uid }}
+      containers:
+        - name: frontend
+          image: "{{ .Values.global.imagePrefix }}-frontend:{{ .Values.global.imageTag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.frontend.port }}
+          env:
+            - name: CC_SIP_WSS_URL
+              value: {{ .Values.frontend.ccSipWssUrl | quote }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: {{ .Values.frontend.port }}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: {{ .Values.frontend.port }}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+{{- end }}

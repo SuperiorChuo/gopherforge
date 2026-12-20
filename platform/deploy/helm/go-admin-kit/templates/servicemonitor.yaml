@@ -1,0 +1,48 @@
+{{- if .Values.observability.serviceMonitor.enabled }}
+---
+# Standard /metrics scrape for all services except monitor-service
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "gak.name" . }}-services
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: [{{ .Release.Name | quote }}]
+      - key: gak.io/service
+        operator: NotIn
+        values: ["monitor"]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+---
+# Dedicated scrape for monitor-service (/api/v1/metrics)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "gak.name" . }}-monitor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      gak.io/service: monitor
+  endpoints:
+    - port: http
+      path: /api/v1/metrics
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+{{- end }}

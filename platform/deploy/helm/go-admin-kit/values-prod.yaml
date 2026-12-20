@@ -1,0 +1,60 @@
+# Production Hardened Overlay (helm upgrade --install go-admin-kit . -f values-prod.yaml)
+global:
+  appEnv: production
+  schemaMode: verify
+
+topology:
+  mode: allinone
+
+externalInfra:
+  postgres:
+    sslMode: require
+    maxOpenConns: "25"
+    maxIdleConns: "10"
+  redis:
+    sentinelEnabled: true
+    sentinelMaster: mymaster
+    sentinelAddrs: "redis-sentinel-0.redis-sentinel:26379,redis-sentinel-1.redis-sentinel:26379,redis-sentinel-2.redis-sentinel:26379"
+  storage:
+    type: s3
+    s3UsePathStyle: "false"
+
+security:
+  # Must point to a pre-provisioned Kubernetes Secret (e.g. via ExternalSecrets / Vault)
+  existingSecret: go-admin-kit-prod-secrets
+  grpcAuthRequired: true
+  grpcTlsRequired: false
+  blockExternalInternalAPIs: true
+  runtimeRoles:
+    enabled: true
+    adminUser: postgres
+    domains:
+      core:   { user: gak_rt_core,   scope: mixed }
+      ai:     { user: gak_rt_ai,     scope: strict }
+      notify: { user: gak_rt_notify, scope: strict }
+      im:     { user: gak_rt_im,     scope: strict }
+      cc:     { user: gak_rt_cc,     scope: strict }
+      bpm:    { user: gak_rt_bpm,    scope: strict }
+      ticket: { user: gak_rt_ticket, scope: strict }
+
+allinoneCore:
+  replicas: 3
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 65
+  pdb:
+    enabled: true
+    minAvailable: 2
+
+networkPolicy:
+  enabled: true
+
+observability:
+  tracing:
+    enabled: true
+    sampleRatio: "0.05"
+  serviceMonitor:
+    enabled: true
+    interval: 15s

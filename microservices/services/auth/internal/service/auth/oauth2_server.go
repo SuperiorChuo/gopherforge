@@ -190,7 +190,10 @@ func (s *OAuth2ServerService) loadActiveClient(ctx context.Context, clientID str
 // tenantCtx builds a context carrying the client's tenant so downstream
 // tenant-scoped writes land under the right tenant (token endpoint has no auth ctx).
 func tenantCtx(ctx context.Context, tenantID uint) context.Context {
-	return context.WithValue(ctx, middleware.TenantIDContextKey, tenantID)
+	if tenantID > 0 {
+		return context.WithValue(ctx, middleware.TenantIDContextKey, tenantID)
+	}
+	return ctx
 }
 
 func actorTenantFromContext(ctx context.Context) uint {

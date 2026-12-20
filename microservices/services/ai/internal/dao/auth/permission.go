@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -23,7 +24,7 @@ func (d *PermissionDAO) dbWithContext(ctx context.Context) *gorm.DB {
 
 func (d *PermissionDAO) GetUserPermissionsContext(ctx context.Context, userID uint) ([]string, error) {
 	var codes []string
-	result := d.dbWithContext(ctx).
+	result := dbscope.System(d.dbWithContext(ctx)).
 		Table("users").
 		Select("permissions.code").
 		Joins("JOIN user_roles ON users.id = user_roles.user_id").

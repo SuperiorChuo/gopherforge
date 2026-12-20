@@ -33,6 +33,7 @@ import (
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/idempotency"
+	"github.com/go-admin-kit/services/shared/pkg/leader"
 	"github.com/go-admin-kit/services/shared/pkg/jobbeat"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
@@ -123,8 +124,17 @@ func main() {
 	// 提醒策略的任务仅在 notify 启用时记录并发信（无通道不吞提醒，留待
 	// 通道开启后补发）。
 	scanCtx, stopScan := context.WithCancel(context.Background())
-	go runTimeoutLoop(scanCtx, srv, st, notify, cfg.TimeoutScanInterval)
-	log.Printf("bpm timeout: scan enabled, interval=%s remind=%v", cfg.TimeoutScanInterval, notify.Enabled())
+	sqlDB, _ := st.DB().DB()
+	go leader.RunSingleton(scanCtx, leader.Options{
+		Name:       "bpm-timeout-scan",
+		LockID:     241,
+		DB:         sqlDB,
+		DriverName: st.DB().Name(),
+		Logger:     log.Printf,
+	}, func(leaderCtx context.Context) {
+		runTimeoutLoop(leaderCtx, srv, st, notify, cfg.TimeoutScanInterval)
+	})
+	log.Printf("bpm timeout: leader-elected scan enabled, interval=%s remind=%v", cfg.TimeoutScanInterval, notify.Enabled())
 	go runCallbackLoop(scanCtx, st, cb)
 	log.Printf("bpm callback: persistent worker enabled")
 

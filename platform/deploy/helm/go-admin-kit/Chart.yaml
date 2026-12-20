@@ -1,0 +1,17 @@
+apiVersion: v2
+name: go-admin-kit
+description: Enterprise Kubernetes Helm Chart for GopherForge (go-admin-kit) — supports high-density allinone-core HA and 12-microservice topologies with zero-trust gRPC/ForwardAuth and PostgreSQL RLS multi-tenancy.
+type: application
+version: 2.4.0
+appVersion: "v2.4.0"
+keywords:
+  - go
+  - microservices
+  - multi-tenant
+  - rbac
+  - ai-agent
+  - im
+  - call-center
+home: https://github.com/SuperiorChuo/gopherforge
+sources:
+  - https://github.com/SuperiorChuo/gopherforge

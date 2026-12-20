@@ -27,10 +27,11 @@ func isPlatformAdminContext(ctx context.Context) bool {
 // 平台管理员保留全平台视角（与 usage 统计接口的管理端语义一致）——同时显式
 // DisableScope，避免 GORM 租户兜底插件按 ctx 租户误加过滤。
 func scopeUsageLogsToTenant(ctx context.Context, q *gorm.DB) *gorm.DB {
-	if isPlatformAdminContext(ctx) {
+	if isPlatformAdminContext(ctx) || dbscope.IsCrossTenant(ctx) {
 		return dbscope.System(q)
 	}
-	return q.Where("tenant_id = ?", uint64(tenant.FromContextOrDefault(ctx)))
+	tid := uint64(tenant.FromContext(ctx))
+	return dbscope.Tenant(q, tid).Where("tenant_id = ?", tid)
 }
 
 // AIModelDAO 模型配置数据访问
@@ -115,7 +116,19 @@ func NewAIUsageLogDAO(db *gorm.DB) *AIUsageLogDAO {
 
 // Create 创建调用记录
 func (d *AIUsageLogDAO) Create(ctx context.Context, log *localmodel.AIUsageLog) error {
-	return d.db.WithContext(ctx).Create(log).Error
+	if log != nil && log.TenantID != nil && *log.TenantID > 0 {
+		return dbscope.Tenant(d.db.WithContext(ctx), *log.TenantID).Create(log).Error
+	}
+	if tid := uint64(tenant.FromContext(ctx)); tid > 0 {
+		if log != nil && log.TenantID == nil {
+			log.TenantID = &tid
+		}
+		return dbscope.Tenant(d.db.WithContext(ctx), tid).Create(log).Error
+	}
+	if dbscope.IsCrossTenant(ctx) {
+		return dbscope.Worker(d.db.WithContext(ctx)).Create(log).Error
+	}
+	return dbscope.ErrTenantRequired
 }
 
 // List 分页查询调用记录

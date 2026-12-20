@@ -405,6 +405,9 @@ func (s *KnowledgeService) SyncDueURLDocuments(ctx context.Context, policy webho
 		if doc.LastSyncedAt != nil && now.Sub(*doc.LastSyncedAt) < interval {
 			continue
 		}
+		if doc.TenantID == 0 {
+			continue
+		}
 		checked++
 		tCtx := tenant.WithContext(ctx, doc.TenantID)
 		if res, err := s.SyncURLDocument(tCtx, doc.ID, policy, false); err == nil && res != nil && res.Changed {

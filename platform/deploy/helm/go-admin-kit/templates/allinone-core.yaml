@@ -1,0 +1,81 @@
+{{- if eq .Values.topology.mode "allinone" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: allinone-core
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    app: allinone-core
+spec:
+  replicas: {{ .Values.allinoneCore.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: allinone-core
+  template:
+    metadata:
+      labels:
+        {{- include "gak.labels" . | nindent 8 }}
+        app: allinone-core
+        gak.io/network-tier: backend
+    spec:
+      terminationGracePeriodSeconds: 15
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.allinoneCore.uid }}
+        supplementalGroups:
+          - {{ .Values.allinoneCore.gid }}
+      containers:
+        - name: allinone-core
+          image: "{{ .Values.global.imagePrefix }}-allinone:{{ .Values.global.imageTag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: http-monitor, containerPort: 8081 }
+            - { name: http-auth, containerPort: 8082 }
+            - { name: http-identity, containerPort: 8083 }
+            - { name: http-system, containerPort: 8084 }
+            - { name: http-audit, containerPort: 8085 }
+            - { name: http-file, containerPort: 8086 }
+            - { name: grpc-monitor, containerPort: 9081 }
+            - { name: grpc-audit, containerPort: 9082 }
+            - { name: grpc-identity, containerPort: 9083 }
+          envFrom:
+            - configMapRef:
+                name: {{ include "gak.configMapName" . }}
+          env:
+            - name: APP_PORT
+              value: "8080"
+            - name: DB_SEARCH_PATH
+              value: {{ .Values.allinoneCore.searchPath | quote }}
+            {{- include "gak.domainDbEnv" (dict "root" . "domain" "core") | nindent 12 }}
+            {{- include "gak.commonSecretEnv" . | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /internal/startup-health
+              port: 8080
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /internal/lb-health
+              port: 8080
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /internal/startup-health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.allinoneCore.resources | nindent 12 }}
+{{- end }}

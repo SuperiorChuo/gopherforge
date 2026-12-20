@@ -13,6 +13,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/response"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 // ErrAuthUserStoreMissing indicates AuthUserStore is unconfigured on auth middleware dependencies.
@@ -224,10 +225,11 @@ func ConsoleSessionAuthorized(ctx context.Context, deps AuthDependencies, claims
 	if deps.ConsoleSessions == nil || deps.Users == nil {
 		return false
 	}
-	if _, err := deps.ConsoleSessions.ValidateActiveSessionContext(ctx, claims.ID, claims.Username); err != nil {
+	lookupCtx := tenant.DisableScope(ctx)
+	if _, err := deps.ConsoleSessions.ValidateActiveSessionContext(lookupCtx, claims.ID, claims.Username); err != nil {
 		return false
 	}
-	user, err := deps.Users.GetUserWithRolesContext(ctx, claims.UserID)
+	user, err := deps.Users.GetUserWithRolesContext(lookupCtx, claims.UserID)
 	if err != nil || user.Status != 1 {
 		return false
 	}
@@ -355,7 +357,7 @@ func UserRoleCodesContext(ctx context.Context, users AuthUserStore, userID uint)
 	if users == nil {
 		return nil, ErrAuthUserStoreMissing
 	}
-	user, err := users.GetUserWithRolesContext(ctx, userID)
+	user, err := users.GetUserWithRolesContext(tenant.DisableScope(ctx), userID)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/go-admin-kit/services/identity/internal/dao/system"
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
@@ -267,7 +268,7 @@ func (s *TenantService) Delete(ctx context.Context, id uint) error {
 	if s.db == nil {
 		return errors.New("tenant service db not configured")
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	return dbscope.System(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("tenant_id = ?", id).Delete(&model.TenantSetting{}).Error; err != nil {
 			return err
 		}

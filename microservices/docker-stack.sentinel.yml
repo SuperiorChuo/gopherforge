@@ -17,6 +17,7 @@ services:
   ai-service: *sentinel
   notify-service: *sentinel
   im-service: *sentinel
+  cc-service: *sentinel
   monitor-service: *sentinel
   system-service: *sentinel
   audit-service: *sentinel

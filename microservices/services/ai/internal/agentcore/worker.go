@@ -304,6 +304,9 @@ func (w *Worker) processRun(parent context.Context, run AgentRun) error {
 	if err != nil {
 		return w.failOwnedRun(parent, run, "invalid_version", "published version is invalid", nil)
 	}
+	if run.TenantID == 0 {
+		return w.failOwnedRun(parent, run, "missing_tenant", "agent run missing positive tenant_id", nil)
+	}
 	tenantParentCtx := tenant.WithContext(parent, run.TenantID)
 	toolDefinitions, err := w.tools.ResolveContext(tenantParentCtx, toolNames)
 	if err != nil {

@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 )
@@ -150,4 +152,83 @@ func TestSlowConnEvicted(t *testing.T) {
 			t.Fatal("evicted channel never closed")
 		}
 	}
+}
+
+type memoryBus struct {
+	mu   sync.RWMutex
+	subs []chan []byte
+}
+
+func (b *memoryBus) Publish(_ context.Context, payload []byte) error {
+	cp := append([]byte(nil), payload...)
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for _, ch := range b.subs {
+		ch <- cp
+	}
+	return nil
+}
+
+func (b *memoryBus) Subscribe(ctx context.Context, handler func([]byte)) {
+	ch := make(chan []byte, 64)
+	b.mu.Lock()
+	b.subs = append(b.subs, ch)
+	b.mu.Unlock()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg := <-ch:
+			handler(msg)
+		}
+	}
+}
+
+func TestCrossInstanceBusFanoutWithoutSelfEchoOrCrossTenantLeak(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	bus := &memoryBus{}
+	hubA := New()
+	hubB := New()
+	hubA.EnableBus(ctx, bus)
+	hubB.EnableBus(ctx, bus)
+
+	// Wait briefly for both subscribe goroutines to register on memoryBus.
+	deadline := time.Now().Add(time.Second)
+	for {
+		bus.mu.RLock()
+		n := len(bus.subs)
+		bus.mu.RUnlock()
+		if n == 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	chA1, unA1 := hubA.Register(101, 7)
+	defer unA1()
+	chB1, unB1 := hubB.Register(102, 7)
+	defer unB1()
+	chBOtherTenant, unBOther := hubB.Register(201, 8)
+	defer unBOther()
+
+	// BroadcastTenant on replica A must deliver once on replica A, once on replica B (tenant 7),
+	// never self-echo a duplicate on replica A, and never leak to tenant 8 on replica B.
+	hubA.BroadcastTenant(7, Event{Type: "call.ringing", CallID: "multi-replica-1"})
+	if ev := recvEvent(t, chA1); ev.CallID != "multi-replica-1" {
+		t.Fatalf("hubA conn got %+v", ev)
+	}
+	if ev := recvEvent(t, chB1); ev.CallID != "multi-replica-1" {
+		t.Fatalf("hubB conn got %+v", ev)
+	}
+	assertNoEvent(t, chA1)
+	assertNoEvent(t, chBOtherTenant)
+
+	// BroadcastUser on replica B must reach only user 101 on replica A.
+	hubB.BroadcastUser(7, 101, Event{Type: "call.answered", CallID: "user-direct-1"})
+	if ev := recvEvent(t, chA1); ev.CallID != "user-direct-1" {
+		t.Fatalf("hubA target user got %+v", ev)
+	}
+	assertNoEvent(t, chB1)
 }

@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **企业级 Kubernetes Helm 部署包与全栈多副本高可用解锁（`platform/deploy/helm/go-admin-kit/`）**：新增支持 `allinone`（六核合一高密度 2+ 副本 HA）与 `microservices`（12 独立微服务全量 2+ 副本 HA）双模拓扑的官方 Helm Chart 及 `values-prod.yaml` 生产加固清单；为 `cc-service` 新增基于 Redis Pub/Sub 的跨副本 WebSocket 坐席弹屏广播（防回环重发）与跨副本单次票据防重放，并为 `monitor`、`audit`、`cc`、`ticket`、`bpm` 后台周期任务全面接入 `leader.RunSingleton`（PostgreSQL 会话级咨询锁 / Redis 选主），解锁 Swarm 与 Helm 下全部 12 个微服务的双副本零停机滚动与 PDB/HPA 扩缩；同步在 Docker Compose、Swarm 与 Helm Traefik 网关补齐边缘内部接口（`/api/v1/*/internal/*`）`noop@internal` 阻断规则。
+
+### 安全与修复
+
+- **内部 gRPC 零信任鉴权与 6/7 运行域多租户 RLS `strict` 收口**：`grpcx.NewServer`/`Dial` 新增 `GRPC_INTERNAL_TOKEN` 恒定时间元数据鉴权拦截器、`GRPC_AUTH_REQUIRED` 缺失即拒绝启动及生产环境默认关闭 gRPC Server Reflection；统一 `auth-service` 的 `TenantIDContextKey` 与全局 `tenant.ContextKey` 类型并同步 `audittrail.WithTenantID`、`outbox` Worker、Cookie/平台管理员跨租户鉴权、Redis 登录风控消费及全量 `OperationLogDAO` 的 `dbscope` 绑定；将 `ai`、`notify`、`cc`、`im` 一并纳入默认 `GAK_DB_SCOPE=strict`（7 个数据库运行域中 6 个强制 RLS DefaultDeny）；修复 `ai-service` 内置健康探测与审批工具的默认服务域名与端口，并修正 `docs/deploy-k8s.md` 配置示例。
+
 ## [2.4.0] - 2026-12-18
 
 ### 新增

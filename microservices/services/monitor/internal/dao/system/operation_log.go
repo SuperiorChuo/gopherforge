@@ -8,7 +8,9 @@ import (
 
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/authz"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 type OperationLogDAO struct {
@@ -27,7 +29,10 @@ func (d *OperationLogDAO) dbWithContext(ctx context.Context) *gorm.DB {
 }
 
 func (d *OperationLogDAO) CreateLogContext(ctx context.Context, log *localmodel.OperationLog) error {
-	return d.dbWithContext(ctx).Create(log).Error
+	if log != nil {
+		log.TenantID = tenant.EnsureID(ctx, log.TenantID)
+	}
+	return dbscope.Worker(d.dbWithContext(ctx)).Create(log).Error
 }
 
 // operationLogInsertChunkSize caps how many rows go into a single multi-row
@@ -43,7 +48,12 @@ func (d *OperationLogDAO) CreateLogsContext(ctx context.Context, logs []*localmo
 	if len(logs) == 1 {
 		return d.CreateLogContext(ctx, logs[0])
 	}
-	return d.dbWithContext(ctx).CreateInBatches(logs, operationLogInsertChunkSize).Error
+	for _, log := range logs {
+		if log != nil {
+			log.TenantID = tenant.EnsureID(ctx, log.TenantID)
+		}
+	}
+	return dbscope.Worker(d.dbWithContext(ctx)).CreateInBatches(logs, operationLogInsertChunkSize).Error
 }
 
 func (d *OperationLogDAO) GetLogByIDContext(ctx context.Context, id uint) (*localmodel.OperationLog, error) {

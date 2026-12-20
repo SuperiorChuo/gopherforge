@@ -1,0 +1,110 @@
+{{- $root := . -}}
+{{- $isAllInOne := eq .Values.topology.mode "allinone" -}}
+{{- if $isAllInOne }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: go-admin-kit-allinone
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    app: allinone-core
+spec:
+  selector:
+    app: allinone-core
+  ports:
+    - { name: http, port: 8080, targetPort: 8080 }
+    - { name: grpc-monitor, port: 9081, targetPort: 9081 }
+    - { name: grpc-audit, port: 9082, targetPort: 9082 }
+    - { name: grpc-identity, port: 9083, targetPort: 9083 }
+{{- end }}
+
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $selectorApp := ternary "allinone-core" (printf "%s-service" $name) (and $isAllInOne $svc.core) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc.dnsName }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "gak.labels" $root | nindent 4 }}
+    app: {{ $selectorApp }}
+    gak.io/service: {{ $name }}
+spec:
+  selector:
+    app: {{ $selectorApp }}
+  ports:
+    - name: http
+      port: {{ $svc.httpPort }}
+      targetPort: {{ $svc.httpPort }}
+    {{- if gt (int $svc.grpcPort) 0 }}
+    - name: grpc
+      port: {{ $svc.grpcPort }}
+      targetPort: {{ $svc.grpcPort }}
+    {{- end }}
+{{- if $svc.aliasService }}
+---
+# Compatibility DNS alias (e.g. ai-service -> go-admin-kit-ai) for downstream engines
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc.aliasService }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "gak.labels" $root | nindent 4 }}
+    app: {{ $selectorApp }}
+spec:
+  selector:
+    app: {{ $selectorApp }}
+  ports:
+    - name: http
+      port: {{ $svc.httpPort }}
+      targetPort: {{ $svc.httpPort }}
+    {{- if gt (int $svc.grpcPort) 0 }}
+    - name: grpc
+      port: {{ $svc.grpcPort }}
+      targetPort: {{ $svc.grpcPort }}
+    {{- end }}
+{{- end }}
+{{- if and $svc.headlessGrpc (gt (int $svc.grpcPort) 0) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc.dnsName }}-headless
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "gak.labels" $root | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    app: {{ $selectorApp }}
+  ports:
+    - name: grpc
+      port: {{ $svc.grpcPort }}
+      targetPort: {{ $svc.grpcPort }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.frontend.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: go-admin-kit-frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    app: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: {{ .Values.frontend.port }}
+      targetPort: {{ .Values.frontend.port }}
+{{- end }}

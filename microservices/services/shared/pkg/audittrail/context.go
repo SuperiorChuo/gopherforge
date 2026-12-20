@@ -4,6 +4,8 @@ package audittrail
 import (
 	"context"
 	"strings"
+
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 type actorContextKey struct{}
@@ -45,6 +47,9 @@ func ActorFromContext(ctx context.Context) (Actor, bool) {
 func WithTenantID(ctx context.Context, tenantID uint) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if tenantID > 0 && !tenant.ScopeDisabled(ctx) {
+		ctx = tenant.WithContext(ctx, tenantID)
 	}
 	// Existing service tenant plugins read the historical string key. Keep it
 	// in sync while using the package-private key as the audit contract.

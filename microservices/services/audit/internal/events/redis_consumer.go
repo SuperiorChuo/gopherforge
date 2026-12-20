@@ -9,6 +9,7 @@ import (
 	"time"
 
 	systemsvc "github.com/go-admin-kit/services/audit/internal/service/system"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -116,6 +117,9 @@ func (c *RedisConsumer) handle(ctx context.Context, msg redis.XMessage) {
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
+	if info.TenantID > 0 {
+		writeCtx = tenant.WithContext(writeCtx, info.TenantID)
+	}
 	if err := c.recorder.RecordContext(writeCtx, info); err != nil {
 		warn("login log write failed", err)
 		return // leave pending; redelivered after restart

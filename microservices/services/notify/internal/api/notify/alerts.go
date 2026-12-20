@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log"
 	"net/http"
@@ -39,11 +40,14 @@ func (s *Server) requireInternalOrBearer(c *gin.Context) bool {
 		fail(c, http.StatusServiceUnavailable, "internal notify not configured")
 		return false
 	}
-	if c.GetHeader("X-Internal-Token") == s.InternalToken {
+	if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(s.InternalToken)) == 1 {
 		return true
 	}
-	if strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ") == s.InternalToken {
-		return true
+	if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		bearer := strings.TrimPrefix(auth, "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(bearer), []byte(s.InternalToken)) == 1 {
+			return true
+		}
 	}
 	fail(c, http.StatusUnauthorized, "invalid internal token")
 	return false

@@ -1,0 +1,495 @@
+# GopherForge (go-admin-kit) Enterprise Helm Chart Default Values
+global:
+  imagePrefix: ghcr.io/superiorchuo/gopherforge/go-admin-kit
+  imageTag: "v2.4.0"
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  appEnv: production
+  trustedProxies: "10.42.0.0/16,10.244.0.0/16,172.16.0.0/12"
+  schemaMode: verify
+
+# Deployment topology:
+# - "allinone": High-density HA (2+ replicas of allinone-core serving 6 core domains + optional business engines)
+# - "microservices": Classic 12 independent API microservices
+topology:
+  mode: allinone
+
+# Database, Redis, NATS, and S3/MinIO external or in-cluster endpoints
+externalInfra:
+  postgres:
+    host: go-admin-kit-postgres
+    port: "5432"
+    database: go_admin_kit
+    sslMode: disable
+    maxOpenConns: "15"
+    maxIdleConns: "5"
+  redis:
+    host: go-admin-kit-redis
+    port: "6379"
+    sentinelEnabled: false
+    sentinelMaster: mymaster
+    sentinelAddrs: ""
+  nats:
+    url: "nats://go-admin-kit-nats:4222"
+  storage:
+    type: minio
+    s3Endpoint: "http://go-admin-kit-minio:9000"
+    s3Bucket: go-admin-kit
+    s3Region: us-east-1
+    s3UsePathStyle: "true"
+
+# Zero-trust & runtime database role isolation
+security:
+  existingSecret: ""
+  grpcAuthRequired: true
+  grpcTlsRequired: false
+  # Block external edge requests targeting internal service-to-service endpoints (/api/v1/*/internal/*)
+  blockExternalInternalAPIs: true
+  # 7 restricted PostgreSQL runtime roles (LOGIN NOSUPERUSER NOBYPASSRLS)
+  runtimeRoles:
+    enabled: false
+    adminUser: postgres
+    domains:
+      core:
+        user: gak_rt_core
+        scope: mixed
+      ai:
+        user: gak_rt_ai
+        scope: strict
+      notify:
+        user: gak_rt_notify
+        scope: strict
+      im:
+        user: gak_rt_im
+        scope: strict
+      cc:
+        user: gak_rt_cc
+        scope: strict
+      bpm:
+        user: gak_rt_bpm
+        scope: strict
+      ticket:
+        user: gak_rt_ticket
+        scope: strict
+  # Secret values (only used when existingSecret is empty; override via external secret manager in production)
+  secrets:
+    postgresAdminPassword: "changeme-postgres-example"
+    redisPassword: "changeme-redis-example"
+    jwtSecret: "changeme-jwt-secret-min-32-bytes-example"
+    internalToken: "changeme-internal-token-example"
+    grpcInternalToken: "changeme-grpc-internal-token-example"
+    notifyInternalToken: "changeme-notify-internal-token-example"
+    systemInternalToken: "changeme-system-internal-token-example"
+    bpmInternalToken: "changeme-bpm-internal-token-example"
+    aiInternalToken: "changeme-ai-internal-token-example"
+    ccInternalToken: "changeme-cc-internal-token-example"
+    ccWebhookSecret: "changeme-cc-webhook-secret-example"
+    encryptionKey: "changeme-32byte-ai-encrypt-exmpl"
+    authSecretEncryptionKey: "changeme-auth-secretbox-key-example"
+    webhookEncryptionKey: "changeme-webhook-base64-32b-example"
+    edgeCertEncryptionKey: "changeme-edge-cert-key-example"
+    s3AccessKey: "minioadmin"
+    s3SecretKey: "minioadmin"
+    coreDbPassword: "changeme-core-db-role-example"
+    aiDbPassword: "changeme-ai-db-role-example"
+    notifyDbPassword: "changeme-notify-db-role-example"
+    imDbPassword: "changeme-im-db-role-example"
+    ccDbPassword: "changeme-cc-db-role-example"
+    bpmDbPassword: "changeme-bpm-db-role-example"
+    ticketDbPassword: "changeme-ticket-db-role-example"
+
+migrator:
+  enabled: true
+  hook: true
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+allinoneCore:
+  replicas: 2
+  uid: 100
+  gid: 10001
+  searchPath: "public,monitor_svc,audit_svc"
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+frontend:
+  enabled: true
+  replicas: 2
+  port: 80
+  uid: 101
+  ccSipWssUrl: ""
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# 12 API microservices catalog (6 core services run only when topology.mode == "microservices";
+# notify + 5 business engines run in both modes when enabled).
+services:
+  monitor:
+    enabled: true
+    core: true
+    dnsName: go-admin-kit-monitor
+    imageSuffix: monitor-service
+    httpPort: 8081
+    grpcPort: 9081
+    uid: 100
+    domain: core
+    searchPath: "monitor_svc,public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /api/v1/metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: false
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  auth:
+    enabled: true
+    core: true
+    dnsName: go-admin-kit-auth
+    imageSuffix: auth-service
+    httpPort: 8082
+    grpcPort: 0
+    uid: 100
+    domain: core
+    searchPath: "public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: "1", memory: 512Mi }
+  identity:
+    enabled: true
+    core: true
+    dnsName: go-admin-kit-identity
+    imageSuffix: identity-service
+    httpPort: 8083
+    grpcPort: 9083
+    headlessGrpc: true
+    uid: 100
+    domain: core
+    searchPath: "public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: "1", memory: 512Mi }
+  system:
+    enabled: true
+    core: true
+    dnsName: go-admin-kit-system
+    imageSuffix: system-service
+    httpPort: 8084
+    grpcPort: 0
+    uid: 10001
+    domain: core
+    searchPath: "public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    extraEnv:
+      EDGE_CERT_WORKER_ENABLED: "false"
+    hpa:
+      enabled: false
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  audit:
+    enabled: true
+    core: true
+    dnsName: go-admin-kit-audit
+    imageSuffix: audit-service
+    httpPort: 8085
+    grpcPort: 9082
+    uid: 100
+    domain: core
+    searchPath: "audit_svc,public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: false
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  file:
+    enabled: true
+    core: true
+    dnsName: go-admin-kit-file
+    imageSuffix: file-service
+    httpPort: 8086
+    grpcPort: 0
+    uid: 100
+    domain: core
+    searchPath: "public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: "1", memory: 512Mi }
+  ai:
+    enabled: true
+    core: false
+    dnsName: go-admin-kit-ai
+    aliasService: ai-service
+    imageSuffix: ai-service
+    httpPort: 8087
+    grpcPort: 9087
+    headlessGrpc: true
+    uid: 100
+    domain: ai
+    searchPath: "ai_svc,public"
+    livePath: /api/v1/health/live
+    readyPath: /api/v1/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 200m, memory: 256Mi }
+      limits: { cpu: "2", memory: 1Gi }
+  im:
+    enabled: true
+    core: false
+    dnsName: go-admin-kit-im
+    imageSuffix: im-service
+    httpPort: 8088
+    grpcPort: 0
+    uid: 100
+    domain: im
+    searchPath: "im_svc,public"
+    livePath: /api/v1/im/health/live
+    readyPath: /api/v1/im/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    extraEnv:
+      IM_TRANSPORT: embedded
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 12
+      targetCPUUtilizationPercentage: 65
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 200m, memory: 256Mi }
+      limits: { cpu: "2", memory: 1Gi }
+  cc:
+    enabled: true
+    core: false
+    dnsName: go-admin-kit-cc
+    imageSuffix: cc-service
+    httpPort: 8089
+    grpcPort: 0
+    uid: 100
+    domain: cc
+    searchPath: "cc_svc,public"
+    livePath: /api/v1/cc/health/live
+    readyPath: /api/v1/cc/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 150m, memory: 192Mi }
+      limits: { cpu: "1", memory: 768Mi }
+  ticket:
+    enabled: true
+    core: false
+    dnsName: go-admin-kit-ticket
+    imageSuffix: ticket-service
+    httpPort: 8094
+    grpcPort: 0
+    uid: 100
+    domain: ticket
+    searchPath: "ticket_svc,public"
+    livePath: /api/v1/ticket/health/live
+    readyPath: /api/v1/ticket/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  notify:
+    enabled: true
+    core: false
+    dnsName: go-admin-kit-notify
+    imageSuffix: notify-service
+    httpPort: 8095
+    grpcPort: 9085
+    uid: 100
+    domain: notify
+    searchPath: "notify_svc,public"
+    livePath: /api/v1/notify/health/live
+    readyPath: /api/v1/notify/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  bpm:
+    enabled: true
+    core: false
+    dnsName: go-admin-kit-bpm
+    imageSuffix: bpm-service
+    httpPort: 8096
+    grpcPort: 9086
+    uid: 100
+    domain: bpm
+    searchPath: "bpm_svc,public"
+    livePath: /api/v1/bpm/health/live
+    readyPath: /api/v1/bpm/health/ready
+    metricsPath: /metrics
+    replicas: 2
+    singleLeaderLock: false
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+
+gateway:
+  traefik:
+    enabled: true
+    entryPoints:
+      - web
+      - websecure
+    host: ""
+    tls:
+      enabled: false
+      secretName: ""
+
+networkPolicy:
+  enabled: true
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: kube-system
+
+observability:
+  tracing:
+    enabled: false
+    otlpEndpoint: "otel-collector:4317"
+    sampleRatio: "0.1"
+  serviceMonitor:
+    enabled: false
+    interval: 15s
+    additionalLabels: {}

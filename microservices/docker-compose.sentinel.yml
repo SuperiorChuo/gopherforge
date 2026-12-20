@@ -19,6 +19,8 @@ services:
   file-service: *sentinel
   ai-service: *sentinel
   notify-service: *sentinel
+  im-service: *sentinel
+  cc-service: *sentinel
 
 secrets:
   redis_sentinel_password:

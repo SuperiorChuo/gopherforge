@@ -62,7 +62,8 @@ func (h *Handler) InternalBotComplete(c *gin.Context) {
 		}
 	}
 	if tenantID == 0 {
-		tenantID = 1
+		response.BadRequest(c, "positive tenant_id is required")
+		return
 	}
 
 	ctx := context.WithValue(c.Request.Context(), middleware.TenantIDContextKey, tenantID)

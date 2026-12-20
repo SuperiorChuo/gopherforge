@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -182,7 +183,7 @@ func (s *Server) requireInternal(c *gin.Context) bool {
 		fail(c, http.StatusServiceUnavailable, "internal notify not configured")
 		return false
 	}
-	if c.GetHeader("X-Internal-Token") != s.InternalToken {
+	if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(s.InternalToken)) != 1 {
 		fail(c, http.StatusUnauthorized, "invalid internal token")
 		return false
 	}

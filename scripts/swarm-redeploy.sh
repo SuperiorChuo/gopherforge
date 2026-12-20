@@ -393,8 +393,12 @@ sys.exit(result.returncode if result.returncode >= 0 else 128 - result.returncod
   }
 }
 check_rollout_result() {
-  local name="$1" state
-  state=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$name")
+  local name="$1" state=""
+  for _ in $(seq 1 15); do
+    state=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$name")
+    [ "$state" = updating ] || break
+    sleep 1
+  done
   case "$state" in
     ''|completed) ;;
     *) echo "[swarm] $name 更新状态为 ${state}，已停止后续滚动。" >&2; return 1 ;;

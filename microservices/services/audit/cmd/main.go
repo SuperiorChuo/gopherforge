@@ -26,6 +26,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
+	"github.com/go-admin-kit/services/shared/pkg/leader"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
@@ -190,26 +191,52 @@ func run(ctx context.Context) error {
 		}
 	}()
 
-	// Consume auth-service login events via Redis pub/sub into login_logs.
+	// Consume auth-service login events, log retention cleaner, and security event detector
+	// under singleton leader election so multi-replica audit-service never double-consumes or double-alerts.
 	loginNotify := notifyclient.New(config.Cfg.Notify.APIBase, config.Cfg.Notify.Token)
 	loginLogService := systemsvc.NewLoginLogServiceWithDB(database.DB).WithNotifier(loginNotify)
-	authEventConsumer, err := events.StartRedisLoginConsumer(lifecycleCtx, redis.Client, &loginLogService)
-	if err != nil {
-		logger.Warn("redis login event consumer start failed, login logs disabled", logger.Err(err))
-	} else if authEventConsumer != nil {
-		defer authEventConsumer.Close()
-		logger.Info("redis login event consumer enabled")
-	}
-
-	// 日志保留策略：按 AUDIT_LOG_RETENTION_DAYS 周期清理操作/登录日志
-	// （默认关闭；audit_logs 不清理，见 service/system/log_retention.go）。
-	if systemsvc.StartLogRetentionCleaner(lifecycleCtx, database.DB, &operationLogService, &loginLogService, systemsvc.LogRetentionOptions{
-		RetentionDays: config.Cfg.Retention.LogRetentionDays,
-		ScanInterval:  time.Duration(config.Cfg.Retention.LogRetentionScanIntervalSeconds) * time.Second,
-	}) {
-		logger.Info("log retention cleaner enabled",
-			logger.Int("retention_days", config.Cfg.Retention.LogRetentionDays))
-	}
+	notifyClient := notifyclient.New(config.Cfg.Notify.APIBase, config.Cfg.Notify.Token)
+	sqlDB, _ := database.DB.DB()
+	singletonDone := make(chan struct{})
+	go func() {
+		defer close(singletonDone)
+		leader.RunSingleton(lifecycleCtx, leader.Options{
+			Name:       "audit-singleton-workers",
+			LockID:     211,
+			DB:         sqlDB,
+			DriverName: database.DB.Name(),
+			Redis:      redis.Client,
+		}, func(leaderCtx context.Context) {
+			authEventConsumer, err := events.StartRedisLoginConsumer(leaderCtx, redis.Client, &loginLogService)
+			if err != nil {
+				logger.Warn("redis login event consumer start failed, login logs disabled", logger.Err(err))
+			} else if authEventConsumer != nil {
+				defer authEventConsumer.Close()
+				logger.Info("redis login event consumer enabled")
+			}
+			if systemsvc.StartLogRetentionCleaner(leaderCtx, database.DB, &operationLogService, &loginLogService, systemsvc.LogRetentionOptions{
+				RetentionDays: config.Cfg.Retention.LogRetentionDays,
+				ScanInterval:  time.Duration(config.Cfg.Retention.LogRetentionScanIntervalSeconds) * time.Second,
+			}) {
+				logger.Info("log retention cleaner enabled",
+					logger.Int("retention_days", config.Cfg.Retention.LogRetentionDays))
+			}
+			systemsvc.StartSecurityEventDetector(leaderCtx, database.DB, notifyClient, systemsvc.SecurityDetectorOptions{
+				ScanInterval:        60 * time.Second,
+				Window:              10 * time.Minute,
+				WriteThreshold:      config.Cfg.SecurityDetect.WriteThreshold,
+				PermissionThreshold: config.Cfg.SecurityDetect.PermissionThreshold,
+				FailureThreshold:    config.Cfg.SecurityDetect.FailureThreshold,
+				NotifyUserID:        1,
+				NotifyURL:           "/system/security-events",
+			})
+			<-leaderCtx.Done()
+		})
+	}()
+	defer func() {
+		cancelLifecycle()
+		<-singletonDone
+	}()
 
 	if worker := systemsvc.StartWebhookWorker(lifecycleCtx, database.DB, webhookKeyring, systemsvc.WebhookWorkerOptions{
 		ScanInterval:   time.Duration(config.Cfg.Webhook.ScanIntervalSeconds) * time.Second,
@@ -222,19 +249,6 @@ func run(ctx context.Context) error {
 	} else {
 		logger.Warn("webhook delivery disabled: WEBHOOK_ENCRYPTION_KEY is not configured")
 	}
-
-	// 安全事件检测器：扫审计日志异常模式（写入激增/权限风暴/失败激增），
-	// 命中落 security_events + 站内信通知平台管理员（notify 未配时静默跳过）。
-	notifyClient := notifyclient.New(config.Cfg.Notify.APIBase, config.Cfg.Notify.Token)
-	systemsvc.StartSecurityEventDetector(lifecycleCtx, database.DB, notifyClient, systemsvc.SecurityDetectorOptions{
-		ScanInterval:        60 * time.Second,
-		Window:              10 * time.Minute,
-		WriteThreshold:      config.Cfg.SecurityDetect.WriteThreshold,
-		PermissionThreshold: config.Cfg.SecurityDetect.PermissionThreshold,
-		FailureThreshold:    config.Cfg.SecurityDetect.FailureThreshold,
-		NotifyUserID:        1,
-		NotifyURL:           "/system/security-events",
-	})
 
 	// Refresh cached department trees when another instance (or the monolith)
 	// changes departments.

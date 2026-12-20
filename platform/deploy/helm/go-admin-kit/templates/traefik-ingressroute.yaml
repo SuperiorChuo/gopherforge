@@ -1,0 +1,295 @@
+{{- if .Values.gateway.traefik.enabled }}
+{{- $isAllInOne := eq .Values.topology.mode "allinone" -}}
+---
+# Mandatory zero-trust header sanitizer: strips all 6 forged X-Auth-* client headers
+# before ForwardAuth or open webhook routes execute.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: auth-sanitize
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  headers:
+    customRequestHeaders:
+      X-Auth-User-ID: ""
+      X-Auth-Username: ""
+      X-Auth-Tenant-ID: ""
+      X-Auth-Platform-Admin: ""
+      X-Auth-Permissions: ""
+      X-Auth-Token-Type: ""
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: auth-verify
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  forwardAuth:
+    address: http://go-admin-kit-auth:8082/internal/verify
+    trustForwardHeader: true
+    authResponseHeaders:
+      - X-Auth-User-ID
+      - X-Auth-Username
+      - X-Auth-Tenant-ID
+      - X-Auth-Platform-Admin
+      - X-Auth-Permissions
+      - X-Auth-Token-Type
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: auth-chain
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  chain:
+    middlewares:
+      - name: auth-sanitize
+      - name: auth-verify
+{{- if .Values.security.blockExternalInternalAPIs }}
+---
+# Reject external calls attempting to reach internal service-to-service endpoints at the edge
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: internal-api-deny
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  ipAllowList:
+    sourceRange:
+      - 127.0.0.1/32
+{{- end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "gak.name" . }}-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    {{- toYaml .Values.gateway.traefik.entryPoints | nindent 4 }}
+  routes:
+    {{- if .Values.security.blockExternalInternalAPIs }}
+    - match: "{{ if .Values.gateway.traefik.host }}Host(`{{ .Values.gateway.traefik.host }}`) && ({{ end }}Path(`/api/v1/internal`) || PathPrefix(`/api/v1/internal/`) || Path(`/api/v1/ai/internal`) || PathPrefix(`/api/v1/ai/internal/`) || Path(`/api/v1/bpm/internal`) || PathPrefix(`/api/v1/bpm/internal/`) || Path(`/api/v1/notify/internal`) || PathPrefix(`/api/v1/notify/internal/`) || Path(`/api/v1/cc/internal/voice-notify`) || PathPrefix(`/api/v1/cc/internal/voice-notify/`){{ if .Values.gateway.traefik.host }}){{ end }}"
+      kind: Rule
+      priority: 500
+      middlewares:
+        - name: internal-api-deny
+      services:
+        - name: noop@internal
+          kind: TraefikService
+    {{- end }}
+    - match: "PathPrefix(`/.well-known/acme-challenge`)"
+      kind: Rule
+      priority: 1000
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: {{ ternary "go-admin-kit-allinone" "go-admin-kit-system" $isAllInOne }}
+          port: {{ ternary 8080 8084 $isAllInOne }}
+    {{- if .Values.services.ai.enabled }}
+    - match: "PathPrefix(`/v1/chat/completions`) || PathPrefix(`/v1/responses`) || PathPrefix(`/v1/messages`) || PathPrefix(`/v1/embeddings`) || PathPrefix(`/v1/rerank`) || PathPrefix(`/v1/models`) || PathPrefix(`/v1/agents/`) || PathPrefix(`/api/v1/ai/gateway/`)"
+      kind: Rule
+      priority: 120
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-ai
+          port: 8087
+    - match: "PathPrefix(`/api/v1/ai/`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-ai
+          port: 8087
+    {{- end }}
+    {{- if .Values.services.notify.enabled }}
+    - match: "PathPrefix(`/api/v1/notify/health`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-notify
+          port: 8095
+    - match: "PathPrefix(`/api/v1/notify`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-notify
+          port: 8095
+    {{- end }}
+    {{- if .Values.services.im.enabled }}
+    - match: "PathPrefix(`/api/v1/im/visitor`) || PathPrefix(`/api/v1/im/conversations`) || PathPrefix(`/api/v1/im/widget`) || PathPrefix(`/api/v1/im/attachments`) || PathPrefix(`/api/v1/im/routing`) || PathPrefix(`/api/v1/im/channels`) || PathPrefix(`/api/v1/im/push`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-im
+          port: 8088
+    - match: "PathPrefix(`/api/v1/im`) || Path(`/im/ws`) || Path(`/im/visitor`) || Path(`/im/visitor/static`) || PathPrefix(`/im/visitor/static/`) || Path(`/im/widget`) || PathPrefix(`/im/widget/`) || Path(`/im/uploads`) || PathPrefix(`/im/uploads/`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-im
+          port: 8088
+    {{- end }}
+    {{- if .Values.services.cc.enabled }}
+    - match: "Path(`/api/v1/cc/webhook`) || Path(`/api/v1/cc/cdr`) || Path(`/api/v1/cc/cid`) || Path(`/api/v1/cc/ws`) || PathPrefix(`/api/v1/cc/health`) || Path(`/api/v1/cc/internal/risk-check`) || Path(`/api/v1/cc/internal/early-media/classify`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-cc
+          port: 8089
+    - match: "PathPrefix(`/api/v1/cc`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-cc
+          port: 8089
+    {{- end }}
+    {{- if .Values.services.ticket.enabled }}
+    - match: "PathPrefix(`/api/v1/ticket/health`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-ticket
+          port: 8094
+    - match: "PathPrefix(`/api/v1/ticket`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-ticket
+          port: 8094
+    {{- end }}
+    {{- if .Values.services.bpm.enabled }}
+    - match: "PathPrefix(`/api/v1/bpm/health`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-bpm
+          port: 8096
+    - match: "PathPrefix(`/api/v1/bpm`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-bpm
+          port: 8096
+    {{- end }}
+    {{- if $isAllInOne }}
+    # High-density allinone-core handles all 6 core services with in-process header sanitization & L1 auth
+    - match: "PathPrefix(`/api`) || PathPrefix(`/uploads`)"
+      kind: Rule
+      priority: 50
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-allinone
+          port: 8080
+    {{- else }}
+    - match: "Path(`/api/v1/login`) || PathPrefix(`/api/v1/login/`) || Path(`/api/v1/register`) || Path(`/api/v1/refresh`) || Path(`/api/v1/logout`) || Path(`/api/v1/captcha`) || PathPrefix(`/api/v1/captcha/`) || PathPrefix(`/api/v1/oauth/`) || PathPrefix(`/api/v1/oauth2/`) || PathPrefix(`/api/v1/auth/`) || Path(`/api/v1/console-routes`) || PathPrefix(`/api/v1/console-routes/`) || PathPrefix(`/api/v1/password/`) || Path(`/api/v1/user/me`) || Path(`/api/v1/user/profile`) || Path(`/api/v1/user/password`) || PathPrefix(`/api/v1/user/2fa/`) || PathPrefix(`/api/v1/login-security/`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-auth
+          port: 8082
+    - match: "Path(`/api/v1/users`) || PathPrefix(`/api/v1/users/`) || Path(`/api/v1/roles`) || PathPrefix(`/api/v1/roles/`) || Path(`/api/v1/permissions`) || PathPrefix(`/api/v1/permissions/`) || Path(`/api/v1/departments`) || PathPrefix(`/api/v1/departments/`) || Path(`/api/v1/tenants`) || PathPrefix(`/api/v1/tenants/`) || Path(`/api/v1/posts`) || PathPrefix(`/api/v1/posts/`) || Path(`/api/v1/tenant-packages`) || PathPrefix(`/api/v1/tenant-packages/`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-identity
+          port: 8083
+    - match: "Path(`/api/v1/ws/notifications`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-system
+          port: 8084
+    - match: "Path(`/api/v1/menus`) || PathPrefix(`/api/v1/menus/`) || Path(`/api/v1/user/menus`) || Path(`/api/v1/dict-types`) || PathPrefix(`/api/v1/dict-types/`) || Path(`/api/v1/dict-items`) || PathPrefix(`/api/v1/dict-items/`) || Path(`/api/v1/dicts`) || PathPrefix(`/api/v1/dicts/`) || Path(`/api/v1/notices`) || PathPrefix(`/api/v1/notices/`) || Path(`/api/v1/system-settings`) || PathPrefix(`/api/v1/system-settings/`) || Path(`/api/v1/tenant-settings`) || PathPrefix(`/api/v1/tenant-settings/`) || Path(`/api/v1/online-users`) || PathPrefix(`/api/v1/online-users/`) || PathPrefix(`/api/v1/ws/notifications/`) || Path(`/api/v1/system/weather`) || PathPrefix(`/api/v1/codegen/`) || PathPrefix(`/api/v1/sms/`) || Path(`/api/v1/error-codes`) || PathPrefix(`/api/v1/error-codes/`) || Path(`/api/v1/edge-certs`) || PathPrefix(`/api/v1/edge-certs/`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-system
+          port: 8084
+    - match: "Path(`/api/v1/login-logs`) || PathPrefix(`/api/v1/login-logs/`) || Path(`/api/v1/operation-logs`) || PathPrefix(`/api/v1/operation-logs/`) || Path(`/api/v1/logs/audit`) || Path(`/api/v1/security-events`) || PathPrefix(`/api/v1/security-events/`) || Path(`/api/v1/login-risk-events`) || PathPrefix(`/api/v1/login-risk-events/`) || Path(`/api/v1/webhooks`) || PathPrefix(`/api/v1/webhooks/`) || Path(`/api/v1/webhook-deliveries`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-audit
+          port: 8085
+    - match: "PathPrefix(`/api/v1/files/avatars/`) || PathPrefix(`/uploads/`)"
+      kind: Rule
+      priority: 110
+      middlewares:
+        - name: auth-sanitize
+      services:
+        - name: go-admin-kit-file
+          port: 8086
+    - match: "Path(`/api/v1/files`) || PathPrefix(`/api/v1/files/`)"
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-file
+          port: 8086
+    - match: "PathPrefix(`/api`) || PathPrefix(`/uploads`)"
+      kind: Rule
+      priority: 50
+      middlewares:
+        - name: auth-chain
+      services:
+        - name: go-admin-kit-monitor
+          port: 8081
+    {{- end }}
+    {{- if .Values.frontend.enabled }}
+    - match: "PathPrefix(`/`)"
+      kind: Rule
+      priority: 1
+      services:
+        - name: go-admin-kit-frontend
+          port: {{ .Values.frontend.port }}
+    {{- end }}
+  {{- if and .Values.gateway.traefik.tls.enabled .Values.gateway.traefik.tls.secretName }}
+  tls:
+    secretName: {{ .Values.gateway.traefik.tls.secretName }}
+  {{- end }}
+{{- end }}

@@ -24,6 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -142,7 +144,7 @@ func TableReady(db *gorm.DB) bool {
 		return false
 	}
 	// 零行探测：表不存在则报错
-	if err := db.Table(tableRef(db)).Select("id").Limit(0).Find(&[]Event{}).Error; err != nil {
+	if err := dbscope.Worker(db).Table(tableRef(db)).Select("id").Limit(0).Find(&[]Event{}).Error; err != nil {
 		return false
 	}
 	return true
@@ -340,7 +342,7 @@ SET status = ?, attempts = e.attempts + 1, updated_at = NOW()
 FROM cte
 WHERE e.id = cte.id
 RETURNING e.id, e.tenant_id, e.subject, e.payload, e.status, e.attempts, e.last_error, e.next_at, e.created_at, e.updated_at`
-	if err := db.Raw(sql, StatusPending, StatusSending, leaseCutoff, limit, StatusSending).Scan(&events).Error; err != nil {
+	if err := dbscope.Worker(db).Raw(sql, StatusPending, StatusSending, leaseCutoff, limit, StatusSending).Scan(&events).Error; err != nil {
 		return nil, err
 	}
 	return events, nil
@@ -349,7 +351,7 @@ RETURNING e.id, e.tenant_id, e.subject, e.payload, e.status, e.attempts, e.last_
 func claimGeneric(db *gorm.DB, limit int) ([]Event, error) {
 	var events []Event
 	tbl := tableRef(db)
-	err := db.Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Worker(db).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		leaseCutoff := now.Add(-DefaultClaimLease)
 		if err := tx.Table(tbl).
@@ -394,7 +396,7 @@ func MarkSentBatch(db *gorm.DB, ids []uint64) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return db.Table(tableRef(db)).Where("id IN ?", ids).Updates(map[string]any{
+	return dbscope.Worker(db).Table(tableRef(db)).Where("id IN ?", ids).Updates(map[string]any{
 		"status":     StatusSent,
 		"last_error": "",
 		"updated_at": time.Now(),
@@ -407,7 +409,7 @@ func PruneSent(db *gorm.DB, olderThan time.Duration) (int64, error) {
 		return 0, nil
 	}
 	cutoff := time.Now().Add(-olderThan)
-	res := db.Table(tableRef(db)).Where("status = ? AND updated_at < ?", StatusSent, cutoff).Delete(&Event{})
+	res := dbscope.Worker(db).Table(tableRef(db)).Where("status = ? AND updated_at < ?", StatusSent, cutoff).Delete(&Event{})
 	return res.RowsAffected, res.Error
 }
 
@@ -433,7 +435,7 @@ func MarkFailure(db *gorm.DB, ev *Event, publishErr error, maxAttempts int) erro
 		status = StatusFailed
 		nextAt = time.Now()
 	}
-	return db.Table(tableRef(db)).Where("id = ?", ev.ID).Updates(map[string]any{
+	return dbscope.Worker(db).Table(tableRef(db)).Where("id = ?", ev.ID).Updates(map[string]any{
 		"status":     status,
 		"last_error": errMsg,
 		"next_at":    nextAt,
@@ -457,7 +459,7 @@ func backoff(attempts int) time.Duration {
 // CountByStatus 运维/测试用。
 func CountByStatus(db *gorm.DB, status string) (int64, error) {
 	var n int64
-	err := db.Table(tableRef(db)).Where("status = ?", status).Count(&n).Error
+	err := dbscope.Worker(db).Table(tableRef(db)).Where("status = ?", status).Count(&n).Error
 	return n, err
 }
 

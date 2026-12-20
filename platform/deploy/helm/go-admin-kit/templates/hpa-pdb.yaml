@@ -1,0 +1,101 @@
+{{- $root := . -}}
+{{- $isAllInOne := eq .Values.topology.mode "allinone" -}}
+{{- if and $isAllInOne .Values.allinoneCore.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: allinone-core
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: allinone-core
+  minReplicas: {{ .Values.allinoneCore.hpa.minReplicas }}
+  maxReplicas: {{ .Values.allinoneCore.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.allinoneCore.hpa.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if and $isAllInOne .Values.allinoneCore.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: allinone-core
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.allinoneCore.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: allinone-core
+{{- end }}
+
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled (or (not $isAllInOne) (not $svc.core)) (not $svc.singleLeaderLock) }}
+{{- if and $svc.hpa $svc.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}-service
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "gak.labels" $root | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}-service
+  minReplicas: {{ $svc.hpa.minReplicas }}
+  maxReplicas: {{ $svc.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $svc.hpa.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if and $svc.pdb $svc.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}-service
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "gak.labels" $root | nindent 4 }}
+spec:
+  minAvailable: {{ $svc.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: {{ $name }}-service
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and .Values.frontend.enabled .Values.frontend.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.frontend.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: frontend
+{{- end }}

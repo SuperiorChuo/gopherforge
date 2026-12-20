@@ -2,18 +2,21 @@ package grpcx
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/envsecret"
 	"github.com/go-admin-kit/services/shared/pkg/tlsutil"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 )
@@ -23,6 +26,9 @@ const (
 	defaultKeepAliveTimeout      = 10 * time.Second
 	defaultMaxConnectionAge      = 5 * time.Minute
 	defaultMaxConnectionAgeGrace = 15 * time.Second
+
+	// InternalTokenMetadataKey 是内部 gRPC 零信任鉴权元数据键。
+	InternalTokenMetadataKey = "x-internal-token"
 )
 
 // grpcWriter 用于 gRPC 拦截器日志输出，默认写 stderr，可由调用方覆盖。
@@ -43,6 +49,34 @@ func tlsRequired() bool {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("GRPC_TLS_REQUIRED")))
 	return v == "1" || v == "true" || v == "yes"
 }
+
+func grpcInternalToken() string {
+	return strings.TrimSpace(envsecret.Get("GRPC_INTERNAL_TOKEN", ""))
+}
+
+func grpcAuthRequired() bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv("GRPC_AUTH_REQUIRED")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// reflectionEnabled 生产环境默认关闭 gRPC Server Reflection，防内网服务探测枚举；
+// 可通过 GRPC_REFLECTION_ENABLED=1|true 显式开启，或在非生产通过 0|false 关闭。
+func reflectionEnabled() bool {
+	if raw := strings.TrimSpace(strings.ToLower(os.Getenv("GRPC_REFLECTION_ENABLED"))); raw != "" {
+		return raw == "1" || raw == "true" || raw == "yes"
+	}
+	return !strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+}
+
+type internalTokenCreds struct {
+	token string
+}
+
+func (c internalTokenCreds) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{InternalTokenMetadataKey: c.token}, nil
+}
+
+func (internalTokenCreds) RequireTransportSecurity() bool { return false }
 
 // NewServer 创建 gRPC server。
 // 若 TLS_CERT_PATH / TLS_KEY_PATH / TLS_CA_PATH 齐备 → 自动 mTLS；
@@ -77,6 +111,21 @@ func newServer(applyEnvTLS bool, opts ...grpc.ServerOption) *grpc.Server {
 		}
 	}
 
+	token := grpcInternalToken()
+	if grpcAuthRequired() && token == "" {
+		fmt.Fprintf(os.Stderr, "grpcx: GRPC_AUTH_REQUIRED=1 但 GRPC_INTERNAL_TOKEN 未设置，拒绝无鉴权启动\n")
+		exitFunc(1)
+		return nil
+	}
+
+	unaryInterceptors := []grpc.UnaryServerInterceptor{recoveryUnaryInterceptor}
+	streamInterceptors := []grpc.StreamServerInterceptor{recoveryStreamInterceptor}
+	if token != "" {
+		unaryInterceptors = append(unaryInterceptors, tokenAuthUnaryInterceptor(token))
+		streamInterceptors = append(streamInterceptors, tokenAuthStreamInterceptor(token))
+	}
+	unaryInterceptors = append(unaryInterceptors, loggingUnaryInterceptor)
+
 	baseOpts := []grpc.ServerOption{
 		// Align server keepalive enforcement with Dial's 30s PermitWithoutStream client pings
 		// to prevent HTTP/2 GOAWAY ENHANCE_YOUR_CALM connection thrashing.
@@ -92,17 +141,14 @@ func newServer(applyEnvTLS bool, opts ...grpc.ServerOption) *grpc.Server {
 			MaxConnectionAgeGrace: defaultMaxConnectionAgeGrace,
 		}),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
-		grpc.ChainUnaryInterceptor(
-			recoveryUnaryInterceptor,
-			loggingUnaryInterceptor,
-		),
-		grpc.ChainStreamInterceptor(
-			recoveryStreamInterceptor,
-		),
+		grpc.ChainUnaryInterceptor(unaryInterceptors...),
+		grpc.ChainStreamInterceptor(streamInterceptors...),
 	}
 	baseOpts = append(baseOpts, opts...)
 	srv := grpc.NewServer(baseOpts...)
-	reflection.Register(srv)
+	if reflectionEnabled() {
+		reflection.Register(srv)
+	}
 	return srv
 }
 
@@ -141,6 +187,10 @@ func DialWithEnvTLS(ctx context.Context, r *Resolver, serviceName string, opts .
 }
 
 func Dial(ctx context.Context, r *Resolver, serviceName string, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
+	token := grpcInternalToken()
+	if grpcAuthRequired() && token == "" {
+		return nil, fmt.Errorf("grpcx: GRPC_AUTH_REQUIRED=1 但 GRPC_INTERNAL_TOKEN 未设置")
+	}
 	addr, err := r.Resolve(ctx, serviceName)
 	if err != nil {
 		return nil, err
@@ -165,8 +215,44 @@ func Dial(ctx context.Context, r *Resolver, serviceName string, opts ...grpc.Dia
 			}
 		}`),
 	}
+	if token != "" {
+		dialOpts = append(dialOpts, grpc.WithPerRPCCredentials(internalTokenCreds{token: token}))
+	}
 	dialOpts = append(dialOpts, opts...)
 	return grpc.NewClient(addr, dialOpts...)
+}
+
+func verifyInternalToken(ctx context.Context, fullMethod, expected string) error {
+	if strings.HasPrefix(fullMethod, "/grpc.health.v1.Health/") {
+		return nil
+	}
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return status.Error(codes.Unauthenticated, "missing internal gRPC metadata")
+	}
+	vals := md.Get(InternalTokenMetadataKey)
+	if len(vals) == 0 || subtle.ConstantTimeCompare([]byte(vals[0]), []byte(expected)) != 1 {
+		return status.Error(codes.Unauthenticated, "invalid internal gRPC token")
+	}
+	return nil
+}
+
+func tokenAuthUnaryInterceptor(expected string) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if err := verifyInternalToken(ctx, info.FullMethod, expected); err != nil {
+			return nil, err
+		}
+		return handler(ctx, req)
+	}
+}
+
+func tokenAuthStreamInterceptor(expected string) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		if err := verifyInternalToken(ss.Context(), info.FullMethod, expected); err != nil {
+			return err
+		}
+		return handler(srv, ss)
+	}
 }
 
 func recoveryUnaryInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {

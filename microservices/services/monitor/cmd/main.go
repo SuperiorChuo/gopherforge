@@ -31,6 +31,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/grpcx"
+	"github.com/go-admin-kit/services/shared/pkg/leader"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/redis"
@@ -304,23 +305,39 @@ func run(ctx context.Context) error {
 	}
 	jobScheduler := monitorSvc.InitJobServiceWithRedis(database.DB, redis.Client)
 	alertService := monitorSvc.NewAlertService(database.DB, redis.Client)
-	alertEvaluator := monitorSvc.StartAlertEvaluator(lifecycleCtx, alertService, monitorSvc.DefaultAlertEvaluationInterval)
-	metricSampler := monitorSvc.StartMetricSampler(
-		lifecycleCtx,
-		monitorSvc.NewDefaultAlertMetricCollector(database.DB, redis.Client),
-		monitordao.NewMetricSampleDAO(database.DB),
-		monitorSvc.DefaultSamplingInterval,
-	)
+	sqlDB, _ := database.DB.DB()
+	singletonDone := make(chan struct{})
+	go func() {
+		defer close(singletonDone)
+		leader.RunSingleton(lifecycleCtx, leader.Options{
+			Name:       "monitor-singleton-workers",
+			LockID:     201,
+			DB:         sqlDB,
+			DriverName: database.DB.Name(),
+			Redis:      redis.Client,
+		}, func(leaderCtx context.Context) {
+			alertEvaluator := monitorSvc.StartAlertEvaluator(leaderCtx, alertService, monitorSvc.DefaultAlertEvaluationInterval)
+			metricSampler := monitorSvc.StartMetricSampler(
+				leaderCtx,
+				monitorSvc.NewDefaultAlertMetricCollector(database.DB, redis.Client),
+				monitordao.NewMetricSampleDAO(database.DB),
+				monitorSvc.DefaultSamplingInterval,
+			)
+			<-leaderCtx.Done()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := alertEvaluator.Shutdown(shutdownCtx); err != nil {
+				logger.Warn("alert evaluator shutdown timeout", logger.Err(err))
+			}
+			if err := metricSampler.Shutdown(shutdownCtx); err != nil {
+				logger.Warn("metric sampler shutdown timeout", logger.Err(err))
+			}
+		})
+	}()
 	api.SetupRoutesWithGateway(router, sharedapi.Dependencies{DB: database.DB, Redis: redis.Client}, gatewayService)
 	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := alertEvaluator.Shutdown(shutdownCtx); err != nil {
-			logger.Warn("alert evaluator shutdown timeout", logger.Err(err))
-		}
-		if err := metricSampler.Shutdown(shutdownCtx); err != nil {
-			logger.Warn("metric sampler shutdown timeout", logger.Err(err))
-		}
+		cancelLifecycle()
+		<-singletonDone
 	}()
 	defer func() {
 		if err := shutdownJobScheduler(jobScheduler, 5*time.Second); err != nil {

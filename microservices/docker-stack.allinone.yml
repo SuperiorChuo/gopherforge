@@ -247,6 +247,18 @@ services:
         traefik.http.routers.allinone-fallback.entrypoints: web,websecure
         traefik.http.routers.allinone-fallback.priority: "50"
         traefik.http.routers.allinone-fallback.service: allinone-core
+        # Edge block for internal service-to-service HTTP endpoints (leaves cc-open risk-check & early-media/classify untouched)
+        traefik.http.middlewares.allinone-internal-deny.ipallowlist.sourcerange: 127.0.0.1/32
+        traefik.http.routers.allinone-internal-deny.rule: >-
+          Path(`/api/v1/internal`) || PathPrefix(`/api/v1/internal/`) ||
+          Path(`/api/v1/ai/internal`) || PathPrefix(`/api/v1/ai/internal/`) ||
+          Path(`/api/v1/bpm/internal`) || PathPrefix(`/api/v1/bpm/internal/`) ||
+          Path(`/api/v1/notify/internal`) || PathPrefix(`/api/v1/notify/internal/`) ||
+          Path(`/api/v1/cc/internal/voice-notify`) || PathPrefix(`/api/v1/cc/internal/voice-notify/`)
+        traefik.http.routers.allinone-internal-deny.entrypoints: web,websecure
+        traefik.http.routers.allinone-internal-deny.priority: "520"
+        traefik.http.routers.allinone-internal-deny.middlewares: allinone-internal-deny@swarm
+        traefik.http.routers.allinone-internal-deny.service: noop@internal
 
 volumes:
   go_admin_kit_uploads:

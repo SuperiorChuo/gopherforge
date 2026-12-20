@@ -10,6 +10,7 @@ import (
 	"github.com/go-admin-kit/services/ai/internal/middleware"
 	aisvc "github.com/go-admin-kit/services/ai/internal/service/ai"
 	aiv1 "github.com/go-admin-kit/services/api/gen/ai/v1"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 // AiGRPC 实现 aiv1.AiServiceServer（Phase 3：im 机器人 RAG 向量检索 gRPC 版）。
@@ -35,11 +36,12 @@ func (g *AiGRPC) InternalKBSearch(ctx context.Context, req *aiv1.InternalKBSearc
 		// 与 HTTP 端点同口径：AI provider 未配置返回不可用，消费方走本地回退。
 		return nil, status.Error(codes.Unavailable, "AI provider is not configured")
 	}
-	tenantID := req.TenantId
+	tenantID := req.GetTenantId()
 	if tenantID == 0 {
-		tenantID = 1
+		return nil, status.Error(codes.InvalidArgument, "positive tenant_id is required")
 	}
-	searchCtx := context.WithValue(ctx, middleware.TenantIDContextKey, uint(tenantID))
+	_ = middleware.TenantIDContextKey
+	searchCtx := tenant.WithContext(ctx, uint(tenantID))
 	mode := "hybrid"
 	// IM requests vector-only before applying its score threshold and asking for keyword fallback.
 	if values := metadata.ValueFromIncomingContext(ctx, "x-kb-search-mode"); len(values) > 0 && values[0] == "vector" {

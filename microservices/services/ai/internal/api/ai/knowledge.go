@@ -546,7 +546,8 @@ func (h *Handler) InternalSearchDocuments(c *gin.Context) {
 		}
 	}
 	if tenantID == 0 {
-		tenantID = 1
+		response.BadRequest(c, "positive tenant_id is required")
+		return
 	}
 	ctx := context.WithValue(c.Request.Context(), middleware.TenantIDContextKey, tenantID)
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))

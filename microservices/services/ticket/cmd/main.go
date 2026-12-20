@@ -17,6 +17,7 @@ import (
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
 	"github.com/go-admin-kit/services/shared/pkg/jobbeat"
+	"github.com/go-admin-kit/services/shared/pkg/leader"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
 	"github.com/go-admin-kit/services/ticket/internal/aiclient"
@@ -63,7 +64,16 @@ func main() {
 	}
 	loopCtx, loopCancel := context.WithCancel(context.Background())
 	if notify.Enabled() {
-		go runTicketNotifyLoop(loopCtx, st, notify)
+		sqlDB, _ := st.DB().DB()
+		go leader.RunSingleton(loopCtx, leader.Options{
+			Name:       "ticket-sla-notify",
+			LockID:     231,
+			DB:         sqlDB,
+			DriverName: st.DB().Name(),
+			Logger:     log.Printf,
+		}, func(leaderCtx context.Context) {
+			runTicketNotifyLoop(leaderCtx, st, notify)
+		})
 		go runNotificationOutbox(loopCtx, st, notify)
 	}
 

@@ -1,0 +1,66 @@
+{{- if .Values.migrator.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "gak.name" . }}-migrate-{{ .Release.Revision }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrator
+  {{- if .Values.migrator.hook }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  {{- end }}
+spec:
+  backoffLimit: {{ .Values.migrator.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrator.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "gak.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrator
+    spec:
+      restartPolicy: Never
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: migrate
+          # Uses dedicated migrate image containing ./migrate binary and ./migrations SQL files
+          image: "{{ .Values.global.imagePrefix }}-migrate:{{ .Values.global.imageTag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              n=0
+              until ./migrate -config ./configs/config.yaml -dir ./migrations up; do
+                n=$((n+1))
+                [ "$n" -ge 30 ] && exit 1
+                sleep 2
+              done
+          env:
+            - name: DB_HOST
+              value: {{ .Values.externalInfra.postgres.host | quote }}
+            - name: DB_PORT
+              value: {{ .Values.externalInfra.postgres.port | quote }}
+            - name: DB_SSLMODE
+              value: {{ .Values.externalInfra.postgres.sslMode | quote }}
+            - name: DB_NAME
+              value: {{ .Values.externalInfra.postgres.database | quote }}
+            - name: DB_USER
+              value: {{ .Values.security.runtimeRoles.adminUser | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gak.secretName" . }}
+                  key: POSTGRES_PASSWORD
+          resources:
+            {{- toYaml .Values.migrator.resources | nindent 12 }}
+{{- end }}

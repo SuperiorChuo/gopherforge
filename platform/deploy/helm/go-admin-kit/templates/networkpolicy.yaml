@@ -1,0 +1,58 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gak.name" . }}-zero-trust-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      gak.io/network-tier: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    # 1. Intra-namespace HTTP & internal gRPC (:9081-9087) allowed only between release pods
+    - from:
+        - podSelector: {}
+      ports:
+        - { protocol: TCP, port: 8080 }
+        - { protocol: TCP, port: 8081 }
+        - { protocol: TCP, port: 8082 }
+        - { protocol: TCP, port: 8083 }
+        - { protocol: TCP, port: 8084 }
+        - { protocol: TCP, port: 8085 }
+        - { protocol: TCP, port: 8086 }
+        - { protocol: TCP, port: 8087 }
+        - { protocol: TCP, port: 8088 }
+        - { protocol: TCP, port: 8089 }
+        - { protocol: TCP, port: 8094 }
+        - { protocol: TCP, port: 8095 }
+        - { protocol: TCP, port: 8096 }
+        - { protocol: TCP, port: 9081 }
+        - { protocol: TCP, port: 9082 }
+        - { protocol: TCP, port: 9083 }
+        - { protocol: TCP, port: 9085 }
+        - { protocol: TCP, port: 9086 }
+        - { protocol: TCP, port: 9087 }
+    # 2. Ingress controller namespace may ONLY reach HTTP ports (never internal gRPC :9081-9087)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+        - { protocol: TCP, port: 8081 }
+        - { protocol: TCP, port: 8082 }
+        - { protocol: TCP, port: 8083 }
+        - { protocol: TCP, port: 8084 }
+        - { protocol: TCP, port: 8085 }
+        - { protocol: TCP, port: 8086 }
+        - { protocol: TCP, port: 8087 }
+        - { protocol: TCP, port: 8088 }
+        - { protocol: TCP, port: 8089 }
+        - { protocol: TCP, port: 8094 }
+        - { protocol: TCP, port: 8095 }
+        - { protocol: TCP, port: 8096 }
+{{- end }}

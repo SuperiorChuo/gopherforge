@@ -48,8 +48,9 @@ class RolesTest(unittest.TestCase):
                 staged = pending.read_text()
                 self.assertEqual(pending.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(len(re.findall('DB_PASSWORD=[a-f0-9]{64}', staged)), 7)
-                self.assertIn('BPM_DB_SCOPE=strict',staged)
-                self.assertIn('TICKET_DB_SCOPE=strict',staged)
+                for strict_dom in ('BPM', 'TICKET', 'NOTIFY', 'CC', 'IM', 'AI'):
+                    self.assertIn(f'{strict_dom}_DB_SCOPE=strict', staged)
+                self.assertIn('CORE_DB_SCOPE=mixed', staged)
                 self.assertNotIn('DB_PASSWORD', str(run.call_args.args))
                 run.return_value = subprocess.CompletedProcess([], 0, '', '')
                 roles.provision(env, 'pg', '')

@@ -408,7 +408,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1
@@ -584,6 +584,12 @@ services:
         traefik.http.services.frontend.loadbalancer.healthcheck.path: /
         traefik.http.services.frontend.loadbalancer.healthcheck.interval: 2s
         traefik.http.services.frontend.loadbalancer.healthcheck.timeout: 1s
+        traefik.http.middlewares.internal-api-deny.ipallowlist.sourcerange: 127.0.0.1/32
+        traefik.http.routers.stack-internal-api-deny.rule: Path(`/api/v1/internal`) || PathPrefix(`/api/v1/internal/`) || Path(`/api/v1/ai/internal`) || PathPrefix(`/api/v1/ai/internal/`) || Path(`/api/v1/bpm/internal`) || PathPrefix(`/api/v1/bpm/internal/`) || Path(`/api/v1/notify/internal`) || PathPrefix(`/api/v1/notify/internal/`) || Path(`/api/v1/cc/internal/voice-notify`) || PathPrefix(`/api/v1/cc/internal/voice-notify/`)
+        traefik.http.routers.stack-internal-api-deny.entrypoints: web,websecure
+        traefik.http.routers.stack-internal-api-deny.priority: '510'
+        traefik.http.routers.stack-internal-api-deny.middlewares: internal-api-deny@swarm
+        traefik.http.routers.stack-internal-api-deny.service: noop@internal
   monitor-service:
     image: ${IMAGE_PREFIX:-go-admin-kit}-monitor-service:${IMAGE_TAG:-latest}
     volumes:
@@ -667,7 +673,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1
@@ -841,7 +847,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1
@@ -872,7 +878,7 @@ services:
         max-size: "20m"
         max-file: "3"
     environment:
-      <<: *service-env
+      <<: [*service-env, *redis-env]
       APP_PORT: 8089
       SHUTDOWN_DRAIN_SECONDS: "5"
       GAK_DB_SCOPE: ${CC_DB_SCOPE:-off}
@@ -938,7 +944,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1
@@ -1006,7 +1012,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1
@@ -1079,7 +1085,7 @@ services:
         reservations:
           cpus: '0.10'
           memory: 32M
-      replicas: 1
+      replicas: 2
       update_config:
         order: start-first
         parallelism: 1

@@ -1,0 +1,13 @@
+GopherForge (go-admin-kit) {{ .Chart.AppVersion }} has been deployed!
+
+Topology Mode : {{ .Values.topology.mode }}
+Schema Mode   : {{ .Values.global.schemaMode }}
+Runtime Roles : {{ ternary "enabled (7 dedicated RLS roles)" "disabled (admin DB user)" .Values.security.runtimeRoles.enabled }}
+gRPC ZeroTrust: {{ ternary "enforced (GRPC_INTERNAL_TOKEN)" "optional" .Values.security.grpcAuthRequired }}
+
+1. Check readiness of pods in namespace {{ .Release.Namespace }}:
+   kubectl -n {{ .Release.Namespace }} get pods
+
+2. Verify gateway health endpoint:
+   kubectl -n {{ .Release.Namespace }} run curl-probe --rm -i --tty --restart=Never --image=curlimages/curl:8.11.1 -- \
+     curl -fsS http://go-admin-kit-monitor:8081/api/v1/health/ready

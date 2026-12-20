@@ -77,6 +77,7 @@ type AuditLogBreakdownSummary struct {
 func (d *AuditLogDAO) CreateLogContext(ctx context.Context, log *localmodel.AuditLog) error {
 	if log != nil {
 		log.TenantID = tenant.EnsureID(ctx, log.TenantID)
+		return dbscope.Tenant(d.dbWithContext(ctx), uint64(log.TenantID)).Create(log).Error
 	}
 	return d.dbWithContext(ctx).Create(log).Error
 }

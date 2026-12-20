@@ -23,6 +23,7 @@ import (
 	"github.com/go-admin-kit/services/cc/internal/voicegw"
 	sharedaudit "github.com/go-admin-kit/services/shared/pkg/audittrail"
 	"github.com/go-admin-kit/services/shared/pkg/graceful"
+	"github.com/go-admin-kit/services/shared/pkg/leader"
 	"github.com/go-admin-kit/services/shared/pkg/metrics"
 	"github.com/go-admin-kit/services/shared/pkg/notifyclient"
 	sharedredis "github.com/go-admin-kit/services/shared/pkg/redis"
@@ -98,6 +99,35 @@ func main() {
 		turnTTL = config.DefaultTurnTTL
 	}
 
+	var acdRedis *goredis.Client
+	if cfg.RedisHost != "" {
+		rc, _, rerr := sharedredis.NewClient(sharedredis.Config{
+			Host:     cfg.RedisHost,
+			Port:     cfg.RedisPort,
+			Password: cfg.RedisPassword,
+			DB:       cfg.RedisDB,
+			PoolSize: 16,
+		})
+		if rerr != nil {
+			log.Printf("WARNING: cc redis client init failed (falling back to in-memory ACD/WS state): %v", rerr)
+		} else if rc != nil {
+			pingCtx, pingCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if perr := rc.Ping(pingCtx).Err(); perr != nil {
+				log.Printf("WARNING: cc redis ping failed (falling back to in-memory ACD/WS state): %v", perr)
+				_ = rc.Close()
+			} else {
+				acdRedis = rc
+			}
+			pingCancel()
+		}
+	}
+	var ticketStore *wsticket.Store
+	if acdRedis != nil {
+		ticketStore = wsticket.NewStoreWithRedis(acdRedis, "cc:wsticket:")
+	} else {
+		ticketStore = wsticket.NewStore()
+	}
+
 	srv := &api.Server{
 		Store:            st,
 		FS:               fsClient,
@@ -138,7 +168,7 @@ func main() {
 		TurnTTL:        turnTTL,
 		AutoQCEnabled:    cfg.AutoQCEnabled,
 		RecordingStore:   recStore,
-		WSTickets:        wsticket.NewStore(),
+		WSTickets:        ticketStore,
 		SBCEnabled:       cfg.SBCEnabled,
 		SBCHost:          cfg.SBCHost,
 		SBCWSSURL:        cfg.SBCWSSURL,
@@ -159,28 +189,6 @@ func main() {
 	})
 	kbClient := voicegw.NewKBClient(cfg.AIServiceBaseURL, cfg.AIInternalToken, nil)
 
-	var acdRedis *goredis.Client
-	if cfg.RedisHost != "" {
-		rc, _, rerr := sharedredis.NewClient(sharedredis.Config{
-			Host:     cfg.RedisHost,
-			Port:     cfg.RedisPort,
-			Password: cfg.RedisPassword,
-			DB:       cfg.RedisDB,
-			PoolSize: 16,
-		})
-		if rerr != nil {
-			log.Printf("WARNING: cc redis client init failed (falling back to in-memory ACD state): %v", rerr)
-		} else if rc != nil {
-			pingCtx, pingCancel := context.WithTimeout(context.Background(), 3*time.Second)
-			if perr := rc.Ping(pingCtx).Err(); perr != nil {
-				log.Printf("WARNING: cc redis ping failed (falling back to in-memory ACD state): %v", perr)
-				_ = rc.Close()
-			} else {
-				acdRedis = rc
-			}
-			pingCancel()
-		}
-	}
 	acdState := acd.NewStateBackend(acdRedis)
 	srv.ACD = acd.NewEngine(acd.EngineConfig{
 		Store: st,
@@ -262,22 +270,31 @@ func main() {
 	srv.RegisterRoutes(r)
 
 	// 后台循环：余额预警/欠费自动冻结（每小时）+ 日常维护（webhook 日志清理、
-	// 每月 1 号自动出账，每日）。notify 未配置时通知静默跳过，扫描与清理照常。
+	// 每月 1 号自动出账，每日）。多副本下经 PG 咨询锁 / Redis 选主单实例执行，
+	// 坐席弹屏事件经 Redis Pub/Sub 跨副本扇出。
 	loopCtx, loopCancel := context.WithCancel(context.Background())
+	if acdRedis != nil {
+		srv.Hub.EnableRedis(loopCtx, acdRedis, hub.DefaultRedisChannel)
+	}
+	sqlDB, _ := st.DB().DB()
+	driverName := st.DB().Name()
 	notify := notifyclient.New(cfg.NotifyAPIBase, cfg.NotifyInternalToken)
-	go srv.RunBalanceWarnLoop(loopCtx, notify, api.BalanceWarnOptions{
-		ThresholdFen: cfg.BalanceWarnFen,
-		WarnUserID:   cfg.BalanceWarnUserID,
-		AutoFreeze:   cfg.AutoFreeze,
+	go leader.RunSingleton(loopCtx, leader.Options{
+		Name: "cc-singleton-workers", LockID: 221, DB: sqlDB, DriverName: driverName, Redis: acdRedis, Logger: log.Printf,
+	}, func(leaderCtx context.Context) {
+		go srv.RunBalanceWarnLoop(leaderCtx, notify, api.BalanceWarnOptions{
+			ThresholdFen: cfg.BalanceWarnFen,
+			WarnUserID:   cfg.BalanceWarnUserID,
+			AutoFreeze:   cfg.AutoFreeze,
+		})
+		go srv.RunHousekeepingLoop(leaderCtx, notify, cfg.BalanceWarnUserID, cfg.WebhookLogKeepDays)
+		go srv.RunVoiceNotifyLoop(leaderCtx)
+		srv.RunSettlementLoop(leaderCtx)
 	})
-	go srv.RunHousekeepingLoop(loopCtx, notify, cfg.BalanceWarnUserID, cfg.WebhookLogKeepDays)
-	// 录音转写异步消费（同步转写会把整段 wav 读进内存，两个并发即打爆 256M 限额）。
-	// 并发上限默认 1：转写是 IO 等待型但内存与 ASR 配额都要收着走。
+	// 录音转写异步消费（CAS 抢单，多副本安全）。
 	go srv.RunTranscribeLoop(loopCtx, api.TranscribeWorkerOptions{
 		Concurrency: cfg.TranscribeConcurrency,
 	})
-	go srv.RunVoiceNotifyLoop(loopCtx)
-	go srv.RunSettlementLoop(loopCtx)
 	go srv.ACD.Start(loopCtx)
 	go srv.Dialer.Start(loopCtx)
 	if srv.RecordingArchiver != nil {

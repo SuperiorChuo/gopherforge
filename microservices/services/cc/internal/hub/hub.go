@@ -1,13 +1,19 @@
 // Package hub fans real-time call events out to agent browsers over WebSocket.
 // 按租户分片投递：呼叫事件含主被叫号码/客户名，BroadcastTenant 只投本租户连接，
 // 防跨租户泄露；BroadcastAll 仅留给无敏感字段的全局运维事件。
-// 参照 im-service 的 AgentHub（每连接一个 send chan、慢消费者丢弃/踢除），精简掉
-// 跨实例 NATS 分发——cc 单实例即可，事件源是本进程 webhook。
+// 支持可选跨实例 Pub/Sub 总线（Redis Pub/Sub）：多副本部署时各副本先投本地连接，
+// 再通过总线广播到其余副本，并以实例唯一 SourceID 过滤自身回环消息，防重复弹屏。
 package hub
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"sync"
+	"time"
+
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // AssistSuggestion is one real-time KB suggestion delivered via call.assist WS events.
@@ -68,14 +74,99 @@ type conn struct {
 	send     chan []byte
 }
 
+// Bus abstracts cross-instance event fanout (e.g. Redis Pub/Sub) so multiple
+// cc-service replicas share real-time agent WebSocket notifications.
+type Bus interface {
+	Publish(ctx context.Context, payload []byte) error
+	Subscribe(ctx context.Context, handler func(payload []byte))
+}
+
+const DefaultRedisChannel = "cc:hub:events"
+
+type redisBus struct {
+	rdb     goredis.UniversalClient
+	channel string
+}
+
+// NewRedisBus constructs a Redis Pub/Sub fanout bus for Hub.
+func NewRedisBus(rdb goredis.UniversalClient, channel string) Bus {
+	if channel == "" {
+		channel = DefaultRedisChannel
+	}
+	return &redisBus{rdb: rdb, channel: channel}
+}
+
+func (b *redisBus) Publish(ctx context.Context, payload []byte) error {
+	return b.rdb.Publish(ctx, b.channel, payload).Err()
+}
+
+func (b *redisBus) Subscribe(ctx context.Context, handler func(payload []byte)) {
+	sub := b.rdb.Subscribe(ctx, b.channel)
+	defer func() { _ = sub.Close() }()
+	ch := sub.Channel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg, ok := <-ch:
+			if !ok {
+				return
+			}
+			handler([]byte(msg.Payload))
+		}
+	}
+}
+
+type wireEnvelope struct {
+	SourceID string `json:"source_id"`
+	Scope    string `json:"scope"` // "tenant" | "user" | "all"
+	TenantID uint64 `json:"tenant_id,omitempty"`
+	UserID   uint64 `json:"user_id,omitempty"`
+	Event    Event  `json:"event"`
+}
+
+func newInstanceID() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "cc-hub-fallback"
+	}
+	return hex.EncodeToString(raw[:])
+}
+
 // Hub 维护活动连接注册表，按租户分片广播。goroutine 安全。
 type Hub struct {
-	mu    sync.RWMutex
-	conns map[*conn]struct{}
+	mu         sync.RWMutex
+	conns      map[*conn]struct{}
+	instanceID string
+	bus        Bus
 }
 
 func New() *Hub {
-	return &Hub{conns: make(map[*conn]struct{})}
+	return &Hub{
+		conns:      make(map[*conn]struct{}),
+		instanceID: newInstanceID(),
+	}
+}
+
+// EnableBus wires a cross-instance Pub/Sub bus and starts a background subscriber
+// bound to ctx. Events published by this Hub carry h.instanceID and are ignored
+// when echoed back from the bus.
+func (h *Hub) EnableBus(ctx context.Context, bus Bus) {
+	if bus == nil {
+		return
+	}
+	h.mu.Lock()
+	h.bus = bus
+	h.mu.Unlock()
+	go bus.Subscribe(ctx, h.handleRemoteEnvelope)
+}
+
+// EnableRedis wires Redis Pub/Sub cross-instance fanout on channel (defaults to "cc:hub:events").
+func (h *Hub) EnableRedis(ctx context.Context, rdb goredis.UniversalClient, channel string) {
+	if rdb == nil {
+		return
+	}
+	h.EnableBus(ctx, NewRedisBus(rdb, channel))
 }
 
 // Register 登记一条连接（携带租户归属，BroadcastTenant 据此分片），返回其
@@ -101,21 +192,59 @@ func (h *Hub) remove(c *conn) {
 // 必须分片防跨租户泄露）。慢消费者（send 已满）当即踢除并关闭其通道——绝不阻塞
 // 调用方（webhook 是热路径）。
 func (h *Hub) BroadcastTenant(tenantID uint64, ev Event) {
-	h.broadcast(func(c *conn) bool { return c.tenantID == tenantID }, ev)
+	h.broadcastLocal(func(c *conn) bool { return c.tenantID == tenantID }, ev)
+	h.publishRemote(wireEnvelope{Scope: "tenant", TenantID: tenantID, Event: ev})
 }
 
 // BroadcastUser 定向推给指定租户下绑定了该坐席的用户连接，避免来电弹屏广播骚扰全租户。
 func (h *Hub) BroadcastUser(tenantID, userID uint64, ev Event) {
-	h.broadcast(func(c *conn) bool { return c.tenantID == tenantID && c.userID == userID }, ev)
+	h.broadcastLocal(func(c *conn) bool { return c.tenantID == tenantID && c.userID == userID }, ev)
+	h.publishRemote(wireEnvelope{Scope: "user", TenantID: tenantID, UserID: userID, Event: ev})
 }
 
 // BroadcastAll 全量广播。仅用于无敏感字段的全局运维事件（如系统公告），
 // 呼叫事件一律走 BroadcastTenant。
 func (h *Hub) BroadcastAll(ev Event) {
-	h.broadcast(func(*conn) bool { return true }, ev)
+	h.broadcastLocal(func(*conn) bool { return true }, ev)
+	h.publishRemote(wireEnvelope{Scope: "all", Event: ev})
 }
 
-func (h *Hub) broadcast(match func(*conn) bool, ev Event) {
+func (h *Hub) publishRemote(env wireEnvelope) {
+	h.mu.RLock()
+	bus := h.bus
+	env.SourceID = h.instanceID
+	h.mu.RUnlock()
+	if bus == nil {
+		return
+	}
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return
+	}
+	pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = bus.Publish(pubCtx, raw)
+}
+
+func (h *Hub) handleRemoteEnvelope(raw []byte) {
+	var env wireEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return
+	}
+	if env.SourceID == "" || env.SourceID == h.instanceID {
+		return
+	}
+	switch env.Scope {
+	case "tenant":
+		h.broadcastLocal(func(c *conn) bool { return c.tenantID == env.TenantID }, env.Event)
+	case "user":
+		h.broadcastLocal(func(c *conn) bool { return c.tenantID == env.TenantID && c.userID == env.UserID }, env.Event)
+	case "all":
+		h.broadcastLocal(func(*conn) bool { return true }, env.Event)
+	}
+}
+
+func (h *Hub) broadcastLocal(match func(*conn) bool, ev Event) {
 	b, err := json.Marshal(ev)
 	if err != nil {
 		return

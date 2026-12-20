@@ -11,6 +11,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/cache"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	redisstore "github.com/go-admin-kit/services/shared/pkg/redis"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -375,12 +376,13 @@ func ResolveUserDataScopeFromContext(c *gin.Context) (UserDataScope, error) {
 	if users == nil {
 		return UserDataScope{Scope: DataScopeNone}, ErrPersistenceNotConfigured
 	}
-	user, err := users.GetUserWithRolesContext(ctx, uid)
+	lookupCtx := tenant.DisableScope(ctx)
+	user, err := users.GetUserWithRolesContext(lookupCtx, uid)
 	if err != nil {
 		return UserDataScope{Scope: DataScopeNone}, err
 	}
 
-	return ResolveUserDataScopeContext(ctx, user)
+	return ResolveUserDataScopeContext(lookupCtx, user)
 }
 
 // ApplyUserEntityScope appends data permission conditions to user table queries.

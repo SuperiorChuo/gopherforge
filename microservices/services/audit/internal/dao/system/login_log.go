@@ -31,6 +31,7 @@ func (d *LoginLogDAO) dbWithContext(ctx context.Context) *gorm.DB {
 func (d *LoginLogDAO) CreateContext(ctx context.Context, log *localmodel.LoginLog) error {
 	if log != nil {
 		log.TenantID = tenant.EnsureID(ctx, log.TenantID)
+		return dbscope.Tenant(d.dbWithContext(ctx), uint64(log.TenantID)).Create(log).Error
 	}
 	return d.dbWithContext(ctx).Create(log).Error
 }

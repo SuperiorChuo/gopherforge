@@ -32,7 +32,7 @@ func (d *OperationLogDAO) CreateLogContext(ctx context.Context, log *localmodel.
 	if log != nil {
 		log.TenantID = tenant.EnsureID(ctx, log.TenantID)
 	}
-	return d.dbWithContext(ctx).Create(log).Error
+	return dbscope.Worker(d.dbWithContext(ctx)).Create(log).Error
 }
 
 const operationLogInsertChunkSize = 100
@@ -50,7 +50,7 @@ func (d *OperationLogDAO) CreateLogsContext(ctx context.Context, logs []*localmo
 			log.TenantID = tenant.EnsureID(ctx, log.TenantID)
 		}
 	}
-	return d.dbWithContext(ctx).CreateInBatches(logs, operationLogInsertChunkSize).Error
+	return dbscope.Worker(d.dbWithContext(ctx)).CreateInBatches(logs, operationLogInsertChunkSize).Error
 }
 
 func (d *OperationLogDAO) GetLogByIDContext(ctx context.Context, id uint) (*localmodel.OperationLog, error) {

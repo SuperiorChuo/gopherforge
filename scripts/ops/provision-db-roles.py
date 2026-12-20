@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 DOMAINS = ('core', 'ai', 'im', 'cc', 'bpm', 'ticket', 'notify')
+STRICT_DOMAINS = ('ticket', 'bpm', 'notify', 'cc', 'im', 'ai')
 
 
 def provision(env_path, container, database, via_compose=False):
@@ -39,7 +40,7 @@ def provision(env_path, container, database, via_compose=False):
             prefix = domain.upper() + '_DB_'
             values = {}
             for field, default in [('USER',role),('PASSWORD',secrets.token_hex(32)),
-                                    ('SCOPE','strict' if domain in ('ticket','bpm') else 'mixed')]:
+                                    ('SCOPE','strict' if domain in STRICT_DOMAINS else 'mixed')]:
                 key = prefix + field
                 matches = re.findall(r'(?m)^\s*(?:export\s+)?'+key+r'=([^\n]*)$', old)
                 if len(matches)>1:

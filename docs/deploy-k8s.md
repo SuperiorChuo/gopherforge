@@ -3,6 +3,18 @@
 面向把 **go-admin-kit 微服务版**部署到 Kubernetes 的运维/自部署用户。
 单机 Docker Compose 生产部署见 [`deployment.md`](deployment.md)——**如果你只有 1~3 台机器且没有 K8s 经验，优先走那条路线（或 Docker Swarm）**，本文是给确定要上 K8s（自建 k3s 或云托管 EKS/ACK/TKE）的人准备的迁移地图。
 
+> **官方企业级 Helm Chart 已内置**：仓库已提供双模（`allinone` 高密度 2+ 副本 HA / `microservices` 12 独立服务）企业级 Helm Chart，位于 `platform/deploy/helm/go-admin-kit/`（含 `values-prod.yaml` 生产加固清单、7 组 `gak_rt_*` PostgreSQL RLS 隔离角色、`GRPC_INTERNAL_TOKEN` 内部 gRPC 零信任鉴权、`auth-sanitize` 防请求头伪造与 `NetworkPolicy`）：
+>
+> ```bash
+> # 1. 默认高密度双模安装（allinone-core + 业务引擎）
+> helm upgrade --install go-admin-kit ./platform/deploy/helm/go-admin-kit \
+>   -n go-admin-kit --create-namespace
+>
+> # 2. 企业生产加固模式（强制 GAK_SCHEMA_MODE=verify、7 组受限 RLS 账号、HPA/PDB/NetworkPolicy）
+> helm upgrade --install go-admin-kit ./platform/deploy/helm/go-admin-kit \
+>   -n go-admin-kit -f ./platform/deploy/helm/go-admin-kit/values-prod.yaml
+> ```
+
 ---
 
 ## 1. 为什么这个项目可以平移到 K8s
@@ -90,10 +102,11 @@ spec:
     spec:
       containers:
       - name: postgres
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg18
         ports: [{ containerPort: 5432 }]
         envFrom: [{ secretRef: { name: go-admin-kit-secrets } }]
-        volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+        # 注意：PostgreSQL 18 官方镜像数据目录已变更为 /var/lib/postgresql/18/docker
+        volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/18/docker }]
         readinessProbe:
           exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
           periodSeconds: 10
@@ -131,7 +144,8 @@ spec:
       restartPolicy: Never
       containers:
       - name: migrate
-        image: <registry>/go-admin-kit-monitor-service:<tag>
+        # 必须使用独立的 migrate 镜像（monitor-service 镜像已剥离 ./migrate 与 ./migrations）
+        image: <registry>/go-admin-kit-migrate:<tag>
         command: ["sh", "-c", "n=0; until ./migrate -config ./configs/config.yaml -dir ./migrations up; do n=$((n+1)); [ $n -ge 30 ] && exit 1; sleep 2; done"]
         env:
         - { name: DB_HOST, value: go-admin-kit-postgres }
@@ -187,21 +201,50 @@ spec:
 
 各服务差异只有三处：**端口**（§3 表）、**健康路径前缀**（im 是 `/api/v1/im/health/ready`，cc/ticket/bpm/notify 同理带自己的前缀——照抄 compose healthcheck 里的 URL）、**专属 env**（照抄 `docker-compose.yml` 对应服务的 environment 段）。`TRUSTED_PROXIES` 全部换成集群 Pod CIDR。
 
-## 8. 网关：Traefik IngressRoute + ForwardAuth 平移
+## 8. 网关：Traefik IngressRoute + auth-sanitize + ForwardAuth 平移
 
-compose 的 Docker labels 直译成 CRD。**ForwardAuth 中间件**（对应 `auth-verify`）：
+compose 的 Docker labels 直译成 CRD。**安全红线**：`auth-verify` 对无令牌匿名请求会返回 `200 OK`（交由下游鉴权中间件拦截），因此**所有路由必须前置 `auth-sanitize` 剥离客户端伪造的 6 个 `X-Auth-*` 请求头**，且 `auth-verify` 必须完整透传全部 6 个响应头（含 `X-Auth-Permissions` 与 `X-Auth-Token-Type`）：
 
 ```yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: auth-sanitize, namespace: go-admin-kit }
+spec:
+  headers:
+    customRequestHeaders:
+      X-Auth-User-ID: ""
+      X-Auth-Username: ""
+      X-Auth-Tenant-ID: ""
+      X-Auth-Platform-Admin: ""
+      X-Auth-Permissions: ""
+      X-Auth-Token-Type: ""
+---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata: { name: auth-verify, namespace: go-admin-kit }
 spec:
   forwardAuth:
     address: http://go-admin-kit-auth:8082/internal/verify
-    authResponseHeaders: [X-Auth-User-ID, X-Auth-Username, X-Auth-Tenant-ID, X-Auth-Platform-Admin]
+    trustForwardHeader: true
+    authResponseHeaders:
+      - X-Auth-User-ID
+      - X-Auth-Username
+      - X-Auth-Tenant-ID
+      - X-Auth-Platform-Admin
+      - X-Auth-Permissions
+      - X-Auth-Token-Type
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: auth-chain, namespace: go-admin-kit }
+spec:
+  chain:
+    middlewares:
+      - name: auth-sanitize
+      - name: auth-verify
 ```
 
-路由规则原样照抄 labels 里的 rule 字符串（`Path()`/`PathPrefix()` 语法相同，**PathPrefix 是裸前缀匹配的坑同样存在**，见 compose 注释）。示例——auth 公开路由 + identity 受保护路由 + cc 双 router：
+路由规则原样照抄 labels 里的 rule 字符串（`Path()`/`PathPrefix()` 语法相同，**PathPrefix 是裸前缀匹配的坑同样存在**，见 compose 注释）。公开路由挂 `auth-sanitize`，受保护路由挂 `auth-chain`（完整路由表直接复用 `platform/deploy/helm/go-admin-kit/templates/traefik-ingressroute.yaml`）：
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
@@ -212,21 +255,24 @@ spec:
   routes:
   - match: "Path(`/api/v1/login`) || PathPrefix(`/api/v1/captcha/`) || Path(`/api/v1/captcha`) || PathPrefix(`/api/v1/oauth/`) || PathPrefix(`/api/v1/oauth2/`) || PathPrefix(`/api/v1/auth/`) || Path(`/api/v1/user/me`)"
     priority: 100
+    middlewares: [{ name: auth-sanitize }]
     services: [{ name: go-admin-kit-auth, port: 8082 }]
   - match: "Path(`/api/v1/users`) || PathPrefix(`/api/v1/users/`) || Path(`/api/v1/roles`) || PathPrefix(`/api/v1/roles/`)"
     priority: 100
-    middlewares: [{ name: auth-verify }]
+    middlewares: [{ name: auth-chain }]
     services: [{ name: go-admin-kit-identity, port: 8083 }]
   - match: "Path(`/api/v1/cc/webhook`) || Path(`/api/v1/cc/cdr`) || Path(`/api/v1/cc/ws`)"
-    priority: 110                              # 开放端点优先级高于受保护端点
+    priority: 110                              # 开放端点优先级高于受保护端点，仍须清洗伪造头
+    middlewares: [{ name: auth-sanitize }]
     services: [{ name: go-admin-kit-cc, port: 8089 }]
   - match: "PathPrefix(`/api/v1/cc`)"
     priority: 100
-    middlewares: [{ name: auth-verify }]
+    middlewares: [{ name: auth-chain }]
     services: [{ name: go-admin-kit-cc, port: 8089 }]
-  # …其余服务照 docker-compose.yml 各 labels 段逐条翻译…
+  # …其余服务见 platform/deploy/helm/go-admin-kit/templates/traefik-ingressroute.yaml…
   - match: "PathPrefix(`/uploads/`)"
     priority: 100
+    middlewares: [{ name: auth-sanitize }]
     services: [{ name: go-admin-kit-file, port: 8086 }]
   - match: "PathPrefix(`/`)"                   # 前端 SPA 兜底
     priority: 1

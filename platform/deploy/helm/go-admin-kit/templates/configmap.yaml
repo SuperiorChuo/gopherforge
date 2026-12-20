@@ -1,0 +1,51 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gak.configMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gak.labels" . | nindent 4 }}
+data:
+  APP_ENV: {{ .Values.global.appEnv | quote }}
+  GAK_SCHEMA_MODE: {{ .Values.global.schemaMode | quote }}
+  TRUSTED_PROXIES: {{ .Values.global.trustedProxies | quote }}
+  CONSUL_ADDR: "disabled"
+  GRPC_DISCOVERY_MODE: "dns"
+  # Empty prefix avoids 500ms Swarm tasks.* DNS probe delay on Kubernetes ClusterIP/Headless services
+  GRPC_DNS_PREFIX: ""
+  GRPC_AUTH_REQUIRED: {{ ternary "1" "0" .Values.security.grpcAuthRequired | quote }}
+  GRPC_TLS_REQUIRED: {{ ternary "1" "0" .Values.security.grpcTlsRequired | quote }}
+  DB_HOST: {{ .Values.externalInfra.postgres.host | quote }}
+  DB_PORT: {{ .Values.externalInfra.postgres.port | quote }}
+  DB_SSLMODE: {{ .Values.externalInfra.postgres.sslMode | quote }}
+  DB_MAX_OPEN_CONNS: {{ .Values.externalInfra.postgres.maxOpenConns | quote }}
+  DB_MAX_IDLE_CONNS: {{ .Values.externalInfra.postgres.maxIdleConns | quote }}
+  REDIS_HOST: {{ .Values.externalInfra.redis.host | quote }}
+  REDIS_PORT: {{ .Values.externalInfra.redis.port | quote }}
+  {{- if .Values.externalInfra.redis.sentinelEnabled }}
+  REDIS_SENTINEL_MASTER: {{ .Values.externalInfra.redis.sentinelMaster | quote }}
+  REDIS_SENTINEL_ADDRS: {{ .Values.externalInfra.redis.sentinelAddrs | quote }}
+  {{- end }}
+  NATS_URL: {{ .Values.externalInfra.nats.url | quote }}
+  UPLOAD_STORAGE_TYPE: {{ .Values.externalInfra.storage.type | quote }}
+  UPLOAD_S3_ENDPOINT: {{ .Values.externalInfra.storage.s3Endpoint | quote }}
+  UPLOAD_S3_BUCKET: {{ .Values.externalInfra.storage.s3Bucket | quote }}
+  UPLOAD_S3_REGION: {{ .Values.externalInfra.storage.s3Region | quote }}
+  UPLOAD_S3_USE_PATH_STYLE: {{ .Values.externalInfra.storage.s3UsePathStyle | quote }}
+  # Canonical internal service URLs
+  AUTH_API_BASE: "http://go-admin-kit-auth:8082"
+  IDENTITY_API_BASE: "http://go-admin-kit-identity:8083"
+  SYSTEM_API_BASE: "http://go-admin-kit-system:8084"
+  AUDIT_API_BASE: "http://go-admin-kit-audit:8085"
+  FILE_API_BASE: "http://go-admin-kit-file:8086"
+  AI_API_BASE: "http://go-admin-kit-ai:8087"
+  AI_SERVICE_URL: "http://go-admin-kit-ai:8087"
+  IM_API_BASE: "http://go-admin-kit-im:8088"
+  CC_API_BASE: "http://go-admin-kit-cc:8089"
+  TICKET_API_BASE: "http://go-admin-kit-ticket:8094"
+  NOTIFY_API_BASE: "http://go-admin-kit-notify:8095"
+  BPM_API_BASE: "http://go-admin-kit-bpm:8096"
+  MONITOR_API_BASE: "http://go-admin-kit-monitor:8081"
+  TRACING_ENABLED: {{ ternary "true" "false" .Values.observability.tracing.enabled | quote }}
+  TRACING_OTLP_ENDPOINT: {{ .Values.observability.tracing.otlpEndpoint | quote }}
+  TRACING_SAMPLE_RATIO: {{ .Values.observability.tracing.sampleRatio | quote }}
