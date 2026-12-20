@@ -10,7 +10,7 @@
     "preview": "vitepress preview"
   },
   "devDependencies": {
-    "node-html-parser": "^9.0.17",
+    "node-html-parser": "^9.0.22",
     "vitepress": "^1.6.4"
   },
   "overrides": {
