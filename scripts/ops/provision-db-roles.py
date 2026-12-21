@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 DOMAINS = ('core', 'ai', 'im', 'cc', 'bpm', 'ticket', 'notify')
-STRICT_DOMAINS = ('ticket', 'bpm', 'notify', 'cc', 'im', 'ai')
+STRICT_DOMAINS = ('core', 'ticket', 'bpm', 'notify', 'cc', 'im', 'ai')
 
 
 def provision(env_path, container, database, via_compose=False):

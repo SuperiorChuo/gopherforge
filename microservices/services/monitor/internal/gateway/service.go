@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	goredis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -56,7 +57,7 @@ func (s *Service) State(ctx context.Context) (State, error) {
 	if s == nil || s.db == nil {
 		return state, ErrUnavailable
 	}
-	err := s.db.WithContext(ctx).First(&state, 1).Error
+	err := dbscope.System(s.db.WithContext(ctx)).First(&state, 1).Error
 	return state, err
 }
 func (s *Service) policies(ctx context.Context, id uint64) ([]Policy, error) {
@@ -73,7 +74,7 @@ func (s *Service) policies(ctx context.Context, id uint64) ([]Policy, error) {
 	if s.db == nil {
 		return nil, ErrUnavailable
 	}
-	if err := s.db.WithContext(ctx).First(&rev, id).Error; err != nil {
+	if err := dbscope.System(s.db.WithContext(ctx)).First(&rev, id).Error; err != nil {
 		return nil, err
 	}
 	var policies []Policy
@@ -115,7 +116,7 @@ func (s *Service) History(ctx context.Context, before uint64) ([]Revision, error
 	if s == nil || s.db == nil {
 		return out, ErrUnavailable
 	}
-	q := s.db.WithContext(ctx).Order("id DESC").Limit(50)
+	q := dbscope.System(s.db.WithContext(ctx)).Order("id DESC").Limit(50)
 	if before > 0 {
 		q = q.Where("id < ?", before)
 	}
@@ -143,7 +144,7 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest, actor uint) (
 	}
 	if req.RollbackVersion > 0 {
 		var prior Revision
-		if err := s.db.WithContext(ctx).First(&prior, req.RollbackVersion).Error; err != nil {
+		if err := dbscope.System(s.db.WithContext(ctx)).First(&prior, req.RollbackVersion).Error; err != nil {
 			return rev, fmt.Errorf("%w: rollback revision not found", ErrInvalid)
 		}
 		if prior.Status != "applied" {
@@ -167,7 +168,7 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest, actor uint) (
 	if err != nil {
 		return rev, err
 	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = dbscope.System(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var state State
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&state, 1).Error; err != nil {
 			return err
@@ -211,7 +212,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	if !s.Writable() {
 		return ErrUnavailable
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.System(s.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var state State
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "NOWAIT"}).First(&state, 1).Error; err != nil {
 			return err

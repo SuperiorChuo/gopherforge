@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
@@ -22,7 +23,10 @@ func (d *AuditLogDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	if dbscope.IsCrossTenant(ctx) {
+		return dbscope.Worker(d.db.WithContext(ctx))
+	}
+	return dbscope.Tenant(d.db.WithContext(ctx), uint64(tenant.FromContextOrDefault(ctx)))
 }
 
 type AuditLogListQuery struct {
@@ -75,6 +79,9 @@ type AuditLogBreakdownSummary struct {
 func (d *AuditLogDAO) CreateLogContext(ctx context.Context, log *localmodel.AuditLog) error {
 	if log != nil {
 		log.TenantID = tenant.EnsureID(ctx, log.TenantID)
+		if !dbscope.IsCrossTenant(ctx) {
+			return d.db.WithContext(tenant.WithContext(ctx, log.TenantID)).Create(log).Error
+		}
 	}
 	return d.dbWithContext(ctx).Create(log).Error
 }

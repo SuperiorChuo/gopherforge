@@ -6,6 +6,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"gorm.io/gorm"
 )
@@ -22,7 +23,7 @@ func (d *JobDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.Worker(d.db.WithContext(ctx))
 }
 
 func (d *JobDAO) Ready() bool {
@@ -108,12 +109,14 @@ func (d *JobDAO) GetJobLogListContext(ctx context.Context, req pagination.PageRe
 
 func (d *JobDAO) GetAllActiveJobsContext(ctx context.Context) ([]localmodel.ScheduledJob, error) {
 	var jobs []localmodel.ScheduledJob
+	//nolint:unbounded-find // system cron job definitions (dozens of scheduled jobs)
 	result := d.dbWithContext(ctx).Where("status = ?", 1).Find(&jobs)
 	return jobs, result.Error
 }
 
 func (d *JobDAO) GetAllJobsContext(ctx context.Context) ([]localmodel.ScheduledJob, error) {
 	var jobs []localmodel.ScheduledJob
+	//nolint:unbounded-find // system cron job definitions (dozens of scheduled jobs)
 	result := d.dbWithContext(ctx).Order("created_at DESC").Find(&jobs)
 	return jobs, result.Error
 }
@@ -164,6 +167,7 @@ func (d *JobDAO) GetLatestJobLogContext(ctx context.Context, jobID uint) (*local
 // row count equals the number of jobs, tens at most).
 func (d *JobDAO) ListHeartbeatsContext(ctx context.Context) ([]localmodel.OpsJobHeartbeat, error) {
 	var list []localmodel.OpsJobHeartbeat
+	//nolint:unbounded-find // one row per background job key (tens of rows total)
 	err := d.dbWithContext(ctx).Order("service ASC, job_key ASC").Find(&list).Error
 	return list, err
 }

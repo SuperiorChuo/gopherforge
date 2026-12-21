@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -13,7 +14,7 @@ type SchemaInspector struct {
 }
 
 func NewSchemaInspector(db *gorm.DB) *SchemaInspector {
-	return &SchemaInspector{db: db}
+	return &SchemaInspector{db: dbscope.System(db)}
 }
 
 func (s CodegenService) ValidateRequest(req GenerateRequest) (ValidatedRequest, error) {

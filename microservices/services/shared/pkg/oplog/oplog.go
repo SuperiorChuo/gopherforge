@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/shared/pkg/auditevents"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/mask"
 	sharedmw "github.com/go-admin-kit/services/shared/pkg/middleware"
@@ -484,8 +485,9 @@ func (e *Engine[M]) recordBatch(parent context.Context, recorder Recorder[M], lo
 	if writeTimeout <= 0 {
 		writeTimeout = e.writeTimeout
 	}
+	workerParent := dbscope.WithCrossTenant(parent)
 	if batcher, ok := recorder.(BatchRecorder[M]); ok {
-		ctx, cancel := context.WithTimeout(parent, writeTimeout)
+		ctx, cancel := context.WithTimeout(workerParent, writeTimeout)
 		defer cancel()
 		_ = batcher.RecordBatchContext(ctx, logs)
 		return
@@ -494,7 +496,7 @@ func (e *Engine[M]) recordBatch(parent context.Context, recorder Recorder[M], lo
 		if item == nil {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(parent, writeTimeout)
+		ctx, cancel := context.WithTimeout(workerParent, writeTimeout)
 		_ = recorder.RecordContext(ctx, item)
 		cancel()
 	}

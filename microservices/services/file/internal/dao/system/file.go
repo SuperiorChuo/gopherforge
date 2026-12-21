@@ -24,12 +24,23 @@ func (d *FileDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	if dbscope.IsCrossTenant(ctx) {
+		return dbscope.Worker(d.db.WithContext(ctx))
+	}
+	return dbscope.Tenant(d.db.WithContext(ctx), uint64(tenant.FromContextOrDefault(ctx)))
 }
 
 func (d *FileDAO) CreateContext(ctx context.Context, file *localmodel.File) error {
-	if file != nil && file.TenantID == 0 {
-		file.TenantID = tenant.IDFromContext(ctx)
+	if file != nil {
+		if file.TenantID == 0 {
+			file.TenantID = tenant.IDFromContext(ctx)
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if !dbscope.IsCrossTenant(ctx) {
+			return d.db.WithContext(tenant.WithContext(ctx, tenant.Normalize(file.TenantID))).Create(file).Error
+		}
 	}
 	return d.dbWithContext(ctx).Create(file).Error
 }

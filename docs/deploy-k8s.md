@@ -10,9 +10,14 @@
 > helm upgrade --install go-admin-kit ./platform/deploy/helm/go-admin-kit \
 >   -n go-admin-kit --create-namespace
 >
-> # 2. 企业生产加固模式（强制 GAK_SCHEMA_MODE=verify、7 组受限 RLS 账号、HPA/PDB/NetworkPolicy）
+> # 2. 企业生产加固模式（强制 GAK_SCHEMA_MODE=verify、7/7 受限 RLS Strict 账号、HPA/PDB/NetworkPolicy）
 > helm upgrade --install go-admin-kit ./platform/deploy/helm/go-admin-kit \
 >   -n go-admin-kit -f ./platform/deploy/helm/go-admin-kit/values-prod.yaml
+>
+> # 3. 一键开启 cert-manager 内部 gRPC 双向 mTLS 与证书自动热轮转（无需重启 Pod）
+> helm upgrade --install go-admin-kit ./platform/deploy/helm/go-admin-kit \
+>   -n go-admin-kit -f ./platform/deploy/helm/go-admin-kit/values-prod.yaml \
+>   --set security.grpcMtls.enabled=true
 > ```
 
 ---

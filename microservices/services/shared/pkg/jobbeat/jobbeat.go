@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -65,7 +66,7 @@ func Start(db *gorm.DB, run Run) *Execution {
 	if db == nil || run.Key == "" {
 		return execution
 	}
-	if err := db.Exec(`
+	if err := dbscope.Worker(db).Exec(`
 INSERT INTO monitor_svc.ops_task_runs
   (run_id, task_key, service, description, source, trigger_type, status, attempt,
    correlation_id, started_at, duration_ms, created_at)
@@ -95,7 +96,7 @@ func (e *Execution) Finish(err error, message string) {
 			durationMS = 0
 		}
 		if e.db != nil && e.run.Key != "" {
-			result := e.db.Exec(`
+			result := dbscope.Worker(e.db).Exec(`
 UPDATE monitor_svc.ops_task_runs
 SET status = ?, finished_at = ?, duration_ms = ?, message = ?, error_message = ?
 WHERE run_id = ? AND status = ?`,
@@ -136,7 +137,7 @@ func Report(db *gorm.DB, run Run) {
 	if durationMS < 0 {
 		durationMS = 0
 	}
-	err := db.Exec(`
+	err := dbscope.Worker(db).Exec(`
 INSERT INTO monitor_svc.ops_job_heartbeats
   (job_key, service, description, interval_sec, last_run_at, last_status, last_error, last_duration_ms, runs, fails, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)

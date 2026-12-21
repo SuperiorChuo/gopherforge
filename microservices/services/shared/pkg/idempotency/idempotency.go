@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -162,6 +164,6 @@ func PurgeOlderThan(db *gorm.DB, table string, maxAge time.Duration) (int64, err
 		maxAge = DefaultTTL
 	}
 	cutoff := time.Now().Add(-maxAge)
-	res := db.Table(table).Where("created_at < ?", cutoff).Delete(&Record{})
+	res := dbscope.Worker(db).Table(table).Where("created_at < ?", cutoff).Delete(&Record{})
 	return res.RowsAffected, res.Error
 }

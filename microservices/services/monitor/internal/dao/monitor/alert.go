@@ -7,6 +7,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -52,7 +53,7 @@ func (d *AlertDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.Worker(d.db.WithContext(ctx))
 }
 
 func (d *AlertDAO) GetRuleByIDContext(ctx context.Context, id uint) (*localmodel.MonitorAlertRule, error) {

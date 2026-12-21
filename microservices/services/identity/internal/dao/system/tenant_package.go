@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	"gorm.io/gorm"
 )
@@ -22,7 +23,7 @@ func (d *TenantPackageDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d *TenantPackageDAO) ListContext(ctx context.Context, req pagination.PageRequest, keyword string, status *int8) ([]localmodel.TenantPackage, int64, error) {
@@ -45,6 +46,7 @@ func (d *TenantPackageDAO) ListContext(ctx context.Context, req pagination.PageR
 // GetAllContext 返回全部套餐（含停用，供下拉与回显；前端按 status 标注）。
 func (d *TenantPackageDAO) GetAllContext(ctx context.Context) ([]localmodel.TenantPackage, error) {
 	var list []localmodel.TenantPackage
+	//nolint:unbounded-find // platform SaaS tier catalog (small bounded set of plans)
 	err := d.dbWithContext(ctx).Order("id ASC").Find(&list).Error
 	return list, err
 }

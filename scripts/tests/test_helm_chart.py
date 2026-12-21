@@ -39,6 +39,7 @@ class HelmChartContractTest(unittest.TestCase):
             "templates/networkpolicy.yaml",
             "templates/hpa-pdb.yaml",
             "templates/servicemonitor.yaml",
+            "templates/grpc-mtls.yaml",
         ):
             self.assertTrue((CHART_DIR / rel).is_file(), f"missing Helm chart file: {rel}")
 
@@ -107,12 +108,33 @@ class HelmChartContractTest(unittest.TestCase):
         self.assertIn("schemaMode: verify", prod_text)
         self.assertIn("grpcAuthRequired: true", prod_text)
         self.assertIn("enabled: true", prod_text)
-        for strict_dom in ("ai", "notify", "im", "cc", "bpm", "ticket"):
+        for strict_dom in ("core", "ai", "notify", "im", "cc", "bpm", "ticket"):
             self.assertRegex(
                 prod_text,
                 rf"{strict_dom}:\s*\{{[^}}]*scope:\s*strict\s*\}}",
                 f"values-prod.yaml must enforce strict RLS scope for {strict_dom}",
             )
+
+    def test_cert_manager_grpc_mtls_template_and_mounts(self):
+        mtls_tpl = (CHART_DIR / "templates/grpc-mtls.yaml").read_text(encoding="utf-8")
+        self.assertIn("apiVersion: cert-manager.io/v1", mtls_tpl)
+        self.assertIn("kind: Certificate", mtls_tpl)
+        self.assertIn("- server auth", mtls_tpl)
+        self.assertIn("- client auth", mtls_tpl)
+        self.assertIn("rotationPolicy: Always", mtls_tpl)
+        self.assertIn("go-admin-kit-allinone", mtls_tpl)
+
+        helpers_tpl = (CHART_DIR / "templates/_helpers.tpl").read_text(encoding="utf-8")
+        for env_key in ("TLS_CERT_PATH", "TLS_KEY_PATH", "TLS_CA_PATH"):
+            self.assertIn(env_key, helpers_tpl)
+
+        cm_tpl = (CHART_DIR / "templates/configmap.yaml").read_text(encoding="utf-8")
+        self.assertIn(".Values.security.grpcMtls.enabled", cm_tpl)
+        for workload_tpl in ("templates/allinone-core.yaml", "templates/deployments.yaml"):
+            text = (CHART_DIR / workload_tpl).read_text(encoding="utf-8")
+            self.assertIn("gak.grpcTlsEnv", text)
+            self.assertIn("gak.grpcTlsVolumeMount", text)
+            self.assertIn("gak.grpcTlsVolume", text)
 
 
 if __name__ == "__main__":

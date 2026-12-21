@@ -7,6 +7,7 @@ import (
 	localmodel "github.com/go-admin-kit/services/file/internal/model"
 	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/fullread"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -23,10 +24,22 @@ func (d *UploadSessionDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	if dbscope.IsCrossTenant(ctx) {
+		return dbscope.Worker(d.db.WithContext(ctx))
+	}
+	return dbscope.Tenant(d.db.WithContext(ctx), uint64(tenant.FromContextOrDefault(ctx)))
 }
 
 func (d *UploadSessionDAO) CreateContext(ctx context.Context, s *localmodel.UploadSession) error {
+	if s != nil {
+		s.TenantID = tenant.EnsureID(ctx, s.TenantID)
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if !dbscope.IsCrossTenant(ctx) {
+			return d.db.WithContext(tenant.WithContext(ctx, s.TenantID)).Create(s).Error
+		}
+	}
 	return d.dbWithContext(ctx).Create(s).Error
 }
 
@@ -39,8 +52,11 @@ func (d *UploadSessionDAO) GetByIDContext(ctx context.Context, id uint) (*localm
 // GetPendingByHashContext returns an unfinished session for the same hash,
 // tenant, and user to support resumable uploads. Returns gorm.ErrRecordNotFound if absent.
 func (d *UploadSessionDAO) GetPendingByHashContext(ctx context.Context, hash string, tenantID, userID uint) (*localmodel.UploadSession, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var s localmodel.UploadSession
-	err := dbscope.Tenant(d.dbWithContext(ctx), uint64(tenantID)).
+	err := dbscope.Tenant(d.db.WithContext(ctx), uint64(tenantID)).
 		Where("hash = ? AND tenant_id = ? AND user_id = ? AND status = ?", hash, tenantID, userID, "pending").
 		Order("id DESC").First(&s).Error
 	return &s, err

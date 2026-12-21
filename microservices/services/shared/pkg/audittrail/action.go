@@ -91,7 +91,7 @@ func RecordAction(ctx context.Context, db *gorm.DB, record ActionRecord) error {
 		if err != nil {
 			return fmt.Errorf("record audit action: marshal outbox event: %w", err)
 		}
-		return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return db.WithContext(internalContext(ctx, tenantID)).Transaction(func(tx *gorm.DB) error {
 			return outbox.Insert(tx, uint64(tenantID), "audit.log."+action, payload)
 		})
 	}

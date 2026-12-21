@@ -7,6 +7,7 @@ import (
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
 	"gorm.io/gorm"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
@@ -73,14 +74,26 @@ type AuditLogBreakdownSummary struct {
 	Count  int64  `json:"count"`
 }
 
+func (d *AuditLogDAO) scopedDB(ctx context.Context, tid uint) *gorm.DB {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if tenant.ScopeDisabled(ctx) {
+		return dbscope.System(d.db.WithContext(ctx))
+	}
+	return d.db.WithContext(tenant.WithContext(ctx, tenant.Normalize(tid)))
+}
+
 func (d *AuditLogDAO) CreateLogContext(ctx context.Context, log *localmodel.AuditLog) error {
 	if d == nil || d.db == nil {
 		return nil
 	}
+	tid := auditTenantID(ctx, 0)
 	if log != nil {
-		log.TenantID = auditTenantID(ctx, log.TenantID)
+		tid = auditTenantID(ctx, log.TenantID)
+		log.TenantID = tid
 	}
-	return d.dbWithContext(ctx).Create(log).Error
+	return d.scopedDB(ctx, tid).Create(log).Error
 }
 
 func (d *AuditLogDAO) ListLogsContext(ctx context.Context, req AuditLogListQuery) (AuditLogListResult, error) {
@@ -88,10 +101,11 @@ func (d *AuditLogDAO) ListLogsContext(ctx context.Context, req AuditLogListQuery
 		ctx = context.Background()
 	}
 
+	tid := auditTenantID(ctx, 0)
 	var result AuditLogListResult
 	baseQuery := applyAuditBaseFilters(
-		d.dbWithContext(ctx).Model(&localmodel.AuditLog{}).
-			Where("tenant_id = ?", auditTenantID(ctx, 0)),
+		d.scopedDB(ctx, tid).Model(&localmodel.AuditLog{}).
+			Where("tenant_id = ?", tid),
 		req,
 	)
 	listQuery := applyAuditViewFilter(baseQuery.Session(&gorm.Session{}), req.View)

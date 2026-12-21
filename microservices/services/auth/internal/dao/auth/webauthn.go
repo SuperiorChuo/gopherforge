@@ -5,6 +5,8 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -21,10 +23,16 @@ func (d WebAuthnDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d WebAuthnDAO) CreateContext(ctx context.Context, cred *localmodel.UserWebAuthnCredential) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !tenant.ScopeDisabled(ctx) && cred != nil && cred.TenantID > 0 {
+		return d.db.WithContext(tenant.WithContext(ctx, cred.TenantID)).Create(cred).Error
+	}
 	return d.dbWithContext(ctx).Create(cred).Error
 }
 

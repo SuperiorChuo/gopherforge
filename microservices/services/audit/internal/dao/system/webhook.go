@@ -22,7 +22,11 @@ func (d *WebhookDAO) scoped(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return tenant.ApplyFilter(d.db.WithContext(ctx), ctx)
+	if dbscope.IsCrossTenant(ctx) {
+		return dbscope.Worker(d.db.WithContext(ctx))
+	}
+	tid := tenant.FromContextOrDefault(ctx)
+	return tenant.ApplyFilter(dbscope.Tenant(d.db.WithContext(ctx), uint64(tid)), ctx)
 }
 
 func (d *WebhookDAO) ListSubscriptions(ctx context.Context, page, pageSize int) ([]localmodel.WebhookSubscription, int64, error) {
@@ -75,7 +79,16 @@ func (d *WebhookDAO) UpdateSubscription(ctx context.Context, id uint, values map
 }
 
 func (d *WebhookDAO) DeleteSubscription(ctx context.Context, id uint) error {
-	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	txBase := d.db.WithContext(ctx)
+	if dbscope.IsCrossTenant(ctx) {
+		txBase = dbscope.Worker(txBase)
+	} else {
+		txBase = dbscope.Tenant(txBase, uint64(tenant.FromContextOrDefault(ctx)))
+	}
+	return txBase.Transaction(func(tx *gorm.DB) error {
 		scoped := tenant.ApplyFilter(tx.WithContext(ctx), ctx)
 		result := scoped.Delete(&localmodel.WebhookSubscription{}, id)
 		if result.Error != nil {

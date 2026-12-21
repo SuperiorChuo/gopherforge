@@ -9,6 +9,7 @@ import (
 	"github.com/go-admin-kit/services/shared/pkg/iploc"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/response"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
 	authsvc "github.com/go-admin-kit/services/system/internal/service/auth"
 	"github.com/go-admin-kit/services/system/internal/service/system"
@@ -184,7 +185,7 @@ func logOnlineUserError(message string, err error) {
 }
 
 func (l authUserRoleLoader) GetRoleCodesContext(ctx context.Context, userID uint) ([]string, error) {
-	user, err := l.userService.GetUserWithRolesContext(ctx, userID)
+	user, err := l.userService.GetUserWithRolesContext(tenant.DisableScope(ctx), userID)
 	if err != nil {
 		return nil, err
 	}

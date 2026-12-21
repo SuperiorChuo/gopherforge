@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
 func UserHasPermissionContext(ctx context.Context, userID uint, requiredPermission string) (bool, error) {
@@ -22,7 +23,8 @@ func UserHasPermissionContext(ctx context.Context, userID uint, requiredPermissi
 		return false, ErrPersistenceNotConfigured
 	}
 
-	user, err := p.Users.GetUserWithRolesContext(ctx, userID)
+	lookupCtx := tenant.DisableScope(ctx)
+	user, err := p.Users.GetUserWithRolesContext(lookupCtx, userID)
 	if err != nil {
 		return false, err
 	}
@@ -32,7 +34,7 @@ func UserHasPermissionContext(ctx context.Context, userID uint, requiredPermissi
 		}
 	}
 
-	permissions, err := p.Permissions.GetUserPermissionsContext(ctx, userID)
+	permissions, err := p.Permissions.GetUserPermissionsContext(lookupCtx, userID)
 	if err != nil {
 		return false, err
 	}

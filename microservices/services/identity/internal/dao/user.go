@@ -6,6 +6,7 @@ import (
 	localmodel "github.com/go-admin-kit/services/identity/internal/model"
 	"gorm.io/gorm"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/tenant"
 )
 
@@ -57,9 +58,17 @@ func (d *UserDAO) GetUserByEmailContext(ctx context.Context, email string) (*loc
 }
 
 func (d *UserDAO) CreateUserContext(ctx context.Context, user *localmodel.User) error {
-	return d.dbWithContext(ctx).Create(user).Error
+	db := d.dbWithContext(ctx)
+	if !tenant.ScopeDisabled(ctx) && tenant.FromContext(ctx) == 0 && user != nil && user.TenantID > 0 {
+		db = dbscope.Tenant(db, uint64(user.TenantID))
+	}
+	return db.Create(user).Error
 }
 
 func (d *UserDAO) UpdateUserContext(ctx context.Context, user *localmodel.User) error {
-	return d.dbWithContext(ctx).Save(user).Error
+	db := d.dbWithContext(ctx)
+	if !tenant.ScopeDisabled(ctx) && tenant.FromContext(ctx) == 0 && user != nil && user.TenantID > 0 {
+		db = dbscope.Tenant(db, uint64(user.TenantID))
+	}
+	return db.Save(user).Error
 }

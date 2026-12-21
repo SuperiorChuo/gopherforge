@@ -6,6 +6,7 @@ import (
 
 	monitordao "github.com/go-admin-kit/services/monitor/internal/dao/monitor"
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 )
 
 // ReplayMarker retains the observation and threshold the evaluator recorded.
@@ -57,7 +58,7 @@ func (s *Service) AlertReplay(ctx context.Context, id uint64) (AlertReplay, erro
 		// The evaluator inserts transitions under a per-rule row lock. Inspect
 		// the immediate neighbor before testing its status or snapshot: an
 		// intervening firing belongs to a new incident after a rule reset.
-		query := s.db.WithContext(ctx).Where("metric LIKE 'gateway.%' AND COALESCE(rule_id, detached_rule_id) = ?", *ruleID)
+		query := dbscope.System(s.db.WithContext(ctx)).Where("metric LIKE 'gateway.%' AND COALESCE(rule_id, detached_rule_id) = ?", *ruleID)
 		if event.Status == "firing" {
 			query = query.Where("id > ?", event.ID).Order("id ASC")
 		} else {

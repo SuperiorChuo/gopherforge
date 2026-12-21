@@ -215,13 +215,17 @@ func (d *UserDAO) ExportUsersPageContext(
 		limit = 500
 	}
 
-	query := d.dbWithContext(authz.EnableDataScope(ctx, dataScope)).
-		Model(&localmodel.User{}).
-		Select(exportUserColumns)
-
-	// Multi-tenant isolation (explicit; GORM tenant plugin also applies when registered).
-	if tid := tenant.FromContext(ctx); tid > 0 {
-		query = query.Where("users.tenant_id = ?", tid)
+	scopedCtx := authz.EnableDataScope(ctx, dataScope)
+	var query *gorm.DB
+	if tenant.ScopeDisabled(ctx) {
+		query = dbscope.System(d.dbWithContext(scopedCtx)).Model(&localmodel.User{}).Select(exportUserColumns)
+	} else if tid := tenant.FromContext(ctx); tid > 0 {
+		query = dbscope.Tenant(d.dbWithContext(scopedCtx), uint64(tid)).
+			Model(&localmodel.User{}).
+			Select(exportUserColumns).
+			Where("users.tenant_id = ?", tid)
+	} else {
+		query = d.dbWithContext(scopedCtx).Model(&localmodel.User{}).Select(exportUserColumns)
 	}
 
 	if keyword != "" {
@@ -248,8 +252,18 @@ func (d *UserDAO) ExportUsersPageContext(
 
 // GetUserWithRolesPostsContext loads a user together with roles and posts.
 func (d *UserDAO) GetUserWithRolesPostsContext(ctx context.Context, id uint) (*localmodel.User, error) {
+	tid, crossTenant, err := requireTenantScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var user localmodel.User
-	result := d.dbWithContext(ctx).Preload("Roles").Preload("Posts").First(&user, id)
+	db := d.dbWithContext(ctx)
+	if crossTenant {
+		db = dbscope.System(db)
+	} else {
+		db = dbscope.Tenant(db, uint64(tid)).Where("users.tenant_id = ?", tid)
+	}
+	result := db.Preload("Roles").Preload("Posts").First(&user, id)
 	return &user, result.Error
 }
 

@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/go-admin-kit/services/shared/pkg/cache"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -190,7 +192,7 @@ func (s *PATService) CreateContext(ctx context.Context, tenantID, userID uint, r
 		Scopes:      scopesCSV,
 		ExpiresAt:   expiresAt,
 	}
-	if err := s.db.WithContext(ctx).Create(&record).Error; err != nil {
+	if err := s.db.WithContext(tenant.WithContext(ctx, tenantID)).Create(&record).Error; err != nil {
 		return nil, err
 	}
 	return &CreatePATResponse{Token: record, Plain: plain}, nil
@@ -203,8 +205,9 @@ func (s *PATService) ListContext(ctx context.Context, tenantID, userID uint) ([]
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	tctx := tenant.WithContext(ctx, tenantID)
 	var list []model.PersonalAccessToken
-	err := s.db.WithContext(ctx).
+	err := s.db.WithContext(tctx).
 		Where("tenant_id = ? AND user_id = ?", tenantID, userID).
 		Order("id DESC").
 		Limit(100).
@@ -219,8 +222,9 @@ func (s *PATService) RevokeContext(ctx context.Context, tenantID, userID uint, i
 	if tenantID == 0 {
 		tenantID = 1
 	}
+	tctx := tenant.WithContext(ctx, tenantID)
 	var pat model.PersonalAccessToken
-	if err := s.db.WithContext(ctx).
+	if err := s.db.WithContext(tctx).
 		Select("id, token_hash").
 		Where("id = ? AND tenant_id = ? AND user_id = ? AND revoked_at IS NULL", id, tenantID, userID).
 		First(&pat).Error; err != nil {
@@ -230,7 +234,7 @@ func (s *PATService) RevokeContext(ctx context.Context, tenantID, userID uint, i
 		return err
 	}
 	now := time.Now()
-	res := s.db.WithContext(ctx).Model(&model.PersonalAccessToken{}).
+	res := s.db.WithContext(tctx).Model(&model.PersonalAccessToken{}).
 		Where("id = ? AND tenant_id = ? AND user_id = ? AND revoked_at IS NULL", id, tenantID, userID).
 		Update("revoked_at", &now)
 	if res.Error != nil {
@@ -285,7 +289,7 @@ func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP
 	}
 
 	var pat model.PersonalAccessToken
-	if err := s.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&pat).Error; err != nil {
+	if err := dbscope.System(s.db.WithContext(ctx)).Where("token_hash = ?", tokenHash).First(&pat).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPATInvalid
 		}
@@ -299,7 +303,7 @@ func (s *PATService) AuthenticateContext(ctx context.Context, rawToken, clientIP
 	}
 
 	var user model.User
-	if err := s.db.WithContext(ctx).Select("id, username, tenant_id, status, is_platform_admin").
+	if err := dbscope.System(s.db.WithContext(ctx)).Select("id, username, tenant_id, status, is_platform_admin").
 		Where("id = ?", pat.UserID).First(&user).Error; err != nil {
 		return nil, ErrPATInvalid
 	}
@@ -394,7 +398,7 @@ func (s *PATService) scheduleTouchLastUsed(tokenID uint64, clientIP string, now 
 func (s *PATService) persistTouch(evt patTouchEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), patTouchWriteTimeout)
 	defer cancel()
-	_ = s.db.WithContext(ctx).Model(&model.PersonalAccessToken{}).
+	_ = dbscope.Worker(s.db.WithContext(ctx)).Model(&model.PersonalAccessToken{}).
 		Where("id = ?", evt.tokenID).
 		Updates(map[string]any{"last_used_at": evt.at, "last_used_ip": evt.ip}).Error
 }

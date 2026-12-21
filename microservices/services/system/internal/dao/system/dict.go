@@ -5,6 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 	localmodel "github.com/go-admin-kit/services/system/internal/model"
 )
@@ -63,6 +64,7 @@ func (d *DictDAO) GetAllTypesContext(ctx context.Context, status *int8) ([]local
 	if status != nil {
 		query = query.Where("status = ?", *status)
 	}
+	//nolint:unbounded-find // platform dictionary types catalog
 	result := query.Order("created_at DESC").Find(&types)
 	return types, result.Error
 }
@@ -96,6 +98,7 @@ func (d *DictDAO) GetItemsByTypeIDContext(ctx context.Context, typeID uint, stat
 	if status != nil {
 		query = query.Where("status = ?", *status)
 	}
+	//nolint:unbounded-find // dictionary enum items for a single dict_type_id
 	result := query.Order("sort ASC, created_at ASC").Find(&items)
 	return items, result.Error
 }
@@ -123,6 +126,7 @@ func (d *DictDAO) GetItemsByTypeIDsContext(ctx context.Context, typeIDs []uint, 
 		query = query.Where("status = ?", *status)
 	}
 	// 先按类型排序，使每个分组保持与单类型查询一致的 (sort, created_at) 顺序。
+	//nolint:unbounded-find // dictionary enum items filtered by explicit typeIDs slice
 	if err := query.Order("dict_type_id ASC, sort ASC, created_at ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
@@ -143,6 +147,7 @@ func (d *DictDAO) GetTypesByCodesContext(ctx context.Context, codes []string, st
 	if status != nil {
 		query = query.Where("status = ?", *status)
 	}
+	//nolint:unbounded-find // dictionary types filtered by explicit codes slice
 	err := query.Find(&types).Error
 	return types, err
 }
@@ -263,5 +268,5 @@ func (d *DictDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }

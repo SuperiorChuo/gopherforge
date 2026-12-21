@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	localmodel "github.com/go-admin-kit/services/system/internal/model"
 	"gorm.io/gorm"
 )
@@ -26,7 +27,7 @@ func (d *SettingSnapshotDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d *SettingSnapshotDAO) ListContext(ctx context.Context, limit int) ([]localmodel.SystemSettingSnapshot, error) {

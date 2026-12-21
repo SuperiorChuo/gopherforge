@@ -207,6 +207,11 @@ func (r *DataScopeResolver) ResolveUserDataScopeContext(ctx context.Context, use
 		return scope, nil
 	}
 
+	deptCtx := ctx
+	if tenant.FromContext(deptCtx) == 0 && user.TenantID > 0 {
+		deptCtx = tenant.WithContext(deptCtx, user.TenantID)
+	}
+
 	customRoleIDs := make([]uint, 0)
 	departmentIDsByRole := make([]uint, 0)
 
@@ -221,7 +226,7 @@ func (r *DataScopeResolver) ResolveUserDataScopeContext(ctx context.Context, use
 			return scope, nil
 		case DataScopeDepartmentTree:
 			scope.Scope = maxDataScope(scope.Scope, roleScope)
-			ids, err := r.resolveDepartmentTreeIDsContext(ctx, user.DepartmentID)
+			ids, err := r.resolveDepartmentTreeIDsContext(deptCtx, user.DepartmentID)
 			if err != nil {
 				return scope, err
 			}
@@ -245,7 +250,7 @@ func (r *DataScopeResolver) ResolveUserDataScopeContext(ctx context.Context, use
 	}
 
 	if len(customRoleIDs) > 0 {
-		ids, err := r.loadRoleDataScopeDepartmentIDsContext(ctx, customRoleIDs)
+		ids, err := r.loadRoleDataScopeDepartmentIDsContext(deptCtx, customRoleIDs)
 		if err != nil {
 			return scope, err
 		}
@@ -382,7 +387,11 @@ func ResolveUserDataScopeFromContext(c *gin.Context) (UserDataScope, error) {
 		return UserDataScope{Scope: DataScopeNone}, err
 	}
 
-	return ResolveUserDataScopeContext(lookupCtx, user)
+	targetTenantID := tenant.FromContext(ctx)
+	if targetTenantID == 0 {
+		targetTenantID = tenant.Normalize(user.TenantID)
+	}
+	return ResolveUserDataScopeContext(tenant.WithContext(ctx, targetTenantID), user)
 }
 
 // ApplyUserEntityScope appends data permission conditions to user table queries.

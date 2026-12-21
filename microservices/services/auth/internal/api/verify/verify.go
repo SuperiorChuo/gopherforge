@@ -14,6 +14,7 @@ import (
 	"github.com/go-admin-kit/services/auth/internal/middleware"
 	authsvc "github.com/go-admin-kit/services/auth/internal/service/auth"
 	"github.com/go-admin-kit/services/shared/pkg/cache"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"github.com/go-admin-kit/services/shared/pkg/consoleauth"
 	"github.com/go-admin-kit/services/shared/pkg/gatewayauth"
 	"github.com/go-admin-kit/services/shared/pkg/jwt"
@@ -321,9 +322,10 @@ func (h *Handler) resolvePermissionsHeader(c *gin.Context, userID uint) (string,
 		return header, nil
 	}
 
+	lookupCtx := tenant.DisableScope(c.Request.Context())
 	roleCodes, err := cacheService.GetUserRolesContext(c.Request.Context(), userID)
 	if err != nil || len(roleCodes) == 0 {
-		user, loadErr := h.users.GetUserWithRolesContext(c.Request.Context(), userID)
+		user, loadErr := h.users.GetUserWithRolesContext(lookupCtx, userID)
 		if loadErr != nil {
 			return "", loadErr
 		}
@@ -342,7 +344,7 @@ func (h *Handler) resolvePermissionsHeader(c *gin.Context, userID uint) (string,
 
 	permissionCodes, err := cacheService.GetUserPermissionsContext(c.Request.Context(), userID)
 	if err != nil || len(permissionCodes) == 0 {
-		permissionCodes, err = h.permissions.GetUserPermissionsContext(c.Request.Context(), userID)
+		permissionCodes, err = h.permissions.GetUserPermissionsContext(lookupCtx, userID)
 		if err != nil {
 			return "", err
 		}

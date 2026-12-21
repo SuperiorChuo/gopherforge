@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -56,7 +57,7 @@ func (s DBChallengeStore) Put(ctx context.Context, certificateID uint64, token, 
 		Token: token, CertificateID: certificateID, KeyAuthorization: keyAuthorization,
 		ExpiresAt: expiresAt.UTC(), CreatedAt: s.now(),
 	}
-	return s.DB.WithContext(ctx).Clauses(clause.OnConflict{
+	return dbscope.System(s.DB.WithContext(ctx)).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "token"}},
 		DoUpdates: clause.AssignmentColumns([]string{"certificate_id", "key_authorization", "expires_at", "created_at"}),
 	}).Create(&row).Error
@@ -66,7 +67,7 @@ func (s DBChallengeStore) Delete(ctx context.Context, token string) error {
 	if s.DB == nil {
 		return fmt.Errorf("challenge database unavailable")
 	}
-	return s.DB.WithContext(ctx).Where("token = ?", token).Delete(&Challenge{}).Error
+	return dbscope.System(s.DB.WithContext(ctx)).Where("token = ?", token).Delete(&Challenge{}).Error
 }
 
 // LookupChallenge 只返回未过期的持久化挑战，并顺手清理命中的过期行。
@@ -78,7 +79,7 @@ func LookupChallenge(ctx context.Context, db *gorm.DB, token string) (string, bo
 		return "", false, nil
 	}
 	var row Challenge
-	err := db.WithContext(ctx).Where("token = ?", token).First(&row).Error
+	err := dbscope.System(db.WithContext(ctx)).Where("token = ?", token).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", false, nil
 	}
@@ -86,7 +87,7 @@ func LookupChallenge(ctx context.Context, db *gorm.DB, token string) (string, bo
 		return "", false, err
 	}
 	if !row.ExpiresAt.After(time.Now().UTC()) {
-		_ = db.WithContext(ctx).Where("token = ?", token).Delete(&Challenge{}).Error
+		_ = dbscope.System(db.WithContext(ctx)).Where("token = ?", token).Delete(&Challenge{}).Error
 		return "", false, nil
 	}
 	return row.KeyAuthorization, row.KeyAuthorization != "", nil
@@ -96,5 +97,5 @@ func CleanupExpiredChallenges(ctx context.Context, db *gorm.DB, now time.Time) e
 	if db == nil {
 		return fmt.Errorf("challenge database unavailable")
 	}
-	return db.WithContext(ctx).Where("expires_at <= ?", now.UTC()).Delete(&Challenge{}).Error
+	return dbscope.System(db.WithContext(ctx)).Where("expires_at <= ?", now.UTC()).Delete(&Challenge{}).Error
 }

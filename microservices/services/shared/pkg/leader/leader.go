@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -117,6 +118,7 @@ func discardSession(conn *sql.Conn) {
 }
 
 func tryAcquirePGSession(ctx context.Context, db *sql.DB, ns, lockID int32) (*sql.Conn, error) {
+	ctx = dbscope.WithCrossTenant(ctx)
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err

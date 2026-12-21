@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-admin-kit/services/monitor/internal/gateway"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -134,7 +135,7 @@ func (c *GatewayAlertMetricCollector) policyFailed(ctx context.Context) (float64
 		if c.db == nil {
 			return state, errors.New("gateway policy database is not configured")
 		}
-		err := c.db.WithContext(ctx).Table("public.gateway_state").First(&state, 1).Error
+		err := dbscope.Worker(c.db.WithContext(ctx)).Table("public.gateway_state").First(&state, 1).Error
 		return state, err
 	})
 	if err != nil {

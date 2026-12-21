@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -44,12 +46,16 @@ func (d *BaseUserDAO) GetUserWithRolesContext(ctx context.Context, id uint) (*mo
 
 func (d *BaseUserDAO) GetUserByEmailContext(ctx context.Context, email string) (*model.User, error) {
 	var user model.User
-	result := d.dbWithContext(ctx).Where("email = ?", email).First(&user)
+	result := dbscope.System(d.dbWithContext(ctx)).Where("email = ?", email).First(&user)
 	return &user, result.Error
 }
 
 func (d *BaseUserDAO) CreateUserContext(ctx context.Context, user *model.User) error {
-	return d.dbWithContext(ctx).Create(user).Error
+	db := d.dbWithContext(ctx)
+	if !tenant.ScopeDisabled(ctx) && tenant.FromContext(ctx) == 0 && user != nil {
+		db = dbscope.Tenant(db, uint64(tenant.Normalize(user.TenantID)))
+	}
+	return db.Create(user).Error
 }
 
 func (d *BaseUserDAO) UpdateUserContext(ctx context.Context, user *model.User) error {
@@ -71,7 +77,7 @@ func (d *AuthUserOps[U]) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d *AuthUserOps[U]) UpdateUserProfileContext(ctx context.Context, id uint, updates map[string]any) error {

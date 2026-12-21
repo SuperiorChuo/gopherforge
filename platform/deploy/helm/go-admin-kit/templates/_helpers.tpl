@@ -21,6 +21,43 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- printf "%s-common-env" (include "gak.name" .) -}}
 {{- end -}}
 
+{{- define "gak.grpcTlsSecretName" -}}
+{{- if .Values.security.grpcMtls.secretName -}}
+{{- .Values.security.grpcMtls.secretName -}}
+{{- else -}}
+{{- printf "%s-grpc-mtls-tls" (include "gak.name" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gak.grpcTlsEnv" -}}
+{{- if .Values.security.grpcMtls.enabled -}}
+{{- $mount := trimSuffix "/" .Values.security.grpcMtls.mountPath -}}
+- name: TLS_CERT_PATH
+  value: {{ printf "%s/tls.crt" $mount | quote }}
+- name: TLS_KEY_PATH
+  value: {{ printf "%s/tls.key" $mount | quote }}
+- name: TLS_CA_PATH
+  value: {{ printf "%s/ca.crt" $mount | quote }}
+{{- end -}}
+{{- end -}}
+
+{{- define "gak.grpcTlsVolumeMount" -}}
+{{- if .Values.security.grpcMtls.enabled -}}
+- name: grpc-mtls
+  mountPath: {{ .Values.security.grpcMtls.mountPath | quote }}
+  readOnly: true
+{{- end -}}
+{{- end -}}
+
+{{- define "gak.grpcTlsVolume" -}}
+{{- if .Values.security.grpcMtls.enabled -}}
+- name: grpc-mtls
+  secret:
+    secretName: {{ include "gak.grpcTlsSecretName" . | quote }}
+    defaultMode: 0440
+{{- end -}}
+{{- end -}}
+
 {{/* Emit DB_USER / DB_PASSWORD / GAK_DB_SCOPE for a given domain (core|ai|notify|im|cc|bpm|ticket) */}}
 {{- define "gak.domainDbEnv" -}}
 {{- $root := .root -}}

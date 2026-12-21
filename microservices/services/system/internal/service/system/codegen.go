@@ -11,6 +11,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -20,7 +21,7 @@ type CodegenService struct {
 }
 
 func NewCodegenServiceWithDB(db *gorm.DB) CodegenService {
-	return CodegenService{DB: db}
+	return CodegenService{DB: dbscope.System(db)}
 }
 
 // 内部表不提供给代码生成

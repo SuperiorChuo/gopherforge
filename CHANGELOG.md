@@ -9,11 +9,11 @@
 
 ### 新增
 
-- **企业级 Kubernetes Helm 部署包与全栈多副本高可用解锁（`platform/deploy/helm/go-admin-kit/`）**：新增支持 `allinone`（六核合一高密度 2+ 副本 HA）与 `microservices`（12 独立微服务全量 2+ 副本 HA）双模拓扑的官方 Helm Chart 及 `values-prod.yaml` 生产加固清单；为 `cc-service` 新增基于 Redis Pub/Sub 的跨副本 WebSocket 坐席弹屏广播（防回环重发）与跨副本单次票据防重放，并为 `monitor`、`audit`、`cc`、`ticket`、`bpm` 后台周期任务全面接入 `leader.RunSingleton`（PostgreSQL 会话级咨询锁 / Redis 选主），解锁 Swarm 与 Helm 下全部 12 个微服务的双副本零停机滚动与 PDB/HPA 扩缩；同步在 Docker Compose、Swarm 与 Helm Traefik 网关补齐边缘内部接口（`/api/v1/*/internal/*`）`noop@internal` 阻断规则。
+- **企业级 Kubernetes Helm 部署包、cert-manager 双向 mTLS 与全栈多副本高可用解锁（`platform/deploy/helm/go-admin-kit/`）**：新增支持 `allinone`（六核合一高密度 2+ 副本 HA）与 `microservices`（12 独立微服务全量 2+ 副本 HA）双模拓扑的官方 Helm Chart、内部 gRPC `cert-manager` CA 与工作负载双向 mTLS 自动签发/续期清单（`templates/grpc-mtls.yaml`）及 `values-prod.yaml` 生产加固配置；为 `cc-service` 新增基于 Redis Pub/Sub 的跨副本 WebSocket 坐席弹屏广播（防回环重发）与跨副本单次票据防重放，并为 `monitor`、`audit`、`cc`、`ticket`、`bpm` 后台周期任务全面接入 `leader.RunSingleton`（PostgreSQL 会话级咨询锁 / Redis 选主），解锁 Swarm 与 Helm 下全部 12 个微服务的双副本零停机滚动与 PDB/HPA 扩缩；同步在 Docker Compose、Swarm 与 Helm Traefik 网关补齐边缘内部接口（`/api/v1/*/internal/*`）`noop@internal` 阻断规则。
 
 ### 安全与修复
 
-- **内部 gRPC 零信任鉴权与 6/7 运行域多租户 RLS `strict` 收口**：`grpcx.NewServer`/`Dial` 新增 `GRPC_INTERNAL_TOKEN` 恒定时间元数据鉴权拦截器、`GRPC_AUTH_REQUIRED` 缺失即拒绝启动及生产环境默认关闭 gRPC Server Reflection；统一 `auth-service` 的 `TenantIDContextKey` 与全局 `tenant.ContextKey` 类型并同步 `audittrail.WithTenantID`、`outbox` Worker、Cookie/平台管理员跨租户鉴权、Redis 登录风控消费及全量 `OperationLogDAO` 的 `dbscope` 绑定；将 `ai`、`notify`、`cc`、`im` 一并纳入默认 `GAK_DB_SCOPE=strict`（7 个数据库运行域中 6 个强制 RLS DefaultDeny）；修复 `ai-service` 内置健康探测与审批工具的默认服务域名与端口，并修正 `docs/deploy-k8s.md` 配置示例。
+- **内部 gRPC 双向 mTLS 热轮转、零信任鉴权与 7/7 全域多租户 RLS `strict` 收口**：`tlsutil`/`grpcx` 补齐客户端双向证书呈递（`GetClientCertificate`）与服务端/客户端基于文件 `mtime` 的 X.509 + CA 证书零停机热重载（`GetConfigForClient`），配合 `GRPC_INTERNAL_TOKEN` 恒定时间元数据鉴权拦截器、`GRPC_AUTH_REQUIRED` 缺失即拒绝启动及生产环境默认关闭 gRPC Server Reflection 实现东西向双重零信任防护；全面收口 `core` 核心六服务（`auth`、`identity`、`system`、`audit`、`file`、`monitor`）及 `shared` 公共组件在未登录鉴权链路（密码/TOTP/通行密钥/SSO/OAuth2/OIDC 含 `tenant_id=0` 全局客户端/PAT/邀请注册/找回密码）、平台管理员跨租户代管（`X-Act-Tenant-ID`）与后台定时任务中的 `dbscope` 显式作用域绑定，将 `core`、`ticket`、`bpm`、`notify`、`cc`、`im`、`ai` **全部 7/7 数据库运行域**升级为默认 `GAK_DB_SCOPE=strict`（PostgreSQL `FORCE ROW LEVEL SECURITY` DefaultDeny）；修复 `ai-service` 内置健康探测与审批工具的默认服务域名与端口，并修正 `docs/deploy-k8s.md` 配置示例。
 
 ## [2.4.0] - 2026-12-18
 

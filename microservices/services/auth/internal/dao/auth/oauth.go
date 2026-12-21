@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"gorm.io/gorm"
 )
@@ -19,7 +20,7 @@ func (d OAuthBindingDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d OAuthBindingDAO) GetByProviderUserContext(ctx context.Context, provider, providerUserID string) (*model.OAuthBinding, error) {

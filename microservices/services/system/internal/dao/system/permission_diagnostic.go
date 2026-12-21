@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"gorm.io/gorm"
 )
@@ -27,7 +28,7 @@ func (d *PermissionDiagnosticDAO) ListMenusByPermissionContext(ctx context.Conte
 	}
 
 	var menus []model.Menu
-	err := d.db.WithContext(ctx).
+	err := dbscope.System(d.db.WithContext(ctx)).
 		Model(&model.Menu{}).
 		Distinct("menus.*").
 		Joins("LEFT JOIN menu_permissions mp ON mp.menu_id = menus.id").

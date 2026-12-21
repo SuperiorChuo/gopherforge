@@ -105,6 +105,9 @@ func (s *LoginLogService) RecordContext(ctx context.Context, info *LoginInfo) er
 
 	// 登录成功后风控：新 IP 或新设备 → 落库事件 + 站内信提醒。
 	// 对比基线必须在插入当前行之前取——否则"上次登录"就是刚写的自己，永远不异常。
+	if !tenant.ScopeDisabled(ctx) && tenant.FromContext(ctx) == 0 {
+		ctx = tenant.WithContext(ctx, tenant.Normalize(log.TenantID))
+	}
 	var previous *localmodel.LoginLog
 	if info.Status == loginStatusSuccess && info.UserID > 0 {
 		if last, err := s.logDAO.GetUserLastLoginContext(ctx, info.UserID); err == nil {

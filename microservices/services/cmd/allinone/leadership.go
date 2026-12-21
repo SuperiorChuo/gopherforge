@@ -9,6 +9,7 @@ import (
 
 	auditmod "github.com/go-admin-kit/services/audit/module"
 	monitormod "github.com/go-admin-kit/services/monitor/module"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/sharedapi"
 	systemmod "github.com/go-admin-kit/services/system/module"
@@ -85,6 +86,7 @@ func discardLeaderSession(conn *sql.Conn) {
 }
 
 func claimWorkerSession(ctx context.Context, pool *sql.DB, lockID int) (*sql.Conn, error) {
+	ctx = dbscope.WithCrossTenant(ctx)
 	conn, err := pool.Conn(ctx)
 	if err != nil {
 		return nil, err

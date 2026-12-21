@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -19,14 +21,20 @@ func NewInviteDAO(db *gorm.DB) *InviteDAO {
 }
 
 func (d *InviteDAO) GetByTokenHashContext(ctx context.Context, tokenHash string) (*model.Invite, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var inv model.Invite
-	result := d.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&inv)
+	result := dbscope.System(d.db.WithContext(ctx)).Where("token_hash = ?", tokenHash).First(&inv)
 	return &inv, result.Error
 }
 
 // MarkUsedContext 原子消费：仅未用、未撤销、未过期时置 used_at（并发双用仅一次成功）。
 func (d *InviteDAO) MarkUsedContext(ctx context.Context, id uint) error {
-	result := d.db.WithContext(ctx).
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	result := dbscope.System(d.db.WithContext(ctx)).
 		Model(&model.Invite{}).
 		Where("id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?", id, time.Now()).
 		Update("used_at", time.Now())
@@ -41,14 +49,20 @@ func (d *InviteDAO) MarkUsedContext(ctx context.Context, id uint) error {
 
 // AssignRoleContext 校验角色属于该租户后绑定到用户（user_roles）。
 func (d *InviteDAO) AssignRoleContext(ctx context.Context, userID, roleID, tenantID uint) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tdb := d.db.WithContext(tenant.WithContext(ctx, tenant.Normalize(tenantID)))
+	if tenant.ScopeDisabled(ctx) {
+		tdb = dbscope.System(d.db.WithContext(ctx))
+	}
 	var cnt int64
-	if err := d.db.WithContext(ctx).Model(&model.Role{}).
+	if err := tdb.Model(&model.Role{}).
 		Where("id = ? AND tenant_id = ?", roleID, tenantID).Count(&cnt).Error; err != nil {
 		return err
 	}
 	if cnt == 0 {
 		return gorm.ErrRecordNotFound
 	}
-	return d.db.WithContext(ctx).
-		Exec("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", userID, roleID).Error
+	return tdb.Exec("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", userID, roleID).Error
 }

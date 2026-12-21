@@ -19,6 +19,7 @@ import (
 
 	dao "github.com/go-admin-kit/services/audit/internal/dao/system"
 	localmodel "github.com/go-admin-kit/services/audit/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/jobbeat"
 	"github.com/go-admin-kit/services/shared/pkg/logger"
 	"github.com/go-admin-kit/services/shared/pkg/secretbox"
@@ -396,7 +397,7 @@ func (w *WebhookWorker) deliver(ctx context.Context, delivery localmodel.Webhook
 }
 func (w *WebhookWorker) subscription(ctx context.Context, delivery localmodel.WebhookDelivery) (*localmodel.WebhookSubscription, error) {
 	var row localmodel.WebhookSubscription
-	err := w.db.WithContext(ctx).Where("id=? AND tenant_id=? AND status=?", delivery.SubscriptionID, delivery.TenantID, localmodel.WebhookSubscriptionEnabled).First(&row).Error
+	err := dbscope.Worker(w.db.WithContext(ctx)).Where("id=? AND tenant_id=? AND status=?", delivery.SubscriptionID, delivery.TenantID, localmodel.WebhookSubscriptionEnabled).First(&row).Error
 	return &row, err
 }
 func (w *WebhookWorker) fail(ctx context.Context, delivery localmodel.WebhookDelivery, status *int, body string, err error) {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -21,7 +22,7 @@ func StartupDDL(db *gorm.DB) (bool, error) {
 		return true, nil
 	case "verify":
 		var applied bool
-		err := db.Raw(`SELECT COALESCE((SELECT is_applied FROM public.goose_db_version
+		err := dbscope.System(db).Raw(`SELECT COALESCE((SELECT is_applied FROM public.goose_db_version
 			WHERE version_id = ? ORDER BY id DESC LIMIT 1), false)`, RequiredVersion).Scan(&applied).Error
 		if err != nil {
 			return false, fmt.Errorf("verify database migration %d: %w", RequiredVersion, err)

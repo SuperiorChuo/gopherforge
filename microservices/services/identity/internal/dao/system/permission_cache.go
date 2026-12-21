@@ -5,6 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 )
 
@@ -21,7 +22,7 @@ func (d *PermissionCacheDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d *PermissionCacheDAO) FindUserIDsByRoleIDsContext(ctx context.Context, roleIDs []uint) ([]uint, error) {

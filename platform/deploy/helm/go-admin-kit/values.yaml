@@ -43,16 +43,29 @@ security:
   existingSecret: ""
   grpcAuthRequired: true
   grpcTlsRequired: false
+  # Automated internal gRPC mutual TLS (mTLS) via cert-manager with zero-restart leaf rotation
+  grpcMtls:
+    enabled: false
+    mountPath: /etc/gak/grpc-tls
+    secretName: ""
+    certManager:
+      create: true
+      existingIssuerName: ""
+      existingIssuerKind: Issuer
+      caDuration: 87600h
+      caRenewBefore: 8760h
+      duration: 2160h
+      renewBefore: 360h
   # Block external edge requests targeting internal service-to-service endpoints (/api/v1/*/internal/*)
   blockExternalInternalAPIs: true
-  # 7 restricted PostgreSQL runtime roles (LOGIN NOSUPERUSER NOBYPASSRLS)
+  # 7 restricted PostgreSQL runtime roles (LOGIN NOSUPERUSER NOBYPASSRLS, all 7 domains strict DefaultDeny)
   runtimeRoles:
     enabled: false
     adminUser: postgres
     domains:
       core:
         user: gak_rt_core
-        scope: mixed
+        scope: strict
       ai:
         user: gak_rt_ai
         scope: strict

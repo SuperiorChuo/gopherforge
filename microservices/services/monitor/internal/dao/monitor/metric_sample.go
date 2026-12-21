@@ -5,6 +5,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/monitor/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -28,7 +29,7 @@ func (d *MetricSampleDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.Worker(d.db.WithContext(ctx))
 }
 
 func (d *MetricSampleDAO) InsertBatchContext(ctx context.Context, samples []localmodel.MonitorMetricSample) error {

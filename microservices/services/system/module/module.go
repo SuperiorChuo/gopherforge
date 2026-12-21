@@ -19,6 +19,7 @@ import (
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/secretbox"
 	sharedapi "github.com/go-admin-kit/services/shared/pkg/sharedapi"
+	tenantscope "github.com/go-admin-kit/services/shared/pkg/tenant"
 	"github.com/go-admin-kit/services/system/internal/api"
 	systemAPI "github.com/go-admin-kit/services/system/internal/api/system"
 	"github.com/go-admin-kit/services/system/internal/config"
@@ -171,7 +172,7 @@ func StartSingletonWorkers(ctx context.Context, deps sharedapi.Dependencies) fun
 		return func() {}
 	}
 	menuBootstrapCtx := sharedaudit.WithTenantID(
-		sharedaudit.WithActor(ctx, "system", "allinone/system-bootstrap"),
+		sharedaudit.WithActor(tenantscope.DisableScope(ctx), "system", "allinone/system-bootstrap"),
 		1,
 	)
 	if menuResult, err := systemsvc.BootstrapDefaultMenusContext(menuBootstrapCtx, deps.DB); err != nil {

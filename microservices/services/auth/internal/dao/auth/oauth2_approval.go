@@ -6,6 +6,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -22,7 +23,7 @@ func (d OAuth2ApprovalDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 // GetContext returns the live (non-expired) approval for a (user, client) pair,

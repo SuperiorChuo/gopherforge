@@ -175,12 +175,24 @@ func DialWithTLS(ctx context.Context, r *Resolver, serviceName string, caPath st
 	return Dial(ctx, r, serviceName, append([]grpc.DialOption{grpc.WithTransportCredentials(creds)}, opts...)...)
 }
 
+func DialWithMutualTLS(ctx context.Context, r *Resolver, serviceName string, paths tlsutil.CertPaths, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
+	creds, err := tlsutil.LoadMutualClientCredentials(paths)
+	if err != nil {
+		return nil, err
+	}
+	return Dial(ctx, r, serviceName, append([]grpc.DialOption{grpc.WithTransportCredentials(creds)}, opts...)...)
+}
+
 func DialWithEnvTLS(ctx context.Context, r *Resolver, serviceName string, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
-	caPath := strings.TrimSpace(os.Getenv("TLS_CA_PATH"))
+	paths := tlsutil.LoadFromEnv()
+	if paths.IsComplete() {
+		return DialWithMutualTLS(ctx, r, serviceName, paths, opts...)
+	}
+	if tlsRequired() {
+		return nil, fmt.Errorf("grpcx: GRPC_TLS_REQUIRED=1 但 TLS_CERT_PATH/TLS_KEY_PATH/TLS_CA_PATH 未齐备")
+	}
+	caPath := strings.TrimSpace(paths.CAPath)
 	if caPath == "" {
-		if tlsRequired() {
-			return nil, fmt.Errorf("grpcx: GRPC_TLS_REQUIRED=1 但 TLS_CA_PATH 未设置")
-		}
 		return Dial(ctx, r, serviceName, opts...)
 	}
 	return DialWithTLS(ctx, r, serviceName, caPath, opts...)

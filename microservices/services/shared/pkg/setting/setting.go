@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -23,6 +24,7 @@ func (d *SettingDAO) ListContext(ctx context.Context, group string) ([]model.Sys
 	if group != "" {
 		query = query.Where("setting_key LIKE ?", group+".%")
 	}
+	//nolint:unbounded-find // platform system_settings key-value catalog (dozens of config keys)
 	err := query.Order("setting_key ASC").Find(&settings).Error
 	return settings, err
 }
@@ -98,5 +100,5 @@ func (d *SettingDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }

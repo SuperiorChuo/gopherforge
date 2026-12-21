@@ -24,12 +24,19 @@ security:
   existingSecret: go-admin-kit-prod-secrets
   grpcAuthRequired: true
   grpcTlsRequired: false
+  grpcMtls:
+    # Set enabled: true when cert-manager is installed in the cluster to enforce zero-trust mTLS + automatic rotation
+    enabled: false
+    certManager:
+      create: true
+      duration: 2160h
+      renewBefore: 360h
   blockExternalInternalAPIs: true
   runtimeRoles:
     enabled: true
     adminUser: postgres
     domains:
-      core:   { user: gak_rt_core,   scope: mixed }
+      core:   { user: gak_rt_core,   scope: strict }
       ai:     { user: gak_rt_ai,     scope: strict }
       notify: { user: gak_rt_notify, scope: strict }
       im:     { user: gak_rt_im,     scope: strict }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -141,7 +142,7 @@ func (w *Worker) claim(ctx context.Context) (*Task, error) {
 	}
 	leaseToken := workerID + ":" + uuid.NewString()
 	var claimed Task
-	err := w.Service.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.Worker(w.Service.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var task Task
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("(status = ? AND run_after <= ?) OR (status = ? AND lease_until < ?)",
@@ -226,7 +227,7 @@ func (w *Worker) runClaim(parent context.Context, task Task) error {
 
 func (w *Worker) releaseCanceledTask(ctx context.Context, task Task) error {
 	now := w.Service.now()
-	result := w.Service.DB.WithContext(ctx).Model(&Task{}).Where(
+	result := dbscope.Worker(w.Service.DB.WithContext(ctx)).Model(&Task{}).Where(
 		"id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner,
 	).Updates(map[string]any{
 		"status": TaskStatusQueued, "lease_owner": "", "lease_until": nil,
@@ -244,7 +245,7 @@ func (w *Worker) releaseCanceledTask(ctx context.Context, task Task) error {
 
 func (w *Worker) completeAndQueue(ctx context.Context, task Task, followup string) error {
 	now := w.Service.now()
-	return w.Service.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Worker(w.Service.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&Task{}).Where(
 			"id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner,
 		).Updates(map[string]any{
@@ -283,7 +284,7 @@ func (w *Worker) retryTransient(ctx context.Context, task Task, taskErr error) (
 	now := w.Service.now()
 	backoff := time.Duration(1<<max(task.AttemptCount-1, 0)) * time.Minute
 	code, hint := classifyTaskError(taskErr)
-	result := w.Service.DB.WithContext(ctx).Model(&Task{}).Where(
+	result := dbscope.Worker(w.Service.DB.WithContext(ctx)).Model(&Task{}).Where(
 		"id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner,
 	).Updates(map[string]any{
 		"status": TaskStatusQueued, "lease_owner": "", "lease_until": nil,
@@ -327,7 +328,7 @@ func (w *Worker) heartbeat(ctx context.Context, cancel context.CancelFunc, task 
 			return
 		case <-ticker.C:
 			now := w.Service.now()
-			result := w.Service.DB.WithContext(ctx).Model(&Task{}).
+			result := dbscope.Worker(w.Service.DB.WithContext(ctx)).Model(&Task{}).
 				Where("id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner).
 				Updates(map[string]any{"lease_until": now.Add(w.leaseDuration()), "updated_at": now})
 			if result.Error != nil || result.RowsAffected != 1 {
@@ -771,7 +772,7 @@ func probeErrorStatus(err error) string {
 
 func (w *Worker) ensureLease(ctx context.Context, task Task) error {
 	var count int64
-	err := w.Service.DB.WithContext(ctx).Model(&Task{}).Where(
+	err := dbscope.Worker(w.Service.DB.WithContext(ctx)).Model(&Task{}).Where(
 		"id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner,
 	).Count(&count).Error
 	if err != nil {
@@ -787,7 +788,7 @@ func (w *Worker) updateStep(ctx context.Context, task Task, step string) error {
 	if len(step) == 0 || len(step) > 32 {
 		return fmt.Errorf("invalid task step")
 	}
-	result := w.Service.DB.WithContext(ctx).Model(&Task{}).Where(
+	result := dbscope.Worker(w.Service.DB.WithContext(ctx)).Model(&Task{}).Where(
 		"id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner,
 	).Updates(map[string]any{"step": step, "updated_at": w.Service.now()})
 	if result.Error != nil {
@@ -800,7 +801,7 @@ func (w *Worker) updateStep(ctx context.Context, task Task, step string) error {
 }
 
 func (w *Worker) withLease(ctx context.Context, task Task, fn func(*gorm.DB) error) error {
-	return w.Service.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Worker(w.Service.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var locked Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, task.ID).Error; err != nil {
 			return err
@@ -816,7 +817,7 @@ func (w *Worker) markFailed(ctx context.Context, task Task, taskErr error) error
 	now := w.Service.now()
 	code, hint := classifyTaskError(taskErr)
 	message := safeTaskMessage(taskErr)
-	return w.Service.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.Worker(w.Service.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&Task{}).Where(
 			"id = ? AND status = ? AND lease_owner = ?", task.ID, TaskStatusRunning, task.LeaseOwner,
 		).Updates(map[string]any{
@@ -908,7 +909,7 @@ func (s *Service) ScheduleRenewals(ctx context.Context) error {
 	ctx = workerAuditContext(ctx)
 	now := s.now()
 	var ids []uint64
-	err := s.DB.WithContext(ctx).Model(&Certificate{}).
+	err := dbscope.Worker(s.DB.WithContext(ctx)).Model(&Certificate{}).
 		Where("is_staging = FALSE AND deployment_mode = ? AND auto_renew_enabled = TRUE AND status = ? AND renew_at IS NOT NULL AND renew_at <= ?",
 			DeploymentModeTraefikFile, StatusIssued, now).
 		Order("renew_at ASC").Limit(100).Pluck("id", &ids).Error

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-admin-kit/services/shared/pkg/audittrail"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/secretbox"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -66,7 +67,8 @@ func (s *Service) List(ctx context.Context) ([]PublicView, error) {
 		return nil, fmt.Errorf("database unavailable")
 	}
 	var rows []Certificate
-	if err := s.DB.WithContext(ctx).Order("id DESC").Find(&rows).Error; err != nil {
+	//nolint:unbounded-find // platform edge TLS certificates inventory (bounded domain set)
+	if err := dbscope.System(s.DB.WithContext(ctx)).Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -104,11 +106,12 @@ type certificateTaskState struct {
 }
 
 func (s *Service) taskStates(ctx context.Context, certificateID uint64) (map[uint64]certificateTaskState, error) {
-	query := s.DB.WithContext(ctx)
+	query := dbscope.System(s.DB.WithContext(ctx))
 	if certificateID != 0 {
 		query = query.Where("certificate_id = ?", certificateID)
 	}
 	var tasks []Task
+	//nolint:unbounded-find // edge certificate issuance tasks inventory
 	if err := query.Order("id DESC").Find(&tasks).Error; err != nil {
 		return nil, err
 	}
@@ -163,7 +166,7 @@ func (s *Service) getCertificate(ctx context.Context, id uint64) (*Certificate, 
 		return nil, fmt.Errorf("database unavailable")
 	}
 	var row Certificate
-	if err := s.DB.WithContext(ctx).First(&row, id).Error; err != nil {
+	if err := dbscope.System(s.DB.WithContext(ctx)).First(&row, id).Error; err != nil {
 		return nil, err
 	}
 	return &row, nil
@@ -206,7 +209,7 @@ func (s *Service) UpsertDraft(ctx context.Context, in UpsertInput) (*PublicView,
 	}
 	now := s.now()
 	var row Certificate
-	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = dbscope.System(s.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("domain = ?", domain).First(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			autoRenew := !in.IsStaging && mode == DeploymentModeTraefikFile
@@ -318,7 +321,7 @@ func (s *Service) QueueTask(ctx context.Context, certificateID uint64, kind stri
 		return nil, ErrEncryptionRequired
 	}
 	var task Task
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := dbscope.System(s.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var cert Certificate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&cert, certificateID).Error; err != nil {
 			return err
@@ -441,7 +444,7 @@ func (s *Service) ListTasks(ctx context.Context, certificateID uint64, limit int
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	query := s.DB.WithContext(ctx).Order("id DESC").Limit(limit)
+	query := dbscope.System(s.DB.WithContext(ctx)).Order("id DESC").Limit(limit)
 	if certificateID != 0 {
 		query = query.Where("certificate_id = ?", certificateID)
 	}
@@ -507,7 +510,7 @@ func (s *Service) Issue(ctx context.Context, id uint64) (*PublicView, error) {
 }
 
 func (s *Service) Delete(ctx context.Context, id uint64) error {
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.System(s.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var cert Certificate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&cert, id).Error; err != nil {
 			return err
@@ -547,12 +550,12 @@ func secretAAD(cert Certificate, field string) string {
 func (s *Service) MigrateLegacySecrets(ctx context.Context) error {
 	ctx = workerAuditContext(ctx)
 	var count, taskSecretCount int64
-	if err := s.DB.WithContext(ctx).Model(&Certificate{}).Where(
+	if err := dbscope.System(s.DB.WithContext(ctx)).Model(&Certificate{}).Where(
 		"private_key_pem <> '' OR account_key_pem <> '' OR private_key_enc <> '' OR account_key_enc <> ''",
 	).Count(&count).Error; err != nil {
 		return err
 	}
-	if err := s.DB.WithContext(ctx).Model(&Task{}).Where("provider_cert_key_enc <> ''").Count(&taskSecretCount).Error; err != nil {
+	if err := dbscope.System(s.DB.WithContext(ctx)).Model(&Task{}).Where("provider_cert_key_enc <> ''").Count(&taskSecretCount).Error; err != nil {
 		return err
 	}
 	if count == 0 && taskSecretCount == 0 {
@@ -562,7 +565,7 @@ func (s *Service) MigrateLegacySecrets(ctx context.Context) error {
 		return ErrEncryptionRequired
 	}
 	var ids []uint64
-	if err := s.DB.WithContext(ctx).Model(&Certificate{}).Where(
+	if err := dbscope.System(s.DB.WithContext(ctx)).Model(&Certificate{}).Where(
 		"private_key_pem <> '' OR account_key_pem <> '' OR private_key_enc <> '' OR account_key_enc <> ''",
 	).Pluck("id", &ids).Error; err != nil {
 		return err
@@ -573,7 +576,7 @@ func (s *Service) MigrateLegacySecrets(ctx context.Context) error {
 		}
 	}
 	var taskIDs []uint64
-	if err := s.DB.WithContext(ctx).Model(&Task{}).Where("provider_cert_key_enc <> ''").Pluck("id", &taskIDs).Error; err != nil {
+	if err := dbscope.System(s.DB.WithContext(ctx)).Model(&Task{}).Where("provider_cert_key_enc <> ''").Pluck("id", &taskIDs).Error; err != nil {
 		return err
 	}
 	for _, id := range taskIDs {
@@ -585,7 +588,7 @@ func (s *Service) MigrateLegacySecrets(ctx context.Context) error {
 }
 
 func (s *Service) rewrapTaskProviderKey(ctx context.Context, id uint64) error {
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.System(s.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var task Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&task, id).Error; err != nil {
 			return err
@@ -611,7 +614,7 @@ func (s *Service) rewrapTaskProviderKey(ctx context.Context, id uint64) error {
 }
 
 func (s *Service) rewrapCertificateSecrets(ctx context.Context, id uint64) error {
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return dbscope.System(s.DB.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		var cert Certificate
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&cert, id).Error; err != nil {
 			return err
@@ -676,12 +679,12 @@ func (s *Service) ValidateSecurityState(ctx context.Context) error {
 		return nil
 	}
 	var secretCount, taskCount int64
-	if err := s.DB.WithContext(ctx).Model(&Certificate{}).Where(
+	if err := dbscope.System(s.DB.WithContext(ctx)).Model(&Certificate{}).Where(
 		"private_key_pem <> '' OR account_key_pem <> '' OR private_key_enc <> '' OR account_key_enc <> ''",
 	).Count(&secretCount).Error; err != nil {
 		return err
 	}
-	if err := s.DB.WithContext(ctx).Model(&Task{}).Where(
+	if err := dbscope.System(s.DB.WithContext(ctx)).Model(&Task{}).Where(
 		"status IN ? OR provider_cert_key_enc <> ''", []string{TaskStatusQueued, TaskStatusRunning},
 	).Count(&taskCount).Error; err != nil {
 		return err
@@ -693,5 +696,5 @@ func (s *Service) ValidateSecurityState(ctx context.Context) error {
 }
 
 func workerAuditContext(ctx context.Context) context.Context {
-	return audittrail.WithTenantID(audittrail.WithActor(ctx, "system", "edge-cert-worker"), 1)
+	return dbscope.WithCrossTenant(audittrail.WithTenantID(audittrail.WithActor(ctx, "system", "edge-cert-worker"), 1))
 }

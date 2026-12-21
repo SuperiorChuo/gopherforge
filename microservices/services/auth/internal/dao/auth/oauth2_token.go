@@ -5,6 +5,7 @@ import (
 	"time"
 
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"gorm.io/gorm"
 )
 
@@ -21,15 +22,23 @@ func (d OAuth2TokenDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d OAuth2TokenDAO) CreateAccessContext(ctx context.Context, token *localmodel.OAuth2AccessToken) error {
-	return d.dbWithContext(ctx).Create(token).Error
+	var tid uint
+	if token != nil {
+		tid = token.TenantID
+	}
+	return scopeTenantOrSystemDB(d.db, ctx, tid).Create(token).Error
 }
 
 func (d OAuth2TokenDAO) CreateRefreshContext(ctx context.Context, token *localmodel.OAuth2RefreshToken) error {
-	return d.dbWithContext(ctx).Create(token).Error
+	var tid uint
+	if token != nil {
+		tid = token.TenantID
+	}
+	return scopeTenantOrSystemDB(d.db, ctx, tid).Create(token).Error
 }
 
 // GetAccessByHashContext looks up an access token globally by hash (resource
@@ -81,8 +90,9 @@ func (d OAuth2TokenDAO) RevokeAccessByRefreshTokenIDContext(ctx context.Context,
 // RevokeAccessByIDContext revokes one access token by id, tenant-scoped (management API).
 func (d OAuth2TokenDAO) RevokeAccessByIDContext(ctx context.Context, id uint) (int64, error) {
 	now := time.Now()
-	result := d.dbWithContext(ctx).Model(&localmodel.OAuth2AccessToken{}).
-		Where("id = ? AND tenant_id = ? AND revoked_at IS NULL", id, tenantFromCtx(ctx)).
+	tid := tenantFromCtx(ctx)
+	result := scopeTenantOrSystemDB(d.db, ctx, tid).Model(&localmodel.OAuth2AccessToken{}).
+		Where("id = ? AND tenant_id = ? AND revoked_at IS NULL", id, tid).
 		Update("revoked_at", now)
 	return result.RowsAffected, result.Error
 }
@@ -118,7 +128,8 @@ func (d OAuth2TokenDAO) RevokeAllByClientContext(ctx context.Context, clientID s
 
 // ListAccessContext returns tenant-scoped access tokens for the management view.
 func (d OAuth2TokenDAO) ListAccessContext(ctx context.Context, clientID string, page, pageSize int) ([]localmodel.OAuth2AccessToken, int64, error) {
-	query := d.dbWithContext(ctx).Model(&localmodel.OAuth2AccessToken{}).Where("tenant_id = ?", tenantFromCtx(ctx))
+	tid := tenantFromCtx(ctx)
+	query := scopeTenantOrSystemDB(d.db, ctx, tid).Model(&localmodel.OAuth2AccessToken{}).Where("tenant_id = ?", tid)
 	if clientID != "" {
 		query = query.Where("client_id = ?", clientID)
 	}

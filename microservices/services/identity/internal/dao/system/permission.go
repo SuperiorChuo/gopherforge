@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	model "github.com/go-admin-kit/services/shared/pkg/model"
 	"github.com/go-admin-kit/services/shared/pkg/pagination"
 )
@@ -22,7 +23,7 @@ func (d *PermissionManageDAO) dbWithContext(ctx context.Context) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	return dbscope.System(d.db.WithContext(ctx))
 }
 
 func (d *PermissionManageDAO) GetPermissionByIDContext(ctx context.Context, id uint) (*model.Permission, error) {
@@ -64,12 +65,14 @@ func (d *PermissionManageDAO) GetPermissionListContext(ctx context.Context, req 
 // ListAllContext 返回全部权限（开通租户时给未绑套餐的管理员角色授全量权限用）。
 func (d *PermissionManageDAO) ListAllContext(ctx context.Context) ([]model.Permission, error) {
 	var permissions []model.Permission
+	//nolint:unbounded-find // platform permission catalog (bounded hundreds of RBAC codes)
 	err := d.dbWithContext(ctx).Order("id ASC").Find(&permissions).Error
 	return permissions, err
 }
 
 func (d *PermissionManageDAO) GetPermissionTreeContext(ctx context.Context) ([]model.Permission, error) {
 	var permissions []model.Permission
+	//nolint:unbounded-find // platform permission tree (bounded hundreds of RBAC nodes)
 	result := d.dbWithContext(ctx).Order("parent_id ASC, created_at ASC").Find(&permissions)
 	if result.Error != nil {
 		return nil, result.Error

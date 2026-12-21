@@ -14,7 +14,7 @@ data:
   # Empty prefix avoids 500ms Swarm tasks.* DNS probe delay on Kubernetes ClusterIP/Headless services
   GRPC_DNS_PREFIX: ""
   GRPC_AUTH_REQUIRED: {{ ternary "1" "0" .Values.security.grpcAuthRequired | quote }}
-  GRPC_TLS_REQUIRED: {{ ternary "1" "0" .Values.security.grpcTlsRequired | quote }}
+  GRPC_TLS_REQUIRED: {{ ternary "1" "0" (or .Values.security.grpcTlsRequired .Values.security.grpcMtls.enabled) | quote }}
   DB_HOST: {{ .Values.externalInfra.postgres.host | quote }}
   DB_PORT: {{ .Values.externalInfra.postgres.port | quote }}
   DB_SSLMODE: {{ .Values.externalInfra.postgres.sslMode | quote }}

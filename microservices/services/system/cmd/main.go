@@ -201,7 +201,7 @@ func run(ctx context.Context) error {
 
 	// system 服务是菜单数据的 owner，独占默认菜单播种（按 ID 补插缺失行）。
 	menuBootstrapCtx := sharedaudit.WithTenantID(
-		sharedaudit.WithActor(ctx, "system", "system-service/bootstrap"),
+		sharedaudit.WithActor(tenantscope.DisableScope(ctx), "system", "system-service/bootstrap"),
 		1,
 	)
 	if menuResult, err := systemsvc.BootstrapDefaultMenusContext(menuBootstrapCtx, database.DB); err != nil {

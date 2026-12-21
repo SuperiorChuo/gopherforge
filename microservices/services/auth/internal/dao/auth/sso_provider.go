@@ -4,6 +4,8 @@ import (
 	"context"
 
 	localmodel "github.com/go-admin-kit/services/auth/internal/model"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
+	"github.com/go-admin-kit/services/shared/pkg/tenant"
 	"gorm.io/gorm"
 )
 
@@ -16,26 +18,38 @@ func NewSSOProviderDAO(db *gorm.DB) SSOProviderDAO {
 	return SSOProviderDAO{db: db}
 }
 
-func (d SSOProviderDAO) dbWithContext(ctx context.Context) *gorm.DB {
+func (d SSOProviderDAO) scopedDB(ctx context.Context, tid uint) *gorm.DB {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return d.db.WithContext(ctx)
+	if tenant.ScopeDisabled(ctx) {
+		return dbscope.System(d.db.WithContext(ctx))
+	}
+	return d.db.WithContext(tenant.WithContext(ctx, tenant.Normalize(tid)))
 }
 
 func (d SSOProviderDAO) CreateContext(ctx context.Context, p *localmodel.AuthIdentityProvider) error {
-	return d.dbWithContext(ctx).Create(p).Error
+	tid := tenantFromCtx(ctx)
+	if p != nil && p.TenantID > 0 {
+		tid = p.TenantID
+	}
+	return d.scopedDB(ctx, tid).Create(p).Error
 }
 
 func (d SSOProviderDAO) UpdateContext(ctx context.Context, p *localmodel.AuthIdentityProvider) error {
-	return d.dbWithContext(ctx).Save(p).Error
+	tid := tenantFromCtx(ctx)
+	if p != nil && p.TenantID > 0 {
+		tid = p.TenantID
+	}
+	return d.scopedDB(ctx, tid).Save(p).Error
 }
 
 // GetByIDContext loads a provider scoped to the caller's tenant.
 func (d SSOProviderDAO) GetByIDContext(ctx context.Context, id uint) (*localmodel.AuthIdentityProvider, error) {
+	tid := tenantFromCtx(ctx)
 	var p localmodel.AuthIdentityProvider
-	err := d.dbWithContext(ctx).
-		Where("id = ? AND tenant_id = ?", id, tenantFromCtx(ctx)).
+	err := d.scopedDB(ctx, tid).
+		Where("id = ? AND tenant_id = ?", id, tid).
 		First(&p).Error
 	if err != nil {
 		return nil, err
@@ -49,7 +63,7 @@ func (d SSOProviderDAO) GetByTenantSlugContext(ctx context.Context, tenantID uin
 		tenantID = 1
 	}
 	var p localmodel.AuthIdentityProvider
-	err := d.dbWithContext(ctx).
+	err := d.scopedDB(ctx, tenantID).
 		Where("tenant_id = ? AND slug = ?", tenantID, slug).
 		First(&p).Error
 	if err != nil {
@@ -69,8 +83,9 @@ func (d SSOProviderDAO) ListContext(ctx context.Context, keyword string, page, p
 	if pageSize > 100 {
 		pageSize = 100
 	}
-	query := d.dbWithContext(ctx).Model(&localmodel.AuthIdentityProvider{}).
-		Where("tenant_id = ?", tenantFromCtx(ctx))
+	tid := tenantFromCtx(ctx)
+	query := d.scopedDB(ctx, tid).Model(&localmodel.AuthIdentityProvider{}).
+		Where("tenant_id = ?", tid)
 	if keyword != "" {
 		like := "%" + keyword + "%"
 		query = query.Where("name LIKE ? OR slug LIKE ? OR provider_type LIKE ?", like, like, like)
@@ -93,7 +108,7 @@ func (d SSOProviderDAO) ListEnabledByTenantContext(ctx context.Context, tenantID
 		tenantID = 1
 	}
 	var list []localmodel.AuthIdentityProvider
-	err := d.dbWithContext(ctx).
+	err := d.scopedDB(ctx, tenantID).
 		Where("tenant_id = ? AND enabled = ?", tenantID, true).
 		Order("sort_order ASC, id ASC").
 		Limit(50).
@@ -102,8 +117,9 @@ func (d SSOProviderDAO) ListEnabledByTenantContext(ctx context.Context, tenantID
 }
 
 func (d SSOProviderDAO) DeleteContext(ctx context.Context, id uint) (int64, error) {
-	res := d.dbWithContext(ctx).
-		Where("id = ? AND tenant_id = ?", id, tenantFromCtx(ctx)).
+	tid := tenantFromCtx(ctx)
+	res := d.scopedDB(ctx, tid).
+		Where("id = ? AND tenant_id = ?", id, tid).
 		Delete(&localmodel.AuthIdentityProvider{})
 	return res.RowsAffected, res.Error
 }

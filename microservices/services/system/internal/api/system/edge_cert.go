@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-admin-kit/services/shared/pkg/audittrail"
+	"github.com/go-admin-kit/services/shared/pkg/dbscope"
 	"github.com/go-admin-kit/services/shared/pkg/database"
 	"github.com/go-admin-kit/services/shared/pkg/exportproof"
 	"github.com/go-admin-kit/services/shared/pkg/response"
@@ -384,7 +385,7 @@ func (a *EdgeCertAPI) Export(c *gin.Context) {
 		response.InternalServerError(c, "edge certificate export domain invariant failed")
 		return
 	}
-	if err := a.recordAction(c.Request.Context(), a.db, audittrail.ActionRecord{
+	if err := a.recordAction(c.Request.Context(), dbscope.System(a.db), audittrail.ActionRecord{
 		TenantID: edgeCertificateAuditTenant,
 		Action:   "export", TargetType: edgeCertificateAuditTarget, TargetID: strconv.FormatUint(id, 10),
 		Summary:  "导出边缘证书私钥",
