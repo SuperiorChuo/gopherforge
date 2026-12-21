@@ -26,7 +26,7 @@ COPY .bin/html /app/dist
 
 FROM ${MAIN_SRC} AS assets
 
-FROM nginx:1.27-alpine
+FROM nginx:1.31-alpine
 
 COPY --from=assets /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
