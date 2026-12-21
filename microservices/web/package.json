@@ -46,7 +46,7 @@
     "@babel/core": "^8.1.8",
     "@capacitor/android": "^8.6.3",
     "@capacitor/cli": "^8.6.3",
-    "@capacitor/ios": "^8.6.3",
+    "@capacitor/ios": "^9.1.1",
     "@playwright/test": "^1.65.2",
     "@rolldown/plugin-babel": "^0.3.2",
     "@tailwindcss/vite": "^4.3.5",
