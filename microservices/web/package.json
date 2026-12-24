@@ -24,7 +24,7 @@
     "@ant-design/icons": "^6.3.4",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
-    "@capacitor/status-bar": "^8.0.4",
+    "@capacitor/status-bar": "^9.0.2",
     "@reduxjs/toolkit": "^2.16.0",
     "@ui-sdk/core": "^0.1.0-beta.24",
     "@ui-sdk/react": "^0.1.0-beta.24",
