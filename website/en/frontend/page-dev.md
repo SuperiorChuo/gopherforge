@@ -259,7 +259,7 @@ const IvrFlowGraph = lazy(() => import('./IvrFlowGraph'))
 )}
 ```
 
-`src/components/canvas/GraphCanvas.tsx` imports `@xyflow/react/dist/style.css` inside that lazy boundary, keeping list views free of graph JS and CSS.
+`src/components/canvas/GraphCanvas.tsx` imports `@xyflow/react/dist/style.css` inside that lazy boundary, keeping list views free of graph JS and CSS. It also propagates numeric `style.width` / `style.height` to `initialWidth` / `initialHeight` for `@xyflow/react` v13 (custom nodes without fixed style dimensions should declare `initialWidth` / `initialHeight` explicitly) so sibling re-renders never leave nodes stuck at `visibility: hidden`.
 
 ## AI Sandbox Preview CSP & Fast Refresh Separation
 

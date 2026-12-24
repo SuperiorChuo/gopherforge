@@ -39,7 +39,9 @@ cp -n microservices/.env.example microservices/.env
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `postgres` / `123456` / `go_admin_kit` | PostgreSQL 18 credentials; override target host/port uniformly via `GAK_DB_HOST` / `GAK_DB_PORT` |
 | `JWT_SECRET` | `local-dev-secret-change-me-32-chars` | JWT signing key; rotate without downtime via comma-separated `JWT_PREVIOUS_SECRETS` |
 | `INTERNAL_TOKEN` | empty (disabled) | Intra-product shared token for identity owner APIs (`openssl rand -hex 32`) |
+| `GRPC_INTERNAL_TOKEN` / `GRPC_AUTH_REQUIRED` | empty / `0` | Constant-time internal gRPC metadata auth token; production sets `GRPC_AUTH_REQUIRED=1` (fail-closed) and optionally `GRPC_TLS_REQUIRED=1` for mutual TLS |
 | `NOTIFY_INTERNAL_TOKEN` / `SYSTEM_INTERNAL_TOKEN` | empty | Shared tokens for internal notify and SMS delivery endpoints |
+| `CORE_DB_SCOPE` … `AI_DB_SCOPE` (7 domains) | `off` (prod `strict`) | Driver-level PostgreSQL RLS mode; `provision-db-roles.py` defaults all 7 domains to `strict` (DefaultDeny) |
 | `ENCRYPTION_KEY` | empty (dev fallback) | AES-256-GCM key for stored AI provider API keys; must be exactly 32 bytes in `production` |
 | `DOCKER_SOCK` | `/var/run/docker.sock` | On **Docker Desktop for Mac**, set `/var/run/docker.sock.raw` for Traefik Docker discovery |
 | `SERVICES_BIND_IP` | `127.0.0.1` | Host bind IP for backend ports; defaults to loopback so callers cannot bypass gateway `X-Auth-*` sanitization |

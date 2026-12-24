@@ -1,3 +1,8 @@
+---
+title: 版本升级
+description: GopherForge 版本策略、镜像升级步骤与跨版本前向迁移清单（涵盖 v2.0.0 至 v2.5.0 的 7/7 RLS strict、双模 Helm 与 gRPC mTLS 升级要点）。
+---
+
 # 版本升级
 
 ## 版本策略
@@ -49,7 +54,7 @@ docker compose --profile compose-fallback ps
   - `000104_im_million_scale_rich_and_push.sql`：IM 富消息列（引用/编辑/表情/`@`）、双端送达游标（`agent_last_delivered_seq` / `visitor_last_delivered_seq`）与离线推送设备表 `im_push_devices`。
 - **呼叫中心与 IM 升级说明**：
   - 启用呼叫中心模块时，先升级 `freeswitch-cc`（含 `control-api`、`voicegw` 与可选 Kamailio/`rtpengine` SBC 栈），再运行迁移 `000098`–`000104` 并升级 `cc-service`；未启用 SBC 集群的既有单机拓扑保持零改动兼容。
-  - IM 默认继续使用 `embedded` 内置 WebSocket 传输与直写模式（零配置升级）；需要 L 档百万级接入或零停机切流时，可按需配置 `IM_TRANSPORT_MODE=hybrid|centrifugo` 与 `IM_WRITE_MODE=jetstream`（配合独立 `imsink`）。
+  - IM 默认继续使用 `embedded` 内置 WebSocket 传输与直写模式（零配置升级）；需要 L 档百万级接入或零停机切流时，可按需配置 `IM_TRANSPORT=hybrid|centrifugo` 与 `IM_WRITE_MODE=jetstream`（配合独立 `imsink`）。
 - **OpenAPI 3.1 与 AI / 租户边界收口**：
   - OpenAPI 3.1 扩展至 **697 条路径 / 864 个端点 / 13 个分组 / 1,452 个组件 Schema**（100% 强类型契约），同步更新 `schema.d.ts`。
   - 全服务完成 `dbscope` 租户隔离收口，请核对任何自定义后台任务是否显式传入租户上下文。

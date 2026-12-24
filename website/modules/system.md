@@ -75,7 +75,7 @@ ACME HTTP-01 自动化签发与热部署流程：
 4. Traefik file-provider 自动热加载 :443 证书 → 可选 POST /:id/probe 核对线上 TLS 指纹
 ```
 
-- **内置交互式 API 文档（`/system/api-docs`）**：控制台内置 OpenAPI 3.1 浏览器，实时拉取聚合规范 `/api/v1/openapi.json`（覆盖 **615 条路径 / 767 个端点 / 13 个分组 / 1,251 个强类型组件 Schema**），支持分组筛选、端点检索与参数/响应模型查看。
+- **内置交互式 API 文档（`/system/api-docs`）**：控制台内置 OpenAPI 3.1 浏览器，实时拉取聚合规范 `/api/v1/openapi.json`（覆盖 **697 条路径 / 864 个端点 / 13 个分组 / 1,452 个强类型组件 Schema**），支持分组筛选、端点检索与参数/响应模型查看。
 
 ## 数据模型
 

@@ -1,25 +1,30 @@
+---
+title: 多租户与套餐
+description: GopherForge v2.5.0 三层多租户隔离架构（DAO + GORM 插件 + 7/7 全域 PostgreSQL FORCE RLS strict）、套餐权限上限与平台管理员跨租户代管说明。
+---
+
 # 多租户与套餐
 
-GopherForge 内置 SaaS 化底座：**共享库 + `tenant_id` 行级隔离**，登录时带租户码进入对应租户空间，套餐（权限包）约束每个租户能用的功能上限。
+GopherForge 内置企业级 SaaS 化底座：**共享库 + 9 Schema 分域 + `tenant_id` 三层纵深隔离（含 7/7 全域 PostgreSQL `FORCE ROW LEVEL SECURITY`）**，登录时带租户码进入对应租户空间，套餐（权限包）约束每个租户能用的功能上限。
 
-## 隔离模型
+## 三层纵深隔离模型
 
 - 所有租户级表统一带 `tenant_id`（`not null; default:1; index`，并参与业务唯一索引，如「用户名租户内唯一」）。
-- **双层防线**：DAO 手写租户过滤是第一道；**租户隔离 GORM 插件**是第二道。凡模型带 `tenant_id` 列（Schema 自动识别，无需白名单），插件在四个生命周期钩子上兜底：
+- **第一道防线（请求入口显式绑定）**：业务层通过 **`dbscope.Tenant(db, tenantID)`** 绑定租户上下文；当 `tenantID == 0` 或与请求上下文租户冲突时 0 次 SQL 往返直接 fail-closed 返回 `ErrTenantRequired` / `ErrTenantConflict`。
+- **第二道防线（Schema 驱动 GORM 插件 `shared/pkg/tenant`）**：凡模型带 `tenant_id` 列（自动识别，无需白名单），在四个生命周期钩子上兜底：
   - **查询**（Query/Row 前置）：自动追加 `WHERE tenant_id = 当前租户`；
   - **创建**：`TenantID` 为零值时自动补当前租户；
   - **更新/删除**：在已有 WHERE 上追加租户约束——跨租户按 id 猜测直接打空；空 WHERE 的全局更新/删除仍保留 GORM 的 `ErrMissingWhereClause` 保护。
-
-  漏挂 scope 不再等于越权。
-- 平台级表（`tenants`、`tenant_packages`、`permissions`、`menus` 等无 `tenant_id` 列）天然豁免；平台侧跨租户操作走显式 `tenant.DisableScope(ctx)` 逃生口。
+- **第三道防线（数据库驱动级 7/7 全域 PostgreSQL `FORCE ROW LEVEL SECURITY`）**：生产启用 `GAK_RUNTIME_ROLES=1` 后，`scripts/ops/provision-db-roles.py` 创建 7 个非超管 `NOBYPASSRLS` 账号（`gak_rt_core`/`ai`/`im`/`cc`/`bpm`/`ticket`/`notify`）并默认将**全部 7/7 运行域设为 `GAK_DB_SCOPE=strict`**。`dbscope.Open` 在每次 SQL 执行（含 `Raw()` / `Exec()` 原生 SQL）前自动下发 `set_config('gak.scope', ...)`：未标记作用域的查询绑定 `'deny'`（策略 `gak_scope_v1` 返回 0 行并拒绝写入），事务内严禁切换租户。
+- 平台级表（`tenants`、`tenant_packages`、`permissions`、`menus` 等无 `tenant_id` 列）天然豁免；跨租户后台扫描、登录前匿名查询与平台管理员聚合视图必须走显式 **`dbscope.Worker(db)` / `dbscope.System(db)` / `dbscope.WithCrossTenant(ctx)`** 逃生口（详见 [数据库、迁移与租户隔离](/guide/database-tenancy)）。
 
 ## 登录与租户上下文
 
 1. 登录请求可带 `tenant_code`（可选）；为空时从访问域名的子域提取（`acme.example.com` → `acme`），再取不到则落 `default` 租户。租户被禁用则拒绝登录。
 2. 租户 ID 写入 JWT Claims 随 token 流转。
-3. 请求经 Traefik ForwardAuth 校验后，网关把 `X-Auth-Tenant-ID`（以及 `X-Auth-User-ID` / `X-Auth-Platform-Admin` 等）注入转发头，各服务的鉴权中间件读头写入请求上下文——DAO 与 GORM 插件都从上下文取租户。
+3. 请求经 Traefik `auth-chain` 校验后，网关把 `X-Auth-Tenant-ID`（以及 `X-Auth-User-ID` / `X-Auth-Platform-Admin` / `X-Auth-Permissions` / `X-Auth-Token-Type`）注入转发头，各服务的鉴权中间件读头写入请求上下文——DAO、GORM 插件与 PG RLS 驱动全部基于同一上下文执行。
 
-> 业务服务端口只绑 loopback（`SERVICES_BIND_IP=127.0.0.1`），`X-Auth-*` 头只能来自网关，杜绝伪造。
+> 业务服务端口只绑 loopback（`SERVICES_BIND_IP=127.0.0.1`），且 Traefik 入口 `auth-sanitize` 无条件剥离外部伪造的 `X-Auth-*` 头，杜绝客户端伪造租户身份。
 
 ## 套餐 = 权限包
 
@@ -52,6 +57,6 @@ GopherForge 内置 SaaS 化底座：**共享库 + `tenant_id` 行级隔离**，�
 
 ## 给二次开发者的须知
 
-- 新业务表要进租户隔离：模型加 `TenantID uint` 字段并映射 `tenant_id` 列即可，插件自动接管，无需注册。
-- 平台级全局表：不加 `tenant_id` 列；需要在租户上下文里跨租户读写时用 `tenant.DisableScope(ctx)`，并把调用点当敏感代码评审。
-- **已知边界**：GORM 插件不覆盖 `Raw()` / `Exec()` 原生 SQL（仓内 DAO 全走 ORM，写原生 SQL 时必须自带租户条件）。
+- **新业务表接入隔离**：模型加 `TenantID uint` 字段并在同一迁移文件创建包含 `tenant_id` 的索引（`check-migrations.py` 强校验），ORM 插件与 `provision-db-roles.py` 的 PG RLS 策略均自动接管。
+- **跨租户与登录前查询**：严禁在 `strict` 模式下执行无作用域查询；平台级聚合视图、后台扫描与登录前匿名查找必须显式使用 `dbscope.System(db)` / `dbscope.Worker(db)`，并作为敏感代码重点评审。
+- **原生 SQL 与 RLS**：尽管 GORM 插件不改写 `Raw()`/`Exec()` 语句，但生产环境下 PostgreSQL `FORCE ROW LEVEL SECURITY` 仍对原生 SQL 强制生效；手写 SQL 仍应自带 `WHERE tenant_id = ?` 以充分利用租户索引并保持本地 `GAK_DB_SCOPE=off` 行为一致。

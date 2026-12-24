@@ -86,7 +86,7 @@ drainSeconds := bootstrap.EnvInt("SHUTDOWN_DRAIN_SECONDS", 0)
 return bootstrap.ListenAndServe(ctx, bootstrap.ServerOptions{
     Port:         appPort,
     Name:         "go-admin-kit-example",
-    Version:      "2.3.0",
+    Version:      "2.5.0",
     Env:          appEnv,
     Handler:      router,
     ReadTimeout:  30 * time.Second,
@@ -153,7 +153,7 @@ if err := client.DoJSON(ctx, http.MethodPost, "/internal/v1/send", payload, &res
 
 ## 4. `shared/pkg/*` 公共库全景参考
 
-`microservices/services/shared/pkg/` 包含 54 个内聚公共包（`arch_guard_test.go` 禁止保留零消费者孤立包，且禁止反向导入任何服务的 `internal/`）。按职责分组如下：
+`microservices/services/shared/pkg/` 包含 55 个内聚公共包（`arch_guard_test.go` 禁止保留零消费者孤立包，且禁止反向导入任何服务的 `internal/`）。按职责分组如下：
 
 ### 启动、传输与可观测
 
@@ -165,12 +165,13 @@ if err := client.DoJSON(ctx, http.MethodPost, "/internal/v1/send", payload, &res
 | `logger` | Zap 结构化日志封装（含 lumberjack 滚动切割与 Gin writer 适配） |
 | `metrics` | 零依赖 Prometheus `/metrics` 指标（HTTP 直方图、`runtime/metrics`、DB 连接池） |
 | `observability` | `InitTracer` / `InitTracerFromEnv`、`GinTracing`、`WrapHTTPTransport`、`WrapHTTPClient`、`InjectTraceContext` |
-| `grpcx` | 原生 `dns:///`（可选 Consul）gRPC 发现、连接池、重试与服务端构造（集成 `otelgrpc`） |
+| `grpcx` | 原生 `dns:///`（可选 Consul）gRPC 发现、连接池、`GRPC_INTERNAL_TOKEN` 恒定时间鉴权、生产默认禁反射、`MaxConnectionAge=5m` 与双向 mTLS 拨号（集成 `otelgrpc`） |
 | `internalhttp` | 内网 HTTP 统一传输客户端（连接池、重试、信封解包、自动 tracing） |
 | `identityclient` | `identity-service` owner API 统一客户端（gRPC 优先 + 熔断 + HTTP 回退） |
 | `notifyclient` | 通知中心内部投递客户端封装 |
 | `resilience` | 内部调用弹性层（重试、熔断器 `Breaker`、超时控制） |
-| `tlsutil` | 服务间 mTLS 证书加载与 gRPC TLS credentials 构造 |
+| `tlsutil` | 服务间双向 mTLS 凭证构造（`LoadServerCredentials` / `LoadMutualClientCredentials`）与基于文件 `mtime` 的 `GetConfigForClient` / `GetClientCertificate` 零停机热重载 |
+| `leader` | 多副本后台任务单实例选主 `RunSingleton`（PostgreSQL 会话级咨询锁 / Redis Lua 租约），支撑全部 12 服务 `replicas: 2+` 无重复执行 |
 
 ### 数据库、缓存、消息与多租户
 

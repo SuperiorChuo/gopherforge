@@ -10,10 +10,10 @@ import { useData, withBase } from 'vitepress'
 const { isDark } = useData()
 const baseArchitectureUrl = withBase('/architecture/gopherforge-system-architecture.html')
 const architectureDemoUrl = computed(
-  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&embed=1`,
+  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&lang=zh&embed=1`,
 )
 const architectureFullUrl = computed(
-  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}`,
+  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&lang=zh`,
 )
 </script>
 
@@ -23,9 +23,9 @@ GopherForge `v2.5.0` 后端按能力域拆分为 **12 个纯净微服务**（7 �
 
 在 `v2.4.0`–`v2.5.0` 中，平台底座与三大横向引擎均达到企业级生产拓扑：**平台底座**落地双模 Helm 部署、边缘 `/api/v1/*/internal/*` 阻断、`cert-manager` 内部 gRPC 双向 mTLS 与 7/7 全域 PostgreSQL RLS `strict` DefaultDeny；**FreeSWITCH 呼叫中心**升级至 Kamailio 5.8 SBC + `rtpengine` + 无状态多节点 FreeSWITCH 集群 + 实时 VoiceGW / AI Voicebot / Redis 分布式 ACD；**AI 基座**升级至 Model Fabric + Agent Kernel v4 + RAG v2 + 工作流画布；**IM 实时底座**升级至 WebSocket 协议 v2 + 无状态高可用网关 + 可选 Centrifugo / NATS JetStream + Sink 异步写路径与全端 SDK Monorepo。外部模型/短信/语音供应商需用户按需配置。
 
-## 交互式基础平台子图
+## v2.5.0 交互式全栈系统架构图
 
-下图展示基础平台的 7 服务交互示意；完整 12 微服务与横向引擎拓扑见本页下方架构图及表格。
+下图完整展示 GopherForge `v2.5.0` 的 **12 个微服务 + `migrator` + 双模 `allinone-core`** 全栈高可用拓扑。支持在顶部工具栏一键切换**经典 12 服务**与**双模 `allinone-core`**、按链路高亮（边缘鉴权与 `403` 阻断 / gRPC mTLS 零信任 / 7/7 PG RLS `strict` / SBC 语音与实时扇出）、点击任意节点查看端口、Schema、RLS 角色与多副本 HA 详情，以及导出矢量 SVG。
 
 <div class="architecture-demo">
   <iframe
@@ -91,7 +91,7 @@ flowchart TB
 | **cc** | 横向引擎 | **FreeSWITCH 呼叫中心控制面（Phase 0–4）**：Kamailio 5.8 SBC + `rtpengine` + 无状态多节点 FS 集群（`mod_xml_curl` / 多节点 ESL 池）、逐通话 MOS 与 MinIO 合规录音、实时 VoiceGW 流式 ASR/副驾驶/AMD、Go+Redis 分布式 ACD 与预测式外呼、AI Voicebot（`<50ms` Barge-In 与无缝转人工）、多租户 SIP 域与原子预付费结算（详见[呼叫中心](/modules/cc)） |
 | **im** | 横向引擎 | **IM 百万级实时引擎**：WebSocket 协议 v2（Redis 防重放票据）、无状态高可用网关、可选 Centrifugo 边缘扇出与 NATS JetStream + Sink 异步写路径、企业富消息 / `@` 提及 / 表情回应 / 音视频通话升级 / 送达游标 / 离线推送设备、三档部署与全端 IM SDK Monorepo（详见[智能客服 IM](/modules/im)） |
 | **ticket** | 横向引擎 | 工单与 SLA 引擎（状态机、看板、宏模板、工作日历 SLA 与标准业务微服务参考模板，详见[工单与 SLA](/modules/ticket)） |
-| **shared** | 公共库 | 同一 Go module 内的共享包（`bootstrap` / `middleware` / `dbscope` / `audittrail` / `tenant` / `metrics` / `wsauth` 等），不是独立服务 |
+| **shared** | 公共库 | 同一 Go module 内的 55 个共享包（`bootstrap` / `middleware` / `dbscope` / `leader` / `grpcx` / `tlsutil` / `audittrail` / `tenant` / `metrics` / `wsticket` 等），不是独立服务 |
 
 ## 请求链路
 
@@ -99,7 +99,8 @@ flowchart TB
 浏览器 / 全端 SDK
   └─▶ Traefik 网关 :8000
         ├─ 入口清洗 auth-sanitize（无条件剥离外部伪造 X-Auth-* 头）
-        ├─ auth-chain（auth-verify ForwardAuth ─▶ auth 验签并注入 X-Auth-* 头）
+        ├─ 边缘阻断 internal-api-deny（优先级 500，经 noop@internal 403 拒绝 /api/v1/*/internal/*）
+        ├─ auth-chain（auth-verify ForwardAuth ─▶ auth 验签并注入完整 6 项 X-Auth-* 头）
         └─ 按 PathPrefix 路由 ─▶ 12 个 API 服务（及可选 Centrifugo / AI Gateway）
                                    └─ 经 shared/pkg/middleware 信任网关注入的
                                       X-Auth-User-ID / X-Auth-Tenant-ID 等头
@@ -113,9 +114,9 @@ SIP / WebRTC 媒体链路（freeswitch-cc 集群模式）
 
 三条安全约定：
 
-1. **服务不裸奔**：宿主机端口默认只绑 loopback，外部 HTTP/WS 流量一律经 Traefik 网关；语音媒体流量在集群模式下统一收敛于 Kamailio SBC + `rtpengine`，内网 FreeSWITCH 节点通过 `topoh` 拓扑隐藏且不直接暴露公网。
+1. **服务不裸奔 + 边缘内部阻断**：宿主机端口默认只绑 loopback，外部 HTTP/WS 流量一律经 Traefik 网关；Compose / Swarm / Helm 全平台边缘网关均部署 `internal-api-deny`（`noop@internal`），外部访问 `/api/v1/internal/*` 与 `/api/v1/{ai,bpm,notify,cc}/internal/*` 直接返回 `403`；语音媒体流量在集群模式下统一收敛于 Kamailio SBC + `rtpengine`，内网 FreeSWITCH 节点通过 `topoh` 拓扑隐藏且不直接暴露公网。
 2. **鉴权集中（经典 & 双模）**：经典拆分模式下，全部受保护路由（含 `bpm`）在网关挂 `auth-chain`（`auth-sanitize` + `auth-verify` ForwardAuth）；双模 `allinone-core` 模式下，6 个核心域在进程内通过 16 分片 L1 缓存（经 Redis Pub/Sub `gak:auth:invalidate` 跨副本失效）零跳验签，并继续在 `:8082/internal/verify` 服务其余 6 个独立微服务。
-3. **服务间内部调用**使用 `X-Internal-Token` 共享密钥、HMAC-SHA256 签名（CC Webhook / `mod_audio_stream`）与原生 `dns:///` gRPC 发现（默认关闭 Consul），不复用用户态凭证。
+3. **东西向零信任（gRPC mTLS + Token）**：服务间内部调用使用 `X-Internal-Token`、HMAC-SHA256 签名（CC Webhook / `mod_audio_stream`）与原生 `dns:///` gRPC 发现（默认关闭 Consul）；内部 gRPC 支持 `GRPC_INTERNAL_TOKEN` 恒定时间元数据鉴权（`GRPC_AUTH_REQUIRED=1` 缺配即拒启）、生产默认关闭 gRPC Server Reflection，以及 `tlsutil`/`grpcx` 双向 mTLS 与证书文件 `mtime` 零停机热轮转（K8s Helm 内置 `cert-manager` 模板 `templates/grpc-mtls.yaml`）。
 
 ## 数据层
 
@@ -131,8 +132,8 @@ SIP / WebRTC 媒体链路（freeswitch-cc 集群模式）
 
 | 范围 | 运行规则 |
 | --- | --- |
-| 工单、审批 | 严格模式（`SCOPE=strict`）强制要求租户上下文；跨租户后台扫描须显式声明 `dbscope.Worker`。 |
-| 平台核心、AI、呼叫中心、IM、通知 | 混合模式（`SCOPE=mixed`）保护带租户上下文的查询（含原生 SQL），后台任务显式走 `dbscope.Worker` 并保留行级 `tenant_id`。 |
+| **全部 7/7 运行域（默认 `strict`）** | `core`、`ticket`、`bpm`、`notify`、`cc`、`im`、`ai` 全部以非特权 `NOBYPASSRLS` 账号运行并默认启用 `GAK_DB_SCOPE=strict`（PostgreSQL `FORCE ROW LEVEL SECURITY` DefaultDeny）；未标记租户上下文的查询绑定 `gak.scope='deny'` 返回 0 行并拒绝未授权写入，登录前公开查询与后台扫描须显式声明 `dbscope.System` / `dbscope.Worker`。 |
+| 全栈 12 服务多副本 HA | `cc-service` 通过 Redis Pub/Sub 广播跨副本坐席弹屏与单次票据防重放，`monitor`/`audit`/`cc`/`ticket`/`bpm` 周期任务统一接入 `leader.RunSingleton`（PG 咨询锁 / Redis 租约），全部 12 服务在 Swarm 与 Helm 下均支持 `replicas: 2+` 无单点滚动。 |
 | IM 知识库与 CC 副驾驶 | 通过 `ai-service` 内部接口执行租户隔离的 Hybrid RAG / 关键词检索；IM 仅在两种检索均确认无结果时登记知识缺口。 |
 
 核心服务在依赖和监听器就绪后才接流量；各模块使用 PostgreSQL 会话锁或 Redis Lua 租约选主；审计回执与写入同一事务提交；AI 定时调度按触发器和计划时刻记录执行状态，重启后复用原运行编号避免重复触发。
@@ -185,9 +186,10 @@ CI（GitHub Actions）对每个服务独立跑 `go test` + `go vet` + 零 lint �
 .architecture-demo {
   margin: 24px 0 40px;
   overflow: hidden;
-  border: 1px solid var(--gf-glass-border);
+  border: 1px solid var(--vp-c-divider);
   border-radius: 16px;
   background: var(--vp-c-bg-soft);
+  box-shadow: var(--gf-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .architecture-demo__frame {

@@ -170,7 +170,7 @@ Allocate new migration numbers atomically with `scripts/new-migration.sh` to avo
 
 ```bash
 bash scripts/new-migration.sh add_billing_invoices
-# Creates microservices/services/monitor/migrations/000098_add_billing_invoices.sql via noclobber
+# Creates microservices/services/monitor/migrations/000105_add_billing_invoices.sql via noclobber
 ```
 
 ### Mandatory Migration Rules

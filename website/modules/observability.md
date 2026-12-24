@@ -1,6 +1,11 @@
+---
+title: 监控与可观测
+description: GopherForge v2.5.0 监控与可观测栈：主机/PG/Redis 监控、Traefik 网关治理与回放、告警认领与维护静默窗、Grafana 看板、leader.RunSingleton 多副本选主、Prometheus/OTel 与 Helm ServiceMonitor。
+---
+
 # 监控与可观测
 
-monitor 服务 + platform/deploy 配置，提供从健康检查到告警闭环、链路追踪的完整可观测栈。
+`monitor-service` + `platform/deploy`（含 Kubernetes Helm `ServiceMonitor`）提供从健康检查到告警闭环、链路追踪的完整可观测栈。所有后台告警评估、指标采样与定时任务均已接入 **`leader.RunSingleton`**，支持多副本（`replicas: 2+`）无重复调度。
 
 双模 Swarm 可选用 `prometheus.allinone-fscc.yml`。该配置按任务采集业务指标，副本持续不足 3 分钟或 ESL 指标连续缺失时告警。仅在部署了 FreeSWITCH control-api 时启用。
 
@@ -23,7 +28,7 @@ monitor 服务 + platform/deploy 配置，提供从健康检查到告警闭环�
 
 ## 指标与看板
 
-Prometheus 抓取各服务 metrics（`shared/pkg/metrics` 零依赖指标包：HTTP 计数/错误/延迟直方图 + Go runtime + DB 连接池），node_exporter 提供主机指标；Grafana 看板配置在 `platform/deploy/grafana/`（预置服务概览：QPS/错误率/P95/goroutine/连接池），`docker compose --profile monitoring up -d` 可选拉起。
+Prometheus 抓取各服务 metrics（`shared/pkg/metrics` 零依赖指标包：HTTP 计数/错误/延迟直方图 + Go runtime + DB 连接池），node_exporter 提供主机指标；Grafana 看板配置在 `platform/deploy/grafana/`（内置服务概览、FreeSWITCH 呼叫中心 `fscc.json` 与百万级 IM 实时 SLO `im-realtime.json` 看板），可通过 `docker compose --profile monitoring up -d` 拉起，在 Kubernetes 中可通过 Helm `observability.serviceMonitor.enabled=true` 自动对接 Prometheus Operator。
 
 ## 告警闭环（可选）
 
@@ -56,13 +61,14 @@ Prometheus 抓取各服务 metrics（`shared/pkg/metrics` 零依赖指标包：H
 | `redis.memory.used_bytes` | Redis `used_memory` | bytes |
 | `redis.clients.connected` | Redis 客户端连接数 | count |
 
-规则字段：名称、指标、运算符（`gt` / `gte` / `lt` / `lte`）、阈值、持续窗口（秒）、级别（`info` / `warning` / `critical`）、启用开关、是否发送恢复通知。数据落 `monitor_alert_rules`（迁移 `000032` 同步菜单与权限）。
+规则字段：名称、指标、运算符（`gt` / `gte` / `lt` / `lte`）、阈值、持续窗口（秒）、级别（`info` / `warning` / `critical`）、启用开关、是否发送恢复通知。数据落 `monitor_svc.monitor_alert_rules`，支持维护期静默窗（`monitor_alert_silences`）。
 
-### 状态机与事件
+### 状态机、认领与维护静默窗
 
 - `ok` → `pending`（指标持续超过阈值满持续窗口）→ `firing`；指标采集失败记 `error`（含 `last_error` 说明）。
 - 每次 `pending → firing` 或 `firing → ok`（恢复）生成一条**告警事件**（`monitor_alert_events`，不可变留痕），记录当时值、阈值与通知结果。
-- 评估由后台调度器周期执行，也支持**手动评估**：`POST /api/v1/monitor/alert-rules/:id/evaluate`（权限 `system:alert:evaluate`）。
+- 支持**告警事件认领/解决**（`POST /api/v1/monitor/alert-events/:id/ack`）、**按规则一键静默**（`POST /api/v1/monitor/alert-rules/:id/silence`）与**维护期静默窗管理**（`/api/v1/monitor/alert-silences`），避免计划维护期间告警风暴。
+- 评估由后台调度器在 `leader.RunSingleton` 选主下周期执行，也支持**手动评估**：`POST /api/v1/monitor/alert-rules/:id/evaluate`（权限 `system:alert:evaluate`）。
 
 ### 通知
 

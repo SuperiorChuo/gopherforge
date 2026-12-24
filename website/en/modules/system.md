@@ -75,7 +75,7 @@ ACME HTTP-01 Issuance & Hot-Reload Flow:
 4. Traefik file-provider hot-reloads :443 TLS → optional POST /:id/probe verifies live TLS fingerprint
 ```
 
-- **Built-In `/system/api-docs` OpenAPI 3.1 Explorer**: Renders the aggregated `/api/v1/openapi.json` specification (**615 paths / 767 endpoints / 13 groups / 1,251 strongly typed schemas**) directly inside the console for live exploration and contract inspection.
+- **Built-In `/system/api-docs` OpenAPI 3.1 Explorer**: Renders the aggregated `/api/v1/openapi.json` specification (**697 paths / 864 endpoints / 13 groups / 1,452 strongly typed schemas**) directly inside the console for live exploration and contract inspection.
 
 ## Data Model
 

@@ -1,6 +1,6 @@
 ---
 title: "FreeSWITCH Call Center"
-description: "GopherForge v2.4.0 Call Center architecture guide: Kamailio SBC + rtpengine + stateless multi-node FreeSWITCH cluster, control-plane & MOS hardening (000098), real-time VoiceGW & AI copilot (000099), distributed ACD & predictive dialer (000100), AI Voicebot with <50ms barge-in & handoff (000101), multi-tenant SIP domains (000103), and atomic prepaid settlement (000093)."
+description: "GopherForge v2.5.0 Call Center architecture guide: Kamailio SBC + rtpengine + stateless multi-node FreeSWITCH cluster, cc-service Redis Pub/Sub cross-replica WS hub & leader election HA, MOS hardening (000098), real-time VoiceGW & AI copilot (000099), distributed ACD & predictive dialer (000100), AI Voicebot (000101), and multi-tenant SIP domains (000103)."
 ---
 
 # FreeSWITCH Call Center
@@ -38,8 +38,8 @@ flowchart LR
 | Control → Media | `CC_FS_API_BASE` + `X-CC-Token` | Media runs in its own Compose/Swarm stack for independent upgrades; unset `CC_FS_API_BASE` fails closed with no synthetic data |
 | Media → Control | `X-CC-Signature` (HMAC-SHA256) + `CC_CDR_AUTH` / `CC_CID_AUTH` | Webhook, `/cdr`, and `/cid` reject requests (`503`) in production when credentials are missing or weak |
 | Live Audio Stream WS | `GET /api/v1/cc/internal/voice-stream` (HMAC-SHA256 signed) | FreeSWITCH `mod_audio_stream` streams audio into `cc/internal/voicegw`, strictly verifying signatures and bounding concurrency via `CC_VOICE_MAX_STREAMS` |
-| Screen-Pop WS | `POST /api/v1/cc/ws/ticket` (60s single-use ticket) | Keeps long-lived JWTs out of URLs; `ccSocket` listens to `visibilitychange` and `online` for automatic recovery |
-| Tenant Scoping | `dbscope.Tenant` (requests) vs `dbscope.Worker` (background) | Settlement retries, transcription/archive workers, predictive dialing, voice notify, and billing runs explicitly use `dbscope.Worker` while preserving row-level `tenant_id` |
+| Screen-Pop WS & Multi-Replica HA | `POST /api/v1/cc/ws/ticket` (Redis cross-replica 60s single-use anti-replay ticket) + Redis Pub/Sub `cc:hub:events` | Keeps long-lived JWTs out of URLs; since `v2.5.0`, `cc/internal/hub` fans out screen-pop & status events across replicas over Redis Pub/Sub (with `instanceID` loop suppression) and `leader.RunSingleton` guards background loops, unlocking `replicas: 2+` HA |
+| Edge Deny & Tenant Scoping | `internal-api-deny` + `CC_DB_SCOPE=strict` (`dbscope.Tenant` vs `dbscope.Worker`) | Edge Traefik blocks external `/api/v1/cc/internal/voice-notify*`; `gak_rt_cc` enforces PostgreSQL `FORCE RLS` DefaultDeny while settlement, archive, dialer, and billing loops explicitly run under `dbscope.Worker` |
 
 ## v2.4.0 Five-Phase Architecture Upgrade (Phase 0–4)
 

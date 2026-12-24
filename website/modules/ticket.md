@@ -33,7 +33,8 @@ description: "GopherForge ticket-service 架构指南：工单全生命周期、
 | 层级 | 核心机制 | 说明 |
 |------|----------|------|
 | 网关与鉴权 | `gatewayauth.RequireReadWritePermissions("ticket:read", "ticket:write")` | Traefik `auth-chain` 注入身份与权限头，内网直连回退 Bearer JWT 校验 |
-| 租户隔离 | `dbscope.Tenant`（严格 fail-closed） vs `dbscope.Worker` | 业务查询拒绝无租户上下文请求；仅后台升级扫描与通知出队显式走 `dbscope.Worker` |
+| 租户隔离 | `dbscope.Tenant` + PostgreSQL `FORCE RLS`（`TICKET_DB_SCOPE=strict`） | 业务查询与应用+数据库双层拒绝无租户上下文请求；仅后台升级扫描与通知出队显式走 `dbscope.Worker`（`gak_rt_ticket` 最小权限角色） |
+| 多副本高可用 | `leader.RunSingleton`（Redis 租约选主） | `replicas: 2+` 部署时，2 分钟 SLA 升级扫描与通知出队由单活 Leader 独占执行，主副本失联自动故障转移 |
 | 审计留痕 | `ticket_events` + `sharedaudit.AuditHeaderMiddleware` | 所有状态变更、评论、宏操作、合并、升级与评价均追加时间线；历史读取采用 `fullread.All` 有界全读 |
 | 异步通知 | `ticket_notification_jobs`（`dedupe_key` 唯一索引） | 持久化租约队列，按去重键防重投，失败指数退避重试 |
 
@@ -49,7 +50,7 @@ description: "GopherForge ticket-service 架构指南：工单全生命周期、
 ### 2. SLA 策略引擎与 2 分钟锁安全超时升级
 
 - **按优先级配置 SLA**：每租户可针对 `urgent` / `high` / `normal` / `low` 分别配置首次响应目标（`frt_minutes`，默认 15 / 60 / 240 / 480 分钟）、解决时限（`resolution_minutes`）、仅工作日历开关（`business_hours_only`，周一至周五 `09:00–18:00` 顺延计算）与升级接收人（`escalate_to_user_id`）。
-- **2 分钟后台升级任务**：`cmd/main.go` 启动 `2 * time.Minute` 周期调度执行 `EscalateOverdueTickets(ctx, 50)`：
+- **2 分钟后台升级任务（`leader.RunSingleton` 多副本安全）**：`cmd/main.go` 通过 Redis 分布式租约选主启动 `2 * time.Minute` 周期调度执行 `EscalateOverdueTickets(ctx, 50)`（支持 `replicas: 2+` 无重复触发）：
   1. **单次预取有效策略**：先筛选 `enabled = true AND escalate_to_user_id > 0` 的租户策略，按租户精确匹配候选超时工单，避免无策略租户占满批次额度。
   2. **保存前锁安全重检**：事务内复核工单仍处于 `open` / `in_progress`、尚未升级（`escalated_at IS NULL`）且 `due_at` 已过，已关闭、延期或已升级的工单绝不重复指派，同时写入 `escalated` 事件与升级通知任务。
 
@@ -116,7 +117,8 @@ description: "GopherForge ticket-service 架构指南：工单全生命周期、
 | 环境变量 | 默认值 | 说明 |
 |----------|--------|------|
 | `APP_PORT` | `8094` | HTTP 服务端口；提供 `/api/v1/ticket/health/{live,ready}` 探针 |
-| `DB_SEARCH_PATH` | 空 | 可选 schema-per-service 隔离路径 |
+| `DB_SEARCH_PATH` | 空 | 可选 schema-per-service 隔离路径（默认 `ticket_svc`） |
+| `TICKET_DB_SCOPE` | `strict` | `v2.5.0` 7/7 全域强制启用 PostgreSQL `FORCE RLS` DefaultDeny（配合 `gak_rt_ticket` 运行时角色） |
 | `NOTIFY_API_BASE` / `NOTIFY_INTERNAL_TOKEN` | `http://go-admin-kit-notify:8095` / 空 | 任一为空时静默关闭超时/指派站内信推送，不阻断服务启动 |
 | `AI_SERVICE_URL` / `AI_INTERNAL_TOKEN` | `http://ai-service:8087` / 空 | 配置后启用分流、摘要与草拟回复能力 |
 | `JWT_SECRET` / `DB_PASSWORD` | — | 生产环境（`APP_ENV=production`）强校验，弱值或占位符直接拒绝启动 |

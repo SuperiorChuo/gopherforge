@@ -1,6 +1,15 @@
+---
+title: Upgrading
+description: GopherForge SemVer versioning policy, image upgrade workflow, and forward-only upgrade notes from v2.0.0 through v2.5.0 (7/7 RLS strict, Kubernetes Helm, and gRPC mTLS).
+---
+
 # Upgrading
 
-SemVer applies; from **1.0.0** onward the core platform and stable public APIs remain backward-compatible, while breaking changes and `Experimental` domain evolutions are documented in the [changelog](/en/changelog) and here. Migrations (goose) are forward-only: **back up before upgrading**.
+## Versioning Policy
+
+- Follows [SemVer](https://semver.org/): from **1.0.0** onward the core platform and stable public APIs remain backward-compatible, while breaking changes and `Experimental` domain evolutions are documented in the [changelog](/en/changelog) and here.
+- Database migrations use goose and are **forward-only** — always back up before upgrading and verify schema compatibility before rolling back application images.
+- Every formal release ships a GitHub Release (generated from `CHANGELOG.md`) and versioned multi-arch GHCR images.
 
 ## General procedure (image-based, v0.2.0+)
 
@@ -39,7 +48,7 @@ Fully backward-compatible with the frozen `v2.0.0`–`v2.3.0` SQL baseline (`000
   - `000104_im_million_scale_rich_and_push.sql`: IM rich-message columns (reply/edit/reactions/`@` mentions), dual delivery cursors (`agent_last_delivered_seq` / `visitor_last_delivered_seq`), and offline push device registrations (`im_push_devices`).
 - **Call Center & IM upgrade notes**:
   - When using Call Center, upgrade `freeswitch-cc` (`control-api`, `voicegw`, and optional Kamailio/`rtpengine` SBC stack) before running migrations `000098`–`000104` and upgrading `cc-service`. Existing single-node topologies remain unchanged.
-  - IM continues to default to `embedded` WebSocket transport and direct writes (zero-config upgrade). Clusters targeting L-tier million-scale fanout or zero-downtime cutover can opt into `IM_TRANSPORT_MODE=hybrid|centrifugo` and `IM_WRITE_MODE=jetstream` (with standalone `imsink`).
+  - IM continues to default to `embedded` WebSocket transport and direct writes (zero-config upgrade). Clusters targeting L-tier million-scale fanout or zero-downtime cutover can opt into `IM_TRANSPORT=hybrid|centrifugo` and `IM_WRITE_MODE=jetstream` (with standalone `imsink`).
 - **OpenAPI 3.1 & tenant isolation**:
   - OpenAPI 3.1 expands to **697 paths / 864 operations / 13 tags / 1,452 schemas** (100% strongly typed) with synchronized frontend `schema.d.ts`.
   - Strict `dbscope` tenant isolation is enforced across all services; audit any custom background jobs to ensure explicit tenant scoping.

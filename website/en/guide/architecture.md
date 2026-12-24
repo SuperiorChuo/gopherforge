@@ -10,10 +10,10 @@ import { useData, withBase } from 'vitepress'
 const { isDark } = useData()
 const baseArchitectureUrl = withBase('/architecture/gopherforge-system-architecture.html')
 const architectureDemoUrl = computed(
-  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&embed=1`,
+  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&lang=en&embed=1`,
 )
 const architectureFullUrl = computed(
-  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}`,
+  () => `${baseArchitectureUrl}?theme=${isDark.value ? 'dark' : 'light'}&lang=en`,
 )
 </script>
 
@@ -23,9 +23,9 @@ GopherForge `v2.5.0` splits its backend cleanly into **12 domain microservices**
 
 Across `v2.4.0`–`v2.5.0`, both the platform foundation and all three real-time/AI engines reached full enterprise production topologies: the **platform foundation** delivers dual-mode Helm deployment, edge `/api/v1/*/internal/*` blocking, `cert-manager` internal gRPC mTLS, and **7/7 PostgreSQL RLS `strict` (DefaultDeny)**; **FreeSWITCH Call Center** adds Kamailio 5.8 SBC + `rtpengine` + stateless multi-node FreeSWITCH clustering + real-time VoiceGW / AI Voicebot / Redis distributed ACD; **AI Agent Infra** upgrades to Model Fabric + Agent Kernel v4 + RAG v2 + Workflow Canvas; and **IM Messaging** introduces WebSocket Protocol v2 + stateless HA gateways + optional Centrifugo / NATS JetStream + Sink async persistence + a multi-platform SDK Monorepo. External LLM/SMS/telephony providers remain user-configured.
 
-## Interactive platform subset
+## Interactive v2.5.0 Full-Stack Architecture
 
-This diagram shows the seven foundation services; the topology diagram and table below define the complete `v2.5.0` 12-service and horizontal-engine scope.
+Explore the complete GopherForge `v2.5.0` **12 microservices + `migrator` + dual-mode `allinone-core`** topology below. Toggle between **Classic 12 Services** and **Dual-Mode `allinone-core`**, highlight security/data flows (Edge Auth & `403` Deny, East-West gRPC mTLS, 7/7 PG RLS `strict`, SBC Voice & Realtime), click any node to inspect ports, schema, RLS role, and HA details, or export as SVG.
 
 <div class="architecture-demo">
   <iframe
@@ -91,7 +91,7 @@ flowchart TB
 | **cc** | Horizontal Engine | **FreeSWITCH Call Center Control Plane (Phase 0–4)**: Kamailio 5.8 SBC + `rtpengine` + stateless multi-node FS cluster (`mod_xml_curl` / multi-node ESL pool), per-call MOS & MinIO archival, real-time VoiceGW streaming ASR/copilot/AMD, Go+Redis distributed ACD & predictive dialer, AI Voicebot (`<50ms` barge-in & seamless handoff), multi-tenant SIP domains & atomic prepaid settlement — see [Call Center](/en/modules/cc) |
 | **im** | Horizontal Engine | **Million-Scale IM Engine**: WebSocket Protocol v2 (Redis anti-replay tickets), stateless HA gateways, optional Centrifugo edge fan-out & NATS JetStream + Sink async write path, rich messages / `@`mentions / reactions / voice-video call upgrade / delivery receipts / push devices, 3-tier deployment & multi-platform IM SDK Monorepo — see [IM Messaging](/en/modules/im) |
 | **ticket** | Horizontal Engine | Ticket & SLA engine (state machine, kanban, macros, business-hour SLA & reference microservice template) — see [Ticket & SLA](/en/modules/ticket) |
-| **shared** | Shared Library | Shared packages within the same Go module (`bootstrap`, `middleware`, `dbscope`, `audittrail`, `tenant`, `metrics`, `wsauth`, etc.), not a service |
+| **shared** | Shared Library | 55 shared packages within the same Go module (`bootstrap`, `middleware`, `dbscope`, `leader`, `grpcx`, `tlsutil`, `audittrail`, `tenant`, `metrics`, `wsticket`, etc.), not a service |
 
 ## Request path
 
@@ -99,7 +99,8 @@ flowchart TB
 Browser / Multi-Platform SDKs
   └─▶ Traefik gateway :8000
         ├─ auth-sanitize (always strips forged X-Auth-* headers at entrypoint)
-        ├─ auth-chain (auth-verify ForwardAuth ─▶ auth verifies & injects X-Auth-* headers)
+        ├─ internal-api-deny (priority 500, rejects /api/v1/*/internal/* via noop@internal)
+        ├─ auth-chain (auth-verify ForwardAuth ─▶ auth verifies & injects all 6 X-Auth-* headers)
         └─ routes by PathPrefix ─▶ 12 API services (+ optional Centrifugo / AI Gateway)
                                      └─ trust gateway-injected X-Auth-* headers via
                                         shared/pkg/middleware
@@ -111,7 +112,7 @@ SIP / WebRTC Media Path (freeswitch-cc cluster mode)
                                                └─ mod_audio_stream (HMAC WS) ─▶ cc-service VoiceGW / VoiceBot
 ```
 
-Security conventions: host ports bind loopback only, all external HTTP/WS traffic flows through Traefik, and cluster-mode SIP/WebRTC media terminates at Kamailio SBC + `rtpengine` with `topoh` topology hiding so FreeSWITCH nodes stay private. In classic mode all protected services (including `bpm`) attach `auth-chain` (`auth-sanitize` + `auth-verify`); in `allinone-core` mode the 6 core domains verify JWTs in-process via the 16-shard L1 cache (with Redis Pub/Sub `gak:auth:invalidate` cross-replica invalidation) and continue serving `:8082/internal/verify` for the remaining 6 independent microservices. Internal service-to-service calls use `X-Internal-Token`, HMAC-SHA256 signatures (CC Webhook / `mod_audio_stream`), and native Consul-free `dns:///` gRPC discovery.
+Security conventions: host ports bind loopback only, all external HTTP/WS traffic flows through Traefik, and Compose / Swarm / Helm edge gateways all enforce `internal-api-deny` (`noop@internal`) returning `403` on external `/api/v1/internal/*` and `/api/v1/{ai,bpm,notify,cc}/internal/*` probes. Cluster-mode SIP/WebRTC media terminates at Kamailio SBC + `rtpengine` with `topoh` topology hiding so FreeSWITCH nodes stay private. In classic mode all protected services (including `bpm`) attach `auth-chain` (`auth-sanitize` + `auth-verify`); in `allinone-core` mode the 6 core domains verify JWTs in-process via the 16-shard L1 cache (with Redis Pub/Sub `gak:auth:invalidate` cross-replica invalidation) and continue serving `:8082/internal/verify` for the remaining 6 independent microservices. East-west internal traffic uses `X-Internal-Token`, HMAC-SHA256 signatures (CC Webhook / `mod_audio_stream`), and native Consul-free `dns:///` gRPC hardened with `GRPC_INTERNAL_TOKEN` constant-time metadata auth (`GRPC_AUTH_REQUIRED=1`), production reflection off by default, and zero-restart mutual TLS (`tlsutil`/`grpcx` + Helm `cert-manager` `templates/grpc-mtls.yaml`).
 
 ## Data layer
 
@@ -125,10 +126,10 @@ Security conventions: host ports bind loopback only, all external HTTP/WS traffi
 
 The standalone `migrator` applies versions up to `000104`. Set `GAK_RUNTIME_ROLES=1` in the Swarm deployment environment file to provision seven unprivileged, RLS-enforced database logins after migration. Services verify the schema with `GAK_SCHEMA_MODE=verify` and forbid runtime DDL. Existing notification tables keep their location; fresh installations use `notify_svc`.
 
-| Domain | Database behavior |
+| Domain | Database & Runtime Behavior |
 | --- | --- |
-| Ticket and BPM | Strict mode (`SCOPE=strict`) requires a tenant context. Background scans explicitly request `dbscope.Worker` access. |
-| Core, AI, CC, IM and notifications | Mixed mode (`SCOPE=mixed`) protects tenant-scoped calls, including raw SQL, while background workers explicitly use `dbscope.Worker` with row-level `tenant_id`. |
+| **All 7/7 runtime domains (`strict` default)** | `core`, `ticket`, `bpm`, `notify`, `cc`, `im`, and `ai` run under unprivileged `NOBYPASSRLS` roles with `GAK_DB_SCOPE=strict` (`FORCE ROW LEVEL SECURITY` DefaultDeny). Unscoped queries bind `gak.scope='deny'` (0 rows / rejected writes); pre-auth lookups and background loops explicitly opt in via `dbscope.System` / `dbscope.Worker`. |
+| **Full-stack 12-service HA (`2+` replicas)** | `cc-service` fans out WebSocket events across replicas via Redis Pub/Sub with anti-replay tickets, and `monitor`/`audit`/`cc`/`ticket`/`bpm` background loops run under `leader.RunSingleton` (PG advisory lock / Redis lease), unlocking `replicas: 2+` across Swarm and Helm. |
 | IM knowledge search & CC copilot | `ai-service` executes tenant-scoped Hybrid RAG and keyword lookups; IM creates a knowledge gap only after both checks confirm zero matches. |
 
 Core replicas receive traffic once dependencies and listeners are ready. Modules elect workers using PostgreSQL session locks or Redis Lua leases. The audit consumer commits each receipt and record together. Scheduled AI triggers reuse the same run after restart for a given trigger and scheduled instant.
@@ -175,9 +176,10 @@ Per-service `go test` + `go vet` + zero-lint gates, frontend lint/build/audit, p
 .architecture-demo {
   margin: 24px 0 40px;
   overflow: hidden;
-  border: 1px solid var(--gf-glass-border);
+  border: 1px solid var(--vp-c-divider);
   border-radius: 16px;
   background: var(--vp-c-bg-soft);
+  box-shadow: var(--gf-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .architecture-demo__frame {

@@ -4,7 +4,7 @@ description: 按架构、技术栈、业务范围与运维成本选择 GopherFor
 
 # 选型与同类项目
 
-GopherForge v2.0.0 聚焦**纯净 Go 微服务架构脚手架 + 横向基础设施引擎**：包含 **12 个 Go API 服务**（7 核心平台底座 + 5 横向引擎：AI Agent Infra / BPM / FreeSWITCH CC / IM / Ticket）、独立迁移器 `migrator`、可选双模高密度 `allinone-core`、内嵌 AI worker 与 React 19 液态玻璃管理台，以及独立部署的 FreeSWITCH 媒体栈（`freeswitch-cc/`）。查看 [v2.0.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.0.0)。
+GopherForge `v2.5.0` 聚焦**企业级 Go 微服务脚手架 + 横向基础设施引擎**：包含 **12 个全栈多副本 Go API 服务**（7 核心平台底座 + 5 横向引擎：AI Agent Infra / BPM / FreeSWITCH CC / IM / Ticket）、独立迁移器 `migrator`、双模高密度 `allinone-core` 与官方 Kubernetes Helm Chart（含 `cert-manager` 内部 gRPC 双向 mTLS 与 7/7 全域 PostgreSQL RLS `strict`）、React 19 液态玻璃管理台，以及独立部署的 FreeSWITCH 媒体集群栈（`freeswitch-cc/`）。查看 [v2.5.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0)。
 
 适合 Go + React 团队，需要多租户、RBAC、OAuth2/OIDC、审计、监控与边缘 TLS 底座，同时希望直接复用 AI 智能体、审批流、呼叫中心、即时通讯与工单等横向引擎，而不被特定行业业务表绑架。多服务运维、外部供应商配置、升级演练和生产容量仍需自行负责。
 

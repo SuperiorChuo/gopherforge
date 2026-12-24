@@ -124,7 +124,7 @@ VITE_DEV_API_TARGET=http://127.0.0.1:8080 npm run dev
 |------|----------|
 | 理解 12 微服务划分、请求链路与部署拓扑 | [架构总览](/guide/architecture) |
 | 本机混合调试、Air 热重载、12 服务端口表与 FreeSWITCH 联调 | [本地开发与调试指南](/guide/local-dev) |
-| Go 微服务目录规范、`bootstrap` 与 54 个 `shared/pkg` 公共库 | [后端工程规范与公共库](/guide/backend-dev) |
+| Go 微服务目录规范、`bootstrap` 与 55 个 `shared/pkg` 公共库 | [后端工程规范与公共库](/guide/backend-dev) |
 | 多 Schema、`dbscope` 租户隔离、`fullread` 与 Goose 迁移 | [数据库、迁移与多租户开发](/guide/database-tenancy) |
 | ForwardAuth、Auth v2、SSRF 防护与防篡改审计哈希链 | [安全、鉴权与审计开发规范](/guide/security-dev) |
 | 测试金字塔、8 组微基准、Lint 与 OpenAPI 3.1 契约生成 | [测试、Lint 与 OpenAPI 契约开发](/guide/testing-contracts) |

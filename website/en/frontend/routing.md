@@ -1,3 +1,8 @@
+---
+title: Routing & Permissions
+description: GopherForge static route table, backend-issued RBAC sidebar menus, route-permissions guards, and usePermission button-level checks.
+---
+
 # Routing & Permissions
 
 GopherForge combines a **static route table** with **backend-issued menus**: route components are registered statically in the frontend, while the sidebar menu comes from `/user/menus`, filtered by the current user's RBAC. Whether a page can be **opened** is decided by the route guard; whether a button can be **clicked** is decided by `usePermission`.
@@ -41,8 +46,8 @@ const { hasPerm } = usePermission()
 ## Adding a New Page
 
 1. Write the page at `src/pages/<module>/<page>/index.tsx` (see [Page Development](/en/frontend/page-dev)).
-2. Add API wrappers in `src/api/<module>.ts` (or an existing file).
+2. Add API wrappers under `src/api/<domain>/index.ts` (domain directory layout enforced by `scripts/check-code-layout.sh`).
 3. Register the route in `src/router/index.tsx`, wrapped in `lazyLoad(() => import(...))`.
 4. Add the `path ↔ permission code` entry to `src/router/route-permissions.ts`.
 5. Add a backend menu seed (with `parent_id`, `path`, `component`, `permission`) — RBAC delivers it to entitled users.
-6. To also see it in the [online demo](/en/frontend/demo): add a menu row + fake-data routes in `src/demo/index.ts`.
+6. To also see it in the [online demo](/en/frontend/demo): add a menu row in `src/demo/menus.ts` and mock route handlers in the matching `src/demo/<domain>.ts` module.

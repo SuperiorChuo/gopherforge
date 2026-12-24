@@ -40,7 +40,7 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml down -v   # ⚠
 
 ### 健康检查端点是哪个？
 
-统一 `GET /api/v1/health/ready`（经网关 `http://localhost:8000/api/v1/health/ready`）；bpm 服务是 `GET /api/v1/bpm/health/ready`。K8s liveness/readiness 探针也用它们。
+统一入口为 `GET /api/v1/health/ready`（经网关 `http://localhost:8000/api/v1/health/ready`）与存活探针 `GET /api/v1/health/live`；各横向业务引擎同时暴露 `/api/v1/{bpm,im,cc,ticket,notify}/health/ready`。Swarm 与 Kubernetes liveness/readiness 探针均直接复用这些端点。
 
 ### NATS 是可选的吗？
 
@@ -57,6 +57,8 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml down -v   # ⚠
 | `JWT_SECRET` | 恒校验：≥32 位且非占位符 |
 | `POSTGRES_PASSWORD` | 恒校验：非空、非 `123456` 等弱值 |
 | `REDIS_PASSWORD` | 恒校验（连 Redis 的服务）：非弱值 |
+| `GRPC_INTERNAL_TOKEN` | 开启 `GRPC_AUTH_REQUIRED=1` 时恒校验：非空且非占位符 |
+| `TLS_CERT_PATH` / `TLS_KEY_PATH` / `TLS_CA_PATH` | 开启 `GRPC_TLS_REQUIRED=1` 时恒校验：证书与 CA 文件可读有效 |
 | 对象存储 access/secret key | 仅 `UPLOAD_STORAGE_TYPE=s3/minio` 时校验（`minioadmin` 会被拦） |
 | OAuth `CLIENT_SECRET` | 仅开关开启且三件套齐备时校验 |
 | SMTP 密码 | 仅邮件通道开启、host 非空且确实要发 AUTH 时校验 |
@@ -97,7 +99,7 @@ API_BASE_URL=http://127.0.0.1:8000/api/v1 npm run smoke:api   # 需要网关已�
 
 ### 想要的答案不在这页？
 
-- 部署类问题 → [生产部署](/reference/deployment)
+- 部署类问题 → [生产部署](/reference/deployment) · [Kubernetes 与 Helm](/reference/kubernetes)
 - 升级类问题 → [版本升级](/reference/upgrade)
 - 二开类问题 → [二次开发](/guide/extend)
 - 都没有 → [GitHub Issues](https://github.com/SuperiorChuo/gopherforge/issues) 提问

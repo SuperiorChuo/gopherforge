@@ -106,7 +106,7 @@ golangci-lint run --config ../../../.golangci.yml ./...
 
 ## 2. OpenAPI 3.1 Strong DTO Contract Workflow
 
-GopherForge aggregates routes from all 6 core modules + 6 horizontal engines into a single OpenAPI 3.1 document (`700+` operations, `500+` strongly typed component schemas, `100%` typed 200 responses, `0` dangling `$ref`s, `0` untyped request bodies).
+GopherForge aggregates routes from all 6 core modules + 6 horizontal engines into a single OpenAPI 3.1 document (`697` paths, `864` operations, `13` tags, `1,452` strongly typed component schemas, `100%` typed 200 responses, `0` dangling `$ref`s, `0` untyped request bodies).
 
 ### End-to-End Contract Update Steps
 
@@ -153,7 +153,7 @@ Running `make setup` installs `scripts/git-hooks/` via `git config core.hooksPat
 | `scripts/check-repo-guards.py` | Local / CI `workspace` | Traefik router parity in `docker-stack.yml`, `compose-fallback` profile gating, `index.css <= 500` lines ratchet, forbidden tracked files, stale doc refs (`--local` also verifies `core.hooksPath` and `origin=no_push`) |
 | `scripts/check-migrations.py` | pre-commit / CI | Unique 6-digit versions, `-- +goose Up`, explicit `*_svc.` schemas, `tenant_id` indexes, non-empty audit `reason` |
 | `scripts/release-migrations.py` | CI `hygiene` / Release | Verifies immutable SHA-256 baseline for `000001..000018` |
-| `scripts/verify-checks.sh` | CI `workspace` | Runs shell syntax checks, Python guard tests, `check-migrations.py`, `check-repo-guards.py`, `check-code-layout.sh`, and `scan-go-modules.py` |
+| `scripts/verify-checks.sh` | CI `workspace` | Runs shell syntax checks, Python guard tests (including `scripts/tests/test_helm_chart.py` Helm contracts and `scripts/tests/test_runtime_roles.py` 7/7 RLS role tests), `check-migrations.py`, `check-repo-guards.py`, `check-code-layout.sh`, and `scan-go-modules.py` |
 
 ```bash
 # Run all repository guards locally before opening a PR

@@ -1,17 +1,17 @@
 ---
 title: "API 参考与 OpenAPI 3.1 规范"
-description: "GopherForge v2.4.0 全平台聚合 OpenAPI 3.1 契约（697 路径 / 864 端点 / 13 分组 / 1,452 Schema）、Traefik auth-chain 鉴权与请求头约定、公开/受保护/PAT/Step-Up 路由分类、v2.4.0 新增 CC/AI/IM 端点分组、响应信封与错误码目录及 SDK 契约工作流。"
+description: "GopherForge v2.5.0 全平台聚合 OpenAPI 3.1 契约（697 路径 / 864 端点 / 13 分组 / 1,452 Schema）、Traefik auth-chain 与边缘 internal-api-deny 阻断、公开/受保护/PAT/Step-Up 路由分类、响应信封与错误码目录及 SDK 契约工作流。"
 ---
 
 # API 参考与 OpenAPI 3.1 规范
 
-GopherForge 的 12 个微服务全部通过 **Traefik 网关统一入口**对外暴露（本地默认 `http://localhost:8000/api/v1/...`，Swarm 常见网关端口 `18100`），严禁客户端直连业务容器端口。本页汇总 **`v2.4.0` 全平台 OpenAPI 3.1.0 契约覆盖指标**、网关 `auth-chain` 鉴权头约定、四级路由安全策略、`v2.4.0` 新增 CC / AI / IM 端点目录、统一信封与错误码，以及前后端强类型 SDK 生成工作流。
+GopherForge 的 12 个微服务全部通过 **Traefik 网关统一入口**对外暴露（本地默认 `http://localhost:8000/api/v1/...`，Swarm 常见网关端口 `18100`），严禁客户端直连业务容器端口。本页汇总 **`v2.5.0` 全平台 OpenAPI 3.1.0 契约覆盖指标**、网关 `auth-chain` 鉴权头约定与边缘 `internal-api-deny` 阻断、四级路由安全策略、CC / AI / IM 端点目录、统一信封与错误码，以及前后端强类型 SDK 生成工作流。
 
-## OpenAPI 3.1 契约覆盖总览（`v2.4.0`）
+## OpenAPI 3.1 契约覆盖总览（`v2.5.0`）
 
 | 指标 | 实测值（`openapi.json`） | 门禁与说明 |
 |---|---:|---|
-| 规范版本与标题 | OpenAPI `3.1.0` / `v2.4.0` | `GopherForge Platform API`，聚合全部 12 个微服务路由 |
+| 规范版本与标题 | OpenAPI `3.1.0` / `v2.5.0` | `GopherForge Platform API`，聚合全部 12 个微服务路由 |
 | 路径数 / 端点操作数 | **`697` 路径 / `864` 操作** | 含 `63` 个公开操作（省略 `security`）与 `801` 个 `BearerAuth` 受保护操作 |
 | 领域标签与 Schema 数 | **`13` 个标签 / `1,452` 个组件 Schema** | 覆盖 6 核心底座 + 6 独立业务/通知引擎 + `common` 基础设施 |
 | 类型完整性 | **100% 强类型 `200` 响应 / `0` 无类型请求体 / `0` 悬空 `$ref`** | 由 `openapi-contract.test.mjs` 与 Go `coverage_test.go` 在 CI 强制断言 |
@@ -30,6 +30,7 @@ Traefik 在入口层先无条件剥离外部客户端伪造的 `X-Auth-*` 头，
 - **统一鉴权语义**：全部业务微服务（含 `identity`、`system`、`audit`、`file`、`monitor`、`notify`、`ai`、`bpm`、`im`、`ticket`、`cc`）的受保护路由均走 `auth-chain` 鉴权并由服务内中间件校验接口权限码（内网直连兜底验证 Bearer JWT）。
 - **双模 `allinone-core` 零跳执行**：在 `allinone-core` 模式下，核心 6 域通过 `verify.go` 中的 `InProcessAuthMiddleware` 在进程内执行与 `ForwardAuth` 完全一致的头清洗、令牌验签、PAT 裁剪与 16 分片 L1 权限解析，免除跨容器 HTTP 子请求。
 - **匿名透传与下游强制鉴权**：携带空凭据的请求在 `verify` 阶段返回 `200` 透传给公开路由；下游受保护路由遇到缺失 `X-Auth-User-ID` 时返回 `401`。
+- **边缘内部路径阻断（`internal-api-deny`）**：Compose、Swarm 与 Kubernetes Helm 网关均在优先级 `500`/`510` 挂载 `internal-api-deny`（`ipAllowList: 127.0.0.1/32`）+ `noop@internal`，外部对 `/api/v1/internal/*` 与 `/api/v1/{ai,bpm,notify,cc}/internal/*` 的探测一律在边缘返回 `403`。
 
 ### 网关注入的受信任上下文头（`X-Auth-*`）
 
@@ -95,7 +96,7 @@ Traefik 在入口层先无条件剥离外部客户端伪造的 `X-Auth-*` 头，
 
 ## 全平台 13 个领域标签目录
 
-以下统计与 `microservices/services/monitor/docs/openapi.json`（`v2.4.0`）完全一致，合计 **697 条路径 / 864 个操作**；点击模块文档可查阅带权限码的详细端点表：
+以下统计与 `microservices/services/monitor/docs/openapi.json`（`v2.5.0`）完全一致，合计 **697 条路径 / 864 个操作**；点击模块文档可查阅带权限码的详细端点表：
 
 | OpenAPI 标签 | 路径数 | 操作数 | 主要路径前缀 | 对应模块文档 |
 |---|---:|---:|---|---|

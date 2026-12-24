@@ -7,8 +7,8 @@ import { SITE_META } from './site-meta'
 // Demo 在 /gopherforge/，文档在 /gopherforge/docs/（deploy-demo 工作流合并产物）。
 // 双语：根路径中文，/en/ 英文。
 
-const zhDescription = 'GopherForge 开源 Go 微服务与横向引擎脚手架：12 个独立微服务、AI Agent、BPM 审批流、FreeSWITCH 呼叫中心、IM 实时消息、RBAC、多租户与生产部署指南'
-const enDescription = 'GopherForge Go microservices and horizontal engines scaffold: 12 microservices, AI Agent Infra, BPM workflow, FreeSWITCH CC, IM messaging, RBAC, multi-tenancy and deployment guides'
+const zhDescription = 'GopherForge v2.5.0 开源 Go 微服务与横向引擎脚手架：12 个全栈多副本微服务、双模 Kubernetes Helm、7/7 RLS strict、gRPC 双向 mTLS、AI Agent、BPM、FreeSWITCH 呼叫中心与 IM 实时消息'
+const enDescription = 'GopherForge v2.5.0 Go microservices and horizontal engines scaffold: 12 HA multi-replica microservices, dual-mode Kubernetes Helm, 7/7 PostgreSQL RLS strict, internal gRPC mTLS, AI Agent Infra, BPM, FreeSWITCH CC and IM'
 // Algolia DocSearch 公开只读搜索公钥（打包进静态前端，支持环境变量覆盖）
 const algoliaPublicSearchId = process.env.ALGOLIA_SEARCH_KEY || '299b2c1413f745126387be19bd58553f'
 
@@ -95,6 +95,7 @@ const zhSidebar = {
       items: [
         { text: 'API 参考', link: '/reference/api' },
         { text: '生产部署', link: '/reference/deployment' },
+        { text: 'Kubernetes 与 Helm', link: '/reference/kubernetes' },
         { text: '版本升级', link: '/reference/upgrade' },
         { text: '常见问题 FAQ', link: '/reference/faq' },
         { text: '数据库表结构', link: '/reference/database' },
@@ -178,6 +179,7 @@ const enSidebar = {
       items: [
         { text: 'API Reference', link: '/en/reference/api' },
         { text: 'Production Deployment', link: '/en/reference/deployment' },
+        { text: 'Kubernetes & Helm', link: '/en/reference/kubernetes' },
         { text: 'Upgrading', link: '/en/reference/upgrade' },
         { text: 'FAQ', link: '/en/reference/faq' },
         { text: 'Database Schema', link: '/en/reference/database' },
@@ -195,7 +197,7 @@ zhSidebar['/guide/'].push(
     { text: '前端开发', link: '/frontend/overview' },
     { text: 'API 参考', link: '/reference/api' },
   ] },
-  { text: '运维指南', items: zhSidebar['/reference/'][0].items.slice(1, 4) },
+  { text: '运维指南', items: zhSidebar['/reference/'][0].items.slice(1, 5) },
 )
 enSidebar['/en/guide/'].push(
   { text: 'Development', items: [
@@ -203,7 +205,7 @@ enSidebar['/en/guide/'].push(
     { text: 'Frontend', link: '/en/frontend/overview' },
     { text: 'API reference', link: '/en/reference/api' },
   ] },
-  { text: 'Operations', items: enSidebar['/en/reference/'][0].items.slice(1, 4) },
+  { text: 'Operations', items: enSidebar['/en/reference/'][0].items.slice(1, 5) },
 )
 
 export default defineConfig({
@@ -244,7 +246,7 @@ export default defineConfig({
       url: canonical,
       license: 'https://opensource.org/license/mit',
       programmingLanguage: 'Go',
-      runtimePlatform: 'Docker Compose',
+      runtimePlatform: 'Docker Compose, Docker Swarm, Kubernetes',
       version: SITE_META.release.version,
       inLanguage: language,
     } : {

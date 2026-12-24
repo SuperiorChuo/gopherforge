@@ -1,3 +1,8 @@
+---
+title: Auth & Security
+description: "GopherForge Auth v2 authentication & security suite: Password/OTP/Passkey/Enterprise SSO, dual JWT rotation, TOTP 2FA, PATs, Step-Up, OAuth2/OIDC server, and Traefik auth-chain verification."
+---
+
 # Auth & Security
 
 The **auth service** owns the end-to-end authentication chain — from passwordless/MFA sign-in, enterprise SSO, and OIDC identity issuance to unified gateway verification.
@@ -20,7 +25,18 @@ Session recovery loads identity and permissions independently of menus. After tw
 
 ## ForwardAuth: authenticate once
 
-Protected routes attach Traefik's `auth-chain` (`auth-sanitize` strips forged headers first, then `auth-verify` ForwardAuth). The auth service verifies and injects identity headers — `X-Auth-User-ID`, `X-Auth-Username`, `X-Auth-Tenant-ID`, `X-Auth-Platform-Admin` — which downstream services read via `shared/pkg/middleware` (Bearer JWT / Cookie fallback only on direct internal calls), so new services get auth for free. Optional console cookie sessions (`console_sessions`) use `HttpOnly` + `SameSite=Lax`. In `allinone-core` mode, core traffic uses in-process zero-hop verification sharing the same L1 cache and invalidation channel.
+Protected routes attach Traefik's `auth-chain` (`auth-sanitize` strips forged headers first, then `auth-verify` ForwardAuth). The auth service verifies credentials and injects 6 trusted identity headers:
+
+| Header | Meaning |
+|--------|---------|
+| `X-Auth-User-ID` | Verified numeric user ID |
+| `X-Auth-Username` | Verified username |
+| `X-Auth-Tenant-ID` | Active tenant ID |
+| `X-Auth-Platform-Admin` | Platform admin flag (`"1"` / `"0"`) |
+| `X-Auth-Permissions` | Comma-separated permission codes (max 16 KiB) or `"*"` (PAT-scoped) |
+| `X-Auth-Token-Type` | Credential type: `"jwt"`, `"cookie"`, or `"pat"` |
+
+Downstream services read these headers via `shared/pkg/middleware` (Bearer JWT / Cookie fallback only on direct internal calls), so new services get auth for free. Optional console cookie sessions (`console_sessions`) use `HttpOnly` + `SameSite=Lax`. In `allinone-core` mode, core traffic uses in-process zero-hop verification sharing the same L1 cache and invalidation channel.
 
 ## Password & secret-at-rest security
 

@@ -171,7 +171,7 @@ if err := query.Find(&rows).Error; err != nil { ... }
 ```bash
 # 自动扫描最大 6 位版本号 + 1 并通过 noclobber 原子创建文件
 bash scripts/new-migration.sh add_billing_invoices
-# 输出：✓ 已领号并建档：microservices/services/monitor/migrations/000098_add_billing_invoices.sql
+# 输出：✓ 已领号并建档：microservices/services/monitor/migrations/000105_add_billing_invoices.sql
 ```
 
 ### 编写 Forward-Only 迁移的强制规则

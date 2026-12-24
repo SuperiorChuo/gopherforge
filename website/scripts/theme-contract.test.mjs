@@ -327,3 +327,31 @@ test('文档站与单仓最新架构、镜像、鉴权及界面资产保持同�
     assert.doesNotMatch(page, /单体产品线|monolith product line/)
   }
 })
+
+test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict 与全栈交互架构图保持同步', async () => {
+  const [zhK8sDist, enK8sDist, archHtml] = await Promise.all([
+    read('../.vitepress/dist/reference/kubernetes.html'),
+    read('../.vitepress/dist/en/reference/kubernetes.html'),
+    read('../public/architecture/gopherforge-system-architecture.html'),
+  ])
+
+  for (const html of [zhK8sDist, enK8sDist]) {
+    const doc = parse(html)
+    assert.equal(doc.querySelectorAll('.VPDoc .vp-doc h1').length, 1)
+    assert.ok(doc.querySelector('link[rel="alternate"][hreflang="zh-CN"]'))
+    assert.ok(doc.querySelector('link[rel="alternate"][hreflang="en-US"]'))
+    assert.match(html, /allinone-core/)
+    assert.match(html, /grpc-mtls\.yaml/)
+  }
+
+  for (const page of [zhArchitecture, enArchitecture]) {
+    assert.match(page, /internal-api-deny/)
+    assert.match(page, /7\/7/)
+    assert.doesNotMatch(page, /CORE_DB_SCOPE=mixed|AI_DB_SCOPE=mixed|IM_DB_SCOPE=mixed|CC_DB_SCOPE=mixed|NOTIFY_DB_SCOPE=mixed/)
+  }
+
+  for (const token of ['allinone-core', 'internal-api-deny', 'GRPC_INTERNAL_TOKEN', '7/7', 'auth-service', 'identity-service', 'system-service', 'audit-service', 'file-service', 'monitor-service', 'notify-service', 'ai-service', 'bpm-service', 'cc-service', 'im-service', 'ticket-service']) {
+    assert.ok(archHtml.includes(token), `交互架构图缺少 ${token}`)
+  }
+  assert.doesNotMatch(archHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/)
+})

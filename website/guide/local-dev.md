@@ -39,7 +39,9 @@ cp -n microservices/.env.example microservices/.env
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `postgres` / `123456` / `go_admin_kit` | PostgreSQL 18 凭据；远程或物理备库切换可通过 `GAK_DB_HOST` / `GAK_DB_PORT` 覆盖 |
 | `JWT_SECRET` | `local-dev-secret-change-me-32-chars` | JWT 签名密钥；轮换时通过 `JWT_PREVIOUS_SECRETS` 逗号拼接旧密钥 |
 | `INTERNAL_TOKEN` | 空（关闭） | 跨服务 owner API 共享密钥；启用 AI/BPM/Notify 跨服务协作时建议 `openssl rand -hex 32` |
+| `GRPC_INTERNAL_TOKEN` / `GRPC_AUTH_REQUIRED` | 空 / `0` | 内部 gRPC 恒定时间元数据鉴权密钥；生产开启 `GRPC_AUTH_REQUIRED=1` 缺配即拒绝启动，配合 `GRPC_TLS_REQUIRED=1` 启用双向 mTLS |
 | `NOTIFY_INTERNAL_TOKEN` / `SYSTEM_INTERNAL_TOKEN` | 空 | 通知中心与短信内部端点共享密钥 |
+| `CORE_DB_SCOPE` … `AI_DB_SCOPE`（7 域） | `off`（生产 `strict`） | 驱动级 PG RLS 模式；运行 `provision-db-roles.py` 后全部 7 域默认设为 `strict`（DefaultDeny） |
 | `ENCRYPTION_KEY` | 空（开发回退） | AI 供应商 API Key 落库 AES-256-GCM 密钥；`production` 必须恰好 32 字节 |
 | `DOCKER_SOCK` | `/var/run/docker.sock` | **macOS Docker Desktop** 挂载 Traefik 发现套接字时需改为 `/var/run/docker.sock.raw` |
 | `SERVICES_BIND_IP` | `127.0.0.1` | 业务服务宿主机监听绑定地址；默认仅回环以防绕过网关伪造 `X-Auth-*` 头 |

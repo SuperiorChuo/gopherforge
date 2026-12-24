@@ -186,6 +186,25 @@ End-to-end audit durability and tamper detection combine **`shared/pkg/audittrai
    - Unsealed rows are chained strictly in ascending `id` order using canonical JSON (`v2`, `id`, `prev_hash`, `tenant_id`, `actor_*`, `action`, `target_*`, `before_json`, `after_json`, `summary`, UTC `RFC3339Nano` `created_at`) hashed with SHA-256 into `entry_hash`.
    - `VerifyChainContext` verifies every sealed row in the window (anchored to the immediately preceding sealed row's `entry_hash`), returning `Valid: false` and exact `BrokenIDs` if any row or link was altered.
 
+## 6. East-West Zero-Trust (gRPC Auth, Mutual-TLS Hot Rotation) & Edge Internal Deny
+
+Starting with `v2.5.0`, both east-west service-to-service RPCs and north-south gateway edges enforce zero-trust defaults:
+
+### Internal gRPC Token Auth & Reflection Lock (`shared/pkg/grpcx`)
+
+- **Constant-time metadata authentication**: `grpcx.NewServer` and `grpcx.Dial` install Unary and Stream interceptors that attach `x-internal-token` metadata and verify `GRPC_INTERNAL_TOKEN` using `subtle.ConstantTimeCompare`.
+- **Fail-closed startup**: setting `GRPC_AUTH_REQUIRED=1` refuses to start gRPC servers or dialers whenever `GRPC_INTERNAL_TOKEN` is empty.
+- **Reflection disabled in production**: `reflection.Register` is disabled automatically when `APP_ENV=production` to prevent internal service enumeration (override explicitly with `GRPC_REFLECTION_ENABLED=1` only during controlled diagnostics).
+
+### Mutual TLS & Zero-Restart Certificate Rotation (`shared/pkg/tlsutil`)
+
+- **Mutual certificate verification**: setting `TLS_CERT_PATH`, `TLS_KEY_PATH`, `TLS_CA_PATH` (plus optional `TLS_SERVER_NAME`) with `GRPC_TLS_REQUIRED=1` enforces `tls.RequireAndVerifyClientCert` on servers while clients present workload certificates via `DialWithMutualTLS`.
+- **Zero-restart hot reload**: `tlsutil`'s `dynamicBundle` tracks PEM file `mtime` and swaps leaf certificates and CA pools atomically inside `GetConfigForClient` (server) and `GetClientCertificate` (client) handshake hooks. Paired with the Helm Chart's `cert-manager` manifest (`platform/deploy/helm/go-admin-kit/templates/grpc-mtls.yaml`), leaf certificates rotate cleanly without Pod restarts (see [Kubernetes & Helm Deployment](/en/reference/kubernetes)).
+
+### Traefik Edge `internal-api-deny` Guard
+
+- Across Docker Compose (`docker-compose.yml`), Swarm (`docker-stack.yml` / `docker-stack.allinone.yml`), and Kubernetes Helm (`templates/traefik-ingressroute.yaml`), priority `500`/`510` edge rules route external requests matching `/api/v1/internal/*`, `/api/v1/ai/internal/*`, `/api/v1/bpm/internal/*`, `/api/v1/notify/internal/*`, or `/api/v1/cc/internal/voice-notify*` through `internal-api-deny` (`ipAllowList: 127.0.0.1/32`) to `noop@internal`, returning **`403`** at the edge.
+
 ## Next Steps
 
 - Review testing, benchmarks, linters, and OpenAPI 3.1 contracts → [Testing, Linting & OpenAPI Contracts](/en/guide/testing-contracts)

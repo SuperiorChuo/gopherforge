@@ -1,3 +1,8 @@
+---
+title: State Management
+description: GopherForge frontend state boundaries between Redux Toolkit authSlice session state and component-local React state.
+---
+
 # State Management
 
 The frontend uses **Redux Toolkit**, but only for state that must be shared across pages — there is currently a single `auth` slice. Page-local state always uses `useState`; don't move local data into Redux just for "consistency".

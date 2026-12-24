@@ -1,3 +1,8 @@
+---
+title: 认证与安全
+description: GopherForge Auth v2 认证与安全体系：密码/OTP/Passkey/企业 SSO、双 JWT 轮转、TOTP 2FA、PAT、Step-Up、OAuth2/OIDC 授权服务与 Traefik auth-chain 统一验签。
+---
+
 # 认证与安全
 
 认证由 **auth 服务**承担，覆盖从多因子/无密码登录、企业单点登录（SSO）、OIDC 授权服务到网关统一验签的完整安全链路。
@@ -24,10 +29,12 @@
 
 | 头 | 含义 |
 |----|------|
-| `X-Auth-User-ID` | 用户 id |
+| `X-Auth-User-ID` | 已认证用户 ID |
 | `X-Auth-Username` | 用户名 |
-| `X-Auth-Tenant-ID` | 当前租户 |
-| `X-Auth-Platform-Admin` | 平台管理员标记 |
+| `X-Auth-Tenant-ID` | 当前生效租户 ID |
+| `X-Auth-Platform-Admin` | 平台管理员标记（`"1"` / `"0"`） |
+| `X-Auth-Permissions` | 逗号分隔权限码（上限 16 KiB）或 `"*"`（PAT 已按作用域裁剪） |
+| `X-Auth-Token-Type` | 凭据类型：`"jwt"` / `"cookie"` / `"pat"` |
 
 各微服务通过共享 `shared/pkg/middleware` 信任网关注入的这些头（内网直连场景才走 Bearer JWT / Cookie 会话兜底）——鉴权逻辑集中一处，新服务零成本接入。可选控制台 Cookie 会话（`console_sessions`）使用 `HttpOnly` + `SameSite=Lax`。在 `allinone-core` 部署模式下，核心域流量走进程内零跳鉴权并复用同一套 L1 缓存与失效通道。
 

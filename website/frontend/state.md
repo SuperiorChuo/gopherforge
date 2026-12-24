@@ -1,3 +1,8 @@
+---
+title: 状态管理
+description: GopherForge 前端 Redux Toolkit authSlice 全局登录态与页面局部 useState 状态边界约定。
+---
+
 # 状态管理
 
 前端用 **Redux Toolkit**，但**只在需要跨页面共享时才进全局 store**——当前只有一个 `auth` slice。页面局部状态一律 `useState`，不要为了「规范」把局部数据搬进 Redux。

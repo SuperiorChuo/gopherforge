@@ -51,6 +51,8 @@ const cases = [
   { name: 'zh-doc-dark-1024', path: '/modules/', width: 1024, height: 768, scheme: 'dark', home: false, checkTable: true },
   { name: 'en-doc-dark-mobile', path: '/en/guide/getting-started.html', width: 390, height: 844, scheme: 'dark', home: false },
   { name: 'en-doc-light-320', path: '/en/modules/observability.html', width: 320, height: 740, scheme: 'light', home: false },
+  { name: 'zh-doc-arch-dark', path: '/guide/architecture.html', width: 1280, height: 900, scheme: 'dark', home: false, checkArchFrame: true },
+  { name: 'en-doc-k8s-light', path: '/en/reference/kubernetes.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
 ]
 
 const launchBrowser = async () => {
@@ -109,7 +111,9 @@ const checkHome = async (page, entry) => {
   await screenshot.evaluate(image => image.decode())
   const file = scheme === 'dark' ? 'dashboard.png' : 'dashboard-light.png'
   assert.equal(await screenshot.getAttribute('src'), '/gopherforge/docs/screenshots/' + file, name + ': themed screenshot')
-  assert.equal(await screenshot.evaluate(image => image.naturalWidth), 1432, name + ': screenshot loaded')
+  const imgSize = await screenshot.evaluate(image => ({ w: image.naturalWidth, h: image.naturalHeight }))
+  assert.ok(imgSize.w >= 1024 && Math.abs(imgSize.w / imgSize.h - 1.6) < 0.01,
+    `${name}: screenshot loaded (${imgSize.w}x${imgSize.h})`)
 }
 
 let browser
@@ -133,6 +137,19 @@ try {
     assert.equal(response?.status(), 200, `${entry.name}: HTTP status`)
     if (entry.width <= 655) await checkMobileMenu(page, entry)
     if (entry.home) await checkHome(page, entry)
+    if (entry.checkArchFrame) {
+      const iframe = page.locator('iframe.architecture-demo__frame')
+      await iframe.scrollIntoViewIfNeeded()
+      const frame = page.frameLocator('iframe.architecture-demo__frame')
+      await frame.locator('svg#arch-svg .node-group').first().waitFor({ state: 'visible', timeout: 15_000 })
+      const classicCount = await frame.locator('svg#arch-svg .node-group').count()
+      assert.ok(classicCount >= 20, entry.name + ': classic architecture nodes rendered')
+      await frame.locator('#mode-allinone').click()
+      assert.equal(await frame.locator('#mode-allinone').getAttribute('aria-pressed'), 'true', entry.name + ': allinone toggle')
+      await frame.locator('.node-group[data-id="allinone-core"]').click()
+      await frame.locator('#inspector.open').waitFor({ state: 'visible' })
+      await frame.locator('#ins-close').click()
+    }
     const metrics = await page.evaluate(({ home, checkTable }) => {
       const withinPage = (selector) => {
         const element = document.querySelector(selector)

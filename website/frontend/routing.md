@@ -1,3 +1,8 @@
+---
+title: 路由与权限
+description: GopherForge 前端静态路由表、后端 RBAC 下发菜单、route-permissions 路由守卫与 usePermission 按钮级权限规范。
+---
+
 # 路由与权限
 
 GopherForge 采用「**静态路由表 + 后端下发菜单**」的组合：路由组件由前端静态注册，侧栏菜单由后端 `/user/menus` 按当前用户权限下发。页面能不能**访问**由路由守卫决定，按钮能不能**点**由 `usePermission` 决定。
@@ -41,8 +46,8 @@ const { hasPerm } = usePermission()
 ## 新增一个页面的完整步骤
 
 1. `src/pages/<module>/<page>/index.tsx` 写页面（参照[页面开发规范](/frontend/page-dev)）。
-2. `src/api/<module>.ts`（或已有文件）写接口封装。
+2. `src/api/<domain>/index.ts`（或对应子域目录，满足 `scripts/check-code-layout.sh` 分域规范）写接口封装。
 3. `src/router/index.tsx` 注册路由，包在 `lazyLoad(() => import(...))` 里。
 4. `src/router/route-permissions.ts` 补「路径 ↔ 权限码」。
 5. 后端菜单种子补一条（`parent_id`、`path`、`component`、`permission`）——RBAC 下发给有权限的用户。
-6. 演示模式想能在[在线 Demo](/frontend/demo) 里看到：`src/demo/index.ts` 补菜单行 + 假数据路由。
+6. 演示模式想能在[在线 Demo](/frontend/demo) 里看到：在 `src/demo/menus.ts` 补菜单行，并在对应的 `src/demo/<domain>.ts` 模块补假数据路由。

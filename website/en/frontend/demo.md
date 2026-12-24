@@ -1,11 +1,11 @@
 ---
 title: Demo Mode (Zero-Backend Live Preview)
-description: "GopherForge v2.3.0 zero-backend Demo architecture: 15 modular mock files covering 648 endpoints, synced menus, same-origin fetch hook for OpenAPI docs, regex collision hygiene, and 114-route + 9-shard E2E verification."
+description: "GopherForge v2.5.0 zero-backend Demo architecture: 15 modular mock files covering 648+ endpoints, synced menus, same-origin fetch hook for OpenAPI docs, regex collision hygiene, and 114-route + 9-shard E2E verification."
 ---
 
 # Demo Mode (Zero-Backend Live Preview)
 
-The [live Demo](https://superiorchuo.github.io/gopherforge/) is built from the exact same frontend codebase using `VITE_DEMO=1` with **zero backend servers**. As of `v2.3.0`, `src/demo/` is organized into **15 domain modules** covering **648 endpoints**, intercepting both Axios requests and same-origin `/api/v1/*` `window.fetch` calls (powering `/system/api-docs` OpenAPI browsing and live "Try it out"). Any username/password signs in, and mutations live purely in memory until page reload.
+The [live Demo](https://superiorchuo.github.io/gopherforge/) is built from the exact same frontend codebase using `VITE_DEMO=1` with **zero backend servers**. `src/demo/` is organized into **15 domain modules** covering **648+ endpoints**, intercepting both Axios requests and same-origin `/api/v1/*` `window.fetch` calls (powering `/system/api-docs` OpenAPI browsing and live "Try it out"). Any username/password signs in, and mutations live purely in memory until page reload.
 
 ## Build & Zero-Overhead Tree Shaking
 

@@ -33,7 +33,8 @@ Tickets can be created from the desktop console, mobile workbench, IM agent desk
 | Layer | Mechanism | Details |
 |-------|-----------|---------|
 | Gateway & Auth | `gatewayauth.RequireReadWritePermissions("ticket:read", "ticket:write")` | Traefik `auth-chain` injects identity/permission headers; direct internal calls fall back to Bearer JWT |
-| Tenant Isolation | `dbscope.Tenant` (strict fail-closed) vs `dbscope.Worker` | Business queries reject missing tenant context; only background escalation and notification workers opt into `dbscope.Worker` |
+| Tenant Isolation | `dbscope.Tenant` + PostgreSQL `FORCE RLS` (`TICKET_DB_SCOPE=strict`) | Business queries fail closed at both app and database layers (`gak_rt_ticket` least-privilege role); only background escalation and notification workers opt into `dbscope.Worker` |
+| Multi-Replica HA | `leader.RunSingleton` (Redis lease election) | Under `replicas: 2+`, the 2-minute SLA escalation loop and notification dispatcher run exclusively on the elected leader with automatic failover |
 | Audit Timeline | `ticket_events` + `sharedaudit.AuditHeaderMiddleware` | Every transition, comment, macro, merge, escalation, and rating appends an event; history loads via bounded `fullread.All` |
 | Durable Notify | `ticket_notification_jobs` (`dedupe_key` unique index) | Lease-backed outbox preventing duplicate alerts with exponential retry |
 
@@ -49,7 +50,7 @@ Tickets can be created from the desktop console, mobile workbench, IM agent desk
 ### 2. SLA Policy Engine & 2-Minute Lock-Safe Escalation
 
 - **Per-Priority Tenant Policies**: Each tenant configures `frt_minutes` (defaults: 15 / 60 / 240 / 480 min for `urgent` / `high` / `normal` / `low`), `resolution_minutes`, business-hours mode (`business_hours_only`, Mon–Fri `09:00–18:00`), and an escalation target (`escalate_to_user_id`).
-- **2-Minute Escalation Cron**: `cmd/main.go` runs `EscalateOverdueTickets(ctx, 50)` every `2 * time.Minute`:
+- **2-Minute Escalation Cron (`leader.RunSingleton` HA)**: `cmd/main.go` guards `EscalateOverdueTickets(ctx, 50)` (`2 * time.Minute` interval) behind Redis lease election so `replicas: 2+` deployments never double-escalate:
   1. **Single Policy Prefetch**: Loads enabled policies with a non-zero `escalate_to_user_id` upfront and filters overdue candidates per tenant before applying the global batch limit, preventing tenants without escalation rules from starving others.
   2. **Lock-Safe Recheck**: Inside the transaction, workers verify the ticket is still `open` or `in_progress`, not yet escalated (`escalated_at IS NULL`), and past `due_at`. Closed, postponed, or already-escalated tickets are never reassigned twice; each escalation appends an `escalated` event and enqueues a notification job.
 
@@ -116,7 +117,8 @@ All business endpoints require `ticket:read` (`GET`) or `ticket:write` (`POST` /
 | Environment Variable | Default | Purpose |
 |----------------------|---------|---------|
 | `APP_PORT` | `8094` | HTTP listen port; exposes `/api/v1/ticket/health/{live,ready}` |
-| `DB_SEARCH_PATH` | empty | Optional schema-per-service search path |
+| `DB_SEARCH_PATH` | empty | Optional schema-per-service search path (default `ticket_svc`) |
+| `TICKET_DB_SCOPE` | `strict` | Enforces `v2.5.0` 7/7 PostgreSQL `FORCE RLS` DefaultDeny (paired with `gak_rt_ticket` runtime role) |
 | `NOTIFY_API_BASE` / `NOTIFY_INTERNAL_TOKEN` | `http://go-admin-kit-notify:8095` / empty | Disables overdue/assignment inbox pushes silently if either is empty |
 | `AI_SERVICE_URL` / `AI_INTERNAL_TOKEN` | `http://ai-service:8087` / empty | Enables AI triage, summarization, and draft-reply endpoints |
 | `JWT_SECRET` / `DB_PASSWORD` | — | Strictly validated when `APP_ENV=production`; weak or placeholder values abort startup |

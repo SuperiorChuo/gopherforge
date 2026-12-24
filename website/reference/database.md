@@ -1,6 +1,6 @@
 ---
 title: "数据库表结构与迁移目录"
-description: "GopherForge v2.4.0 PostgreSQL 18 多 Schema 架构、Goose 迁移目录（000001–000104，含 000001–000018 冻结基线与 v2.4.0 000098–000104 呼叫中心/AI/IM 增量迁移）及核心基线表结构参考。"
+description: "GopherForge v2.5.0 PostgreSQL 18 多 Schema 架构与 7/7 全域 RLS strict、Goose 迁移目录（000001–000104，v2.5.0 零新增迁移，完整保留 000001–000018 冻结基线）及核心基线表结构参考。"
 ---
 
 # 数据库表结构

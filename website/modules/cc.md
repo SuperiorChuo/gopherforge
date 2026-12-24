@@ -1,6 +1,6 @@
 ---
 title: "FreeSWITCH 呼叫中心"
-description: "GopherForge v2.4.0 呼叫中心全栈架构指南：Kamailio SBC + rtpengine + 无状态多节点 FreeSWITCH 集群、控制面/通话质量加固（000098）、实时 AI 语音流与副驾驶（000099）、分布式 ACD 与预测式外呼（000100）、AI 语音机器人与无缝转人工（000101）、多租户 SIP 域（000103）与原子预付费结算（000093）。"
+description: "GopherForge v2.5.0 呼叫中心全栈架构指南：Kamailio SBC + rtpengine + 无状态多节点 FreeSWITCH 集群、cc-service Redis Pub/Sub 跨副本 WS 广播与选主 HA、通话质量加固（000098）、实时 AI 语音副驾驶（000099）、分布式 ACD 与预测外呼（000100）、AI 语音机器人（000101）与多租户 SIP 域（000103）。"
 ---
 
 # FreeSWITCH 呼叫中心
@@ -38,8 +38,8 @@ flowchart LR
 | 控制面 → 媒体面 | `CC_FS_API_BASE` + `X-CC-Token` | 媒体栈独立 Compose/Swarm 编排、可独立升级；未配置 `CC_FS_API_BASE` 时 fail-closed，不伪造数据 |
 | 媒体面 → 控制面 | `X-CC-Signature`（HMAC-SHA256）+ `CC_CDR_AUTH` / `CC_CID_AUTH` | Webhook、话单直投（`/cdr`）与来显反查（`/cid`）在生产缺密钥时一律返回 `503` |
 | 实时音频流 WS | `GET /api/v1/cc/internal/voice-stream`（HMAC-SHA256 签名） | FreeSWITCH `mod_audio_stream` 推流至 `cc/internal/voicegw`，强制校验签名并受 `CC_VOICE_MAX_STREAMS` 并发上限约束 |
-| 实时弹屏 WS | `POST /api/v1/cc/ws/ticket`（60 秒一次性票据） | 避免长期 JWT 暴露在 URL；前端 `ccSocket` 监听 `visibilitychange` 与 `online` 事件自动重连恢复 |
-| 租户隔离 | `dbscope.Tenant`（业务请求）vs `dbscope.Worker`（后台任务） | 结算重试、转写/归档 Worker、预测式外呼、语音通知与月账单出账显式走 `dbscope.Worker` 并保留行级 `tenant_id` |
+| 实时弹屏 WS 与多副本 HA | `POST /api/v1/cc/ws/ticket`（Redis 跨副本 60 秒一次性防重放票据）+ Redis Pub/Sub `cc:hub:events` | 避免长期 JWT 暴露在 URL；`v2.5.0` 起 `cc/internal/hub` 通过 Redis Pub/Sub 带 `instanceID` 防回声扇出跨副本坐席弹屏与状态推送，后台外呼/结算/归档任务由 `leader.RunSingleton` 选主，全面解锁 `replicas: 2+` 无单点运行 |
+| 边缘阻断与租户隔离 | `internal-api-deny` + `CC_DB_SCOPE=strict`（`dbscope.Tenant` vs `dbscope.Worker`） | Traefik 边缘阻断外部探测 `/api/v1/cc/internal/voice-notify*`；数据库以 `gak_rt_cc` 强制 `FORCE RLS` DefaultDeny，后台结算重试、转写/归档、预测外呼与账单任务显式走 `dbscope.Worker` |
 
 ## v2.4.0 五阶段核心架构升级（Phase 0–4）
 

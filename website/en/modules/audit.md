@@ -1,42 +1,69 @@
+---
+title: Audit Logs
+description: "GopherForge v2.5.0 audit logging suite: operation logs, transactional NATS JetStream login logs with receipt deduplication, SHA-256 tamper-evident hash chain, leader.RunSingleton HA retention, and strict RLS."
+---
+
 # Audit Logs
 
-The audit service centralises three log kinds: **operation logs** (every API request), **login logs** (auth events) and **business audit logs** (before/after snapshots of key objects).
+`audit-service` centralizes three log streams: **operation logs** (mutating API requests by default; `OPLOG_RECORD_READ_METHODS=false` can be toggled on for read calls), **login logs** (auth events), and **business audit logs** (structured before/after snapshots sealed by a per-tenant SHA-256 hash chain). Retention pruning and anomaly detection run under `leader.RunSingleton` for multi-replica HA, and database reads/writes enforce `CORE_DB_SCOPE=strict` PostgreSQL `FORCE RLS`.
 
-| Kind | Table | Captured |
-|------|-------|----------|
-| Operation | `operation_logs` | actor, module/action, method+path, masked request/response bodies, status, IP, UA, latency, request_id |
-| Login | `login_logs` | user, login type (password/GitHub/WeChat/TOTP), success/failure + reason, IP + geo, device/OS/browser |
-| Business audit | `audit_logs` | actor, action, target type/id, before/after JSON, summary |
+## Three Log Streams
 
-## Collection pipeline
+| Kind | Table | Captured Data |
+|------|-------|---------------|
+| Operation | `operation_logs` | Actor, module/action, method + path, masked request/response bodies, status, IP, UA, latency, `request_id` |
+| Login | `login_logs` | User, method (Password / OTP / Passkey / Enterprise SSO / GitHub / WeChat / TOTP), outcome + reason, IP + geo, device/OS/browser |
+| Business audit | `audit_logs` | Actor, action, target type/ID, structured before/after JSON diff, summary, tamper-evident `prev_hash` / `entry_hash` |
 
-**Operation logs** are captured by an HTTP middleware: sensitive fields (`password`, `token`, …) are masked, entries go through an in-process buffer (1000 entries, 2 s DB write timeout) and persist asynchronously — **a failed write never affects the business request**. Health/captcha paths are skipped.
+## Collection Pipeline (Transactional Outbox & Receipt Deduplication)
 
-**Login logs** ride NATS JetStream: the auth service publishes `auth.login.success` / `auth.login.failed` events (best-effort, 2 s timeout, never blocks login); the audit service consumes them durably (7-day stream retention, 5 redelivery attempts). This is why NATS is a required dependency.
+- **Operation logs (async HTTP middleware)**: captures mutating requests by default (`OPLOG_RECORD_READ_METHODS=false`), masks sensitive keys (`password`, `token`, etc.), buffers in memory (capacity 1,000), and persists asynchronously (2s DB timeout) so write failures never disrupt business requests; noisy paths (`/api/v1/health`, `/api/v1/captcha`) are excluded.
+- **Login logs & transactional Outbox (NATS JetStream + receipts)**: `auth` publishes login events and `shared/pkg/audittrail` inserts business audit entries into `public.outbox_events` in the same DB transaction as the business mutation. `audit-service` consumes from JetStream and inserts **`public.audit_event_receipts (consumer, event_id) ON CONFLICT DO NOTHING`** inside the same transaction as the log row — guaranteeing zero duplicate rows across crash redeliveries.
 
-**IP geolocation**: offline `ip2region` first (download `ip2region.xdb` via `scripts/download-ip2region.sh`), falling back to ip-api.com (1 h cache); private/loopback IPs are tagged "internal". Missing the offline DB degrades gracefully.
+## Transactional Core Table Audit & SHA-256 Hash Chain
 
-## Core permission tables: transactional audit (on by default)
+- **Same-transaction strong consistency (on by default)**: single-row CRUD on `users`, `roles`, `departments`, and `menus` is captured via `shared/pkg/audittrail` inside the write transaction with recursive sensitive-field redaction — if audit insertion fails, the business transaction rolls back (fail-closed).
+- **Per-tenant SHA-256 tamper-evident hash chain & compliance export**:
+  - `POST /api/v1/logs/audit/seal-chain` acquires a per-tenant `pg_advisory_xact_lock` and chains unsealed rows in `id ASC` order using canonical JSON SHA-256 digests (`prev_hash` → `entry_hash`);
+  - `GET /api/v1/logs/audit/verify-chain` validates sealed chain continuity and returns `valid: false` with exact `broken_ids` if any row or link was altered;
+  - Compliance exports emit an **`X-Audit-Export-SHA256`** integrity header.
 
-Single-row create/update/delete on `users`, `roles`, `departments` and `menus` is audited automatically via a GORM plugin (`shared/pkg/audittrail`) that snapshots before/after within the write transaction — **the audit row commits in the same transaction as the change, and a failed audit write rolls the business change back** (fail closed), so there is never a window where a permission change happens without a trace.
+## Tenant Isolation
 
-- **Scope**: single-row CRUD on the four tables' own columns; join tables and raw SQL are out of scope.
-- **Masking**: passwords, TOTP, recovery codes and similar sensitive fields are recursively masked in snapshots — plaintext never lands.
-- **Attribution**: snapshots carry actor, tenant and before/after JSON, queryable from the console's audit-log page (keyword / action / target facets).
-- **How this differs from operation logs**: operation logs are middleware-level, async best-effort (a failed write never affects the request); this is same-transaction strong consistency — for permission changes that must be traceable and must not be lost.
+Audit records stamp the **requesting tenant**, and list / summary / filter / verify endpoints are enforced under **`CORE_DB_SCOPE=strict`** PostgreSQL `FORCE RLS` — admins cannot inspect other tenants' trails. Ops retention pruning and security anomaly detection run explicitly under `dbscope.Worker` coordinated by `leader.RunSingleton`.
 
-## Tenant isolation
+## IP Geolocation
 
-Audit rows are written with the **requesting tenant**, and list / summary / filter endpoints are always restricted to the current tenant — an admin can't read another tenant's audit data, and events are never mis-attributed to the default tenant. Retention cleanup runs across all tenants at the ops level, but reads stay tenant-scoped.
+Login logs resolve geolocation via offline `ip2region` first (`scripts/download-ip2region.sh` downloads `ip2region.xdb` ~11 MB, kept out of Git), falling back to ip-api.com (1h cache); private/loopback IPs are labeled internal. Missing the offline DB degrades gracefully without blocking startup.
 
-## Console pages
+## Console Pages
 
-`/system/operation-log` (rich filters + masked body detail) · `/system/login-log` (filters + **geo distribution map** + 7-day success/failure trend) · `/system/audit-log` (keyword/action/target facets).
+| Page | Path | Capabilities |
+|------|------|--------------|
+| Operation Logs | `/system/operation-log` | Filter by user/method/path/module/status/date range, inspect masked request/response bodies, export CSV |
+| Login Logs | `/system/login-log` | Filter by user/IP/outcome/method/time; **geographic distribution map** and **7-day login trend** |
+| Audit Logs | `/system/audit-log` | Keyword + action + dynamic target facets, structured before/after diff, one-click hash-chain seal & verify, compliance export |
 
-## Endpoints
+## Endpoint Quick Reference
 
-`GET /api/v1/operation-logs` (+`/:id`, `/stats`, `/export` CSV) under `system:log:operation`; `DELETE /operation-logs/clear?days=N` under `system:log:operation:clear`. `GET /api/v1/login-logs` (+`/stats`, `/trend`; personal `/my`, `/last`) under `system:log:login`, `DELETE /login-logs/clear`. `GET /api/v1/logs/audit` under `system:log:audit`.
+| Method | Path | Permission | Purpose |
+|--------|------|------------|---------|
+| GET | `/api/v1/operation-logs` (+`/:id`, `/stats`, `/export`) | `system:log:operation` | Operation log list, detail, stats & CSV export |
+| DELETE | `/api/v1/operation-logs/clear` | `system:log:operation:clear` | Purge records older than `days` |
+| GET | `/api/v1/login-logs` (+`/stats`, `/trend`; personal `/my`, `/last`) | `system:log:login` | Login logs, stats & trends |
+| DELETE | `/api/v1/login-logs/clear` | `system:log:login` | Purge records older than `days` |
+| GET | `/api/v1/logs/audit` | `system:log:audit` | Business audit logs (structured diff & facets) |
+| POST / GET | `/api/v1/logs/audit/seal-chain` · `/verify-chain` | `system:log:audit` | Seal and verify per-tenant SHA-256 hash chain |
 
-## Retention
+## Retention & Cleanup
 
-Two paths: set `AUDIT_LOG_RETENTION_DAYS=N` (default `0` = off — no implicit data deletion) and the audit service prunes operation/login logs older than N days daily, **across all tenants**, reporting a `audit.log_retention` heartbeat to the ops job center; or use the manual clear endpoints exposed in the console (tenant- and permission-scoped). **Business audit logs (`audit_logs`) are deliberately excluded from automatic cleanup** — they are the compliance trail. NATS events expire independently after 7 days.
+Two paths:
+
+- **Automatic retention policy**: set `AUDIT_LOG_RETENTION_DAYS=N` (default `0` = off, never deletes implicitly) so `audit-service` prunes operation/login logs older than N days daily across all tenants under `leader.RunSingleton`, reporting `audit.log_retention` heartbeats via `jobbeat` (interval tuned via `AUDIT_LOG_RETENTION_SCAN_INTERVAL_SECONDS`).
+- **Manual cleanup**: `DELETE …/clear?days=N` exposed in the console with tenant and RBAC scoping.
+
+**Business audit logs (`audit_logs`) are deliberately excluded from automatic pruning** — they serve as the compliance trail. NATS stream messages expire independently after 7 days.
+
+## For Extenders
+
+Attach the shared operation-log middleware to record HTTP mutations automatically; for business-level changes, use `shared/pkg/audittrail` (transactional outbox) or insert `audit_logs` (`before_json`/`after_json` + summary) so records appear automatically in the Audit Logs UI and SHA-256 hash chain.

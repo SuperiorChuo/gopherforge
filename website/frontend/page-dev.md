@@ -260,7 +260,7 @@ const IvrFlowGraph = lazy(() => import('./IvrFlowGraph'))
 )}
 ```
 
-底层 `src/components/canvas/GraphCanvas.tsx` 将 `import '@xyflow/react/dist/style.css'` 收口在异步 chunk 内部，确保纯列表视图零 `@xyflow` JS/CSS 开销。
+底层 `src/components/canvas/GraphCanvas.tsx` 将 `import '@xyflow/react/dist/style.css'` 收口在异步 chunk 内部，确保纯列表视图零 `@xyflow` JS/CSS 开销；同时会自动把节点 `style.width` / `style.height` 同步为 `@xyflow/react` v13 所需的 `initialWidth` / `initialHeight`（未设置固定 `style` 尺寸的自定义节点也应显式声明 `initialWidth` / `initialHeight`），防止父状态重渲染后节点滞留 `visibility: hidden`。
 
 ## AI 沙盒预览 CSP 与 Fast Refresh 拆分规则
 

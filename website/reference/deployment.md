@@ -115,7 +115,7 @@ python3 "$tool" rollback --current /srv/gak-release/release-02/plan.json \
 | **数据库连接池余量** | `DB_MAX_OPEN_CONNS` vs `max_connections` | PostgreSQL 18 设为 `max_connections=300`（`shared_buffers=1GB`、`effective_cache_size=3GB`）；`allinone-core` 单副本 `DB_MAX_OPEN_CONNS=25`（`DB_MAX_IDLE_CONNS=12`，`REDIS_POOL_SIZE=64`），为业务服务、迁移器、`psql` 与监控预留充足余量 |
 | **Redis 安全内存护栏** | `--maxmemory` / `--maxmemory-policy` | `512mb` + **`noeviction`**（禁止 `volatile-lru`，避免内存吃紧时淘汰 JWT 黑名单、单次 WS 票据与限流键导致安全语义失效）；开启 AOF 并关闭默认 RDB（`--save ""`）避免 BGSAVE fork 内存翻倍 |
 | **迁移并发与锁保护** | `migrator` 咨询锁 + 超时 | 独占会话执行 `pg_advisory_lock(hashtext('gopherforge_schema_migrations'))` 串行化并发迁移，并设置 `SET lock_timeout = '5s'` 与 `connect_timeout=10`，避免 DDL 长等锁拖垮线上读写 |
-| **最小权限 DB 运行账号** | `GAK_RUNTIME_ROLES=1` | 配合 `GAK_SCHEMA_MODE=verify`，`scripts/ops/provision-db-roles.py` 幂等创建并校准 **7 组非超管登录角色**（`gak_rt_core` / `ai` / `im` / `cc` / `bpm` / `ticket` / `notify`），其中 `ticket` 与 `bpm` 强制 `strict` 租户作用域；对接外部 PG 写入端时通过 `--via-compose` 临时容器执行 |
+| **最小权限 DB 运行账号** | `GAK_RUNTIME_ROLES=1` | 配合 `GAK_SCHEMA_MODE=verify`，`scripts/ops/provision-db-roles.py` 幂等创建并校准 **7 组非超管登录角色**（`gak_rt_core` / `ai` / `im` / `cc` / `bpm` / `ticket` / `notify`），默认**全部 7/7 运行域强制 `strict`（DefaultDeny）**租户作用域；对接外部 PG 写入端时通过 `--via-compose` 临时容器执行 |
 
 ## 热更新、核验与回滚 SOP
 
@@ -187,9 +187,9 @@ docker compose -p go-admin-kit-infra -f docker-compose.infra.yml --profile stora
 
 ### 上线安全与验收清单
 
-- [ ] 修改默认管理员 `admin` / `admin123`，配置强随机 `JWT_SECRET`、`AUTH_SECRET_ENCRYPTION_KEY`、`ENCRYPTION_KEY` 及 Swarm Secrets（`go-admin-kit-edge-cert-encryption-key`、`go-admin-kit-webhook-encryption-key`）。
-- [ ] 收紧 `CORS_ALLOW_ORIGINS` 为正式 HTTPS 域名，确认所有管理端口（Traefik `:8090`、Prometheus `:9090`、Alertmanager `:9093`、Grafana `:3003`、Jaeger `:16686`、PG/Redis/NATS/MinIO）仅绑定 `127.0.0.1` 或受控内网；若对外提供 Grafana 访问必须关闭匿名 Viewer。
-- [ ] 配置每日定时备份（`scripts/ops/install-ops-cron.sh`）与异地加密拉取，并在上线前在隔离副本完成至少一次 `restore-drill.sh` 演练。
+- [ ] 修改默认管理员 `admin` / `admin123`，配置强随机 `JWT_SECRET`、`AUTH_SECRET_ENCRYPTION_KEY`、`ENCRYPTION_KEY`、`GRPC_INTERNAL_TOKEN`（开启 `GRPC_AUTH_REQUIRED=1`，K8s 推荐同时启用 `cert-manager` 双向 mTLS）及 Swarm Secrets（`go-admin-kit-edge-cert-encryption-key`、`go-admin-kit-webhook-encryption-key`）。
+- [ ] 收紧 `CORS_ALLOW_ORIGINS` 为正式 HTTPS 域名，确认边缘网关 `internal-api-deny` 对 `/api/v1/ai/internal/health` 返回 `403`，所有管理端口（Traefik `:8090`、Prometheus `:9090`、Alertmanager `:9093`、Grafana `:3003`、Jaeger `:16686`、PG/Redis/NATS/MinIO）仅绑定 `127.0.0.1` 或受控内网；若对外提供 Grafana 访问必须关闭匿名 Viewer。
+- [ ] 核对 `GAK_RUNTIME_ROLES=1` 与 7/7 运行域 `*_DB_SCOPE=strict` 生效，配置每日定时备份（`scripts/ops/install-ops-cron.sh`）与异地加密拉取，并在上线前在隔离副本完成至少一次 `restore-drill.sh` 演练。
 - [ ] 执行全链路就绪探针与 SLO 冒烟校验：`curl --fail http://127.0.0.1:8000/api/v1/health/ready` 与 `BASE_URL=http://127.0.0.1:8000 bash scripts/slo-probe.sh`，核对 API、AI Worker、前端 UI、监控指标与所需外部供应商链路全部正常。
 
-延伸阅读：[升级指南](/reference/upgrade) · [性能基线与 SLO](/reference/benchmarks) · [监控与网关治理](/modules/observability) · [发行验证](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/release-validation.md)。
+延伸阅读：[Kubernetes 与 Helm 部署](/reference/kubernetes) · [升级指南](/reference/upgrade) · [性能基线与 SLO](/reference/benchmarks) · [监控与网关治理](/modules/observability) · [发行验证](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/release-validation.md)。

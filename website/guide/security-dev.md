@@ -188,6 +188,25 @@ GopherForge 的核心数据变更审计由 **`shared/pkg/audittrail`**、**`shar
    - 严格按 `id ASC` 将未封存记录链接到租户最新 `head_hash`，对规范化 JSON 载荷（含 `v2`、`id`、`prev_hash`、`tenant_id`、`actor_*`、`action`、`target_*`、`before_json`、`after_json`、`summary`、UTC `RFC3339Nano` `created_at`）计算 SHA-256 写入 `entry_hash`。
    - `VerifyChainContext` 按升序校验窗口内全部已封存记录（含窗口前一条锚点记录的 `prev_hash` 连续性），一旦任何字段或链接被篡改，返回 `Valid: false` 及具体的 `BrokenIDs`。
 
+## 6. 东西向零信任（内部 gRPC 鉴权、双向 mTLS 热轮转）与边缘内部路径阻断
+
+自 `v2.5.0` 起，服务间东西向通信与网关南北向边缘同步收口，形成零信任纵深防线：
+
+### 内部 gRPC 令牌鉴权与生产禁反射（`shared/pkg/grpcx`）
+
+- **恒定时间元数据鉴权**：`grpcx.NewServer` 与 `grpcx.Dial` 内置 Unary / Stream 拦截器，自动在 gRPC metadata 的 `x-internal-token` 头携带并使用 `subtle.ConstantTimeCompare` 校验 `GRPC_INTERNAL_TOKEN`。
+- **缺失即拒绝启动**：生产环境启用 `GRPC_AUTH_REQUIRED=1` 时，若未配置 `GRPC_INTERNAL_TOKEN`，gRPC 服务端/客户端初始化将直接 fail-closed 返回错误并阻止服务启动。
+- **生产默认关闭 gRPC Server Reflection**：当 `APP_ENV=production` 时默认禁用 `reflection.Register`（避免内网拓扑/Protobuf 定义被枚举）；仅在显式设置 `GRPC_REFLECTION_ENABLED=1` 时开启。
+
+### 内部 gRPC 双向 mTLS 与证书零停机热轮转（`shared/pkg/tlsutil`）
+
+- **双向证书校验**：当配置 `TLS_CERT_PATH`、`TLS_KEY_PATH`、`TLS_CA_PATH`（以及可选 `TLS_SERVER_NAME`）并启用 `GRPC_TLS_REQUIRED=1` 时，服务端采用 `tls.RequireAndVerifyClientCert` 强制校验调用方身份，客户端通过 `DialWithMutualTLS` 呈递客户端工作负载证书。
+- **免重启热重载**：`tlsutil.dynamicBundle` 按文件 `mtime` 轻量检测磁盘证书变化，并在服务端 `GetConfigForClient` 与客户端 `GetClientCertificate` 握手回调中原子切换新证书与 CA 根池。配合 Kubernetes Helm 内置的 `cert-manager` 清单（`platform/deploy/helm/go-admin-kit/templates/grpc-mtls.yaml`），证书到期前自动续期并在零重启下平滑生效（详见 [Kubernetes 与 Helm 企业级部署](/reference/kubernetes)）。
+
+### Traefik 边缘 `internal-api-deny` 内部路径阻断
+
+- Compose（`docker-compose.yml`）、Swarm（`docker-stack.yml` / `docker-stack.allinone.yml`）与 Helm（`templates/traefik-ingressroute.yaml`）统一在 Traefik 网关配置最高优先级（`500` / `510`）路由规则：凡外部进入 `/api/v1/internal/*`、`/api/v1/ai/internal/*`、`/api/v1/bpm/internal/*`、`/api/v1/notify/internal/*` 或 `/api/v1/cc/internal/voice-notify*` 的请求一律交由 `internal-api-deny` 中间件（`ipAllowList: 127.0.0.1/32`）与 `noop@internal` 直接拦截返回 **`403`**，避免内部 HTTP 接口在边缘误暴露。
+
 ## 下一步
 
 - 了解自动化测试、静态检查与 OpenAPI 契约门禁 → [测试、Lint 与 OpenAPI 契约开发](/guide/testing-contracts)

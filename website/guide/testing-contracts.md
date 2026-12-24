@@ -106,7 +106,7 @@ golangci-lint run --config ../../../.golangci.yml ./...
 
 ## 2. OpenAPI 3.1 强 DTO 契约工作流
 
-GopherForge 采用**路由采集 + 显式强类型领域 Schema** 聚合生成全平台 OpenAPI 3.1 规范（覆盖 6 核心模块 + 6 横向引擎，700+ 操作、500+ 强类型组件 Schema，要求 100% 响应强类型、0 悬空 `$ref`、0 非类型化请求体）。
+GopherForge 采用**路由采集 + 显式强类型领域 Schema** 聚合生成全平台 OpenAPI 3.1 规范（覆盖 6 核心模块 + 6 横向引擎，`697` 路径、`864` 操作、`13` 标签、`1,452` 强类型组件 Schema，要求 100% 响应强类型、0 悬空 `$ref`、0 非类型化请求体）。
 
 ### 标准契约更新闭环
 
@@ -153,7 +153,7 @@ CI 的 `workspace` 作业与 Release 的 `gate-contract` 作业会重新执行 `
 | `scripts/check-repo-guards.py` | 本地 / CI `workspace` | Traefik 路由覆盖率、Compose `compose-fallback` 隔离、`index.css <= 500` 行棘轮、敏感文件跟踪禁令、活跃文档清洁度（加 `--local` 附加检查 `core.hooksPath` 与 `origin=no_push`） |
 | `scripts/check-migrations.py` | pre-commit / CI | 6 位版本号唯一性、`-- +goose Up`、业务表 `*_svc.` Schema 前缀、`tenant_id` 索引与审计表 `reason` 非空默认 |
 | `scripts/release-migrations.py` | CI `hygiene` / Release | 冻结 `000001..000018` 历史 SQL SHA-256 不可变性 |
-| `scripts/verify-checks.sh` | CI `workspace` | 一次性汇总脚本语法、Python 回归单测、`check-migrations.py`、`check-repo-guards.py`、`check-code-layout.sh` 与 `scan-go-modules.py` |
+| `scripts/verify-checks.sh` | CI `workspace` | 一次性汇总脚本语法、Python 回归单测（含 `scripts/tests/test_helm_chart.py` Helm 契约与 `scripts/tests/test_runtime_roles.py` 7/7 RLS 角色测试）、`check-migrations.py`、`check-repo-guards.py`、`check-code-layout.sh` 与 `scan-go-modules.py` |
 
 ```bash
 # 本地提交前一键运行全部仓库守卫

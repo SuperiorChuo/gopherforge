@@ -95,7 +95,7 @@ Traefik enforces a default per-IP ceiling of **100 req/s average (burst 200)**. 
 
 ### OpenAPI 3.1 Contract Delivery (`/api/v1/openapi.json`, Identity vs Gzip)
 
-The full 12-service OpenAPI 3.1 contract is **2.14 MiB** uncompressed and **92.9 KiB** with `Accept-Encoding: gzip` (**95.8% reduction / 23.6× compression**):
+The table below reflects the `v2.3.0` measurement window (**2.14 MiB** raw vs **92.9 KiB** gzip, **95.8% reduction / 23.6× compression**). In `v2.5.0` (expanded to 697 paths / 864 operations), the full contract is ~**2.47 MiB** uncompressed and ~**96.4 KiB** with `Accept-Encoding: gzip` (> 96% compression):
 
 | Transfer Mode | Concurrency | QPS | P50 (ms) | P95 (ms) | P99 (ms) | Bandwidth | Status |
 |---|---:|---:|---:|---:|---:|---:|---|

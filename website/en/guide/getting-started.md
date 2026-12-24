@@ -124,7 +124,7 @@ Defaults: frontend `3000` (Vite dev `5174`), gateway `8000` / `18443`, Traefik d
 |------|-------------------|
 | Understand the 12 services, request chain, and topologies | [Architecture](/en/guide/architecture) |
 | Hybrid local dev, Air reload, port map & FreeSWITCH media debugging | [Local Development & Debugging](/en/guide/local-dev) |
-| Go service layout, `bootstrap` router & all 54 `shared/pkg` packages | [Backend Engineering & Shared Packages](/en/guide/backend-dev) |
+| Go service layout, `bootstrap` router & all 55 `shared/pkg` packages | [Backend Engineering & Shared Packages](/en/guide/backend-dev) |
 | Multi-schema PostgreSQL, `dbscope` tenancy, `fullread` & Goose migrations | [Database, Migrations & Multi-Tenant Scoping](/en/guide/database-tenancy) |
 | ForwardAuth, Auth v2, SSRF protection & audit hash chains | [Security, Auth & Audit Conventions](/en/guide/security-dev) |
 | Test pyramid, 8 micro-benchmarks, linters & OpenAPI 3.1 contracts | [Testing, Linting & OpenAPI Contracts](/en/guide/testing-contracts) |

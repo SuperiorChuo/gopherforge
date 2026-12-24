@@ -1,11 +1,11 @@
 ---
 title: 演示模式（在线 Demo）
-description: GopherForge v2.3.0 零后端演示模式架构：15 模块 648 端点内存 Mock、同步菜单树、同源 fetch OpenAPI 钩子、新增 Mock 防正则冲突规范与 114 路由 + 9 分片 E2E 验证。
+description: GopherForge v2.5.0 零后端演示模式架构：15 模块 648+ 端点内存 Mock、同步菜单树、同源 fetch OpenAPI 钩子、新增 Mock 防正则冲突规范与 114 路由 + 9 分片 E2E 验证。
 ---
 
 # 演示模式（在线 Demo）
 
-[在线 Demo](https://superiorchuo.github.io/gopherforge/) 使用与生产完全相同的前端源码，通过 `VITE_DEMO=1` 构建出**零后端静态站点**。在 `v2.3.0` 中，演示引擎已拆分为 **15 个领域模块**、覆盖 **648 个 API 端点**，并同时拦截 Axios 请求与同源 `/api/v1/*` 的原生 `window.fetch`（支撑 `/system/api-docs` OpenAPI 在线文档与调试），任意账号均可登录体验全部桌面与移动端页面，增删改仅作用于内存并在刷新后重置。
+[在线 Demo](https://superiorchuo.github.io/gopherforge/) 使用与生产完全相同的前端源码，通过 `VITE_DEMO=1` 构建出**零后端静态站点**。演示引擎已拆分为 **15 个领域模块**、覆盖 **648+ 个 API 端点**，并同时拦截 Axios 请求与同源 `/api/v1/*` 的原生 `window.fetch`（支撑 `/system/api-docs` OpenAPI 在线文档与调试），任意账号均可登录体验全部桌面与移动端页面，增删改仅作用于内存并在刷新后重置。
 
 ## 构建入口与零体积侵入
 

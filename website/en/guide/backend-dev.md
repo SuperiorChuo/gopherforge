@@ -86,7 +86,7 @@ drainSeconds := bootstrap.EnvInt("SHUTDOWN_DRAIN_SECONDS", 0)
 return bootstrap.ListenAndServe(ctx, bootstrap.ServerOptions{
     Port:         appPort,
     Name:         "go-admin-kit-example",
-    Version:      "2.3.0",
+    Version:      "2.5.0",
     Env:          appEnv,
     Handler:      router,
     ReadTimeout:  30 * time.Second,
@@ -153,7 +153,7 @@ if err := client.DoJSON(ctx, http.MethodPost, "/internal/v1/send", payload, &res
 
 ## 4. Complete Reference of `shared/pkg/*`
 
-`microservices/services/shared/pkg/` houses 54 focused packages. `shared/arch_guard_test.go` forbids zero-consumer orphan packages and upward imports into any service's `internal/`.
+`microservices/services/shared/pkg/` houses 55 focused packages. `shared/arch_guard_test.go` forbids zero-consumer orphan packages and upward imports into any service's `internal/`.
 
 ### Bootstrap, Transport & Observability
 
@@ -165,12 +165,13 @@ if err := client.DoJSON(ctx, http.MethodPost, "/internal/v1/send", payload, &res
 | `logger` | Structured Zap logger with lumberjack rotation and Gin writer adapters |
 | `metrics` | Zero-dependency Prometheus `/metrics` (HTTP histograms, non-STW `runtime/metrics`, DB pool stats) |
 | `observability` | `InitTracer` / `InitTracerFromEnv`, `GinTracing`, `WrapHTTPTransport`, `WrapHTTPClient`, `InjectTraceContext` |
-| `grpcx` | Native `dns:///` (optional Consul) gRPC discovery, connection pool, retries, and `otelgrpc` server factory |
+| `grpcx` | Native `dns:///` (optional Consul) gRPC discovery, pool, constant-time `GRPC_INTERNAL_TOKEN` auth interceptors, reflection lock in production, `MaxConnectionAge=5m`, mutual-TLS dialer, and `otelgrpc` server factory |
 | `internalhttp` | Pooled internal HTTP client with retries, envelope decoding, and automatic tracing |
 | `identityclient` | Unified client for `identity-service` owner APIs (gRPC + breaker + HTTP fallback) |
 | `notifyclient` | Internal notification center delivery client |
 | `resilience` | Retry, circuit breaker (`Breaker`), and timeout primitives |
-| `tlsutil` | Inter-service mTLS certificate loading and gRPC TLS credentials |
+| `tlsutil` | Mutual-TLS server/client credentials (`LoadServerCredentials` / `LoadMutualClientCredentials`) with `mtime`-based zero-restart reload via `GetConfigForClient` and `GetClientCertificate` |
+| `leader` | Multi-replica singleton worker election (`RunSingleton` over PostgreSQL advisory locks or Redis Lua leases), unlocking `replicas: 2+` across all 12 services |
 
 ### Database, Caching, Messaging & Multi-Tenancy
 

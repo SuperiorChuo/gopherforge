@@ -1,64 +1,108 @@
+---
+title: Workflow (BPM)
+description: GopherForge v2.5.0 native Go approval workflow engine with parallel gateways, async webhooks, AI pre-review, delegation rules, timeout escalation, batch actions, A4 printing, leader.RunSingleton HA, and strict RLS.
+---
+
 # Workflow (BPM)
 
-A **home-grown lightweight approval engine** — no Flowable/BPMN dependency; a native Go "single-cursor node tree + task expander" with capabilities matching mainstream workflow products.
+A **native Go lightweight approval engine** (`bpm-service`, HTTP `:8096` / gRPC `:9086`, isolated in `bpm_svc` schema) — no Flowable/BPMN runtime needed. Enforces **`BPM_DB_SCOPE=strict`** PostgreSQL RLS isolation by default and runs multi-replica HA (`replicas: 2+`) with `leader.RunSingleton`.
 
-## Capability matrix
+## Capability Matrix
 
 | Dimension | Support |
-|------|------|
-| Node types | Start / approval / CC / conditional branch (exclusive, nestable) |
+|-----------|---------|
+| Node types | Start / approval / CC / conditional branch (exclusive, nestable) / **parallel gateway (fork/join)** / **async Webhook node** / **AI pre-review node** |
 | Assignee rules | Users / roles / department leader (initiator's or form-field department) / initiator-selected |
 | Multi-approver | AND (all) / OR (any approves, all must reject) / sequential |
-| Actions | Approve / reject / transfer / return-to-initiator (edit & resubmit) / return-to-previous (runtime-path aware) / add-sign / delegate / cancel |
-| Admin | Force terminate (incl. suspended instances), all-instances view, approval analytics — platform admins only |
-| Timeout | Per-node hours + expiry action: remind / **auto-approve** / **auto-reject** (executed as system, logged; scanner interval `BPM_TIMEOUT_SCAN_INTERVAL`, default 5 m) |
+| Actions | Approve / reject / **batch approve & reject** / transfer / return-to-initiator (edit & resubmit) / return-to-previous (runtime-path aware) / add-sign / delegate / cancel |
+| Out-of-office delegation | Personal delegation rules (`bpm_delegation_rule`) automatically rerouting tasks during active windows with full audit trail |
+| Admin | Force terminate (incl. suspended instances), all-instances view, approval analytics, **A4 printable approval sheet** |
+| Timeout & escalation | Per-node hours + expiry action: remind / **auto-approve** / **auto-reject** / **escalate (`escalate` to manager or fallback)**; background scanner guarded by `leader.RunSingleton` (`BPM_TIMEOUT_SCAN_INTERVAL`, default 5m) |
 | Fallbacks | Empty-assignee strategies (auto-pass / fallback users / suspend); condition evaluation failure suspends instead of mis-routing |
 | Versioning | Multi-version definitions; in-flight instances freeze their version |
 
-## Walkthrough: ship a leave-request flow
+## Walkthrough: Ship a Leave-Request Flow
 
-Create a definition → declare form fields (type select, date range, reason textarea) → add an approval node with the *department leader* rule (set leaders on departments first), then an HR node by *role* → publish (full-tree validation, old version archived, in-flight instances unaffected) → employees start it from "Start Request" → approvers act from their todo list. Available actions are computed **server-side** per node/state/actor.
+1. **Create a definition** (Approvals → Process Definitions): declare form fields (leave type select, start/end date, required reason textarea).
+2. **Design nodes**: click `+` on the vertical flow to insert an approval node (e.g. *department leader*), add an HR node by *role*, and optionally branch via conditions, parallel gateways, or AI pre-review.
+3. **Publish**: runs full-tree client + server validation and activates a new version (old version archived; in-flight instances continue unaffected).
+4. **Start request**: employees submit via "Start Request"; form snapshots are validated authoritatively server-side (required/type/options/range; undeclared keys stripped).
+5. **Approve**: approvers act individually or via batch approve/reject, or configure out-of-office delegation rules; available actions are computed **server-side** per node/state/actor.
+6. **Review & print**: initiators view timelines, annotated diagrams, and export A4 print views; platform admins monitor analytics and terminate stuck runs.
 
-## Two form modes
+## DingTalk-Style Vertical Designer
 
-**Flow forms (no-code)**: declare fields in the definition and publish — leave/expense flows without a line of code. Eight field types: `input`/`textarea` (≤2000 chars), `number` (min/max), `amount` (**stored in cents**, entered in yuan), `select`/`radio` (value must be an option), `date` (`YYYY-MM-DD`), `switch`. Snapshots are validated server-side against the schema (required/type/options/range; undeclared fields stripped).
+Vertical card-flow editor (instead of an unconstrained freeform graph): click `+` between nodes to insert approval, CC, conditional branch, parallel gateway, Webhook, or AI pre-review steps. Conditional branches split horizontally with a guaranteed default branch on the right, using typed form-field predicates (AND/OR combinations + 7 operators, currency evaluated in cents).
 
-**Business forms (deep integration)**: the business backend starts instances via internal endpoints and receives terminal-state callbacks.
+## Two Form Modes
+
+**Flow forms (no-code)**: declare fields in the definition and publish — leave/expense flows without writing code. Supports extended field types, **dynamic subtables**, and conditional field visibility (`visibleWhen`):
+
+| Field Type | Storage & Behavior | Validation |
+|------------|--------------------|------------|
+| `input` / `textarea` | String | ≤ 2000 chars |
+| `number` | Float | Optional min/max |
+| `amount` | **int64 cents** | Entered in major units, stored in integer cents, optional min/max |
+| `select` / `radio` / `checkbox` / `multi_select` | String / string array | Values must match declared options |
+| `date` / `date_range` | `YYYY-MM-DD` / range | Date format and range checks |
+| `switch` / `file` / `user` / `department` / `subtable` | Boolean / file / user / dept / line-item table | Supports `visibleWhen` rules and server-side schema checks |
+
+**Business forms (deep integration)**: the business backend starts instances via internal endpoints and receives terminal-state HTTP callbacks.
+
+### Business Form Integration Contract
 
 ```text
-1. Start:    POST /api/v1/bpm/internal/instances   (X-Internal-Token)
-2. Callback: register BPM_CALLBACK_<BIZTYPE>=<url>; handle results idempotently
+1. Start:    POST /api/v1/bpm/internal/instances   (X-Internal-Token; internal only, blocked with 403 at edge by internal-api-deny)
+   body: { definition_key, title, biz_type, biz_id, form_snapshot, initiator_id }
+2. Callback: register BPM_CALLBACK_<BIZTYPE>=<callback URL>
+   terminal payload: { instance_id, biz_type, biz_id, result: approved|rejected|canceled, ... }
+   handle idempotently by (biz_type, biz_id, instance_id); failed retries alert without rolling back approval facts
 3. Lookup:   GET /api/v1/bpm/internal/instances/by-biz?biz_type=&biz_id=
 ```
 
-The user-facing start endpoint only accepts flow-form definitions (business anchors are server-generated), so business approvals cannot be forged. With `BPM_INTERNAL_TOKEN` unset the internal endpoints return **503** (fail-closed); token comparison is constant-time.
+The user-facing start endpoint only accepts flow-form definitions (business anchors are server-generated), so business approvals cannot be forged. With `BPM_INTERNAL_TOKEN` unset, internal endpoints return **503** (fail-closed) with constant-time comparison, and edge Traefik `internal-api-deny` blocks external access to `/api/v1/bpm/internal/*`.
 
-## Task actions & constraints
+## Task Actions & Constraints
 
 | Action | Constraint |
 |--------|------------|
-| Approve | comment optional |
-| Reject | **comment required**; per-node on-reject routing (terminal / back to initiator) |
-| Transfer | task stays pending under the new assignee; original assignee recorded |
-| Return to previous | requires node `allowBackPrev` + actual approval history |
-| Add-sign | adds approvers to the current node, joins its multi-approver rule; **not available in sequential mode** |
-| Delegate | hand to a delegatee (not yourself); on resolve the task **returns to the delegator** |
-| Cancel | initiator only, before the first approval acts |
+| Approve / Batch approve | Comment optional; batch returns per-task status |
+| Reject / Batch reject | **Comment required**; per-node on-reject routing (terminal / back to initiator) |
+| Transfer | Task stays pending under the new assignee; original assignee recorded |
+| Return to initiator | Initiator edits snapshot and resubmits |
+| Return to previous | Requires node `allowBackPrev` + actual approval history |
+| Add-sign | Adds approvers to the current node, joins its multi-approver rule; **not available in sequential mode** |
+| Delegate | Hand to a delegatee (not yourself); on resolve the task **returns to the delegator** |
+| Cancel | Initiator only, before the first approval acts |
 
 CC records (`GET /api/v1/bpm/cc/my`) support unread filtering and idempotent read marks.
 
-## Field permissions
+## Three-State Field Permissions
 
-Approval nodes can hide specific form fields (e.g. salary) — filtered **server-side** across task detail, instance detail and the diagram.
+Approval nodes configure per-field permissions as **`hidden` / `readonly` / `editable`** (e.g. hiding salary fields from non-HR approvers or letting reviewers fill in approval-stage fields) — enforced **server-side** across task detail, instance detail, diagram views, and submission payloads.
 
-## Endpoint quick reference
+## Endpoint Quick Reference
 
-Definitions `GET/POST /api/v1/bpm/definitions` (+ `/publish`, `/new-version`, `/suspend`) · start `GET /startable`, `POST /instances` · mine `GET /instances/my`, `/tasks/todo`, `/tasks/done` · instance detail with `/timeline` and `/diagram` · admin `GET /instances`, `POST /instances/:id/terminate`, `GET /stats`. BPM uses the same Traefik `auth-chain` (`auth-sanitize` + ForwardAuth) as other protected services, with Bearer JWT fallback on direct internal calls; menu visibility uses `bpm:definition:*` permission codes.
+| Group | Representative Endpoints |
+|-------|--------------------------|
+| Definitions | `GET/POST /api/v1/bpm/definitions` · `POST /definitions/:id/publish` · `/new-version` · `/suspend` |
+| Start | `GET /api/v1/bpm/startable` · `POST /api/v1/bpm/instances` (flow forms only; supports idempotency keys) |
+| Instances | `GET /instances/my` · `GET /instances/:id` (with `/timeline`, `/diagram`) · `POST /instances/:id/cancel` / `resubmit` |
+| Tasks | `GET /tasks/todo` · `/tasks/done` · `POST /tasks/:id/approve\|reject\|transfer\|return\|add-sign\|delegate` · `POST /tasks/batch-approve\|batch-reject` |
+| Delegations | `GET/POST/PUT/DELETE /api/v1/bpm/delegations` |
+| Admin | `GET /instances` (all) · `POST /instances/:id/terminate` · `GET /stats` — platform admins only |
+| Internal | `POST /internal/instances` · `GET /internal/instances/by-biz` — internal `X-Internal-Token` only (403 at edge) |
 
-## Data model
+BPM uses the same Traefik `auth-chain` (`auth-sanitize` + ForwardAuth) as other protected services, with Bearer JWT fallback on direct internal calls; menu visibility uses `bpm:definition:*` permission codes.
 
-Five self-managed tables, all tenant-scoped: `bpm_process_definition` (node tree + form schema, JSONB), `bpm_process_instance` (snapshot; a partial unique index on `(tenant, biz_type, biz_id, running)` prevents duplicates), `bpm_task` (rounds, add-sign/delegate fields), `bpm_cc_record`, `bpm_process_log` (operator 0 = system).
+## Approval Analytics
 
-## Analytics & notifications
+Platform admins access built-in analytics from Process Definitions: status distribution, 30-day submission trend, per-definition approval rate & average duration, and **Top-10 node bottlenecks** by average handling time.
 
-Status distribution, 30-day trend, per-definition approval rate & average duration, **Top-10 node bottlenecks**. Todo/CC/timeout/terminal notifications go through templates — silently skipped until `NOTIFY_API_BASE` + token are configured.
+## Data Model (`bpm_svc` Schema)
+
+Managed by standalone Goose `migrator` under `bpm_svc` with mandatory `tenant_id` and `BPM_DB_SCOPE=strict` RLS: `bpm_process_definition` (node tree + form schema JSONB), `bpm_process_instance` (snapshot + partial unique index on active `(tenant_id, biz_type, biz_id)`), `bpm_task` (rounds, parallel branches, add-sign/delegate), `bpm_cc_record`, `bpm_process_log` (`operator_id=0` for system actions), and `bpm_delegation_rule`.
+
+## Notifications
+
+Todo, CC, timeout reminder, escalation, and terminal-state notifications route through notification templates — silently skipped until `NOTIFY_API_BASE` + token are configured.

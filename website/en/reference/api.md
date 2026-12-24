@@ -1,17 +1,17 @@
 ---
 title: "API Reference & OpenAPI 3.1 Specification"
-description: "GopherForge v2.4.0 aggregated OpenAPI 3.1.0 contract (697 paths, 864 operations, 13 tags, 1,452 schemas), Traefik auth-chain gateway headers, public/Bearer/PAT/Step-Up routes, new v2.4.0 CC/AI/IM endpoint groups, response envelopes, error codes, and SDK contract workflow."
+description: "GopherForge v2.5.0 aggregated OpenAPI 3.1.0 contract (697 paths, 864 operations, 13 tags, 1,452 schemas), Traefik auth-chain and edge internal-api-deny guard, public/Bearer/PAT/Step-Up routes, response envelopes, error codes, and SDK contract workflow."
 ---
 
 # API Reference & OpenAPI 3.1 Specification
 
-All 12 GopherForge microservices are exposed exclusively through the **Traefik gateway** (`http://localhost:8000/api/v1/...` locally, or port `18100` in standard Swarm setups) — clients must never call individual service ports directly. This reference covers the **`v2.4.0` aggregated OpenAPI 3.1.0 contract**, Traefik `auth-chain` headers, four-tier route security, the new `v2.4.0` CC / AI / IM endpoint groups, unified envelopes and error codes, and the strongly typed SDK/contract workflow.
+All 12 GopherForge microservices are exposed exclusively through the **Traefik gateway** (`http://localhost:8000/api/v1/...` locally, or port `18100` in standard Swarm setups) — clients must never call individual service ports directly. This reference covers the **`v2.5.0` aggregated OpenAPI 3.1.0 contract**, Traefik `auth-chain` headers and edge `internal-api-deny` protection, four-tier route security, CC / AI / IM endpoint groups, unified envelopes and error codes, and the strongly typed SDK/contract workflow.
 
-## OpenAPI 3.1 Coverage Overview (`v2.4.0`)
+## OpenAPI 3.1 Coverage Overview (`v2.5.0`)
 
 | Metric | Verified Value (`openapi.json`) | Enforcement & Notes |
 |---|---:|---|
-| Specification & Version | OpenAPI `3.1.0` / `v2.4.0` | `GopherForge Platform API`, aggregating all 12 microservices |
+| Specification & Version | OpenAPI `3.1.0` / `v2.5.0` | `GopherForge Platform API`, aggregating all 12 microservices |
 | Paths / Operations | **`697` paths / `864` operations** | `63` public operations (`security` omitted) + `801` `BearerAuth`-protected operations |
 | Domain Tags & Schemas | **`13` tags / `1,452` component schemas** | Covers all 6 core modules + 6 standalone business/notify engines + `common` |
 | Typing Completeness | **100% typed `200` responses / `0` untyped request bodies / `0` dangling `$ref`** | Asserted on every run by `openapi-contract.test.mjs` and Go `coverage_test.go` |
@@ -30,6 +30,7 @@ At the Traefik entrypoint, every incoming request first passes `auth-sanitize` t
 - **Uniform Enforcement Across All Services**: Every business microservice (`identity`, `system`, `audit`, `file`, `monitor`, `notify`, `ai`, `bpm`, `im`, `ticket`, `cc`) routes protected APIs through `auth-chain`, with downstream service middleware enforcing per-endpoint RBAC permission codes (and falling back to Bearer JWT verification on internal calls).
 - **Zero-Hop Execution in `allinone-core`**: In dual-mode `allinone-core`, the 6 core domains run `InProcessAuthMiddleware` (`verify.go`) in memory with identical header stripping, token verification, PAT scope narrowing, and 16-shard L1 permission caching — eliminating external `ForwardAuth` HTTP sub-requests.
 - **Anonymous Pass-Through & Fail-Closed Downstream**: Credential-free requests pass `verify` with HTTP `200` so public routes work cleanly, while protected downstream handlers reject missing `X-Auth-User-ID` with HTTP `401`.
+- **Edge Internal API Blocking (`internal-api-deny`)**: Compose, Swarm, and Kubernetes Helm Traefik gateways enforce priority `500`/`510` `internal-api-deny` (`ipAllowList: 127.0.0.1/32`) routed to `noop@internal`, returning `403` at the edge for external probes to `/api/v1/internal/*` and `/api/v1/{ai,bpm,notify,cc}/internal/*`.
 
 ### Gateway-Injected Trusted Context Headers (`X-Auth-*`)
 
@@ -95,7 +96,7 @@ Display copy can be customized live in the console's Error Code Management UI; p
 
 ## All 13 Domain Tags Directory
 
-Counts match `microservices/services/monitor/docs/openapi.json` (`v2.4.0`) exactly, totaling **697 paths / 864 operations**. Follow the module links for permission-annotated endpoint tables:
+Counts match `microservices/services/monitor/docs/openapi.json` (`v2.5.0`) exactly, totaling **697 paths / 864 operations**. Follow the module links for permission-annotated endpoint tables:
 
 | OpenAPI Tag | Paths | Operations | Primary Path Prefixes | Module Documentation |
 |---|---:|---:|---|---|
