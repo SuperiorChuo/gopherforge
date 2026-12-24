@@ -1,33 +1,24 @@
-# 前端 OpenAPI 类型管线：现状与策略（2026-08 决策）
+# 前端 OpenAPI 强类型契约管线（`v2.5.0` 现行规范）
 
-## 结论
+> 历史背景：2026-08 初期仅对 `monitor` 服务生成过局部类型哨兵；自 `v2.3.0`–`v2.5.0` 起，全平台 12 个微服务已全部收口为 **100% 强类型聚合 OpenAPI 3.1.0 契约**，前端类型管线已升级为全平台标准流程。
 
-**承认现状（方向 B）**：前端 API 层保持「手写 TS 类型」为默认模式；
-`api/generated/schema.d.ts` 仅作为 monitor 服务契约的漂移哨兵保留，
-不向全部服务推广生成管线。
+## 当前真源与产出
 
-## 现状事实
+- **后端聚合契约**：`microservices/services/monitor/docs/openapi.json`（由 `npm run openapi` 聚合全部 12 个 Go 服务路由与强 DTO，当前包含 **697 路径 / 864 操作 / 13 标签 / 1,452 Schema**）。
+- **前端生成类型**：`microservices/web/src/api/generated/schema.d.ts`（由 `npm run api:types` 调用 `microservices/scripts/generate-openapi-types.mjs` 生成，提供 `Schema<'...'>` 辅助泛型）。
+- **自动化漂移门禁**：CI 与 `bash scripts/verify-product.sh contract` 强制执行 `microservices/tests/openapi-contract.test.mjs` 与 Go `coverage_test.go`——任何路由或 DTO 变动若未同步重新生成 `openapi.json` 与 `schema.d.ts`，将直接阻断合并。
 
-- `web/src/api/generated/schema.d.ts` 由 `npm run api:types`
-  （`microservices/scripts/generate-openapi-types.mjs`）从
-  `services/monitor/docs/openapi.json` 生成，覆盖 health / monitor /
-  metrics 等 monitor 面。
-- 全前端唯一消费者是 `web/src/api/system/webhook.ts`。
-- 契约防漂移由 `microservices/tests/openapi-contract.test.mjs` 保证：
-  - 断言 monitor openapi.json 暴露健康/监控/指标路由；
-  - generated 文件存在时做 shape 级校验。
+## 开发者日常约定
 
-## 为什么不推广（方向 A 否决理由）
+1. **新增或修改后端接口**：在 Go Handler / DTO 补齐强类型注解后，在 `microservices/` 执行 `npm run api:contract` 同步刷新 `openapi.json` 与 `schema.d.ts`。
+2. **前端消费方式**：在 `microservices/web/src/api/<domain>/` 中优先通过 `import type { Schema } from '@/api/generated/schema'` 引用后端 DTO 类型，避免手写与后端字段名漂移；页面本地表单态与纯前端 UI 视图类型仍保持局部定义。
+3. **验证命令**：
 
-1. 单人维护的 monorepo，手写类型层已稳定运行于 160+ 页面，与后端
-   struct 对齐的错误面小且由接口联调兜底。
-2. 全量生成的收益集中在多消费方契约面，而当前只有 webhook 一个消费点，
-   推广成本（每服务维护 spec + 重生成 + 类型命名适配）远大于收益。
-3. monitor 面已有生成物 + 测试双保险，真正需要机器约束的地方已覆盖。
+```bash
+cd microservices
+npm run api:contract
+npm run test:contract
+cd web && npm run build
+```
 
-## 后续约定
-
-- 新服务如需暴露给第三方的强契约 API（如 webhook 这类开放集成面），
-  参照 monitor 先例：补 openapi.json + 走 generate-openapi-types 扩展
-  （当前脚本单源，扩展时需重构为多源）。
-- 普通后台管理页不引入生成类型；修改 API 时同步手写前端类型即可。
+详见文档站：[请求层与 API 封装](https://superiorchuo.github.io/gopherforge/docs/frontend/request.html) · [测试、Lint 与 OpenAPI 契约](https://superiorchuo.github.io/gopherforge/docs/guide/testing-contracts.html)。

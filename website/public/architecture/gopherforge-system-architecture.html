@@ -906,13 +906,13 @@
             layer: '双模高密度核心 (6 合 1)', title: 'allinone-core（双模核心组合进程）', sub: 'auth + identity + system + audit + file + monitor 进程内零跳', mono: 'HTTP :8081–:8086 · gRPC :9081–:9083 · 16-Shard L1',
             summary: '单镜像合并 6 个高频核心平台服务，消除核心域内部网络跳数并降低 60% 容器常驻内存，仍保留 100% 兼容端口与 Helm / Swarm 2+ 副本 HA。',
             ports: ':8081–:8086 / gRPC :9081–:9083', schema: 'public + audit_svc + monitor_svc', ha: '2+ 副本 + Redis Leader', role: 'gak_rt_core (strict)',
-            points: ['16 分片 L1 鉴权缓存 + Redis Pub/Sub (gak:auth:invalidate) 跨副本毫秒失效', '继续在 :8082/internal/verify 为其余 6 个独立微服务提供 Traefik ForwardAuth', '6 模块复用单条 runtimeconfig Redis Pub/Sub 连接（122.7 ns/op）', '在 Helm 中仅需 --set mode=allinone-core 即可一键切换']
+            points: ['16 分片 L1 鉴权缓存 + Redis Pub/Sub (gak:auth:invalidate) 跨副本毫秒失效', '继续在 :8082/internal/verify 为其余 6 个独立微服务提供 Traefik ForwardAuth', '6 模块复用单条 runtimeconfig Redis Pub/Sub 连接（122.7 ns/op）', '在 Helm 中仅需 --set topology.mode=allinone 即可一键切换']
           },
           en: {
             layer: 'Dual-Mode Core (6-in-1)', title: 'allinone-core (Modular Monolith Entry)', sub: 'auth + identity + system + audit + file + monitor in-process', mono: 'HTTP :8081–:8086 · gRPC :9081–:9083 · 16-Shard L1',
             summary: 'Consolidates 6 high-frequency core services into one zero-hop HA binary (~60% lower RAM) while keeping full port/gRPC compatibility for the remaining 6 engines.',
             ports: ':8081–:8086 / gRPC :9081–:9083', schema: 'public + audit_svc + monitor_svc', ha: '2+ Replicas + Redis Leader', role: 'gak_rt_core (strict)',
-            points: ['16-shard L1 auth cache with Redis Pub/Sub (gak:auth:invalidate) invalidation', 'Continues serving :8082/internal/verify for the other 6 independent services', 'All 6 modules share 1 runtimeconfig Redis Pub/Sub connection (122.7 ns/op)', 'Switch cleanly in Helm via --set mode=allinone-core']
+            points: ['16-shard L1 auth cache with Redis Pub/Sub (gak:auth:invalidate) invalidation', 'Continues serving :8082/internal/verify for the other 6 independent services', 'All 6 modules share 1 runtimeconfig Redis Pub/Sub connection (122.7 ns/op)', 'Switch cleanly in Helm via --set topology.mode=allinone']
           }
         },
         'notify': {
@@ -1086,13 +1086,13 @@
             layer: '存储、可观测与 K8s 交付', title: 'MinIO/S3 · OTel/Grafana · Helm', sub: 'cert-manager gRPC mTLS · HPA · PDB · ServiceMonitor', mono: 'platform/deploy/helm/go-admin-kit',
             summary: '完整企业运维与交付平面：对象存储、全栈监控追踪，以及官方双模 Kubernetes Helm Chart 一键编排与证书自动轮转。',
             ports: 'Prometheus / Jaeger / S3', schema: 'Helm v3 + cert-manager', ha: 'HPA + PDB + TopologySpread', role: 'Cloud-Native Ops',
-            points: ['Helm Chart 原生支持 classic-microservices 与 allinone-core 双模式切换', 'templates/grpc-mtls.yaml 自动签发并轮转内部 gRPC 双向 mTLS 证书（Go 零重启热加载）', '内置核心网关、Host/DB/Redis、FreeSWITCH MOS/VoiceGW 与 IM 实时 SLO 看板']
+            points: ['Helm Chart 原生支持 topology.mode=microservices 与 topology.mode=allinone 双模式切换', 'templates/grpc-mtls.yaml 自动签发并轮转内部 gRPC 双向 mTLS 证书（Go 零重启热加载）', '内置核心网关、Host/DB/Redis、FreeSWITCH MOS/VoiceGW 与 IM 实时 SLO 看板']
           },
           en: {
             layer: 'Storage, Observability & K8s Ops', title: 'MinIO/S3 · OTel/Grafana · Helm', sub: 'cert-manager gRPC mTLS · HPA · PDB · ServiceMonitor', mono: 'platform/deploy/helm/go-admin-kit',
             summary: 'Enterprise storage, observability, and official dual-mode Kubernetes Helm Chart with automated certificate rotation and HA scheduling.',
             ports: 'Prometheus / Jaeger / S3', schema: 'Helm v3 + cert-manager', ha: 'HPA + PDB + Spread', role: 'Cloud-Native Ops',
-            points: ['Helm Chart toggles cleanly between classic-microservices and allinone-core', 'templates/grpc-mtls.yaml automates internal gRPC mTLS certs with zero-restart reload', 'Ships Prometheus ServiceMonitors + Grafana dashboards for Core, CC MOS & IM SLOs']
+            points: ['Helm Chart toggles cleanly between topology.mode=microservices and topology.mode=allinone', 'templates/grpc-mtls.yaml automates internal gRPC mTLS certs with zero-restart reload', 'Ships Prometheus ServiceMonitors + Grafana dashboards for Core, CC MOS & IM SLOs']
           }
         }
       };

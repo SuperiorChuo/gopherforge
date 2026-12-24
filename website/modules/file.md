@@ -121,5 +121,6 @@ UPLOAD_URL_SIGN_TTL_SECONDS=300                            # 签名链接有效�
 
 ::: tip 运维建议
 - 生产环境建议独立配置 `UPLOAD_URL_SIGN_SECRET` 与 `JWT_SECRET` 解耦，并配合定时任务调用 `POST /api/v1/files/cleanup-orphans` 定期回收中断的大文件临时分片。
+- `v2.5.0` 下 `file-service` 完全无状态支持 `2+` 副本水平扩展，并随核心域强制启用 `CORE_DB_SCOPE=strict`（`gak_rt_core` PostgreSQL `FORCE RLS` DefaultDeny），确保跨租户文件元数据不可见。
 - 备份恢复策略需与 PostgreSQL 同步纳入本地上传目录或 MinIO 对象存储（详见[生产部署](/reference/deployment)）。
 :::

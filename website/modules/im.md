@@ -9,34 +9,14 @@ description: "GopherForge im-service 架构指南：Protocol v2 与 Redis 防重
 
 ## 架构与实时通信链路
 
-```text
-  全端 IM SDK (Web / React / Widget / 小程序 / iOS / Android)        全渠道 Webhook (企微/公众号/钉钉/飞书)
-       │ Protocol v2 (?v=2&ticket=) · Redis 防重放票据 · Cell 路由                  │ HMAC-SHA256 验签
-       └──────────────────────────────┬────────────────────────────────────────────┘
-                                      ▼
-        ┌─────────────────────────────────────────────────────────────────────────┐
-        │ 接入层：S/M 档内置 /im/ws  │  L 档 Centrifugo 边缘 (/internal/im/centrifugo/*) │
-        └─────────────────────────────┬───────────────────────────────────────────┘
-                                      ▼
-        ┌─────────────────────────────────────────────────────────────────────────┐
-        │  im-service (im-logic :8088 · 无状态多副本 HA · 单实例选主)              │
-        │  · 协议 v2 (sync(after_seq) 补偿 / 慢消费者 resync / Ping 54s·Pong 60s)  │
-        │  · 写路径：sync (默认 S/M) | jetstream (L 档 Redis Lua seq + R3 + 热缓存)│
-        │  · 治理：多租户配额限流 / Cell 路由目录 / 主管 1s 合帧 / 附件防 XSS 沙箱 │
-        │  · 能力：富消息(引用/编辑/表情/@提及/送达游标) / WebRTC 通话 / 离线推送  │
-        └───────────┬──────────────────────────┬────────────────────────┬─────────┘
-                    │                          │                        │
-            Redis + PostgreSQL        NATS JetStream → imsink    ai / notify / ticket / cc
-          HotCache + singleflight     PG 批量落库 / OpenSearch /   Hybrid RAG / 工单 / 软电话
-          防重放票据 / 在线计数 / 配额       ClickHouse 分析
-```
+<TopologyDiagram variant="im" />
 
 | 边界 | 安全与高可用机制 | 说明 |
 |------|------------------|------|
 | 访客与全渠道鉴权 | 站点 `app_key` + HMAC Secret + `allowed_origins` 白名单 + 一次性访客票据（`/visitor/ws/ticket`） | 访客使用独立 guest token（非控制台 JWT）且受限于本人会话；全渠道回调按站点 `AppSecret` 做 HMAC-SHA256 验签 |
 | 坐席鉴权与防重放 | 60 秒一次性 `wsticket`（Redis 跨副本防重放）+ `auth-service /internal/verify` | 强校验吊销状态与 `im:agent:access` / `im:admin:manage` 权限，生产缺失验证器 fail-closed，伪造 `X-Auth-*` 头无效 |
 | 三档接入与无状态 HA | `embedded` / `centrifugo` / `hybrid` + Redis 跨副本在线计数与单实例选主 | 滚动发布支持 `SHUTDOWN_DRAIN_SECONDS` 优雅排空；`hybrid` 模式双写实现 M 档向 L 档零停机切流 |
-| 租户隔离与配额 | `dbscope.Tenant` vs `dbscope.Worker` + Redis Lua 租户限流 | 全部读写按 `tenant_id` 强隔离；L 档支持按租户限制每秒消息吞吐与并发长连接，防范噪声邻居 |
+| 租户隔离与配额 | `IM_DB_SCOPE=strict`（`gak_rt_im` PG `FORCE RLS` DefaultDeny）+ `dbscope.Tenant` / `Worker` + Redis Lua 租户限流 | 全部读写在应用与数据库双层按 `tenant_id` 强隔离；L 档支持按租户限制每秒消息吞吐与并发长连接，防范噪声邻居 |
 
 ## 核心能力
 
@@ -138,3 +118,4 @@ description: "GopherForge im-service 架构指南：Protocol v2 与 Redis 防重
 | `IM_TENANT_MAX_MSG_PER_SEC` / `IM_TENANT_MAX_CONNS` / `IM_CELL_DIRECTORY_JSON` | `0` / `0` / 空 | 多租户速率与并发连接配额限流及超大租户 Cell 路由目录 |
 | `IM_PUSH_WEBHOOK_URL` / `IM_FCM_SERVER_KEY` / `IM_APNS_ENDPOINT` / `IM_ICE_SERVERS_JSON` | 空 | 离线移动推送通道与 WebRTC 通话升级 TURN/STUN 配置 |
 | `IM_STORAGE_TYPE` / `AI_INTERNAL_TOKEN` / `IM_IDLE_CLOSE_MINUTES` / `IM_RETENTION_DAYS` | `local` / 空 / `30` / `180` | 附件存储（生产建议 `minio`）、统一 AI 知识检索与会话空闲关闭/清理周期 |
+| `IM_DB_SCOPE` | `strict` | `v2.5.0` 7/7 全域强制启用 PostgreSQL `FORCE RLS` DefaultDeny（`gak_rt_im` 运行时角色） |

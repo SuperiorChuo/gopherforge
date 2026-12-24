@@ -188,17 +188,17 @@ docker compose -f docker-stack.allinone.yml config \
 <details>
 <summary>使用官方 Kubernetes Helm Chart 部署（双模 + cert-manager 双向 mTLS）</summary>
 
-`platform/deploy/helm/go-admin-kit/` 提供生产级双模 Helm 部署包，原生支持 `classic`（12 独立微服务 `2+` 副本）与 `allinone`（`allinone-core` `2+` 副本 + 6 独立引擎）一键切换，内置 `cert-manager` 内部 gRPC 双向 mTLS 自动签发/续期（`templates/grpc-mtls.yaml`）、`NetworkPolicy`、HPA、PDB、`ServiceMonitor` 与边缘 `internal-api-deny`（`403`）。
+`platform/deploy/helm/go-admin-kit/` 提供生产级双模 Helm 部署包，原生支持 `allinone`（`allinone-core` `2+` 副本 + 6 独立引擎）与 `microservices`（12 独立微服务 `2+` 副本）一键切换，内置 `cert-manager` 内部 gRPC 双向 mTLS 自动签发/续期（`templates/grpc-mtls.yaml`）、`NetworkPolicy`、HPA、PDB、`ServiceMonitor` 与边缘 `internal-api-deny`（`403`）。
 
 ```bash
-helm upgrade --install gak platform/deploy/helm/go-admin-kit \
-  -n gopherforge --create-namespace \
+helm upgrade --install go-admin-kit platform/deploy/helm/go-admin-kit \
+  -n go-admin-kit --create-namespace \
   -f platform/deploy/helm/go-admin-kit/values-prod.yaml \
   --set topology.mode=allinone \
-  --set global.imageTag=v2.5.0
+  --set security.grpcMtls.enabled=true
 ```
 
-完整安装、证书轮转与回滚步骤见 [文档站 · Kubernetes 与 Helm 部署指南](https://superiorchuo.github.io/gopherforge/docs/reference/kubernetes.html)。
+完整安装、证书轮转与回滚步骤见 [Helm Chart README](platform/deploy/helm/go-admin-kit/README.md) 与 [文档站 · Kubernetes 与 Helm 部署指南](https://superiorchuo.github.io/gopherforge/docs/reference/kubernetes.html)。
 
 </details>
 

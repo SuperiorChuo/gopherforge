@@ -9,31 +9,14 @@ description: "GopherForge ai-service 架构指南：Model Fabric 多厂商协议
 
 ## 架构与数据流
 
-```text
-  控制台 (直连 Agent 对话 / 知识库 / Studio & 工作流)   外部 SDK (/v1/* · A2A · sk-gf-*)   bpm/im/ticket/cc
-                         │                                            │                          │
-                         └────────────────────────────────────────────┼──────────────────────────┘
-                                                                      ▼
-          ┌────────────────────────────────────────────────────────────────────────────────────────┐
-          │  ai-service (schema: ai_svc · 内嵌 Agent/KB/Workflow Worker，无独立 worker 容器)       │
-          │  · Model Fabric：OpenAI Responses / Gemini / Anthropic Cache&Thinking + 权重/熔断路由  │
-          │  · RAG v2：零 CGO 中文分词 search_tokens + 多维 HNSW (768/1024/1536) + 异步入库/OCR    │
-          │  · Agent Kernel v4：并行只读工具 / HITL 写屏障 / JSON Schema 自愈 / 75% 上下文压缩     │
-          │    + 长期记忆 / 子 Agent Run Tree / 官方 MCP Go SDK v1.9.1 / OTel GenAI / WorkNotifier │
-          │  · Studio v2 & 工作流：场景模板 / stable·canary·draft 灰度 / Playground / AI DAG 画布   │
-          │  · RunStreamHub：Redis 跨副本扇出，0 B/op 零分配增量推送                               │
-          └────────────────────────────────────┬──────────────────────────────────┬────────────────┘
-                                               │                                  │
-                                     PostgreSQL (pgvector)                  Redis Pub/Sub
-                                     ai_svc.* + HNSW / GIN            RunStreamHub / WorkNotifier
-```
+<TopologyDiagram variant="ai" />
 
 | 架构要点 | 实现方式 | 价值 |
 |----------|----------|------|
 | 进程内嵌 Worker | `agentcore`、知识库入库与工作流执行均随 `ai-service` 同进程运行，配合 `WorkNotifier` 低延迟唤醒 | 保持精简部署拓扑，免维护独立 worker 集群，运行成本按 `agent-run-<id>` 全量审计 |
 | 零分配流式扇出 | `RunStreamHub`（支持 `NewRunStreamHubWithRedis` 跨副本广播） | 实时推送模型思考流、文本增量与终态唤醒，压测 `0 B/op, 0 allocs/op`（见[性能基线与 SLO](/reference/benchmarks)） |
 | 密钥与安全隔离 | AES-256-GCM 密文与 nonce 分离落库 + 变更端点强制重填密钥 + Webhook 脱敏 + Agent Owner 隔离 | 列表/详情恒定掩码 `********`，封堵篡改 `base_url` 窃密与跨用户越权风险 |
-| 严格租户边界 | 模型目录限平台管理员维护；Agent/KB/工作流/记忆/配额按 `tenant_id` 与作用域强隔离 | 平台租户专属 `ai:model:*` 前缀，普通租户仅通过 `/models/enabled` 读取可用模型 |
+| 严格租户边界与零信任 | 模型目录限平台管理员维护；Agent/KB/工作流/记忆/配额启用 `AI_DB_SCOPE=strict`（`gak_rt_ai` PG `FORCE RLS` DefaultDeny）+ 边缘 `internal-api-deny` 阻断 `/api/v1/ai/internal/*` | 平台租户专属 `ai:model:*` 前缀，普通租户仅通过 `/models/enabled` 读取可用模型；多副本由 `leader.RunSingleton` 防止定时任务重复触发 |
 
 ## 核心能力
 
@@ -125,7 +108,8 @@ queued ─► running ─► [只读工具并行 / 子 Agent 委派] ─► [写
 | `AI_RERANK_URL` / `AI_RERANK_API_KEY` / `AI_RERANK_MODEL` | 可选外置重排服务配置，用于 RAG v2 混合检索二次精排与 `/v1/rerank` |
 | `AI_DOC_PARSER_URL` / `AI_DOC_PARSER_TOKEN` | 可选外置文档解析 Sidecar（不可达或扫描件时自动回退本地解析与 Vision OCR） |
 | `AGENT_FORBID_SELF_APPROVAL` / `AI_WEBHOOK_REQUIRE_SIGNATURE` | 安全策略开关：禁止提交者自审批 HITL 写工具；强制校验触发器 Webhook HMAC 签名 |
-| `REDIS_HOST` / `REDIS_PORT` | 配置后自动启用 `NewRunStreamHubWithRedis` 跨副本 SSE、Eval 终态扇出与 `WorkNotifier` 唤醒 |
+| `REDIS_HOST` / `REDIS_PORT` | 配置后自动启用 `NewRunStreamHubWithRedis` 跨副本 SSE、Eval 终态扇出、`WorkNotifier` 唤醒与 `leader.RunSingleton` 多副本选主 |
+| `AI_DB_SCOPE` | `v2.5.0` 默认 `strict`（配合 `gak_rt_ai` 角色强制 PostgreSQL `FORCE RLS` DefaultDeny） |
 
 ::: tip 安全与边界
 - 仓库不内置、不代管任何外部模型供应商凭据；隔离验收使用本地协议 fixture，真实模型需由平台管理员在控制台加密录入。

@@ -376,14 +376,72 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互�
     }
     return out
   }
-  const distHtmlFiles = await collectHtml(new URL('../.vitepress/dist/', import.meta.url))
+  const distRoot = new URL('../.vitepress/dist/', import.meta.url)
+  const distHtmlFiles = await collectHtml(distRoot)
+  const idsByPath = new Map()
+  const htmlByPath = new Map()
   for (const fileUrl of distHtmlFiles) {
     const content = await readFile(fileUrl, 'utf8')
     assert.doesNotMatch(content, /class="language-mermaid\b/, `发现未渲染的裸 mermaid 代码块：${fileUrl.pathname}`)
+    const rel = '/' + fileUrl.pathname.slice(distRoot.pathname.length)
+    htmlByPath.set(rel, content)
+    const ids = new Set([...content.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]))
+    idsByPath.set(rel, ids)
+    if (rel.endsWith('/index.html')) idsByPath.set(rel.slice(0, -10), ids)
   }
-  for (const rel of ['guide/architecture.html', 'en/guide/architecture.html', 'modules/cc.html', 'en/modules/cc.html']) {
+
+  for (const rel of [
+    'guide/architecture.html', 'en/guide/architecture.html',
+    'modules/cc.html', 'en/modules/cc.html',
+    'reference/kubernetes.html', 'en/reference/kubernetes.html',
+    'modules/ai.html', 'en/modules/ai.html',
+    'modules/im.html', 'en/modules/im.html',
+  ]) {
     const html = await read(`../.vitepress/dist/${rel}`)
-    assert.match(html, /class="gf-diagram-card"/)
-    assert.match(html, /class="gf-diagram-svg"/)
+    assert.match(html, /class="gf-diagram-card"/, `${rel} 缺少矢量图容器`)
+    assert.match(html, /class="gf-diagram-svg"/, `${rel} 缺少矢量图 SVG`)
   }
+
+  // 验证 robots.txt、定制 404 页与全站所有站内链接/锚点零失效
+  const [robotsTxt, notFoundHtml] = await Promise.all([
+    read('../.vitepress/dist/robots.txt'),
+    read('../.vitepress/dist/404.html'),
+  ])
+  assert.match(robotsTxt, /Sitemap:\s*https:\/\/superiorchuo\.github\.io\/gopherforge\/docs\/sitemap\.xml/)
+  assert.match(notFoundHtml, /<title>404 \| GopherForge<\/title>/)
+  assert.match(themeEntry, /'not-found':\s*\(\)\s*=>\s*h\(NotFound\)/)
+  const assetFiles = await readdir(new URL('../.vitepress/dist/assets/', import.meta.url))
+  const styleFile = assetFiles.find((f) => f.startsWith('style.') && f.endsWith('.css'))
+  assert.ok(styleFile, '缺少构建产出的 style.*.css')
+  const builtCss = await read(`../.vitepress/dist/assets/${styleFile}`)
+  assert.match(builtCss, /\.gf-not-found\b/, '定制 404 样式未打入构建产物')
+  assert.match(builtCss, /@media print\b/, '打印样式未打入构建产物')
+
+  const brokenLinks = []
+  const brokenAnchors = []
+  for (const [pageRel, content] of htmlByPath.entries()) {
+    for (const match of content.matchAll(/href="(\/gopherforge\/docs\/[^"]+)"/g)) {
+      const rawHref = match[1]
+      const sub = rawHref.slice('/gopherforge/docs'.length)
+      const [beforeHash, frag = ''] = sub.split('#')
+      const cleanPath = beforeHash.split('?')[0]
+      const targetRel = cleanPath.endsWith('/') ? cleanPath + 'index.html' : cleanPath
+      try {
+        await access(new URL(targetRel.slice(1), distRoot))
+      } catch {
+        brokenLinks.push(`${pageRel} -> ${rawHref}`)
+        continue
+      }
+      if (frag && targetRel.endsWith('.html')) {
+        const ids = idsByPath.get(targetRel)
+        let decoded = frag
+        try { decoded = decodeURIComponent(frag) } catch {}
+        if (!ids?.has(frag) && !ids?.has(decoded)) {
+          brokenAnchors.push(`${pageRel} -> ${rawHref}`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(brokenLinks, [], '存在失效的站内链接')
+  assert.deepEqual(brokenAnchors, [], '存在失效的站内锚点')
 })

@@ -53,7 +53,11 @@ const cases = [
   { name: 'en-doc-light-320', path: '/en/modules/observability.html', width: 320, height: 740, scheme: 'light', home: false },
   { name: 'zh-doc-arch-dark', path: '/guide/architecture.html', width: 1280, height: 900, scheme: 'dark', home: false, checkArchFrame: true },
   { name: 'zh-doc-cc-dark', path: '/modules/cc.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'zh-doc-ai-dark', path: '/modules/ai.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-im-light', path: '/en/modules/im.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'en-doc-k8s-light', path: '/en/reference/kubernetes.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-404-dark', path: '/non-existent-page-404', width: 1280, height: 900, scheme: 'dark', home: false, expect404: true },
+  { name: 'en-404-light', path: '/en/non-existent-page-404', width: 390, height: 844, scheme: 'light', home: false, expect404: true },
 ]
 
 const launchBrowser = async () => {
@@ -135,6 +139,21 @@ try {
     })
     page.on('pageerror', error => issues.push(`pageerror: ${error.message}`))
     const response = await page.goto(`${base}${entry.path}`, { waitUntil: 'networkidle', timeout: 60_000 })
+    if (entry.expect404) {
+      assert.equal(response?.status(), 404, `${entry.name}: HTTP 404 status`)
+      await page.locator('.gf-not-found').waitFor({ state: 'visible', timeout: 10_000 })
+      const heading = await page.locator('.gf-not-found h1').innerText()
+      assert.equal(heading.trim(), entry.path.startsWith('/en/') ? 'Page not found' : '页面未找到', `${entry.name}: localized 404 heading`)
+      const primaryHref = await page.locator('.gf-not-found a.gf-nf-primary').getAttribute('href')
+      assert.equal(primaryHref, entry.path.startsWith('/en/') ? '/gopherforge/docs/en/' : '/gopherforge/docs/', `${entry.name}: localized home recovery link`)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      assert.equal(overflow, 0, `${entry.name}: horizontal overflow`)
+      const unexpectedIssues = issues.filter(msg => !msg.includes('status of 404'))
+      assert.deepEqual(unexpectedIssues, [], `${entry.name}: unexpected console/page errors`)
+      results.push({ name: entry.name, clientWidth: entry.width })
+      await context.close()
+      continue
+    }
     assert.equal(response?.status(), 200, `${entry.name}: HTTP status`)
     if (entry.width <= 655) await checkMobileMenu(page, entry)
     if (entry.home) await checkHome(page, entry)

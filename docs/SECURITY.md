@@ -150,7 +150,7 @@ consul acl token create -policy-name "service-discovery" -secret "<token>"
 | `TLS_CERT_PATH` / `TLS_KEY_PATH` | 服务端/客户端证书与私钥；`tlsutil` 自动监听文件 `mtime` 热重载 |
 | `TLS_SERVER_NAME` | 客户端 SNI / 校验证书 SAN/CN |
 
-开发不设 `TLS_*` 时保持便捷明文；生产零信任时同时挂载证书、CA 与 `GRPC_INTERNAL_TOKEN`（推荐 K8s 直接启用 Helm `grpcMtls.enabled=true`）。
+开发不设 `TLS_*` 时保持便捷明文；生产零信任时同时挂载证书、CA 与 `GRPC_INTERNAL_TOKEN`（推荐 K8s 直接启用 Helm `security.grpcMtls.enabled=true`）。
 
 ### 上线前自检
 
@@ -216,7 +216,7 @@ APP_ENV=production bash scripts/prod-security-check.sh --strict
 ### gRPC mTLS 证书
 
 1. 开发：`bash scripts/gen-grpc-mtls-dev-certs.sh`
-2. Kubernetes 生产：启用官方 Helm Chart `grpcMtls.enabled=true`（`templates/grpc-mtls.yaml`），由 `cert-manager` 自动签发并续期，Go 服务经 `tlsutil` 按证书文件 `mtime` 零停机热加载，**无需重启 Pod**。
+2. Kubernetes 生产：启用官方 Helm Chart `security.grpcMtls.enabled=true`（`templates/grpc-mtls.yaml`），由 `cert-manager` 自动签发并续期，Go 服务经 `tlsutil` 按证书文件 `mtime` 零停机热加载，**无需重启 Pod**。
 3. Swarm / 物理机生产：内部 CA 签发并挂载 `TLS_CERT_PATH` / `TLS_KEY_PATH` / `TLS_CA_PATH`；覆盖卷内证书文件后自动热轮转。
 4. 强制明文拒绝：`GRPC_TLS_REQUIRED=1` + `GRPC_AUTH_REQUIRED=1`（证书或 `GRPC_INTERNAL_TOKEN` 不全即拒绝启动）。
 

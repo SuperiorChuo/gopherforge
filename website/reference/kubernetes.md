@@ -7,6 +7,8 @@ description: GopherForge v2.5.0 官方双模 Kubernetes Helm Chart（platform/de
 
 自 `v2.5.0` 起，仓库内置官方企业级 Helm Chart（`platform/deploy/helm/go-admin-kit/`，`Chart.yaml` 版本 `2.5.0` / `appVersion: "v2.5.0"`），支持 **k3s / 自建 K8s / 云托管集群（EKS、ACK、TKE、GKE）**一键交付。若仅使用 1–3 台 Linux 主机，优先参考 [生产部署与高可用运维指南](/reference/deployment) 的 Docker Compose / Swarm 双模路线；需要 K8s 弹性伸缩与零信任网格治理时使用本指南。完整底层迁移映射另见仓库 [docs/deploy-k8s.md](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deploy-k8s.md)。
 
+<TopologyDiagram variant="kubernetes" />
+
 ## 快速安装（三种档位）
 
 Helm Chart 默认采用 `topology.mode=allinone`（6 核合一 `allinone-core` 双副本 + 6 独立业务微服务 + `frontend` + `migrator` 预安装 Hook），镜像默认指向 GHCR `v2.5.0` 多架构正式版：

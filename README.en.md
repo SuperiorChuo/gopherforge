@@ -139,17 +139,17 @@ See [docs/deployment.md](docs/deployment.md) and the [Deployment Guide](https://
 <details>
 <summary>Deploy on Kubernetes with the official dual-mode Helm Chart</summary>
 
-`platform/deploy/helm/go-admin-kit/` provides an enterprise dual-mode Helm Chart switching cleanly between `classic` (12 standalone HA services) and `allinone` (`allinone-core` 2+ HA + 6 engines), complete with automated `cert-manager` internal gRPC mutual TLS (`templates/grpc-mtls.yaml`), `NetworkPolicy`, HPA, PDB, `ServiceMonitor`, and edge `internal-api-deny` (`403`).
+`platform/deploy/helm/go-admin-kit/` provides an enterprise dual-mode Helm Chart switching cleanly between `allinone` (`allinone-core` 2+ HA + 6 engines) and `microservices` (12 standalone HA services), complete with automated `cert-manager` internal gRPC mutual TLS (`templates/grpc-mtls.yaml`), `NetworkPolicy`, HPA, PDB, `ServiceMonitor`, and edge `internal-api-deny` (`403`).
 
 ```bash
-helm upgrade --install gak platform/deploy/helm/go-admin-kit \
-  -n gopherforge --create-namespace \
+helm upgrade --install go-admin-kit platform/deploy/helm/go-admin-kit \
+  -n go-admin-kit --create-namespace \
   -f platform/deploy/helm/go-admin-kit/values-prod.yaml \
   --set topology.mode=allinone \
-  --set global.imageTag=v2.5.0
+  --set security.grpcMtls.enabled=true
 ```
 
-See the [Kubernetes & Helm Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/kubernetes.html) for full rollout, mTLS rotation, and rollback workflows.
+See the [Helm Chart README](platform/deploy/helm/go-admin-kit/README.md) and the [Kubernetes & Helm Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/kubernetes.html) for full rollout, mTLS rotation, and rollback workflows.
 
 </details>
 

@@ -131,3 +131,22 @@
   background: currentColor;
   mask: var(--sidebar-icon, linear-gradient(transparent, transparent)) center / contain no-repeat;
 }
+
+@media print {
+  .VPNav, .VPSidebar, .VPLocalNav, .VPDocAside, .VPDocFooter, .VPFooter, .doc-path, button.copy {
+    display: none !important;
+  }
+  .VPContent, .VPDoc, .VPDoc .content-container {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  .VPDoc .vp-doc a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.82em;
+    color: #52627c;
+  }
+  .VPDoc .vp-doc :is(pre, table, figure, .custom-block) {
+    break-inside: avoid;
+  }
+}

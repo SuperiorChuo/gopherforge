@@ -121,5 +121,6 @@ UPLOAD_URL_SIGN_TTL_SECONDS=300                            # Signed link TTL (se
 
 ::: tip Operational Tips
 - Configure a dedicated `UPLOAD_URL_SIGN_SECRET` separate from `JWT_SECRET` in production, and schedule `POST /api/v1/files/cleanup-orphans` to reclaim abandoned temp chunks.
+- In `v2.5.0`, `file-service` scales horizontally (`2+` stateless replicas) under `CORE_DB_SCOPE=strict` (`gak_rt_core` PostgreSQL `FORCE RLS` DefaultDeny) so cross-tenant file metadata stays strictly isolated at the database layer.
 - Include local upload volumes or MinIO buckets in encrypted offsite backup and restore drills alongside PostgreSQL (see [Production Deployment](/en/reference/deployment)).
 :::

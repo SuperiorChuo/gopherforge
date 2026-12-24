@@ -9,34 +9,14 @@ description: "Architecture guide for GopherForge im-service: Protocol v2 with Re
 
 ## Architecture & Real-Time Pipeline
 
-```text
-  6-Platform IM SDK (Web / React / Widget / Miniprogram / iOS / Android)    Omnichannel Webhooks (WeCom/DingTalk/Feishu)
-       │ Protocol v2 (?v=2&ticket=) · Redis anti-replay · Cell routing                     │ HMAC-SHA256 verified
-       └──────────────────────────────┬────────────────────────────────────────────────────┘
-                                      ▼
-        ┌────────────────────────────────────────────────────────────────────────────┐
-        │ Edge: S/M embedded /im/ws  │  L-tier Centrifugo (/internal/im/centrifugo/*)│
-        └────────────────────────────┬───────────────────────────────────────────────┘
-                                     ▼
-        ┌────────────────────────────────────────────────────────────────────────────┐
-        │  im-service (im-logic :8088 · stateless multi-replica HA · leader lease)   │
-        │  · Protocol v2 (sync(after_seq) / slow-consumer resync / Ping 54s·Pong 60s)│
-        │  · Write path: sync (S/M default) | jetstream (L: Redis Lua seq + R3 cache)│
-        │  · Governance: tenant quotas / Cell directory / 1s supervisor coalescing   │
-        │  · Features: rich msgs (reply/edit/react/@mention/delivered) / WebRTC / Push│
-        └───────────┬──────────────────────────┬────────────────────────┬────────────┘
-                    │                          │                        │
-            Redis + PostgreSQL        NATS JetStream → imsink    ai / notify / ticket / cc
-          HotCache + singleflight     Batch PG / OpenSearch /     Hybrid RAG / Tickets / Voice
-          Anti-replay / presence / quotas  ClickHouse analytics
-```
+<TopologyDiagram variant="im" />
 
 | Boundary | Security & Resilience | Details |
 |----------|-----------------------|---------|
 | Visitor & Omnichannel Auth | Site `app_key` + HMAC secret + `allowed_origins` + single-use `/visitor/ws/ticket` | Visitors receive IM-scoped guest tokens (never console JWTs); omnichannel webhooks verify HMAC-SHA256 using per-site `AppSecret` |
 | Agent Auth & Anti-Replay | 60s single-use `wsticket` (Redis cross-replica anti-replay) + `auth-service /internal/verify` | Verifies revocation and `im:agent:access` / `im:admin:manage` fail-closed in production; forged `X-Auth-*` headers are rejected |
 | 3-Tier Transport & HA | `embedded` / `centrifugo` / `hybrid` + Redis presence counters & single-instance leader lease | Supports `SHUTDOWN_DRAIN_SECONDS` graceful drain; `hybrid` dual-write enables zero-downtime M-to-L tier migration |
-| Tenant Isolation & Quotas | `dbscope.Tenant` vs `dbscope.Worker` + Redis Lua per-tenant rate/connection caps | All reads/writes are strictly tenant-scoped; L-tier quotas protect shared clusters from noisy neighbors |
+| Tenant Isolation & Quotas | `IM_DB_SCOPE=strict` (`gak_rt_im` PG `FORCE RLS` DefaultDeny) + `dbscope.Tenant`/`Worker` + Redis Lua per-tenant caps | Reads and writes are tenant-isolated at both app and database layers; L-tier quotas shield shared clusters from noisy neighbors |
 
 ## Key Capabilities
 
@@ -138,3 +118,4 @@ description: "Architecture guide for GopherForge im-service: Protocol v2 with Re
 | `IM_TENANT_MAX_MSG_PER_SEC` / `IM_TENANT_MAX_CONNS` / `IM_CELL_DIRECTORY_JSON` | `0` / `0` / empty | Per-tenant message/connection quotas and dedicated Cell routing directory |
 | `IM_PUSH_WEBHOOK_URL` / `IM_FCM_SERVER_KEY` / `IM_APNS_ENDPOINT` / `IM_ICE_SERVERS_JSON` | empty | Offline mobile push channels and WebRTC STUN/TURN configuration |
 | `IM_STORAGE_TYPE` / `AI_INTERNAL_TOKEN` / `IM_IDLE_CLOSE_MINUTES` / `IM_RETENTION_DAYS` | `local` / empty / `30` / `180` | Attachment backend (`minio` for prod), unified AI KB search & idle/retention lifecycle |
+| `IM_DB_SCOPE` | `strict` | Enforces `v2.5.0` 7/7 PostgreSQL `FORCE RLS` DefaultDeny (`gak_rt_im` runtime role) |

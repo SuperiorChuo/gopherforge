@@ -7,6 +7,8 @@ description: Official GopherForge v2.5.0 dual-mode Kubernetes Helm Chart (platfo
 
 Starting with `v2.5.0`, GopherForge ships an official enterprise Helm Chart under `platform/deploy/helm/go-admin-kit/` (`Chart.yaml` version `2.5.0` / `appVersion: "v2.5.0"`), ready for **k3s, self-managed Kubernetes, and managed clusters (EKS, GKE, AKS, ACK, TKE)**. If you operate 1–3 Linux hosts without Kubernetes operations overhead, start with the Docker Compose / Dual-Mode Swarm playbook in [Production Deployment](/en/reference/deployment); use this guide when targeting Kubernetes autoscaling and zero-trust cluster governance. For low-level Compose-to-K8s resource mappings, see [docs/deploy-k8s.md](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deploy-k8s.md).
 
+<TopologyDiagram variant="kubernetes" />
+
 ## Quick Install (Three Profiles)
 
 By default the chart deploys `topology.mode=allinone` (2 HA replicas of `allinone-core` consolidating the 6 core domains + 6 independent business microservices + `frontend` + a `migrator` pre-install/pre-upgrade hook) using the multi-architecture `v2.5.0` GHCR images:

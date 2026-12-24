@@ -127,9 +127,10 @@ Body:
 
 | Environment Variable | Default | Purpose |
 |----------------------|---------|---------|
-| `APP_PORT` | `8095` | HTTP listen port; exposes `/api/v1/notify/health/{live,ready}` |
-| `NOTIFY_INTERNAL_TOKEN` | empty | Auth secret for internal send & alert endpoints; cleared to fail-closed (`503`/`401`) if weak/unset in production |
-| `NOTIFY_OUTBOX_WORKERS` / `NOTIFY_OUTBOX_QUEUE` | `4` / `1024` | Outbox worker pool concurrency and bounded queue size |
+| `APP_PORT` | `8095` | HTTP port (plus internal gRPC `:9085`); exposes `/api/v1/notify/health/{live,ready}` |
+| `NOTIFY_INTERNAL_TOKEN` | empty | Auth secret for internal send & alert endpoints (edge `internal-api-deny` blocks external `/api/v1/notify/internal/*` with `403`); fails closed if weak/unset in production |
+| `NOTIFY_DB_SCOPE` | `strict` | Enforces `v2.5.0` 7/7 PostgreSQL `FORCE RLS` DefaultDeny (`gak_rt_notify` runtime role) |
+| `NOTIFY_OUTBOX_WORKERS` / `NOTIFY_OUTBOX_QUEUE` | `4` / `1024` | Outbox worker pool concurrency and bounded queue size (lease-safe across `2+` HA replicas) |
 | `NOTIFY_SMTP_HOST` / `PORT` / `USER` / `PASSWORD` / `FROM` | empty / `587` | Fallback SMTP credentials (DB hot config takes priority) |
 | `NOTIFY_SYSTEM_SMS_URL` / `SYSTEM_INTERNAL_TOKEN` | empty | Delegates SMS sending to `system-service` |
 | `NOTIFY_CC_API_BASE` / `NOTIFY_CC_INTERNAL_TOKEN` | empty | Delegates TTS voice notifications to `cc-service` |

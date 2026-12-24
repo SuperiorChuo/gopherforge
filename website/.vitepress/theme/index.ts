@@ -5,6 +5,7 @@ import HeroForge from './components/HeroForge.vue'
 import HomeJourney from './components/HomeJourney.vue'
 import HomeShowcase from './components/HomeShowcase.vue'
 import DocPath from './components/DocPath.vue'
+import NotFound from './components/NotFound.vue'
 import TopologyDiagram from './components/TopologyDiagram.vue'
 import './styles/foundation.css'
 import './styles/home.css'
@@ -29,5 +30,6 @@ export default {
       'home-hero-before': () => h(HeroForge),
       'home-features-after': () => [h(HomeJourney), h(HomeShowcase)],
       'doc-before': () => h(DocPath),
+      'not-found': () => h(NotFound),
     }),
 } satisfies Theme

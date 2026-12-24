@@ -127,9 +127,10 @@ Body:
 
 | 环境变量 | 默认值 | 说明 |
 |----------|--------|------|
-| `APP_PORT` | `8095` | HTTP 端口；提供 `/api/v1/notify/health/{live,ready}` |
-| `NOTIFY_INTERNAL_TOKEN` | 空 | 内部发送与告警入口鉴权密钥；生产环境为空或弱值时自动归零并 fail-closed（返回 `503`/`401`） |
-| `NOTIFY_OUTBOX_WORKERS` / `NOTIFY_OUTBOX_QUEUE` | `4` / `1024` | 外发异步 worker 并发数与有界队列配置 |
+| `APP_PORT` | `8095` | HTTP 端口（同时监听内部 gRPC `:9085`）；提供 `/api/v1/notify/health/{live,ready}` |
+| `NOTIFY_INTERNAL_TOKEN` | 空 | 内部发送与告警入口鉴权密钥（边缘网关 `internal-api-deny` 阻断外部 `/api/v1/notify/internal/*` 返回 `403`）；生产环境为空或弱值时自动归零并 fail-closed |
+| `NOTIFY_DB_SCOPE` | `strict` | `v2.5.0` 7/7 全域强制启用 PostgreSQL `FORCE RLS` DefaultDeny（`gak_rt_notify` 运行时角色） |
+| `NOTIFY_OUTBOX_WORKERS` / `NOTIFY_OUTBOX_QUEUE` | `4` / `1024` | 外发异步 worker 并发数与有界队列配置（多副本 `2+` 下支持并发安全租约抢单与选主调度） |
 | `NOTIFY_SMTP_HOST` / `PORT` / `USER` / `PASSWORD` / `FROM` | 空 / `587` | 邮件外发环境变量兜底（DB 热配置优先） |
 | `NOTIFY_SYSTEM_SMS_URL` / `SYSTEM_INTERNAL_TOKEN` | 空 | 委托 `system-service` 发送真实短信 |
 | `NOTIFY_CC_API_BASE` / `NOTIFY_CC_INTERNAL_TOKEN` | 空 | 委托 `cc-service` 派发 TTS 语音通知 |

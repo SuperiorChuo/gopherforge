@@ -9,31 +9,14 @@ description: "Architecture guide for GopherForge ai-service: Model Fabric multi-
 
 ## Architecture & Data Flow
 
-```text
-  Console (Direct Agent Chat / KB / Studio & Workflows)   External SDK (/v1/* · A2A · sk-gf-*)   bpm/im/ticket/cc
-                          │                                               │                          │
-                          └───────────────────────────────────────────────┼──────────────────────────┘
-                                                                          ▼
-          ┌────────────────────────────────────────────────────────────────────────────────────────┐
-          │  ai-service (schema: ai_svc · embedded Agent/KB/Workflow workers, no extra container)  │
-          │  · Model Fabric: OpenAI Responses / Gemini / Anthropic Cache & Thinking + smart router │
-          │  · RAG v2: zero-CGO search_tokens + multi-dim HNSW (768/1024/1536) + async ingest/OCR  │
-          │  · Agent Kernel v4: parallel read tools / HITL write barrier / JSON Schema self-heal / │
-          │    75% context compaction / long-term memory / sub-agent Run Tree / MCP SDK / OTel     │
-          │  · Studio v2 & Workflows: templates / stable·canary·draft / Playground / AI DAG Canvas │
-          │  · RunStreamHub: Redis cross-replica fan-out, 0 B/op live token & reasoning deltas     │
-          └────────────────────────────────────┬──────────────────────────────────┬────────────────┘
-                                               │                                  │
-                                     PostgreSQL (pgvector)                  Redis Pub/Sub
-                                     ai_svc.* + HNSW / GIN            RunStreamHub / WorkNotifier
-```
+<TopologyDiagram variant="ai" />
 
 | Pillar | Implementation | Benefit |
 |--------|----------------|---------|
 | Embedded Workers | `agentcore`, KB ingestion, and workflow workers run in-process with `WorkNotifier` low-latency wakeups | Lean deployment with no extra worker fleet; every run logs cost and latency under `agent-run-<id>` |
 | Zero-Alloc Fan-Out | `RunStreamHub` (`NewRunStreamHubWithRedis` for multi-replica sync) | Streams reasoning/token deltas and terminal wakeups at **`0 B/op, 0 allocs/op`** (see [Benchmarks & SLO](/en/reference/benchmarks)) |
 | Key & Owner Safety | AES-256-GCM split ciphertext/nonce + re-key on endpoint change + redacted webhooks + Agent owner isolation | Responses mask keys as `********`; prevents `base_url` exfiltration and cross-user access |
-| Strict Isolation | Platform-only `ai:model:*` governance; tenant- and scope-isolated KB, agents, workflows, memory, and quotas | Regular tenants read enabled selectors strictly via `/models/enabled` |
+| Strict Isolation & Zero-Trust | Platform-only `ai:model:*` governance; `AI_DB_SCOPE=strict` (`gak_rt_ai` PG `FORCE RLS` DefaultDeny) + edge `internal-api-deny` (`403`) on `/api/v1/ai/internal/*` | Regular tenants read enabled selectors strictly via `/models/enabled`; `leader.RunSingleton` prevents duplicate scheduled runs across `2+` replicas |
 
 ## Key Capabilities
 
@@ -125,7 +108,8 @@ queued ─► running ─► [parallel read tools / sub-agents] ─► [gated wr
 | `AI_RERANK_URL` / `AI_RERANK_API_KEY` / `AI_RERANK_MODEL` | Optional external reranker for RAG v2 retrieval and `/v1/rerank` |
 | `AI_DOC_PARSER_URL` / `AI_DOC_PARSER_TOKEN` | Optional document parser sidecar (falls back to built-in parsers and Vision OCR) |
 | `AGENT_FORBID_SELF_APPROVAL` / `AI_WEBHOOK_REQUIRE_SIGNATURE` | Security switches blocking self-approval on HITL gates and enforcing HMAC trigger signatures |
-| `REDIS_HOST` / `REDIS_PORT` | Enables `NewRunStreamHubWithRedis` for multi-replica SSE, eval wakeups, and `WorkNotifier` |
+| `REDIS_HOST` / `REDIS_PORT` | Enables `NewRunStreamHubWithRedis` for multi-replica SSE, eval wakeups, `WorkNotifier`, and `leader.RunSingleton` HA election |
+| `AI_DB_SCOPE` | Defaults to `strict` in `v2.5.0` (enforces PostgreSQL `FORCE RLS` DefaultDeny via `gak_rt_ai`) |
 
 ::: tip Security & Boundaries
 - No external vendor credentials are bundled in the repository; isolated verification uses a local protocol fixture while production keys are added encrypted in the console.

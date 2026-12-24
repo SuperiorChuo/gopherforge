@@ -3,20 +3,32 @@ import { computed } from 'vue'
 import { useData } from 'vitepress'
 
 const props = defineProps<{
-  variant: 'platform' | 'cc'
+  variant: 'platform' | 'cc' | 'kubernetes' | 'ai' | 'im'
 }>()
 
 const { lang } = useData()
 const en = computed(() => lang.value.startsWith('en'))
+
+const figureLabel = computed(() => {
+  switch (props.variant) {
+    case 'cc':
+      return en.value ? 'FreeSWITCH Call Center Signaling & Media Architecture' : 'FreeSWITCH 呼叫中心信令与媒体架构图'
+    case 'kubernetes':
+      return en.value ? 'GopherForge v2.5.0 Dual-Mode Kubernetes & Helm Zero-Trust Topology' : 'GopherForge v2.5.0 双模 Kubernetes Helm 零信任集群拓扑'
+    case 'ai':
+      return en.value ? 'GopherForge AI Agent Infra (Model Fabric, Kernel v4, RAG v2) Architecture' : 'GopherForge AI Agent 基座（Model Fabric / Kernel v4 / RAG v2）架构图'
+    case 'im':
+      return en.value ? 'GopherForge IM Million-Scale 3-Tier Real-Time Architecture' : 'GopherForge IM 百万级三档实时通信架构图'
+    default:
+      return en.value ? 'GopherForge v2.5.0 Platform & Horizontal Engines Topology' : 'GopherForge v2.5.0 全平台与横向引擎拓扑图'
+  }
+})
 </script>
 
 <template>
-  <figure class="gf-diagram-card" :aria-label="variant === 'cc'
-    ? (en ? 'FreeSWITCH Call Center Signaling & Media Architecture' : 'FreeSWITCH 呼叫中心信令与媒体架构图')
-    : (en ? 'GopherForge v2.5.0 Platform & Horizontal Engines Topology' : 'GopherForge v2.5.0 全平台与横向引擎拓扑图')">
-    <!-- Platform Overview Topology -->
-    <svg v-if="variant === 'platform'" viewBox="0 0 960 446" class="gf-diagram-svg" role="img"
-      :aria-label="en ? 'GopherForge v2.5.0 Platform & Horizontal Engines Topology' : 'GopherForge v2.5.0 全平台与横向引擎拓扑图'">
+  <figure class="gf-diagram-card" :aria-label="figureLabel">
+    <!-- 1. Platform Overview Topology -->
+    <svg v-if="variant === 'platform'" viewBox="0 0 960 446" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
       <defs>
         <marker id="gf-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
@@ -29,18 +41,15 @@ const en = computed(() => lang.value.startsWith('en'))
         </marker>
       </defs>
 
-      <!-- Row 1: Clients -->
       <rect x="140" y="14" width="680" height="52" rx="11" class="gf-box gf-box-brand" />
       <text x="480" y="36" text-anchor="middle" class="gf-t-title">{{ en ? 'Web Admin Console · Mobile /m PWA · Multi-Platform IM SDKs · WebPhone' : 'Web 管理控制台 · 移动端 /m PWA · 全端 IM SDK · WebRTC 软电话' }}</text>
       <text x="480" y="54" text-anchor="middle" class="gf-t-mono">React 19 · Vite 8 · AntD 6 · WS Protocol v2 · sip.js</text>
 
-      <!-- Edges: Clients -> Edge -->
       <path d="M 350 66 L 350 96" class="gf-edge gf-edge-brand" marker-end="url(#gf-arr-brand)" />
       <text x="340" y="85" text-anchor="end" class="gf-t-edge">HTTP / SSE / WS v2</text>
       <path d="M 760 66 L 760 96" class="gf-edge gf-edge-amber gf-dashed" marker-end="url(#gf-arr-amber)" />
       <text x="772" y="85" text-anchor="start" class="gf-t-edge">SIP / WSS / WebRTC</text>
 
-      <!-- Row 2: Traefik & Kamailio SBC -->
       <rect x="24" y="98" width="600" height="60" rx="11" class="gf-box gf-box-brand" />
       <text x="324" y="122" text-anchor="middle" class="gf-t-title">{{ en ? 'Traefik v3 Edge Gateway (:8000 · ACME TLS · 100 req/s)' : 'Traefik v3 统一网关 (:8000 · ACME TLS · 单 IP 限流)' }}</text>
       <text x="324" y="142" text-anchor="middle" class="gf-t-mono">auth-sanitize · auth-chain ForwardAuth · internal-api-deny (403)</text>
@@ -49,12 +58,10 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="790" y="122" text-anchor="middle" class="gf-t-title">{{ en ? 'Kamailio 5.8 SBC + rtpengine' : 'Kamailio 5.8 Edge SBC + rtpengine' }}</text>
       <text x="790" y="142" text-anchor="middle" class="gf-t-mono">topoh · DTLS-SRTP ↔ RTP · Stateless FS</text>
 
-      <!-- Edges: Traefik -> Services -->
       <path d="M 180 158 L 180 190" class="gf-edge gf-edge-brand" marker-end="url(#gf-arr-brand)" />
       <path d="M 410 158 L 410 190" class="gf-edge gf-edge-brand" marker-end="url(#gf-arr-brand)" />
       <path d="M 556 158 L 556 176 L 818 176 L 818 190" class="gf-edge gf-edge-brand" marker-end="url(#gf-arr-brand)" />
 
-      <!-- Row 3: Core + 5 Horizontal Engines -->
       <rect x="24" y="192" width="292" height="114" rx="11" class="gf-box" />
       <rect x="25" y="202" width="3" height="94" rx="1.5" class="gf-bar-brand" />
       <text x="40" y="216" class="gf-t-title">{{ en ? 'Platform Core (7 Services · 2+ HA)' : '核心平台底座（7 服务 · 2+ HA）' }}</text>
@@ -79,10 +86,8 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="344" y="276" class="gf-t-title">cc-service (:8089) ◄──► freeswitch-cc (control-api :8090 · Kamailio SBC · Stateless FS)</text>
       <text x="344" y="294" class="gf-t-mono">VoiceGW · AI Voicebot (&lt;50ms Barge-In) · Redis Distributed ACD · Redis Pub/Sub WS Hub</text>
 
-      <!-- Kamailio -> CC/FS edge -->
       <path d="M 902 158 L 902 170 L 948 170 L 948 280 L 938 280" class="gf-edge gf-edge-amber" marker-end="url(#gf-arr-amber)" />
 
-      <!-- East-west zero-trust bar -->
       <rect x="24" y="318" width="912" height="28" rx="8" class="gf-bus" />
       <text x="480" y="336" text-anchor="middle" class="gf-t-bus">
         {{ en
@@ -90,12 +95,10 @@ const en = computed(() => lang.value.startsWith('en'))
           : '东西向零信任总线：内部 gRPC 双向 mTLS 热轮转 (:9081–:9087) · GRPC_INTERNAL_TOKEN · 生产禁反射 · leader.RunSingleton 选主' }}
       </text>
 
-      <!-- Edges: Services -> Data -->
       <path d="M 180 346 L 180 368" class="gf-edge" marker-end="url(#gf-arr)" />
       <path d="M 480 346 L 480 368" class="gf-edge" marker-end="url(#gf-arr)" />
       <path d="M 780 346 L 780 368" class="gf-edge" marker-end="url(#gf-arr)" />
 
-      <!-- Row 4: Data Plane -->
       <rect x="24" y="370" width="320" height="62" rx="11" class="gf-box gf-box-emerald" />
       <text x="38" y="394" class="gf-t-title">PostgreSQL 18 + pgvector</text>
       <text x="38" y="414" class="gf-t-mono">7/7 FORCE RLS strict · 9 Schemas · gak_rt_*</text>
@@ -109,9 +112,8 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="662" y="414" class="gf-t-mono">Audit Outbox · IM Sink · cert-manager mTLS</text>
     </svg>
 
-    <!-- FreeSWITCH Call Center Topology -->
-    <svg v-else viewBox="0 0 960 400" class="gf-diagram-svg" role="img"
-      :aria-label="en ? 'FreeSWITCH Call Center Signaling & Media Architecture' : 'FreeSWITCH 呼叫中心信令与媒体架构图'">
+    <!-- 2. FreeSWITCH Call Center Topology -->
+    <svg v-else-if="variant === 'cc'" viewBox="0 0 960 400" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
       <defs>
         <marker id="cc-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
@@ -124,7 +126,6 @@ const en = computed(() => lang.value.startsWith('en'))
         </marker>
       </defs>
 
-      <!-- Left: Endpoints -->
       <rect x="20" y="30" width="200" height="128" rx="11" class="gf-box gf-box-brand" />
       <text x="34" y="58" class="gf-t-title">{{ en ? 'Telephony Endpoints' : '语音与坐席终端' }}</text>
       <text x="34" y="80" class="gf-t-sub">{{ en ? '· WebRTC WebPhone (sip.js)' : '· 浏览器 WebRTC 软电话' }}</text>
@@ -132,7 +133,6 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="34" y="120" class="gf-t-sub">{{ en ? '· Carrier SIP Trunks (DID)' : '· 运营商 SIP 中继线' }}</text>
       <text x="34" y="144" class="gf-t-mono">SIP TLS / WSS · DTLS-SRTP</text>
 
-      <!-- Edge SBC & rtpengine -->
       <rect x="278" y="20" width="270" height="64" rx="11" class="gf-box gf-box-amber" />
       <text x="292" y="44" class="gf-t-title">Kamailio 5.8 Edge SBC</text>
       <text x="292" y="64" class="gf-t-mono">5060/5061/7443 · topoh · dispatcher</text>
@@ -141,7 +141,6 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="292" y="132" class="gf-t-title">{{ en ? 'rtpengine Media Anchor' : 'rtpengine 媒体锚定' }}</text>
       <text x="292" y="152" class="gf-t-mono">DTLS-SRTP ↔ RTP · ng :22222</text>
 
-      <!-- Stateless FreeSWITCH Cluster -->
       <rect x="614" y="20" width="326" height="148" rx="11" class="gf-box gf-box-amber" />
       <text x="628" y="48" class="gf-t-title">{{ en ? 'Stateless FreeSWITCH Cluster' : '无状态 FreeSWITCH 媒体节点池' }}</text>
       <text x="628" y="70" class="gf-t-sub">{{ en ? '· Private subnet only (no public IP)' : '· 内网隔离部署（不直接暴露公网）' }}</text>
@@ -150,7 +149,6 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="628" y="130" class="gf-t-sub">· mod_audio_stream (HMAC-SHA256 WS)</text>
       <text x="628" y="152" class="gf-t-mono">Stereo Recording · RFC TURN / coturn</text>
 
-      <!-- Control Plane: control-api & cc-service -->
       <rect x="614" y="216" width="326" height="68" rx="11" class="gf-box" />
       <text x="628" y="242" class="gf-t-title">freeswitch-cc control-api (:8090)</text>
       <text x="628" y="264" class="gf-t-mono">{{ en ? 'Multi-Node ESL Pool · /v1/fs-xml · HMAC Webhooks' : '多节点 ESL 池 · /v1/fs-xml · HMAC 话单回调' }}</text>
@@ -159,7 +157,6 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="36" y="242" class="gf-t-title">cc-service (:8089 · 2+ HA · CC_DB_SCOPE=strict)</text>
       <text x="36" y="264" class="gf-t-mono">Redis Distributed ACD · Predictive Dialer · VoiceGW/Voicebot · cc:hub:events WS</text>
 
-      <!-- Bottom: Infra & Cross-Engines -->
       <rect x="20" y="324" width="452" height="58" rx="11" class="gf-box gf-box-emerald" />
       <text x="36" y="348" class="gf-t-title">PostgreSQL (cc_svc) · Redis 8 · MinIO / S3</text>
       <text x="36" y="368" class="gf-t-mono">gak_rt_cc FORCE RLS · ACD/Leader · Range 206 Recordings</text>
@@ -168,33 +165,237 @@ const en = computed(() => lang.value.startsWith('en'))
       <text x="508" y="348" class="gf-t-title">{{ en ? 'AI Kernel · IM Omnichannel · Ticket · Notify' : 'AI Agent Kernel · IM 全渠道 · 工单 · 通知中心' }}</text>
       <text x="508" y="368" class="gf-t-mono">{{ en ? 'SSE Copilot · KB Assist · Auto-Ticket · Click-to-Dial' : '实时话术副驾驶 · 自动建单 · 并发槽位门控 · 点击外呼' }}</text>
 
-      <!-- Arrows -->
       <path d="M 220 56 L 276 56" class="gf-edge gf-edge-brand" marker-end="url(#cc-arr-brand)" />
       <text x="248" y="48" text-anchor="middle" class="gf-t-edge">SIP/WSS</text>
-
       <path d="M 220 138 L 276 138" class="gf-edge gf-edge-amber gf-dashed" marker-end="url(#cc-arr-amber)" />
       <text x="248" y="130" text-anchor="middle" class="gf-t-edge">SRTP</text>
-
       <path d="M 412 84 L 412 106" class="gf-edge gf-edge-amber" marker-start="url(#cc-arr-amber)" marker-end="url(#cc-arr-amber)" />
       <text x="422" y="99" class="gf-t-edge">ng :22222</text>
-
       <path d="M 548 52 L 612 52" class="gf-edge gf-edge-amber" marker-end="url(#cc-arr-amber)" />
       <text x="580" y="44" text-anchor="middle" class="gf-t-edge">dispatch</text>
-
       <path d="M 548 138 L 612 138" class="gf-edge gf-edge-amber gf-dashed" marker-end="url(#cc-arr-amber)" />
       <text x="580" y="130" text-anchor="middle" class="gf-t-edge">RTP</text>
-
       <path d="M 777 168 L 777 214" class="gf-edge" marker-start="url(#cc-arr)" marker-end="url(#cc-arr)" />
       <text x="786" y="196" class="gf-t-edge">xml_curl / ESL</text>
-
       <path d="M 614 154 L 580 154 L 580 192 L 320 192 L 320 214" class="gf-edge gf-edge-brand" marker-end="url(#cc-arr-brand)" />
       <text x="448" y="186" text-anchor="middle" class="gf-t-edge">mod_audio_stream (HMAC WS)</text>
-
       <path d="M 612 250 L 550 250" class="gf-edge gf-edge-brand" marker-start="url(#cc-arr-brand)" marker-end="url(#cc-arr-brand)" />
       <text x="581" y="242" text-anchor="middle" class="gf-t-edge">HMAC</text>
-
       <path d="M 240 284 L 240 322" class="gf-edge" marker-end="url(#cc-arr)" />
       <path d="M 480 284 L 480 304 L 680 304 L 680 322" class="gf-edge gf-edge-brand" marker-start="url(#cc-arr-brand)" marker-end="url(#cc-arr-brand)" />
+    </svg>
+
+    <!-- 3. Kubernetes Dual-Mode Helm Zero-Trust Topology -->
+    <svg v-else-if="variant === 'kubernetes'" viewBox="0 0 960 420" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="k8-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="k8-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="k8-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Ingress Layer -->
+      <rect x="24" y="14" width="600" height="60" rx="11" class="gf-box gf-box-brand" />
+      <text x="324" y="38" text-anchor="middle" class="gf-t-title">{{ en ? 'Traefik Ingress / IngressRoute (Edge TLS + Auth Chain)' : 'Traefik Ingress / IngressRoute（边缘 TLS + 鉴权链）' }}</text>
+      <text x="324" y="57" text-anchor="middle" class="gf-t-mono">auth-sanitize · auth-verify · internal-api-deny (403 on /api/v1/*/internal/*)</text>
+
+      <rect x="644" y="14" width="292" height="60" rx="11" class="gf-box gf-box-emerald" />
+      <text x="790" y="38" text-anchor="middle" class="gf-t-title">cert-manager (templates/grpc-mtls.yaml)</text>
+      <text x="790" y="57" text-anchor="middle" class="gf-t-mono">{{ en ? 'Self-Bootstrapped CA · Auto-Rotating Leaf Certs' : '自举内部 CA · 90 天证书自动续期（免重启热加载）' }}</text>
+
+      <!-- Namespace Frame -->
+      <rect x="16" y="96" width="928" height="222" rx="14" class="gf-zone" />
+      <text x="32" y="116" class="gf-t-mono">NAMESPACE: go-admin-kit · NetworkPolicy (HTTP from Ingress only · gRPC :9081–:9087 Intra-NS only)</text>
+
+      <!-- Pre-upgrade Hook -->
+      <rect x="32" y="130" width="206" height="82" rx="10" class="gf-box" />
+      <text x="44" y="152" class="gf-t-title">migrator Job (Helm Hook)</text>
+      <text x="44" y="172" class="gf-t-sub">{{ en ? 'pre-install / pre-upgrade' : 'pre-install / pre-upgrade 钩子' }}</text>
+      <text x="44" y="192" class="gf-t-mono">Goose 000001–000104 · Lock</text>
+
+      <!-- Dual-mode workloads -->
+      <rect x="254" y="130" width="352" height="82" rx="10" class="gf-box gf-box-brand" />
+      <rect x="255" y="140" width="3" height="62" rx="1.5" class="gf-bar-brand" />
+      <text x="270" y="152" class="gf-t-title">{{ en ? 'topology.mode=allinone | microservices' : '双模切换：topology.mode=allinone | microservices' }}</text>
+      <text x="270" y="172" class="gf-t-sub">{{ en ? 'allinone-core (2–10 HPA, PDB≥2) OR 6 Core Deployments' : 'allinone-core（2–10 HPA / PDB≥2）或 6 独立核心 Deployment' }}</text>
+      <text x="270" y="192" class="gf-t-mono">16-Shard L1 Cache · /etc/gak/grpc-tls (mtime reload)</text>
+
+      <!-- Business Engines + Frontend -->
+      <rect x="622" y="130" width="306" height="82" rx="10" class="gf-box" />
+      <text x="634" y="152" class="gf-t-title">{{ en ? '6 Engines & Frontend (2+ HA + PDB)' : '6 独立引擎与前端（2+ HA + PDB）' }}</text>
+      <text x="634" y="172" class="gf-t-sub">ai · im · cc · ticket · notify · bpm · nginx web</text>
+      <text x="634" y="192" class="gf-t-mono">leader.RunSingleton · HPA · Anti-Affinity</text>
+
+      <!-- Zero-Trust & Secret Strip inside Namespace -->
+      <rect x="32" y="226" width="896" height="36" rx="9" class="gf-bus" />
+      <text x="480" y="249" text-anchor="middle" class="gf-t-bus">
+        {{ en
+          ? 'security.existingSecret (Vault / ESO) · GRPC_AUTH_REQUIRED=1 · GRPC_TLS_REQUIRED=1 · GAK_SCHEMA_MODE=verify'
+          : 'security.existingSecret (Vault / ESO) · GRPC_AUTH_REQUIRED=1 · 双向 mTLS 零重启热轮转 · GAK_SCHEMA_MODE=verify' }}
+      </text>
+
+      <!-- Observability Strip -->
+      <rect x="32" y="272" width="896" height="34" rx="9" class="gf-box" />
+      <text x="480" y="293" text-anchor="middle" class="gf-t-mono">
+        {{ en
+          ? 'Observability: Prometheus ServiceMonitor (15s scrape) · OpenTelemetry OTLP (5% prod sample) · Grafana Core / CC MOS / IM SLO'
+          : '可观测面：Prometheus ServiceMonitor (15s 采集) · OpenTelemetry OTLP (5% 采样) · Grafana 核心 / CC MOS / IM SLO 看板' }}
+      </text>
+
+      <!-- External Managed Data Plane -->
+      <rect x="24" y="344" width="320" height="62" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="368" class="gf-t-title">PostgreSQL 18 (SSL require)</text>
+      <text x="38" y="388" class="gf-t-mono">7 × gak_rt_* Roles · 7/7 FORCE RLS strict</text>
+
+      <rect x="360" y="344" width="280" height="62" rx="11" class="gf-box gf-box-emerald" />
+      <text x="374" y="368" class="gf-t-title">Redis 8 Sentinel (3-Node)</text>
+      <text x="374" y="388" class="gf-t-mono">L1 Invalidation · Leader Leases · CC Hub</text>
+
+      <rect x="656" y="344" width="280" height="62" rx="11" class="gf-box" />
+      <text x="670" y="368" class="gf-t-title">NATS JetStream · S3 / MinIO</text>
+      <text x="670" y="388" class="gf-t-mono">Audit Receipts · IM Sink · Presigned S3</text>
+
+      <!-- Edges -->
+      <path d="M 324 74 L 324 128" class="gf-edge gf-edge-brand" marker-end="url(#k8-arr-brand)" />
+      <path d="M 790 74 L 790 128" class="gf-edge gf-edge-emerald gf-dashed" marker-end="url(#k8-arr-emerald)" />
+      <path d="M 180 318 L 180 342" class="gf-edge gf-edge-emerald" marker-end="url(#k8-arr-emerald)" />
+      <path d="M 500 318 L 500 342" class="gf-edge gf-edge-emerald" marker-end="url(#k8-arr-emerald)" />
+      <path d="M 796 318 L 796 342" class="gf-edge" marker-end="url(#k8-arr)" />
+    </svg>
+
+    <!-- 4. AI Agent Infra Topology -->
+    <svg v-else-if="variant === 'ai'" viewBox="0 0 960 396" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="ai-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="ai-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <!-- Callers -->
+      <rect x="24" y="14" width="290" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="38" y="36" class="gf-t-title">{{ en ? 'Console · Direct Agent Chat · Studio' : '控制台 · 直连 Agent · Studio 画布' }}</text>
+      <text x="38" y="54" class="gf-t-mono">Traefik auth-chain · SSE Stream</text>
+
+      <rect x="334" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="348" y="36" class="gf-t-title">{{ en ? 'External OpenAI / A2A SDKs' : '外部多协议网关与 A2A SDK' }}</text>
+      <text x="348" y="54" class="gf-t-mono">/v1/* · sk-gf-* API Key · ai_quotas</text>
+
+      <rect x="646" y="14" width="290" height="54" rx="10" class="gf-box" />
+      <text x="660" y="36" class="gf-t-title">{{ en ? 'Internal Engines (bpm/im/cc/ticket)' : '内部引擎调用 (bpm / im / cc / ticket)' }}</text>
+      <text x="660" y="54" class="gf-t-mono">AI_INTERNAL_TOKEN (Edge 403 Deny)</text>
+
+      <!-- ai-service core box -->
+      <rect x="24" y="96" width="912" height="194" rx="14" class="gf-zone" />
+      <text x="40" y="118" class="gf-t-title">ai-service (:8087 HTTP/SSE · :9087 gRPC · 2+ HA · AI_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="132" width="280" height="92" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="154" class="gf-t-title">Model Fabric (Multi-Active)</text>
+      <text x="52" y="174" class="gf-t-sub">OpenAI Responses · Anthropic · Gemini</text>
+      <text x="52" y="192" class="gf-t-sub">{{ en ? 'Weighted/Latency Circuit Breaker + Rerank' : '权重/延迟熔断路由 · SSRF 防护 · 重排' }}</text>
+      <text x="52" y="212" class="gf-t-mono">AES-256-GCM Keys · Platform-Only ai:model:*</text>
+
+      <rect x="338" y="132" width="286" height="92" rx="10" class="gf-box gf-box-brand" />
+      <text x="350" y="154" class="gf-t-title">Agent Kernel v4 + MCP Go SDK</text>
+      <text x="350" y="174" class="gf-t-sub">{{ en ? 'Parallel Read Tools · HITL Write Barrier' : '并行只读工具 · HITL 写审批屏障 · 自愈校验' }}</text>
+      <text x="350" y="192" class="gf-t-sub">{{ en ? '75% Compaction · Memory · Sub-Agents' : '75% 上下文压缩 · 长期记忆 · 子 Agent 树' }}</text>
+      <text x="350" y="212" class="gf-t-mono">Embedded Worker · WorkNotifier · OTel GenAI</text>
+
+      <rect x="642" y="132" width="278" height="92" rx="10" class="gf-box" />
+      <text x="654" y="154" class="gf-t-title">RAG v2 + AI DAG Workflow</text>
+      <text x="654" y="174" class="gf-t-sub">{{ en ? 'Zero-CGO CJK + 768/1024/1536 HNSW' : '零 CGO 中文分词 + 多维 HNSW 混合检索' }}</text>
+      <text x="654" y="192" class="gf-t-sub">{{ en ? 'Chunk-Diff Async Ingest & Vision OCR' : 'Chunk Diff 异步入库/OCR · DAG 编排画布' }}</text>
+      <text x="654" y="212" class="gf-t-mono">stable/canary/draft Channels · Eval</text>
+
+      <rect x="40" y="238" width="880" height="36" rx="9" class="gf-bus" />
+      <text x="480" y="261" text-anchor="middle" class="gf-t-bus">
+        RunStreamHub (Redis Cross-Replica SSE Fan-Out · 0 B/op, 0 allocs/op · Non-Blocking Slow-Client Drop) · leader.RunSingleton
+      </text>
+
+      <!-- Data layer -->
+      <rect x="24" y="320" width="444" height="60" rx="11" class="gf-box gf-box-emerald" />
+      <text x="40" y="344" class="gf-t-title">PostgreSQL 18 + pgvector (ai_svc)</text>
+      <text x="40" y="364" class="gf-t-mono">gak_rt_ai FORCE RLS strict · HNSW / GIN · ai_usage_logs</text>
+
+      <rect x="492" y="320" width="444" height="60" rx="11" class="gf-box gf-box-emerald" />
+      <text x="508" y="344" class="gf-t-title">Redis 8 · External LLM / Rerank / OCR</text>
+      <text x="508" y="364" class="gf-t-mono">RunStreamHub Pub/Sub · WorkNotifier · User-Configured Providers</text>
+
+      <path d="M 169 68 L 169 94" class="gf-edge gf-edge-brand" marker-end="url(#ai-arr-brand)" />
+      <path d="M 480 68 L 480 94" class="gf-edge gf-edge-brand" marker-end="url(#ai-arr-brand)" />
+      <path d="M 791 68 L 791 94" class="gf-edge" marker-end="url(#ai-arr)" />
+      <path d="M 246 290 L 246 318" class="gf-edge" marker-end="url(#ai-arr)" />
+      <path d="M 714 290 L 714 318" class="gf-edge" marker-end="url(#ai-arr)" />
+    </svg>
+
+    <!-- 5. IM Million-Scale 3-Tier Real-Time Topology -->
+    <svg v-else viewBox="0 0 960 404" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="im-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="im-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <!-- Clients -->
+      <rect x="24" y="14" width="580" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="40" y="36" class="gf-t-title">{{ en ? '6-Platform IM SDK Monorepo (Web / React / Widget / Miniprogram / iOS / Android)' : '全端 IM SDK Monorepo（Web / React / Widget / 小程序 / iOS / Android）' }}</text>
+      <text x="40" y="54" class="gf-t-mono">Protocol v2 (?v=2&amp;ticket=) · Redis Anti-Replay Ticket · sync(after_seq) Gap Recovery</text>
+
+      <rect x="624" y="14" width="312" height="54" rx="10" class="gf-box" />
+      <text x="640" y="36" class="gf-t-title">{{ en ? 'Omnichannel Webhooks' : '全渠道 Webhook 接入' }}</text>
+      <text x="640" y="54" class="gf-t-mono">{{ en ? 'WeCom / DingTalk / Feishu · HMAC-SHA256' : '企微 / 公众号 / 钉钉 / 飞书 · HMAC-SHA256' }}</text>
+
+      <!-- Edge Transport Tiers -->
+      <rect x="24" y="96" width="444" height="56" rx="10" class="gf-box gf-box-brand" />
+      <text x="40" y="119" class="gf-t-title">{{ en ? 'S/M Tier: Embedded /im/ws (IM_TRANSPORT=embedded)' : 'S/M 档：内置 /im/ws 网关（IM_TRANSPORT=embedded）' }}</text>
+      <text x="40" y="139" class="gf-t-mono">54s Ping / 60s Pong · Slow-Consumer Resync · Graceful Drain</text>
+
+      <rect x="492" y="96" width="444" height="56" rx="10" class="gf-box gf-box-amber" />
+      <text x="508" y="119" class="gf-t-title">{{ en ? 'L Tier (1M+): Centrifugo Edge (centrifugo | hybrid)' : 'L 档（百万级）：Centrifugo 边缘集群（centrifugo | hybrid）' }}</text>
+      <text x="508" y="139" class="gf-t-mono">/internal/im/centrifugo/* · Zero-Downtime Dual-Write Cutover</text>
+
+      <!-- im-service stateless core -->
+      <rect x="24" y="180" width="912" height="106" rx="12" class="gf-box gf-box-brand" />
+      <rect x="25" y="190" width="3" height="86" rx="1.5" class="gf-bar-brand" />
+      <text x="42" y="206" class="gf-t-title">im-service (im-logic :8088 · Stateless 2+ HA · leader.RunSingleton · IM_DB_SCOPE=strict)</text>
+      <text x="42" y="228" class="gf-t-sub">{{ en ? '· Write Path: sync (S/M default) | jetstream (L-tier Redis Lua seq + R3 HotCache → imsink)' : '· 双写路径：sync 直写（S/M 默认）| jetstream 异步削峰（L 档 Redis Lua 序 + R3 热缓存 → imsink）' }}</text>
+      <text x="42" y="248" class="gf-t-sub">{{ en ? '· Rich Messaging (reply/edit/reactions/@mentions/delivered cursors) · WebRTC Call Upgrade · Offline Push' : '· 企业富消息（引用/编辑/表情/@提及/双端送达游标）· WebRTC 音视频升级 · APNs/FCM 离线推送' }}</text>
+      <text x="42" y="270" class="gf-t-mono">Per-Tenant Lua Rate/Conn Quotas · Cell Directory · 1s Supervisor Coalescing · XSS-Safe Attachment Sandbox</text>
+
+      <!-- Bottom Infra & Integrations -->
+      <rect x="24" y="318" width="296" height="68" rx="10" class="gf-box gf-box-emerald" />
+      <text x="38" y="342" class="gf-t-title">PostgreSQL (im_svc) + Redis 8</text>
+      <text x="38" y="362" class="gf-t-mono">gak_rt_im FORCE RLS · HotCache</text>
+      <text x="38" y="378" class="gf-t-mono">Anti-Replay Tickets · Quotas</text>
+
+      <rect x="336" y="318" width="292" height="68" rx="10" class="gf-box" />
+      <text x="350" y="342" class="gf-t-title">NATS JetStream → imsink</text>
+      <text x="350" y="362" class="gf-t-mono">{{ en ? 'Batch PG Writes · OpenSearch' : 'PG 批量落库 · OpenSearch 检索' }}</text>
+      <text x="350" y="378" class="gf-t-mono">ClickHouse Analytics (Opt-In)</text>
+
+      <rect x="644" y="318" width="292" height="68" rx="10" class="gf-box" />
+      <text x="658" y="342" class="gf-t-title">AI · Ticket · CC · Notify</text>
+      <text x="658" y="362" class="gf-t-mono">Hybrid RAG · TicketDetailDrawer</text>
+      <text x="658" y="378" class="gf-t-mono">{{ en ? 'Omnichannel Slot Gate · Softphone' : '全渠道并发门控 · 软电话外呼' }}</text>
+
+      <path d="M 246 68 L 246 94" class="gf-edge gf-edge-brand" marker-end="url(#im-arr-brand)" />
+      <path d="M 520 68 L 520 94" class="gf-edge gf-edge-brand" marker-end="url(#im-arr-brand)" />
+      <path d="M 780 68 L 780 94" class="gf-edge" marker-end="url(#im-arr)" />
+      <path d="M 246 152 L 246 178" class="gf-edge gf-edge-brand" marker-end="url(#im-arr-brand)" />
+      <path d="M 714 152 L 714 178" class="gf-edge gf-edge-brand" marker-end="url(#im-arr-brand)" />
+      <path d="M 172 286 L 172 316" class="gf-edge" marker-end="url(#im-arr)" />
+      <path d="M 482 286 L 482 316" class="gf-edge" marker-end="url(#im-arr)" />
+      <path d="M 790 286 L 790 316" class="gf-edge gf-edge-brand" marker-start="url(#im-arr-brand)" marker-end="url(#im-arr-brand)" />
     </svg>
   </figure>
 </template>
@@ -215,6 +416,12 @@ const en = computed(() => lang.value.startsWith('en'))
   height: auto;
   font-family: var(--vp-font-family-base);
   font-variant-numeric: tabular-nums;
+}
+.gf-zone {
+  fill: color-mix(in srgb, var(--vp-c-bg) 72%, var(--vp-c-bg-soft));
+  stroke: var(--vp-c-divider);
+  stroke-width: 1.1;
+  stroke-dasharray: 5 4;
 }
 .gf-box {
   fill: var(--vp-c-bg);
@@ -275,10 +482,14 @@ const en = computed(() => lang.value.startsWith('en'))
 }
 .gf-edge-brand { stroke: var(--vp-c-brand-1); }
 .gf-edge-amber { stroke: #d97706; }
+.gf-edge-emerald { stroke: #059669; }
 :global(.dark) .gf-edge-amber { stroke: #fbbf24; }
+:global(.dark) .gf-edge-emerald { stroke: #34d399; }
 .gf-dashed { stroke-dasharray: 5 4; }
 .gf-arrow-fill { fill: var(--vp-c-text-3); }
 .gf-arrow-brand { fill: var(--vp-c-brand-1); }
 .gf-arrow-amber { fill: #d97706; }
+.gf-arrow-emerald { fill: #059669; }
 :global(.dark) .gf-arrow-amber { fill: #fbbf24; }
+:global(.dark) .gf-arrow-emerald { fill: #34d399; }
 </style>
