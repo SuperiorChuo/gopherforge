@@ -79,7 +79,7 @@ gopherforge/
 │   └── docker-stack.allinone.yml  # Optional combined core
 ├── website/                       # English and Chinese VitePress docs
 ├── freeswitch-cc/                 # FreeSWITCH media stack and control API
-├── platform/deploy/               # Monitoring and tracing configuration
+├── platform/deploy/               # Dual-mode Kubernetes Helm Chart (helm/go-admin-kit/), monitoring & tracing
 └── docs/                          # Architecture, operations and security guides
 ```
 
@@ -137,6 +137,23 @@ See [docs/deployment.md](docs/deployment.md) and the [Deployment Guide](https://
 </details>
 
 <details>
+<summary>Deploy on Kubernetes with the official dual-mode Helm Chart</summary>
+
+`platform/deploy/helm/go-admin-kit/` provides an enterprise dual-mode Helm Chart switching cleanly between `classic` (12 standalone HA services) and `allinone` (`allinone-core` 2+ HA + 6 engines), complete with automated `cert-manager` internal gRPC mutual TLS (`templates/grpc-mtls.yaml`), `NetworkPolicy`, HPA, PDB, `ServiceMonitor`, and edge `internal-api-deny` (`403`).
+
+```bash
+helm upgrade --install gak platform/deploy/helm/go-admin-kit \
+  -n gopherforge --create-namespace \
+  -f platform/deploy/helm/go-admin-kit/values-prod.yaml \
+  --set topology.mode=allinone \
+  --set global.imageTag=v2.5.0
+```
+
+See the [Kubernetes & Helm Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/kubernetes.html) for full rollout, mTLS rotation, and rollback workflows.
+
+</details>
+
+<details>
 <summary>Debug a Go service and the React app locally</summary>
 
 Configure each process to use the test environment. Run each command in a separate terminal from the repository root.
@@ -182,6 +199,8 @@ The [deployment guide](website/en/reference/deployment.md) reports a drop from 1
 
 ## Architecture
 
+> Explore the full 12-service / dual-mode `allinone-core` topology interactively: [v2.5.0 Interactive Architecture Diagram →](https://superiorchuo.github.io/gopherforge/docs/architecture/gopherforge-system-architecture.html?lang=en)
+
 ```mermaid
 flowchart LR
     Client["Web / Mobile / Widget"] --> GW["Traefik Gateway :8000"]
@@ -223,8 +242,9 @@ flowchart LR
     CC <--> FS
 ```
 
-- **Dual-mode gateway identity**: In the default 12-service mode, Traefik verifies JWT/sessions centrally via `ForwardAuth` and injects trusted `X-Auth-*` headers. In optional high-density `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache (eliminating the `ForwardAuth` hop) while continuing to serve `:8082/internal/verify` for the remaining 6 external services (`notify`, `ai`, `bpm`, `cc`, `im`, `ticket`).
-- **Consul-free native DNS gRPC**: Internal gRPC discovery (`:9081` monitor, `:9082` audit, `:9083` identity) defaults to native `dns:///` resolution (`CONSUL_ADDR=disabled`), removing the runtime Consul dependency.
+- **Edge zero-trust & dual-mode gateway identity**: Traefik runs `auth-sanitize` on ingress to strip forged `X-Auth-*` headers and deploys `internal-api-deny` (`noop@internal` returning `403` on external `/api/v1/*/internal/*` probes) across Compose, Swarm, and Helm. In classic 12-service mode, `auth-chain` verifies tokens via `ForwardAuth`; in `allinone-core` mode, the 6 core domains verify tokens in-process via a 16-shard L1 cache while continuing to serve `:8082/internal/verify` for the remaining 6 services.
+- **East-west zero-trust gRPC (mTLS + Token) & Consul-free DNS**: Internal gRPC (`:9081` monitor, `:9082` audit, `:9083` identity) uses native `dns:///` resolution (`CONSUL_ADDR=disabled`) hardened with `GRPC_INTERNAL_TOKEN`, production reflection off by default, and zero-restart mutual TLS hot rotation (`tlsutil`/`grpcx` + Helm `cert-manager`).
+- **7/7 PostgreSQL RLS `strict` & full-stack `2+` HA**: All 7 service domains (`core`, `ticket`, `bpm`, `notify`, `cc`, `im`, `ai`) enforce database-level `FORCE ROW LEVEL SECURITY` (DefaultDeny) under least-privilege `gak_rt_*` roles, while `leader.RunSingleton` and `cc` Redis Pub/Sub Hub unlock `replicas: 2+` HA across all 12 services.
 - **Database migrations** run through `migrator`. The [SQL directory](microservices/services/monitor/migrations) contains the four v2.0.0 baseline files (`000001`–`000004`, nine schemas including `public` and 73 tables). Forward-only migrations `000005`–`000018` cover personal access tokens, AI Wave 2 and Agent Studio, the HR org chart, **Auth v2 SSO/OTP/OIDC/Passkey/Step-Up**, and v2.2.0 updates across the 12 modules; `000093`–`000097` add atomic call-center settlement, audit event receipts, AI schedule deduplication, runtime schema convergence, and legacy schema parity; `000098`–`000104` deliver the `v2.4.0` 5-phase FreeSWITCH call-center upgrade, AI Agent Foundation Waves 1–4, and IM million-scale rich messaging & offline push.
 - **Decoupled media plane**: `freeswitch-cc/` runs a stateless multi-node FreeSWITCH media cluster with Kamailio SBC, `rtpengine`, `coturn`, Go `control-api` (JSON ESL pool + `mod_xml_curl`), and `voicegw` real-time voice AI, reporting signed HMAC CDRs and call-quality telemetry.
 
@@ -356,14 +376,14 @@ flowchart LR
 | **Frontend & Mobile** | React 19 · TypeScript · Vite 8 · Ant Design 6 · Redux Toolkit · React Router 7 · i18next · Capacitor 8 |
 | **Gateway & Messaging** | Traefik (ForwardAuth & dynamic policies) · NATS JetStream · Centrifugo · Kamailio SBC / rtpengine · gRPC / Protobuf · OpenAPI 3.1 (697 paths / 864 ops / 1,452 schemas) · SIP.js |
 | **Observability & Storage** | Prometheus · Grafana · Alertmanager · Loki / Promtail · OpenTelemetry / Jaeger · MinIO S3 |
-| **Delivery & CI** | Docker Compose · Docker Swarm (`start-first`) · GitHub Actions · Playwright E2E |
+| **Delivery & CI** | Docker Compose · Docker Swarm (`start-first`) · Kubernetes (Helm v3 + `cert-manager`) · GitHub Actions · Playwright E2E |
 
 ---
 
 ## Documentation, Security & Contributing
 
 - [Latest release](https://github.com/SuperiorChuo/gopherforge/releases/latest) · [Changelog](CHANGELOG.md) · [CI](https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml)
-- **Docs**: [Getting Started](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started.html) · [Architecture](https://superiorchuo.github.io/gopherforge/docs/en/guide/architecture.html) · [Deployment](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment.html) · [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html) · [FAQ](https://superiorchuo.github.io/gopherforge/docs/en/reference/faq.html)
+- **Docs**: [Getting Started](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started.html) · [Architecture](https://superiorchuo.github.io/gopherforge/docs/en/guide/architecture.html) · [Interactive Diagram](https://superiorchuo.github.io/gopherforge/docs/architecture/gopherforge-system-architecture.html?lang=en) · [OpenAPI 3.1](https://superiorchuo.github.io/gopherforge/docs/api-reference.html?lang=en) · [Deployment](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment.html) · [Kubernetes & Helm](https://superiorchuo.github.io/gopherforge/docs/en/reference/kubernetes.html) · [Benchmarks & SLO](https://superiorchuo.github.io/gopherforge/docs/en/reference/benchmarks.html) · [Upgrading](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html) · [FAQ](https://superiorchuo.github.io/gopherforge/docs/en/reference/faq.html)
 - **Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md) (commit subject and body must be written in Chinese) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [docs/sync-policy.md](docs/sync-policy.md)
 - **Security**: see [SECURITY.md](SECURITY.md). Replace default credentials, `JWT_SECRET`, DB/Redis/MinIO secrets and tighten `CORS_ALLOW_ORIGINS` before production use. Note that optional cookie sessions use `HttpOnly` + `SameSite=Lax` without a general CSRF-token layer; assess cookie-authenticated writes for your deployment.
 

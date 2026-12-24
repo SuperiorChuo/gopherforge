@@ -811,63 +811,63 @@
           }
         },
         'auth': {
-          tone: 'brand', flows: ['edge', 'mtls', 'rls'],
+          tone: 'brand', flows: ['edge', 'rls'],
           zh: {
-            layer: '核心平台底座 (1/7)', title: 'auth-service', sub: 'JWT · Passkey · TOTP · OIDC/SSO · ForwardAuth', mono: 'HTTP :8082 · gRPC :9082',
+            layer: '核心平台底座 (1/7)', title: 'auth-service', sub: 'JWT · Passkey · TOTP · OIDC/SSO · ForwardAuth', mono: 'HTTP :8082 · /internal/verify',
             summary: '统一认证中心与网关 ForwardAuth 验签服务，签发 Access/Refresh JWT、PAT、一次性 WS 票据并维护会话黑名单。',
-            ports: 'HTTP :8082 / gRPC :9082', schema: 'public (CORE strict)', ha: '2+ 无状态 + Redis', role: 'gak_rt_core',
-            points: ['支持密码强校验、验证码、TOTP、Passkey/Step-Up 与企业 OIDC/OAuth2 SSO', '为 Traefik auth-chain 提供 /internal/verify 并注入 6 项 X-Auth-* 头', 'gRPC 暴露校验与令牌接口，强制 mTLS 热轮转 + GRPC_INTERNAL_TOKEN']
+            ports: 'HTTP :8082', schema: 'public (CORE strict)', ha: '2+ 无状态 + Redis', role: 'gak_rt_core',
+            points: ['支持密码强校验、验证码、TOTP、Passkey/Step-Up 与企业 OIDC/OAuth2 SSO', '为 Traefik auth-chain 提供 /internal/verify 并注入 6 项 X-Auth-* 头', '登录/安全事件经 NATS JetStream 持久投递至 audit-service']
           },
           en: {
-            layer: 'Platform Core (1/7)', title: 'auth-service', sub: 'JWT · Passkey · TOTP · OIDC/SSO · ForwardAuth', mono: 'HTTP :8082 · gRPC :9082',
+            layer: 'Platform Core (1/7)', title: 'auth-service', sub: 'JWT · Passkey · TOTP · OIDC/SSO · ForwardAuth', mono: 'HTTP :8082 · /internal/verify',
             summary: 'Unified authentication provider and Traefik ForwardAuth verifier issuing JWTs, PATs, and anti-replay WebSocket tickets.',
-            ports: 'HTTP :8082 / gRPC :9082', schema: 'public (CORE strict)', ha: '2+ Stateless + Redis', role: 'gak_rt_core',
-            points: ['Strong passwords, captcha, TOTP, Passkeys/Step-Up & enterprise OIDC/OAuth2 SSO', 'Serves Traefik /internal/verify injecting all 6 X-Auth-* headers', 'Internal gRPC protected by mTLS hot rotation + GRPC_INTERNAL_TOKEN']
+            ports: 'HTTP :8082', schema: 'public (CORE strict)', ha: '2+ Stateless + Redis', role: 'gak_rt_core',
+            points: ['Strong passwords, captcha, TOTP, Passkeys/Step-Up & enterprise OIDC/OAuth2 SSO', 'Serves Traefik /internal/verify injecting all 6 X-Auth-* headers', 'Publishes login & security events durably to audit-service via NATS JetStream']
           }
         },
         'identity': {
           tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (2/7)', title: 'identity-service', sub: 'RBAC · 6 档数据权限 · 租户套餐 · HR 组织图', mono: 'HTTP :8081 · gRPC :9081',
+            layer: '核心平台底座 (2/7)', title: 'identity-service', sub: 'RBAC · 6 档数据权限 · 租户套餐 · HR 组织图', mono: 'HTTP :8081 · gRPC :9083',
             summary: '用户、角色、权限、多部门/编制组织架构与多租户 SaaS 套餐核心域，内置权限追踪诊断与平台保留前缀硬隔离。',
-            ports: 'HTTP :8081 / gRPC :9081', schema: 'public (CORE strict)', ha: '2+ 无状态 + Redis 缓存', role: 'gak_rt_core',
-            points: ['三层多租户隔离：租户套餐裁剪 + GORM 插件 + PG FORCE RLS strict', '支持 user_departments 兼职部门、dept_headcounts 编制与 GraphCanvas 组织图', 'Redis 权限缓存改权即清，gRPC 向各域提供租户/用户信息查询']
+            ports: 'HTTP :8081 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ 无状态 + Redis 缓存', role: 'gak_rt_core',
+            points: ['三层多租户隔离：租户套餐裁剪 + GORM 插件 + PG FORCE RLS strict', '支持 user_departments 兼职部门、dept_headcounts 编制与 GraphCanvas 组织图', 'gRPC (:9083) 向各域提供租户/用户信息查询，启用双向 mTLS 热轮转 + GRPC_INTERNAL_TOKEN']
           },
           en: {
-            layer: 'Platform Core (2/7)', title: 'identity-service', sub: 'RBAC · 6 Data Scopes · Tenants · HR Org Chart', mono: 'HTTP :8081 · gRPC :9081',
+            layer: 'Platform Core (2/7)', title: 'identity-service', sub: 'RBAC · 6 Data Scopes · Tenants · HR Org Chart', mono: 'HTTP :8081 · gRPC :9083',
             summary: 'Users, roles, permissions, multi-department HR org structure, and SaaS tenant/package lifecycle with permission diagnostics.',
-            ports: 'HTTP :8081 / gRPC :9081', schema: 'public (CORE strict)', ha: '2+ Stateless + Redis', role: 'gak_rt_core',
-            points: ['3-layer tenancy: package caps + GORM plugin + PG FORCE RLS strict', 'Multi-department assignments, headcount targets & Permission Trace Graph', 'Immediate Redis permission cache invalidation + internal gRPC mTLS']
+            ports: 'HTTP :8081 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ Stateless + Redis', role: 'gak_rt_core',
+            points: ['3-layer tenancy: package caps + GORM plugin + PG FORCE RLS strict', 'Multi-department assignments, headcount targets & Permission Trace Graph', 'Internal gRPC (:9083) hardened with mutual-TLS hot rotation + GRPC_INTERNAL_TOKEN']
           }
         },
         'system': {
-          tone: 'brand', flows: ['edge', 'mtls', 'rls'],
+          tone: 'brand', flows: ['edge', 'rls'],
           zh: {
-            layer: '核心平台底座 (3/7)', title: 'system-service', sub: '菜单 · 字典 · 热配置 · 代码生成 · ACME 证书', mono: 'HTTP :8083 · gRPC :9083',
+            layer: '核心平台底座 (3/7)', title: 'system-service', sub: '菜单 · 字典 · 热配置 · 代码生成 · ACME 证书', mono: 'HTTP :8083 · runtimeconfig',
             summary: '平台元数据、租户级热更新配置（Redis Pub/Sub 跨副本广播）、10–11 文件全栈代码生成器与边缘 ACME TLS 证书管理。',
-            ports: 'HTTP :8083 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ 副本 + Redis 广播', role: 'gak_rt_core',
+            ports: 'HTTP :8083', schema: 'public (CORE strict)', ha: '2+ 副本 + Redis 广播', role: 'gak_rt_core',
             points: ['代码生成器支持单表/树表/主子表与 M2O/M2M，一键生成含单测与 E2E 的全栈代码', 'ACME HTTP-01 自动申请与续期网关 TLS 证书 (/api/v1/edge-certs)', 'runtimeconfig 单条 Redis Pub/Sub 连接向所有副本热广播配置变更']
           },
           en: {
-            layer: 'Platform Core (3/7)', title: 'system-service', sub: 'Menus · Dicts · Hot Config · Codegen · ACME TLS', mono: 'HTTP :8083 · gRPC :9083',
+            layer: 'Platform Core (3/7)', title: 'system-service', sub: 'Menus · Dicts · Hot Config · Codegen · ACME TLS', mono: 'HTTP :8083 · runtimeconfig',
             summary: 'Platform metadata, Redis Pub/Sub hot-reloaded tenant settings, 10–11 file full-stack Code Generator, and ACME edge TLS lifecycle.',
-            ports: 'HTTP :8083 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ Replicas + Pub/Sub', role: 'gak_rt_core',
+            ports: 'HTTP :8083', schema: 'public (CORE strict)', ha: '2+ Replicas + Pub/Sub', role: 'gak_rt_core',
             points: ['Code Generator emits 10–11 files (Go layers, unit tests, AntD v6, E2E, i18n, migration)', 'Automated ACME HTTP-01 edge certificate provisioning (/api/v1/edge-certs)', 'Hot config invalidation fanned out via Redis Pub/Sub across replicas']
           }
         },
         'audit': {
-          tone: 'brand', flows: ['edge', 'rls'],
+          tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (4/7)', title: 'audit-service', sub: 'SHA-256 哈希链 · JetStream 回执 · 出站 Webhook', mono: 'HTTP :8084 · audit_svc',
+            layer: '核心平台底座 (4/7)', title: 'audit-service', sub: 'SHA-256 哈希链 · JetStream 回执 · 出站 Webhook', mono: 'HTTP :8084 · gRPC :9082',
             summary: '登录/操作/防篡改合规审计与安全风控中心，提供 SHA-256 链式封存与验真、签名导出和持久化事件消费。',
-            ports: 'HTTP :8084', schema: 'audit_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
-            points: ['outbox_events + audit_event_receipts 事务幂等去重消费登录/安全事件', '支持 seal-chain / verify-chain 防篡改校验与 X-Audit-Export-SHA256 签名导出', 'leader.RunSingleton 保证多副本下出站 Webhook 与留存清理不重复执行']
+            ports: 'HTTP :8084 / gRPC :9082', schema: 'audit_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
+            points: ['outbox_events + audit_event_receipts 事务幂等去重消费登录/安全事件', '支持 seal-chain / verify-chain 防篡改校验与 X-Audit-Export-SHA256 签名导出', 'gRPC (:9082) 接收内部业务审计上报，强制双向 mTLS 热轮转 + GRPC_INTERNAL_TOKEN']
           },
           en: {
-            layer: 'Platform Core (4/7)', title: 'audit-service', sub: 'SHA-256 Hash Chain · JetStream Receipts · Webhooks', mono: 'HTTP :8084 · audit_svc',
+            layer: 'Platform Core (4/7)', title: 'audit-service', sub: 'SHA-256 Hash Chain · JetStream Receipts · Webhooks', mono: 'HTTP :8084 · gRPC :9082',
             summary: 'Tamper-evident compliance audit and security event hub featuring SHA-256 hash sealing, signed exports, and durable event receipts.',
-            ports: 'HTTP :8084', schema: 'audit_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
-            points: ['Transactional outbox_events + audit_event_receipts exactly-once processing', 'SHA-256 chain seal/verify and X-Audit-Export-SHA256 integrity headers', 'leader.RunSingleton prevents duplicate webhook dispatches or retention sweeps']
+            ports: 'HTTP :8084 / gRPC :9082', schema: 'audit_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
+            points: ['Transactional outbox_events + audit_event_receipts exactly-once processing', 'SHA-256 chain seal/verify and X-Audit-Export-SHA256 integrity headers', 'Internal gRPC (:9082) protected by mutual-TLS hot rotation + GRPC_INTERNAL_TOKEN']
           }
         },
         'file': {
@@ -886,18 +886,18 @@
           }
         },
         'monitor': {
-          tone: 'brand', flows: ['edge', 'rls'],
+          tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (6/7)', title: 'monitor-service', sub: '网关拓扑 · 告警回放 · Cron · OpenAPI 3.1 真源', mono: 'HTTP :8086 · monitor_svc',
+            layer: '核心平台底座 (6/7)', title: 'monitor-service', sub: '网关拓扑 · 告警回放 · Cron · OpenAPI 3.1 真源', mono: 'HTTP :8086 · gRPC :9081',
             summary: '主机/PG/Redis 指标、Traefik 网关治理与实时拓扑、告警确认/静默、分布式定时任务，并持有 OpenAPI 3.1 与迁移真源。',
-            ports: 'HTTP :8086', schema: 'monitor_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
-            points: ['实时采集 Traefik 路由/服务健康态与告警规则（支持一键静默与确认解决）', 'leader.RunSingleton 保护多副本定时任务与告警评估零重复触发', '统一聚合 12 服务 OpenAPI 3.1（697 paths / 864 ops / 1,452 schemas）']
+            ports: 'HTTP :8086 / gRPC :9081', schema: 'monitor_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
+            points: ['实时采集 Traefik 路由/服务健康态与告警规则（支持一键静默与确认解决）', 'gRPC (:9081) 提供内部监控与心跳服务，启用双向 mTLS 热轮转 + GRPC_INTERNAL_TOKEN', '统一聚合 12 服务 OpenAPI 3.1（697 paths / 864 ops / 1,452 schemas）']
           },
           en: {
-            layer: 'Platform Core (6/7)', title: 'monitor-service', sub: 'Gateway Topology · Alerts · Cron · OpenAPI 3.1', mono: 'HTTP :8086 · monitor_svc',
+            layer: 'Platform Core (6/7)', title: 'monitor-service', sub: 'Gateway Topology · Alerts · Cron · OpenAPI 3.1', mono: 'HTTP :8086 · gRPC :9081',
             summary: 'Host/PG/Redis telemetry, Traefik gateway governance, alert ack/silence, distributed cron jobs, and the aggregated OpenAPI 3.1 contract.',
-            ports: 'HTTP :8086', schema: 'monitor_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
-            points: ['Live Traefik topology, alert rules, one-click silences & replay', 'leader.RunSingleton guarantees single execution of cron & alert checks', 'Publishes aggregated 12-service OpenAPI 3.1 (697 paths / 864 ops)']
+            ports: 'HTTP :8086 / gRPC :9081', schema: 'monitor_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
+            points: ['Live Traefik topology, alert rules, one-click silences & replay', 'Internal gRPC (:9081) hardened with mutual-TLS hot rotation + GRPC_INTERNAL_TOKEN', 'Publishes aggregated 12-service OpenAPI 3.1 (697 paths / 864 ops)']
           }
         },
         'allinone-core': {
@@ -1202,9 +1202,10 @@
           // Kamailio SBC -> FreeSWITCH Cluster
           { d: 'M 1216 220 L 1216 244 L 1340 244 L 1340 513 L 1326 513', flow: 'media', marker: 'amber' },
 
-          // Core <-> Zero-Trust Bus <-> Engines (gRPC mTLS)
-          { d: 'M 282 356 L 282 384', flow: 'mtls', marker: 'sky' },
-          { d: 'M 452 356 L 452 384', flow: 'mtls', marker: 'sky' },
+          // Core (identity :9083, audit :9082, monitor :9081) <-> Zero-Trust Bus <-> Engines (gRPC mTLS)
+          { d: 'M 283 356 L 283 384', flow: 'mtls', marker: 'sky' },
+          { d: 'M 619 356 L 619 384', flow: 'mtls', marker: 'sky' },
+          { d: 'M 947 356 L 947 384', flow: 'mtls', marker: 'sky' },
           { d: 'M 138 416 L 138 466', flow: 'mtls', marker: 'sky', label: { x: 266, y: 441, text: t('eMtls') } },
           { d: 'M 350 416 L 350 466', flow: 'mtls', marker: 'sky' },
           { d: 'M 566 416 L 566 466', flow: 'mtls', marker: 'sky' },

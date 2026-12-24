@@ -186,6 +186,23 @@ docker compose -f docker-stack.allinone.yml config \
 </details>
 
 <details>
+<summary>使用官方 Kubernetes Helm Chart 部署（双模 + cert-manager 双向 mTLS）</summary>
+
+`platform/deploy/helm/go-admin-kit/` 提供生产级双模 Helm 部署包，原生支持 `classic`（12 独立微服务 `2+` 副本）与 `allinone`（`allinone-core` `2+` 副本 + 6 独立引擎）一键切换，内置 `cert-manager` 内部 gRPC 双向 mTLS 自动签发/续期（`templates/grpc-mtls.yaml`）、`NetworkPolicy`、HPA、PDB、`ServiceMonitor` 与边缘 `internal-api-deny`（`403`）。
+
+```bash
+helm upgrade --install gak platform/deploy/helm/go-admin-kit \
+  -n gopherforge --create-namespace \
+  -f platform/deploy/helm/go-admin-kit/values-prod.yaml \
+  --set topology.mode=allinone \
+  --set global.imageTag=v2.5.0
+```
+
+完整安装、证书轮转与回滚步骤见 [文档站 · Kubernetes 与 Helm 部署指南](https://superiorchuo.github.io/gopherforge/docs/reference/kubernetes.html)。
+
+</details>
+
+<details>
 <summary>本地源码联调（数据栈容器化 + 本机 Go / Vite HMR）</summary>
 
 ```bash
@@ -213,19 +230,20 @@ cd microservices/web && npm ci && npm run dev
 
 ## 系统架构
 
-管理台与移动端通过 Traefik 访问 12 个 API 服务。独立的 `migrator` 任务负责数据库迁移。
+管理台与移动端通过 Traefik 访问 12 个 API 服务，全栈支持 `2+` 副本无单点高可用（`leader.RunSingleton` 选主 + `cc` Redis Pub/Sub Hub）；独立的 `migrator` 任务负责数据库迁移。[打开 v2.5.0 交互式全栈架构图 →](https://superiorchuo.github.io/gopherforge/docs/architecture/gopherforge-system-architecture.html)
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/architecture-dark.png" /><img src="docs/readme/architecture.png" alt="Traefik 将请求分发给 7 个平台服务和 5 个业务引擎，独立迁移任务写入 PostgreSQL" width="100%" /></picture>
 </p>
 
 <details>
-<summary>查看鉴权、服务发现、数据迁移与呼叫中心的实现</summary>
+<summary>查看零信任鉴权、7/7 RLS 隔离、内部 gRPC mTLS、数据迁移与呼叫中心实现</summary>
 
-- **鉴权** 采用独立服务部署时，Traefik 通过 `ForwardAuth` 校验令牌，下游服务读取网关注入的 `X-Auth-*` 请求头。合并部署时，`allinone-core` 中的 6 个服务在进程内验签，并通过 `:8082/internal/verify` 为其他服务提供鉴权。
-- **服务发现** 内部 gRPC 使用 `dns:///` 发现 `monitor`（9081）、`audit`（9082）和 `identity`（9083）。
-- **独立迁移任务** 由 `migrator` 执行升级和演练。[SQL 目录](microservices/services/monitor/migrations)保留 v2.0.0 的四份基线（`000001`–`000004`，含 `public` 在内共 9 个 schema、73 张表）。`000005`–`000018` 前向增量迁移覆盖 PAT 令牌、AI Wave 2 与 Agent Studio、HR 组织架构与编制、**Auth v2 企业 SSO / OTP / OIDC / Passkey / Step-Up** 及 v2.2.0 的 12 个模块升级；`000093`–`000097` 覆盖呼叫中心原子结算、审计消费回执、AI 调度去重、运行时表结构收口与历史库字段对齐；`000098`–`000104` 覆盖 `v2.4.0` 呼叫中心五阶段升级、AI Agent 基座 Wave 1–4 与 IM 百万级富消息及离线推送。
-- **呼叫中心** 通过无状态 `mod_xml_curl` 与多节点 JSON ESL 池控制独立部署的 `freeswitch-cc`（含 Kamailio SBC、`rtpengine`、`coturn` 与 `voicegw` 实时 AI 语音网关），媒体服务通过带 HMAC 签名的 Webhook 回传话单与质量指标。
+- **边缘零信任鉴权**：Traefik 入口强制经 `auth-sanitize` 剥离外部伪造 `X-Auth-*` 头，并在 Compose / Swarm / Helm 全平台部署 `internal-api-deny`（`noop@internal` 对 `/api/v1/*/internal/*` 返回 `403`）。经典模式经 `auth-chain`（ForwardAuth）验签；双模 `allinone-core` 在进程内通过 16 分片 L1 缓存零跳验签，并继续在 `:8082/internal/verify` 服务其余 6 个引擎。
+- **东西向 gRPC 双向 mTLS 与 DNS 发现**：内部 gRPC 使用无 Consul 原生 `dns:///` 发现 `monitor`（9081）、`audit`（9082）和 `identity`（9083），内置 `GRPC_INTERNAL_TOKEN` 恒定时间鉴权、生产禁反射，以及基于文件 `mtime` 的双向 mTLS 零停机热轮转（Helm 内置 `cert-manager` 自动签发）。
+- **7/7 全域 PostgreSQL RLS `strict`**：全部 7 大业务域（`core` / `ticket` / `bpm` / `notify` / `cc` / `im` / `ai`）均默认强制 `FORCE ROW LEVEL SECURITY`（DefaultDeny）并绑定最小权限非超管角色 `gak_rt_*`，数据库引擎层兜底防跨租户越权。
+- **独立迁移任务**：由 `migrator` 持有 PostgreSQL Advisory Lock 串行执行升级和演练。[SQL 目录](microservices/services/monitor/migrations)保留 v2.0.0 的四份基线（`000001`–`000004`，含 `public` 在内共 9 个 schema、73 张表），增量覆盖至 `000104`（含 `000001`–`000018` 冻结基线、`000093`–`000097` 高可用结算/回执与 `000098`–`000104` `v2.4.0` CC/AI/IM 升级）。
+- **呼叫中心**：通过无状态 `mod_xml_curl` 与多节点 JSON ESL 池控制独立部署的 `freeswitch-cc`（含 Kamailio 5.8 SBC、`rtpengine`、`coturn` 与 `voicegw` 实时 AI 语音网关），媒体服务通过带 HMAC 签名的 Webhook 回传话单与质量指标。
 
 </details>
 
@@ -257,7 +275,7 @@ gopherforge/
 │   └── docker-stack.allinone.yml                  # Docker Swarm 可选高密度核心栈（allinone-core 2×HA）
 ├── website/                                       # VitePress 中英文文档站（自动部署至 /docs/）
 ├── freeswitch-cc/                                 # FreeSWITCH 媒体服务与 control-api（独立部署）
-├── platform/deploy/                               # Prometheus / Grafana / Alertmanager / Loki / OTel
+├── platform/deploy/                               # 双模 Kubernetes Helm Chart (helm/go-admin-kit/) 与 Prometheus / Grafana / OTel
 └── docs/                                          # 架构设计、部署与安全文档
 ```
 
@@ -326,14 +344,14 @@ GopherForge（原名 `go-admin-kit`）将 Go 服务和 React 管理台放在同�
 | **前端与多端** | React 19 · TypeScript · Vite 8 · Ant Design 6 · Redux Toolkit · React Router 7 · i18next · Capacitor 8 |
 | **网关与通信** | Traefik（ForwardAuth & 动态策略）· NATS JetStream · Centrifugo · Kamailio SBC / rtpengine · gRPC / Protobuf · OpenAPI 3.1（697 路径 / 864 端点 / 1,452 Schema）· SIP.js |
 | **可观测与存储** | Prometheus · Grafana · Alertmanager · Loki / Promtail · OpenTelemetry / Jaeger · MinIO S3 |
-| **交付与工程** | Docker Compose · Docker Swarm（`start-first`）· GitHub Actions · Playwright E2E · 全中文 Conventional Commits |
+| **交付与工程** | Docker Compose · Docker Swarm（`start-first`）· Kubernetes（Helm v3 + `cert-manager`）· GitHub Actions · Playwright E2E · 全中文 Conventional Commits |
 
 ## 文档与协作
 
 | 目标 | 入口 |
 | --- | --- |
-| 了解项目 | [快速上手](https://superiorchuo.github.io/gopherforge/docs/guide/getting-started.html) · [架构总览](https://superiorchuo.github.io/gopherforge/docs/guide/architecture.html) · [常见问题](https://superiorchuo.github.io/gopherforge/docs/reference/faq.html) |
-| 部署与维护 | [生产部署](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html) · [版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html) · [安全说明](SECURITY.md) |
+| 了解项目 | [快速上手](https://superiorchuo.github.io/gopherforge/docs/guide/getting-started.html) · [架构总览](https://superiorchuo.github.io/gopherforge/docs/guide/architecture.html) · [交互式架构图](https://superiorchuo.github.io/gopherforge/docs/architecture/gopherforge-system-architecture.html) · [Scalar OpenAPI 3.1](https://superiorchuo.github.io/gopherforge/docs/api-reference.html) |
+| 部署与维护 | [生产部署](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html) · [Kubernetes 与 Helm](https://superiorchuo.github.io/gopherforge/docs/reference/kubernetes.html) · [性能基线与 SLO](https://superiorchuo.github.io/gopherforge/docs/reference/benchmarks.html) · [版本升级](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html) · [常见问题](https://superiorchuo.github.io/gopherforge/docs/reference/faq.html) · [安全说明](SECURITY.md) |
 | 跟进版本 | [最新版本](https://github.com/SuperiorChuo/gopherforge/releases/latest) · [更新日志](CHANGELOG.md) · [持续集成](https://github.com/SuperiorChuo/gopherforge/actions/workflows/ci.yml) |
 | 参与开发 | [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [公开范围说明](docs/sync-policy.md) |
 

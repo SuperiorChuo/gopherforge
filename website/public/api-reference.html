@@ -1,21 +1,208 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <title>GopherForge · OpenAPI 3.1 全平台契约浏览（12 服务聚合）</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GopherForge v2.5.0 · OpenAPI 3.1 全平台契约（697 路径 / 864 操作）</title>
+  <link rel="icon" type="image/svg+xml" href="./brand/gopherforge-mark.svg" />
+  <script>
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var theme = params.get('theme');
+        var lang = params.get('lang');
+        if (lang === 'en' || lang === 'zh') {
+          document.documentElement.setAttribute('data-lang', lang);
+          document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+        }
+        if (theme !== 'light' && theme !== 'dark') {
+          try { theme = localStorage.getItem('gf-openapi-theme'); } catch (_) {}
+        }
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (_) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bar-h: 48px;
+      --font-sans: 'Plus Jakarta Sans', 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+      --bar-bg: #ffffff;
+      --bar-border: #e3e9f3;
+      --bar-ink: #101c36;
+      --bar-muted: #52627c;
+      --bar-brand: #225bee;
+      --bar-brand-soft: rgba(34, 91, 238, 0.1);
+      --bar-btn-bg: #f5f8fd;
+    }
+    html[data-theme="dark"] {
+      --bar-bg: #0b1425;
+      --bar-border: #1e3150;
+      --bar-ink: #edf3ff;
+      --bar-muted: #9eb1cf;
+      --bar-brand: #83aaff;
+      --bar-brand-soft: rgba(59, 130, 246, 0.18);
+      --bar-btn-bg: #122038;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding-top: var(--bar-h);
+      background: var(--bar-bg);
+      color: var(--bar-ink);
+      font-family: var(--font-sans);
+    }
+    .gf-api-bar {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: var(--bar-h);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--bar-bg);
+      border-bottom: 1px solid var(--bar-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      z-index: 9999;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .gf-api-left, .gf-api-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .gf-api-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--bar-ink);
+      text-decoration: none;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .gf-api-brand img { width: 20px; height: 22px; }
+    .gf-api-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 650;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bar-brand-soft);
+      color: var(--bar-brand);
+      white-space: nowrap;
+    }
+    .gf-api-meta {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--bar-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .gf-api-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--bar-border);
+      background: var(--bar-btn-bg);
+      color: var(--bar-ink);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .gf-api-btn:hover {
+      border-color: var(--bar-brand);
+      color: var(--bar-brand);
+    }
+    .gf-api-fallback {
+      display: none;
+      max-width: 680px;
+      margin: 48px auto;
+      padding: 20px 24px;
+      border-radius: 12px;
+      border: 1px solid var(--bar-border);
+      background: var(--bar-btn-bg);
+      line-height: 1.7;
+    }
+    .gf-api-fallback a { color: var(--bar-brand); }
+    @media (max-width: 720px) {
+      .gf-api-meta { display: none; }
+      .gf-api-bar { padding: 0 10px; }
+    }
+  </style>
 </head>
 <body>
+  <header class="gf-api-bar">
+    <div class="gf-api-left">
+      <a class="gf-api-brand" id="back-docs" href="./">
+        <img src="./brand/gopherforge-mark.svg" alt="GopherForge" />
+        <span>GopherForge</span>
+      </a>
+      <span class="gf-api-pill">v2.5.0 · OpenAPI 3.1</span>
+      <span class="gf-api-meta">12 Services · 697 Paths · 864 Ops · 1,452 Schemas</span>
+    </div>
+    <div class="gf-api-right">
+      <a class="gf-api-btn" href="https://raw.githubusercontent.com/SuperiorChuo/gopherforge/main/microservices/services/monitor/docs/openapi.json" target="_blank" rel="noopener noreferrer">openapi.json</a>
+      <a class="gf-api-btn" id="back-api-guide" href="./reference/api.html">API 指南</a>
+      <button type="button" class="gf-api-btn" id="theme-switch" aria-label="Toggle theme">☀ 浅色</button>
+    </div>
+  </header>
+
+  <div class="gf-api-fallback" id="fallback-box">
+    <strong>Scalar OpenAPI 交互浏览器未能加载</strong>
+    <p>当前网络可能无法访问 jsDelivr CDN 或 <code>raw.githubusercontent.com</code>。你可以直接下载原始契约文件导入本地 Postman / Apifox，或启动本地服务访问 <code>http://localhost:8000/api/v1/docs</code>。</p>
+    <p><a href="https://raw.githubusercontent.com/SuperiorChuo/gopherforge/main/microservices/services/monitor/docs/openapi.json" target="_blank" rel="noopener noreferrer">下载 openapi.json</a> · <a href="./reference/api.html">返回 API 指南</a></p>
+  </div>
+
   <!-- 契约直读仓库 main 分支，站点零拷贝不漂移；Scalar 版本刻意钉死（供应链口径与 trivy 同理），升级时改这一处 -->
   <script
     id="api-reference"
     data-url="https://raw.githubusercontent.com/SuperiorChuo/gopherforge/main/microservices/services/monitor/docs/openapi.json"></script>
   <script>
-    document.getElementById('api-reference').dataset.configuration = JSON.stringify({
-      darkMode: true,
-      metaData: { title: 'GopherForge · OpenAPI 3.1 全平台契约（12 服务聚合）' },
-    })
+    (function () {
+      var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+      var isEn = document.documentElement.getAttribute('data-lang') === 'en';
+      var backDocs = document.getElementById('back-docs');
+      var backGuide = document.getElementById('back-api-guide');
+      var themeBtn = document.getElementById('theme-switch');
+
+      if (isEn) {
+        backDocs.setAttribute('href', './en/');
+        backGuide.setAttribute('href', './en/reference/api.html');
+        backGuide.textContent = 'API Guide';
+      }
+      themeBtn.textContent = isDark ? (isEn ? '☀ Light' : '☀ 浅色') : (isEn ? '☾ Dark' : '☾ 暗色');
+
+      document.getElementById('api-reference').dataset.configuration = JSON.stringify({
+        darkMode: isDark,
+        hideDarkModeToggle: true,
+        metaData: { title: 'GopherForge v2.5.0 · OpenAPI 3.1 (697 Paths / 864 Ops)' }
+      });
+
+      themeBtn.addEventListener('click', function () {
+        var next = isDark ? 'light' : 'dark';
+        try { localStorage.setItem('gf-openapi-theme', next); } catch (_) {}
+        var params = new URLSearchParams(window.location.search);
+        params.set('theme', next);
+        window.location.search = params.toString();
+      });
+    })();
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.130/dist/browser/standalone.min.js"></script>
+  <script
+    src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.130/dist/browser/standalone.min.js"
+    onerror="document.getElementById('fallback-box').style.display='block'"></script>
 </body>
 </html>

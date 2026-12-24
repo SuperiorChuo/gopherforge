@@ -91,7 +91,7 @@ css: {
 | `HarmonicWaveField` | Dashboard, Profile, `SpaceResult` | Low-frequency ambient harmonic wave field |
 | `PrecisionDampedDial` | `MonitorGaugeCard`, Redis/IM/CC analytics | Spring-damped precision telemetry dial |
 | `FluidToggle` | User/Setting/AI/Gateway/BPM/IM/CC switches | Fluid morphing toggle switch |
-| `DynamicIslandPill` | Gateway/MySQL/Redis/Server monitors, CC workbench | Dynamic-island status pill |
+| `DynamicIslandPill` | Gateway/PostgreSQL/Redis/Server monitors, CC workbench | Dynamic-island status pill |
 | `AiThinkingPill` / `GyroOrb` | AI Assistant thinking state & orb | Live AI activity pulse and gyroscopic orb |
 | `LiquidActionPill` / `VernierScrubber` | System settings actions, AI quotas/Agent parameter tuning | Liquid action button and precision vernier scrubber |
 

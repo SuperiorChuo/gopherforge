@@ -35,7 +35,7 @@ VITE_DEMO=1 npm run build && npm run preview
 | `auth.ts` | 68 | 登录/验证码、TOTP、Passkey/WebAuthn、OAuth2 授权与设备码（RFC 8628）、企业 SSO、个人中心与强制改密 |
 | `system.ts` | 166 | 用户/角色/权限/权限诊断、菜单、部门组织架构图、岗位、租户与套餐、字典、系统配置与快照、审计哈希链、安全事件、Webhook、边缘 TLS 证书、代码生成等 |
 | `files.ts` | 18 | 文件列表、存储配额统计、分片上传模拟与下载 |
-| `monitor.ts` | 52 | 服务器/MySQL/Redis 指标、定时任务与执行日志、告警规则/事件、网关拓扑与策略 |
+| `monitor.ts` | 52 | 服务器/PostgreSQL/Redis 指标、定时任务与执行日志、告警规则/事件、网关拓扑与策略 |
 | `bpm.ts` | 34 | 审批定义、动态表单发起、待办/已办/抄送、实例时间线、加签/转派/委托 |
 | `ticket.ts` | 33 | 工单列表/看板、模板、SLA 策略、路由规则、AI 副驾驶摘要、快捷宏、CSAT 与统计 |
 | `ai.ts` | 79 | AI 助手对话、知识库 RAG 文档、模型配置、用量报表、配额管理、Agent Kernel 定义/执行与事件流 |

@@ -76,6 +76,7 @@ const services = [
         <a :href="link('reference/api')">{{ en ? 'API reference' : 'API 参考' }}</a>
         <a :href="link('reference/deployment')">{{ en ? 'Deployment' : '生产部署' }}</a>
         <a :href="link('reference/kubernetes')">{{ en ? 'Kubernetes & Helm' : 'Kubernetes 与 Helm' }}</a>
+        <a :href="link('reference/benchmarks')">{{ en ? 'Benchmarks & SLO' : '性能基线与 SLO' }}</a>
         <a :href="link('reference/upgrade')">{{ en ? 'Upgrades' : '版本升级' }}</a>
       </div>
     </details>

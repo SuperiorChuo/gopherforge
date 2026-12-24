@@ -35,7 +35,7 @@ VITE_DEMO=1 npm run build && npm run preview
 | `auth.ts` | 68 | Login/captcha, TOTP, Passkey/WebAuthn, OAuth2 & RFC 8628 device auth, enterprise SSO, profile & forced password change |
 | `system.ts` | 166 | Users, roles, permissions & trace diagnostics, menus, org chart, posts, tenants & packages, dicts, settings & snapshots, audit hash chain, security events, webhooks, edge TLS certs, codegen |
 | `files.ts` | 18 | File listing, storage quota metrics, chunked upload simulation, downloads |
-| `monitor.ts` | 52 | Server/MySQL/Redis telemetry, scheduled jobs & runs, alert rules/events, gateway topology & policies |
+| `monitor.ts` | 52 | Server/PostgreSQL/Redis telemetry, scheduled jobs & runs, alert rules/events, gateway topology & policies |
 | `bpm.ts` | 34 | Workflow definitions, dynamic form start, todo/done/cc tasks, timelines, add-sign/transfer/delegation |
 | `ticket.ts` | 33 | Tickets & Kanban, templates, SLA policies, routing rules, AI copilot summaries, macros, CSAT & analytics |
 | `ai.ts` | 79 | AI Assistant conversations, RAG knowledge base, model providers, usage reports, quotas, Agent Kernel definitions/runs/events |

@@ -1,5 +1,6 @@
 ---
 title: Changelog
+description: "GopherForge release history (v2.0.0–v2.5.0): 12-microservice platform, dual-mode Kubernetes Helm Chart, 7/7 PostgreSQL RLS strict, internal gRPC mTLS hot rotation, and AI/IM/CC engine upgrades."
 sidebar: false
 outline: 2
 prev: false

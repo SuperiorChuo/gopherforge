@@ -328,11 +328,14 @@ test('文档站与单仓最新架构、镜像、鉴权及界面资产保持同�
   }
 })
 
-test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict 与全栈交互架构图保持同步', async () => {
-  const [zhK8sDist, enK8sDist, archHtml] = await Promise.all([
+test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互架构图保持同步', async () => {
+  const [zhK8sDist, enK8sDist, zhChangelogDist, enChangelogDist, archHtml, apiRefHtml] = await Promise.all([
     read('../.vitepress/dist/reference/kubernetes.html'),
     read('../.vitepress/dist/en/reference/kubernetes.html'),
+    read('../.vitepress/dist/changelog.html'),
+    read('../.vitepress/dist/en/changelog.html'),
     read('../public/architecture/gopherforge-system-architecture.html'),
+    read('../public/api-reference.html'),
   ])
 
   for (const html of [zhK8sDist, enK8sDist]) {
@@ -344,14 +347,22 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict 与全栈交互架构图保
     assert.match(html, /grpc-mtls\.yaml/)
   }
 
+  for (const html of [zhChangelogDist, enChangelogDist]) {
+    assert.match(html, /<meta name="description" content="[^"]*v2\.5\.0/)
+  }
+
   for (const page of [zhArchitecture, enArchitecture]) {
     assert.match(page, /internal-api-deny/)
     assert.match(page, /7\/7/)
     assert.doesNotMatch(page, /CORE_DB_SCOPE=mixed|AI_DB_SCOPE=mixed|IM_DB_SCOPE=mixed|CC_DB_SCOPE=mixed|NOTIFY_DB_SCOPE=mixed/)
   }
 
-  for (const token of ['allinone-core', 'internal-api-deny', 'GRPC_INTERNAL_TOKEN', '7/7', 'auth-service', 'identity-service', 'system-service', 'audit-service', 'file-service', 'monitor-service', 'notify-service', 'ai-service', 'bpm-service', 'cc-service', 'im-service', 'ticket-service']) {
+  for (const token of ['allinone-core', 'internal-api-deny', 'GRPC_INTERNAL_TOKEN', '7/7', 'auth-service', 'identity-service', 'system-service', 'audit-service', 'file-service', 'monitor-service', 'notify-service', 'ai-service', 'bpm-service', 'cc-service', 'im-service', 'ticket-service', 'HTTP :8081 · gRPC :9083', 'HTTP :8084 · gRPC :9082', 'HTTP :8086 · gRPC :9081']) {
     assert.ok(archHtml.includes(token), `交互架构图缺少 ${token}`)
   }
   assert.doesNotMatch(archHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/)
+
+  for (const token of ['v2.5.0', '697 Paths', '864 Ops', 'data-theme', '@scalar/api-reference@1.25.130']) {
+    assert.ok(apiRefHtml.includes(token), `Scalar API 参考页缺少 ${token}`)
+  }
 })

@@ -91,7 +91,7 @@ css: {
 | `HarmonicWaveField` | 仪表盘、个人中心、`SpaceResult` | 低频谐波背景光场 |
 | `PrecisionDampedDial` | `MonitorGaugeCard`、Redis/IM/CC 统计页 | 物理阻尼指针表盘 |
 | `FluidToggle` | 用户/设置/模型/配额/网关/BPM/IM/CC 开关 | 流体形变开关 |
-| `DynamicIslandPill` | 网关/MySQL/Redis/服务器监控、CC 工作台 | 灵动岛状态胶囊 |
+| `DynamicIslandPill` | 网关/PostgreSQL/Redis/服务器监控、CC 工作台 | 灵动岛状态胶囊 |
 | `AiThinkingPill` / `GyroOrb` | AI 助手思考态与悬浮球 | AI 实时思考脉冲与陀螺光球 |
 | `LiquidActionPill` / `VernierScrubber` | 系统设置操作胶囊、AI 配额/Agent 参数微调 | 液态动作按钮与游标精密刻度滑块 |
 
