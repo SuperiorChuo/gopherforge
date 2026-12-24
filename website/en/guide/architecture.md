@@ -43,35 +43,7 @@ Explore the complete GopherForge `v2.5.0` **12 microservices + `migrator` + dual
 
 ## v2.5.0 Platform & Horizontal Engines Topology
 
-```mermaid
-flowchart TB
-  Web["Admin Console / Mobile / IM SDKs / WebPhone"]
-  Traefik["Traefik Gateway (:8000 · auth-chain ForwardAuth · Rate Limit · ACME TLS)"]
-  Core["7 Core Platform Services (auth / identity / system / audit / file / monitor / notify or allinone-core)"]
-  AI["ai-service (Model Fabric · Agent Kernel v4 · RAG v2 · Workflow Canvas)"]
-  IM["im-service (Protocol v2 · Stateless HA · Optional Centrifugo · JetStream/Sink)"]
-  CC["cc-service (VoiceGW · AI Voicebot · Redis Distributed ACD · Predictive Dialer)"]
-  Biz["bpm-service / ticket-service (Approval Workflows & Ticket SLA)"]
-  SBC["Kamailio 5.8 Edge SBC + rtpengine + Stateless Multi-Node FreeSWITCH Cluster"]
-  Data["PostgreSQL 18 (pgvector · public + 8 Schemas · 000001–000104) · Redis 8 · NATS JetStream · MinIO/S3"]
-
-  Web -->|"HTTP / SSE / WS v2"| Traefik
-  Web -.->|"SIP / WSS / WebRTC"| SBC
-  Traefik --> Core
-  Traefik --> AI
-  Traefik --> IM
-  Traefik --> CC
-  Traefik --> Biz
-  SBC <-->|"xml_curl / Multi-Node ESL / audio_stream"| CC
-  CC <-->|"Agent SSE / KB Assist / Auto-Ticket"| AI
-  CC <-->|"Omnichannel Capacity Gate & Click-to-Dial"| IM
-  CC <-->|"Screen-Pop & Handoff Ticketing"| Biz
-  Core --> Data
-  AI --> Data
-  IM --> Data
-  CC --> Data
-  Biz --> Data
-```
+<TopologyDiagram variant="platform" />
 
 ## Services (12 Microservices + Standalone Migrator)
 

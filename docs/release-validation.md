@@ -60,7 +60,7 @@ Release 使用 `scripts/release-workspace.py`，由 `go work edit -json` 解析 
 bash scripts/verify-product.sh public-migrations
 ```
 
-`scripts/release-migrations.py` 冻结 `v2.0.0` 干净基线的 4 份 SQL（`000001_init_core_schema.sql` ~ `000004_init_seed_data.sql`）的精确文件名与 SHA-256 摘要，不依赖可移动的 tag。基线对象缺失或被篡改会直接失败，检查器不会自动下载或改写任何文件。
+`scripts/release-migrations.py` 冻结 `v2.2.0` 公开基线全部 18 份历史 SQL（`000001_init_core_schema.sql` ~ `000018_*.sql`，`baseline=v2.2.0-frozen-baseline`）的精确文件名与 SHA-256 摘要，不依赖可移动的 tag；当前 `v2.5.0` 已顺延演进至 `000104`。基线对象缺失或被篡改会直接失败，检查器不会自动下载或改写任何文件。
 
 基线文件删除、改名、原文变化、重用版本号、补填低于当前最高版本的缺号、SQL 软链均被拒绝；未来 `2.x` 新迁移只能追加更高的唯一编号。检查另一目录可用 `python3 -B scripts/release-migrations.py --directory <候选迁移目录>`。
 

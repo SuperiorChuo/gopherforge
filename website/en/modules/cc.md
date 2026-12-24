@@ -9,28 +9,7 @@ GopherForge's Call Center combines the control plane **`cc-service`** (default p
 
 ## Architecture & Signaling / Media Flow
 
-```mermaid
-flowchart LR
-  Clients["WebRTC WebPhone / SIP Endpoints / Carrier SIP Trunks"]
-  SBC["Kamailio 5.8 Edge SBC (UDP/TCP 5060 · TLS 5061 · WSS 7443)"]
-  RTP["rtpengine Media Anchor (DTLS-SRTP ↔ RTP · NAT Traversal)"]
-  FS["Stateless FS Cluster (mod_xml_curl · JSON ESL · mod_audio_stream)"]
-  CtrlAPI["freeswitch-cc control-api (:8090 · Multi-Node ESL Pool)"]
-  CC["cc-service Control Plane (:8089 · ACD / Dialer / VoiceGW / VoiceBot)"]
-  Infra["Redis (ACD Queues/State/Leader) · PostgreSQL (cc_svc) · MinIO/S3 (Recordings)"]
-  Kernel["AI Agent Kernel / KB / Ticket / Notify"]
-
-  Clients -->|"SIP / WSS Signaling"| SBC
-  Clients -.->|"SRTP / RTP Media"| RTP
-  SBC -->|"dispatcher Probing & Failover"| FS
-  SBC <-->|"ng Protocol :22222"| RTP
-  RTP -.->|"RTP Media"| FS
-  FS <-->|"xml_curl / JSON ESL / bgapi"| CtrlAPI
-  FS -->|"mod_audio_stream (HMAC-SHA256 WS)"| CC
-  CtrlAPI <-->|"REST (X-CC-Token) / Webhook (HMAC)"| CC
-  CC --> Infra
-  CC <-->|"SSE Tool Calls / KB Assist / Auto-Ticket"| Kernel
-```
+<TopologyDiagram variant="cc" />
 
 | Boundary | Security & Decoupling | Details |
 |----------|-----------------------|---------|

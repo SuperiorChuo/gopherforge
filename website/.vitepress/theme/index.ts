@@ -5,6 +5,7 @@ import HeroForge from './components/HeroForge.vue'
 import HomeJourney from './components/HomeJourney.vue'
 import HomeShowcase from './components/HomeShowcase.vue'
 import DocPath from './components/DocPath.vue'
+import TopologyDiagram from './components/TopologyDiagram.vue'
 import './styles/foundation.css'
 import './styles/home.css'
 import './styles/docs.css'
@@ -12,6 +13,9 @@ import './styles/responsive.css'
 
 export default {
   extends: DefaultTheme,
+  enhanceApp({ app }) {
+    app.component('TopologyDiagram', TopologyDiagram)
+  },
   Layout: () =>
     h(DefaultTheme.Layout, null, {
       'nav-bar-title-before': () =>

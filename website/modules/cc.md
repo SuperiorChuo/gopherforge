@@ -9,28 +9,7 @@ GopherForge 呼叫中心由控制面 **`cc-service`**（默认端口 `8089`，�
 
 ## 架构全景与信令/媒体流
 
-```mermaid
-flowchart LR
-  Clients["WebRTC WebPhone / SIP 话机 / 运营商 SIP Trunk"]
-  SBC["Kamailio 5.8 Edge SBC (UDP/TCP 5060 · TLS 5061 · WSS 7443)"]
-  RTP["rtpengine 媒体锚定 (DTLS-SRTP ↔ RTP · NAT 穿透)"]
-  FS["无状态 FreeSWITCH 集群 (mod_xml_curl · JSON ESL · mod_audio_stream)"]
-  CtrlAPI["freeswitch-cc control-api (:8090 · 多节点 ESL 池)"]
-  CC["cc-service 控制面 (:8089 · ACD / Dialer / VoiceGW / VoiceBot)"]
-  Infra["Redis (ACD 队列/状态/选主) · PostgreSQL (cc_svc) · MinIO/S3 (录音归档)"]
-  Kernel["AI Agent Kernel / 知识库 / 工单 / 通知中心"]
-
-  Clients -->|"SIP / WSS 信令"| SBC
-  Clients -.->|"SRTP / RTP 媒体"| RTP
-  SBC -->|"dispatcher 探测与路由"| FS
-  SBC <-->|"ng 协议 :22222"| RTP
-  RTP -.->|"RTP 媒体"| FS
-  FS <-->|"xml_curl / JSON ESL / bgapi"| CtrlAPI
-  FS -->|"mod_audio_stream (HMAC-SHA256 WS)"| CC
-  CtrlAPI <-->|"REST (X-CC-Token) / Webhook (HMAC)"| CC
-  CC --> Infra
-  CC <-->|"SSE 工具调用 / 知识库检索 / 自动建单"| Kernel
-```
+<TopologyDiagram variant="cc" />
 
 | 边界 | 安全与解耦机制 | 说明 |
 |------|----------------|------|

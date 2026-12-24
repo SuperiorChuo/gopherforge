@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, readFile } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { parse } from 'node-html-parser'
 
@@ -357,12 +357,33 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互�
     assert.doesNotMatch(page, /CORE_DB_SCOPE=mixed|AI_DB_SCOPE=mixed|IM_DB_SCOPE=mixed|CC_DB_SCOPE=mixed|NOTIFY_DB_SCOPE=mixed/)
   }
 
-  for (const token of ['allinone-core', 'internal-api-deny', 'GRPC_INTERNAL_TOKEN', '7/7', 'auth-service', 'identity-service', 'system-service', 'audit-service', 'file-service', 'monitor-service', 'notify-service', 'ai-service', 'bpm-service', 'cc-service', 'im-service', 'ticket-service', 'HTTP :8081 · gRPC :9083', 'HTTP :8084 · gRPC :9082', 'HTTP :8086 · gRPC :9081']) {
+  for (const token of ['allinone-core', 'internal-api-deny', 'GRPC_INTERNAL_TOKEN', '7/7', 'auth-service', 'identity-service', 'system-service', 'audit-service', 'file-service', 'monitor-service', 'notify-service', 'ai-service', 'bpm-service', 'cc-service', 'im-service', 'ticket-service', 'HTTP :8081 · gRPC :9081', 'HTTP :8083 · gRPC :9083', 'HTTP :8085 · gRPC :9082', 'HTTP :8087 · gRPC :9087', 'HTTP :8095 · gRPC :9085', 'HTTP :8096 · gRPC :9086', 'HTTP :8089']) {
     assert.ok(archHtml.includes(token), `交互架构图缺少 ${token}`)
   }
   assert.doesNotMatch(archHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/)
 
   for (const token of ['v2.5.0', '697 Paths', '864 Ops', 'data-theme', '@scalar/api-reference@1.25.130']) {
     assert.ok(apiRefHtml.includes(token), `Scalar API 参考页缺少 ${token}`)
+  }
+
+  // 严禁文档站出现未渲染的裸 language-mermaid 代码块，确保架构与呼叫中心均输出原生矢量图
+  const collectHtml = async (dirUrl) => {
+    const out = []
+    for (const entry of await readdir(dirUrl, { withFileTypes: true })) {
+      const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dirUrl)
+      if (entry.isDirectory()) out.push(...(await collectHtml(child)))
+      else if (entry.name.endsWith('.html')) out.push(child)
+    }
+    return out
+  }
+  const distHtmlFiles = await collectHtml(new URL('../.vitepress/dist/', import.meta.url))
+  for (const fileUrl of distHtmlFiles) {
+    const content = await readFile(fileUrl, 'utf8')
+    assert.doesNotMatch(content, /class="language-mermaid\b/, `发现未渲染的裸 mermaid 代码块：${fileUrl.pathname}`)
+  }
+  for (const rel of ['guide/architecture.html', 'en/guide/architecture.html', 'modules/cc.html', 'en/modules/cc.html']) {
+    const html = await read(`../.vitepress/dist/${rel}`)
+    assert.match(html, /class="gf-diagram-card"/)
+    assert.match(html, /class="gf-diagram-svg"/)
   }
 })

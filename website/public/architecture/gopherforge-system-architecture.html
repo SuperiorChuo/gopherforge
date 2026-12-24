@@ -828,75 +828,75 @@
         'identity': {
           tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (2/7)', title: 'identity-service', sub: 'RBAC · 6 档数据权限 · 租户套餐 · HR 组织图', mono: 'HTTP :8081 · gRPC :9083',
+            layer: '核心平台底座 (2/7)', title: 'identity-service', sub: 'RBAC · 6 档数据权限 · 租户套餐 · HR 组织图', mono: 'HTTP :8083 · gRPC :9083',
             summary: '用户、角色、权限、多部门/编制组织架构与多租户 SaaS 套餐核心域，内置权限追踪诊断与平台保留前缀硬隔离。',
-            ports: 'HTTP :8081 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ 无状态 + Redis 缓存', role: 'gak_rt_core',
+            ports: 'HTTP :8083 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ 无状态 + Redis 缓存', role: 'gak_rt_core',
             points: ['三层多租户隔离：租户套餐裁剪 + GORM 插件 + PG FORCE RLS strict', '支持 user_departments 兼职部门、dept_headcounts 编制与 GraphCanvas 组织图', 'gRPC (:9083) 向各域提供租户/用户信息查询，启用双向 mTLS 热轮转 + GRPC_INTERNAL_TOKEN']
           },
           en: {
-            layer: 'Platform Core (2/7)', title: 'identity-service', sub: 'RBAC · 6 Data Scopes · Tenants · HR Org Chart', mono: 'HTTP :8081 · gRPC :9083',
+            layer: 'Platform Core (2/7)', title: 'identity-service', sub: 'RBAC · 6 Data Scopes · Tenants · HR Org Chart', mono: 'HTTP :8083 · gRPC :9083',
             summary: 'Users, roles, permissions, multi-department HR org structure, and SaaS tenant/package lifecycle with permission diagnostics.',
-            ports: 'HTTP :8081 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ Stateless + Redis', role: 'gak_rt_core',
+            ports: 'HTTP :8083 / gRPC :9083', schema: 'public (CORE strict)', ha: '2+ Stateless + Redis', role: 'gak_rt_core',
             points: ['3-layer tenancy: package caps + GORM plugin + PG FORCE RLS strict', 'Multi-department assignments, headcount targets & Permission Trace Graph', 'Internal gRPC (:9083) hardened with mutual-TLS hot rotation + GRPC_INTERNAL_TOKEN']
           }
         },
         'system': {
           tone: 'brand', flows: ['edge', 'rls'],
           zh: {
-            layer: '核心平台底座 (3/7)', title: 'system-service', sub: '菜单 · 字典 · 热配置 · 代码生成 · ACME 证书', mono: 'HTTP :8083 · runtimeconfig',
+            layer: '核心平台底座 (3/7)', title: 'system-service', sub: '菜单 · 字典 · 热配置 · 代码生成 · ACME 证书', mono: 'HTTP :8084 · runtimeconfig',
             summary: '平台元数据、租户级热更新配置（Redis Pub/Sub 跨副本广播）、10–11 文件全栈代码生成器与边缘 ACME TLS 证书管理。',
-            ports: 'HTTP :8083', schema: 'public (CORE strict)', ha: '2+ 副本 + Redis 广播', role: 'gak_rt_core',
+            ports: 'HTTP :8084', schema: 'public (CORE strict)', ha: '2+ 副本 + Redis 广播', role: 'gak_rt_core',
             points: ['代码生成器支持单表/树表/主子表与 M2O/M2M，一键生成含单测与 E2E 的全栈代码', 'ACME HTTP-01 自动申请与续期网关 TLS 证书 (/api/v1/edge-certs)', 'runtimeconfig 单条 Redis Pub/Sub 连接向所有副本热广播配置变更']
           },
           en: {
-            layer: 'Platform Core (3/7)', title: 'system-service', sub: 'Menus · Dicts · Hot Config · Codegen · ACME TLS', mono: 'HTTP :8083 · runtimeconfig',
+            layer: 'Platform Core (3/7)', title: 'system-service', sub: 'Menus · Dicts · Hot Config · Codegen · ACME TLS', mono: 'HTTP :8084 · runtimeconfig',
             summary: 'Platform metadata, Redis Pub/Sub hot-reloaded tenant settings, 10–11 file full-stack Code Generator, and ACME edge TLS lifecycle.',
-            ports: 'HTTP :8083', schema: 'public (CORE strict)', ha: '2+ Replicas + Pub/Sub', role: 'gak_rt_core',
+            ports: 'HTTP :8084', schema: 'public (CORE strict)', ha: '2+ Replicas + Pub/Sub', role: 'gak_rt_core',
             points: ['Code Generator emits 10–11 files (Go layers, unit tests, AntD v6, E2E, i18n, migration)', 'Automated ACME HTTP-01 edge certificate provisioning (/api/v1/edge-certs)', 'Hot config invalidation fanned out via Redis Pub/Sub across replicas']
           }
         },
         'audit': {
           tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (4/7)', title: 'audit-service', sub: 'SHA-256 哈希链 · JetStream 回执 · 出站 Webhook', mono: 'HTTP :8084 · gRPC :9082',
+            layer: '核心平台底座 (4/7)', title: 'audit-service', sub: 'SHA-256 哈希链 · JetStream 回执 · 出站 Webhook', mono: 'HTTP :8085 · gRPC :9082',
             summary: '登录/操作/防篡改合规审计与安全风控中心，提供 SHA-256 链式封存与验真、签名导出和持久化事件消费。',
-            ports: 'HTTP :8084 / gRPC :9082', schema: 'audit_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
+            ports: 'HTTP :8085 / gRPC :9082', schema: 'audit_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
             points: ['outbox_events + audit_event_receipts 事务幂等去重消费登录/安全事件', '支持 seal-chain / verify-chain 防篡改校验与 X-Audit-Export-SHA256 签名导出', 'gRPC (:9082) 接收内部业务审计上报，强制双向 mTLS 热轮转 + GRPC_INTERNAL_TOKEN']
           },
           en: {
-            layer: 'Platform Core (4/7)', title: 'audit-service', sub: 'SHA-256 Hash Chain · JetStream Receipts · Webhooks', mono: 'HTTP :8084 · gRPC :9082',
+            layer: 'Platform Core (4/7)', title: 'audit-service', sub: 'SHA-256 Hash Chain · JetStream Receipts · Webhooks', mono: 'HTTP :8085 · gRPC :9082',
             summary: 'Tamper-evident compliance audit and security event hub featuring SHA-256 hash sealing, signed exports, and durable event receipts.',
-            ports: 'HTTP :8084 / gRPC :9082', schema: 'audit_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
+            ports: 'HTTP :8085 / gRPC :9082', schema: 'audit_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
             points: ['Transactional outbox_events + audit_event_receipts exactly-once processing', 'SHA-256 chain seal/verify and X-Audit-Export-SHA256 integrity headers', 'Internal gRPC (:9082) protected by mutual-TLS hot rotation + GRPC_INTERNAL_TOKEN']
           }
         },
         'file': {
           tone: 'brand', flows: ['edge', 'rls'],
           zh: {
-            layer: '核心平台底座 (5/7)', title: 'file-service', sub: 'MinIO / S3 预签名直传 · 分片上传 · 租户配额', mono: 'HTTP :8085 · public',
+            layer: '核心平台底座 (5/7)', title: 'file-service', sub: 'MinIO / S3 预签名直传 · 分片上传 · 租户配额', mono: 'HTTP :8086 · public',
             summary: '多后端对象存储抽象（本地 / MinIO / S3 兼容云），支持大文件分片上传、预签名直传与租户级存储配额控制。',
-            ports: 'HTTP :8085', schema: 'public (CORE strict)', ha: '2+ 副本无状态', role: 'gak_rt_core',
+            ports: 'HTTP :8086', schema: 'public (CORE strict)', ha: '2+ 副本无状态', role: 'gak_rt_core',
             points: ['服务端仅做鉴权与元数据落库，大文件直传对象存储避免网关带宽瓶颈', '内置 MIME/扩展名安全校验与防路径穿越', '结合数据权限与 PG RLS strict 确保跨租户文件不可见']
           },
           en: {
-            layer: 'Platform Core (5/7)', title: 'file-service', sub: 'MinIO / S3 Presigned · Chunked Upload · Quotas', mono: 'HTTP :8085 · public',
+            layer: 'Platform Core (5/7)', title: 'file-service', sub: 'MinIO / S3 Presigned · Chunked Upload · Quotas', mono: 'HTTP :8086 · public',
             summary: 'Unified object storage service (Local / MinIO / S3-compatible) with chunked uploads, presigned URLs, and tenant storage quotas.',
-            ports: 'HTTP :8085', schema: 'public (CORE strict)', ha: '2+ Stateless', role: 'gak_rt_core',
+            ports: 'HTTP :8086', schema: 'public (CORE strict)', ha: '2+ Stateless', role: 'gak_rt_core',
             points: ['Presigned direct uploads offload heavy binaries from API pods', 'Strict MIME/extension validation and path-traversal protection', 'Data-scope + PG RLS strict prevent cross-tenant file leaks']
           }
         },
         'monitor': {
           tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (6/7)', title: 'monitor-service', sub: '网关拓扑 · 告警回放 · Cron · OpenAPI 3.1 真源', mono: 'HTTP :8086 · gRPC :9081',
+            layer: '核心平台底座 (6/7)', title: 'monitor-service', sub: '网关拓扑 · 告警回放 · Cron · OpenAPI 3.1 真源', mono: 'HTTP :8081 · gRPC :9081',
             summary: '主机/PG/Redis 指标、Traefik 网关治理与实时拓扑、告警确认/静默、分布式定时任务，并持有 OpenAPI 3.1 与迁移真源。',
-            ports: 'HTTP :8086 / gRPC :9081', schema: 'monitor_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
+            ports: 'HTTP :8081 / gRPC :9081', schema: 'monitor_svc (CORE strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_core',
             points: ['实时采集 Traefik 路由/服务健康态与告警规则（支持一键静默与确认解决）', 'gRPC (:9081) 提供内部监控与心跳服务，启用双向 mTLS 热轮转 + GRPC_INTERNAL_TOKEN', '统一聚合 12 服务 OpenAPI 3.1（697 paths / 864 ops / 1,452 schemas）']
           },
           en: {
-            layer: 'Platform Core (6/7)', title: 'monitor-service', sub: 'Gateway Topology · Alerts · Cron · OpenAPI 3.1', mono: 'HTTP :8086 · gRPC :9081',
+            layer: 'Platform Core (6/7)', title: 'monitor-service', sub: 'Gateway Topology · Alerts · Cron · OpenAPI 3.1', mono: 'HTTP :8081 · gRPC :9081',
             summary: 'Host/PG/Redis telemetry, Traefik gateway governance, alert ack/silence, distributed cron jobs, and the aggregated OpenAPI 3.1 contract.',
-            ports: 'HTTP :8086 / gRPC :9081', schema: 'monitor_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
+            ports: 'HTTP :8081 / gRPC :9081', schema: 'monitor_svc (CORE strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_core',
             points: ['Live Traefik topology, alert rules, one-click silences & replay', 'Internal gRPC (:9081) hardened with mutual-TLS hot rotation + GRPC_INTERNAL_TOKEN', 'Publishes aggregated 12-service OpenAPI 3.1 (697 paths / 864 ops)']
           }
         },
@@ -916,17 +916,17 @@
           }
         },
         'notify': {
-          tone: 'brand', flows: ['edge', 'rls'],
+          tone: 'brand', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '核心平台底座 (7/7)', title: 'notify-service', sub: '站内信 · 多渠道 Outbox · 偏好/免打扰 · WS 实时推送', mono: 'HTTP :8095 · notify_svc',
+            layer: '核心平台底座 (7/7)', title: 'notify-service', sub: '站内信 · 多渠道 Outbox · 偏好/免打扰 · WS 实时推送', mono: 'HTTP :8095 · gRPC :9085',
             summary: '统一消息通知中心，接收审批、工单、告警等站内与外发通知，基于事务 Outbox 幂等重试并经 WS 即时推送角标。',
-            ports: 'HTTP :8095', schema: 'notify_svc (NOTIFY strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_notify',
+            ports: 'HTTP :8095 / gRPC :9085', schema: 'notify_svc (NOTIFY strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_notify',
             points: ['支持站内信、邮件、短信、Webhook 与免打扰时段策略', '投递分析全部 SQL GROUP BY 下推（10 倍日志仅增 +1.7% 堆分配）', 'NOTIFY_DB_SCOPE=strict + 边缘 /api/v1/notify/internal/* 403 阻断']
           },
           en: {
-            layer: 'Platform Core (7/7)', title: 'notify-service', sub: 'Inbox · Multi-Channel Outbox · DND · WS Push', mono: 'HTTP :8095 · notify_svc',
+            layer: 'Platform Core (7/7)', title: 'notify-service', sub: 'Inbox · Multi-Channel Outbox · DND · WS Push', mono: 'HTTP :8095 · gRPC :9085',
             summary: 'Unified notification hub for approvals, tickets, and alerts with transactional outbox retry and real-time WebSocket inbox badges.',
-            ports: 'HTTP :8095', schema: 'notify_svc (NOTIFY strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_notify',
+            ports: 'HTTP :8095 / gRPC :9085', schema: 'notify_svc (NOTIFY strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_notify',
             points: ['In-app inbox, email, SMS, Webhook & user quiet-hours preferences', 'SQL GROUP BY delivery analytics (+1.7% heap at 10× row volume)', 'NOTIFY_DB_SCOPE=strict + edge 403 block on /api/v1/notify/internal/*']
           }
         },
@@ -948,60 +948,60 @@
         'ai': {
           tone: 'indigo', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '横向引擎 (1/5)', title: 'ai-service', sub: 'Model Fabric · Agent Kernel v4 · RAG v2 · 工作流画布', mono: 'HTTP :8087 · ai_svc · SSE 0-alloc',
+            layer: '横向引擎 (1/5)', title: 'ai-service', sub: 'Model Fabric · Agent Kernel v4 · RAG v2 · 工作流画布', mono: 'HTTP :8087 · gRPC :9087',
             summary: '企业级 AI Agent 基础设施（Wave 1–4）：多活模型熔断路由、Agent Kernel v4（子 Agent/长期记忆/A2A）、RAG v2 与内嵌 Worker。',
-            ports: 'HTTP :8087 (含 SSE)', schema: 'ai_svc (AI strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_ai',
+            ports: 'HTTP :8087 / gRPC :9087', schema: 'ai_svc (AI strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_ai',
             points: ['Model Fabric：支持 OpenAI Responses / Anthropic / Gemini / Rerank 熔断降级', 'RunStreamHub SSE 增量扇出实测 0 B/op、0 allocs/op，慢客户端非阻塞丢弃', 'pgvector 混合检索 + 工作流画布，供 CC 语音副驾驶与工单 AI 协同调用']
           },
           en: {
-            layer: 'Horizontal Engine (1/5)', title: 'ai-service', sub: 'Model Fabric · Agent Kernel v4 · RAG v2 · Canvas', mono: 'HTTP :8087 · ai_svc · 0-alloc SSE',
+            layer: 'Horizontal Engine (1/5)', title: 'ai-service', sub: 'Model Fabric · Agent Kernel v4 · RAG v2 · Canvas', mono: 'HTTP :8087 · gRPC :9087',
             summary: 'Enterprise AI Agent foundation (Wave 1–4): circuit-breaking Model Fabric, Agent Kernel v4 (sub-agents, memory, A2A), RAG v2, and embedded worker.',
-            ports: 'HTTP :8087 (with SSE)', schema: 'ai_svc (AI strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_ai',
+            ports: 'HTTP :8087 / gRPC :9087', schema: 'ai_svc (AI strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_ai',
             points: ['Model Fabric: OpenAI Responses, Anthropic, Gemini & Rerank multi-active routing', 'RunStreamHub SSE fan-out benchmarks at 0 B/op, 0 allocs/op with slow-client drop', 'pgvector hybrid RAG & workflow canvas powering CC copilot and Ticket AI']
           }
         },
         'bpm': {
           tone: 'indigo', flows: ['edge', 'mtls', 'rls'],
           zh: {
-            layer: '横向引擎 (2/5)', title: 'bpm-service', sub: '零代码表单 · 并行网关 · 异步 Webhook · AI 预审', mono: 'HTTP :8088 · bpm_svc',
+            layer: '横向引擎 (2/5)', title: 'bpm-service', sub: '零代码表单 · 并行网关 · 异步 Webhook · AI 预审', mono: 'HTTP :8096 · gRPC :9086',
             summary: '轻量企业审批流与可视化流程引擎，支持条件分支、并行汇合、代理转办、超时升级、三态字段权限与 A4 打印。',
-            ports: 'HTTP :8088', schema: 'bpm_svc (BPM strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_bpm',
+            ports: 'HTTP :8096 / gRPC :9086', schema: 'bpm_svc (BPM strict)', ha: '2+ 副本 + leader 选主', role: 'gak_rt_bpm',
             points: ['所有受保护接口统一接入 Traefik auth-chain，并启用 BPM_DB_SCOPE=strict', '单事务乐观并发推进（条件+双路并行实测 1.24 ms）', 'leader.RunSingleton 保障超时升级与异步 Webhook 出队在多副本下零重复']
           },
           en: {
-            layer: 'Horizontal Engine (2/5)', title: 'bpm-service', sub: 'No-Code Forms · Parallel Join · Webhooks · AI Review', mono: 'HTTP :8088 · bpm_svc',
+            layer: 'Horizontal Engine (2/5)', title: 'bpm-service', sub: 'No-Code Forms · Parallel Join · Webhooks · AI Review', mono: 'HTTP :8096 · gRPC :9086',
             summary: 'Enterprise approval workflow engine supporting conditional/parallel gateways, delegations, timeout escalations, 3-state field permissions, and A4 print.',
-            ports: 'HTTP :8088', schema: 'bpm_svc (BPM strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_bpm',
+            ports: 'HTTP :8096 / gRPC :9086', schema: 'bpm_svc (BPM strict)', ha: '2+ Replicas + Leader', role: 'gak_rt_bpm',
             points: ['Protected by Traefik auth-chain and BPM_DB_SCOPE=strict', 'Single-TX optimistic graph execution (1.24 ms conditional+parallel benchmark)', 'leader.RunSingleton guards SLA timeout escalations & async webhooks across replicas']
           }
         },
         'cc': {
           tone: 'amber', flows: ['edge', 'mtls', 'rls', 'media'],
           zh: {
-            layer: '横向引擎 (3/5)', title: 'cc-service', sub: 'VoiceGW · AI Voicebot · Redis ACD · 预测外呼', mono: 'HTTP :8090 · cc_svc · Redis Pub/Sub Hub',
+            layer: '横向引擎 (3/5)', title: 'cc-service', sub: 'VoiceGW · AI Voicebot · Redis ACD · 预测外呼', mono: 'HTTP :8089 · cc_svc · Redis Hub',
             summary: 'FreeSWITCH 呼叫中心控制面（Phase 0–4）：多节点 ESL 池、Redis 分布式 ACD、实时语音 AI 副驾驶/Voicebot 与原子预付费计费。',
-            ports: 'HTTP/WS :8090', schema: 'cc_svc (CC strict)', ha: '2+ 副本 + Redis Hub + Leader', role: 'gak_rt_cc',
+            ports: 'HTTP/WS :8089', schema: 'cc_svc (CC strict)', ha: '2+ 副本 + Redis Hub + Leader', role: 'gak_rt_cc',
             points: ['v2.5.0 新增 Redis Pub/Sub (cc:hub:events) 跨副本坐席 WS 扇出与一次性防重放票据', 'AI Voicebot 支持 <50ms 打断（Barge-In）与无损转人工坐席', '全量逐通话 MOS 质检、MinIO 合规录音归档与多租户原子预付费扣费']
           },
           en: {
-            layer: 'Horizontal Engine (3/5)', title: 'cc-service', sub: 'VoiceGW · AI Voicebot · Redis ACD · Dialer', mono: 'HTTP :8090 · cc_svc · Redis Hub',
+            layer: 'Horizontal Engine (3/5)', title: 'cc-service', sub: 'VoiceGW · AI Voicebot · Redis ACD · Dialer', mono: 'HTTP :8089 · cc_svc · Redis Hub',
             summary: 'FreeSWITCH call center control plane (Phase 0–4): multi-node ESL pool, Redis distributed ACD, real-time VoiceGW/Voicebot, and atomic prepaid billing.',
-            ports: 'HTTP/WS :8090', schema: 'cc_svc (CC strict)', ha: '2+ Replicas + Redis Hub', role: 'gak_rt_cc',
+            ports: 'HTTP/WS :8089', schema: 'cc_svc (CC strict)', ha: '2+ Replicas + Redis Hub', role: 'gak_rt_cc',
             points: ['v2.5.0 Redis Pub/Sub (cc:hub:events) cross-replica agent WS hub + anti-replay tickets', 'AI Voicebot with <50ms barge-in and seamless warm handoff to human agents', 'Per-call MOS scoring, MinIO compliance archival & atomic prepaid settlement']
           }
         },
         'im': {
           tone: 'sky', flows: ['edge', 'mtls', 'rls', 'media'],
           zh: {
-            layer: '横向引擎 (4/5)', title: 'im-service', sub: 'WS 协议 v2 · 无状态 HA · 可选 Centrifugo / Sink', mono: 'HTTP/WS :8091 · im_svc',
+            layer: '横向引擎 (4/5)', title: 'im-service', sub: 'WS 协议 v2 · 无状态 HA · 可选 Centrifugo / Sink', mono: 'HTTP/WS :8088 · im_svc',
             summary: '百万级企业实时通讯与在线客服底座：支持单机、高可用多副本及 Centrifugo + JetStream Sink 三档演进部署。',
-            ports: 'HTTP/WS :8091', schema: 'im_svc (IM strict)', ha: '2+ 副本 + Redis/Centrifugo', role: 'gak_rt_im',
+            ports: 'HTTP/WS :8088', schema: 'im_svc (IM strict)', ha: '2+ 副本 + Redis/Centrifugo', role: 'gak_rt_im',
             points: ['WS 协议 v2 + Redis 一次性防重放票据，支持富消息/@提及/回应/送达游标', 'IM_TRANSPORT 支持 builtin / centrifugo，高吞吐可选 JetStream + imsink 异步落库', '与呼叫中心共享全渠道并发槽位门控，内嵌 TicketDetailDrawer 一键建单']
           },
           en: {
-            layer: 'Horizontal Engine (4/5)', title: 'im-service', sub: 'WS Proto v2 · Stateless HA · Centrifugo / Sink', mono: 'HTTP/WS :8091 · im_svc',
+            layer: 'Horizontal Engine (4/5)', title: 'im-service', sub: 'WS Proto v2 · Stateless HA · Centrifugo / Sink', mono: 'HTTP/WS :8088 · im_svc',
             summary: 'Million-scale enterprise IM and omnichannel customer desk supporting single-node, stateless HA, and Centrifugo + JetStream Sink tiers.',
-            ports: 'HTTP/WS :8091', schema: 'im_svc (IM strict)', ha: '2+ Replicas + Centrifugo', role: 'gak_rt_im',
+            ports: 'HTTP/WS :8088', schema: 'im_svc (IM strict)', ha: '2+ Replicas + Centrifugo', role: 'gak_rt_im',
             points: ['WS Protocol v2 + Redis anti-replay tickets, rich messages, @mentions, reactions & cursors', 'IM_TRANSPORT switches builtin / centrifugo; optional JetStream + imsink async writes', 'Shared omnichannel capacity gate with CC and embedded TicketDetailDrawer']
           }
         },
@@ -1147,11 +1147,11 @@
         if (state.mode === 'classic') {
           coreNodes = [
             { id: 'auth', x: 36, y: 278, w: 158, h: 78, badge: '8082' },
-            { id: 'identity', x: 204, y: 278, w: 158, h: 78, badge: '8081' },
-            { id: 'system', x: 372, y: 278, w: 158, h: 78, badge: '8083' },
-            { id: 'audit', x: 540, y: 278, w: 158, h: 78, badge: '8084' },
-            { id: 'file', x: 708, y: 278, w: 152, h: 78, badge: '8085' },
-            { id: 'monitor', x: 870, y: 278, w: 154, h: 78, badge: '8086' },
+            { id: 'identity', x: 204, y: 278, w: 158, h: 78, badge: '8083' },
+            { id: 'system', x: 372, y: 278, w: 158, h: 78, badge: '8084' },
+            { id: 'audit', x: 540, y: 278, w: 158, h: 78, badge: '8085' },
+            { id: 'file', x: 708, y: 278, w: 152, h: 78, badge: '8086' },
+            { id: 'monitor', x: 870, y: 278, w: 154, h: 78, badge: '8081' },
             { id: 'notify', x: 1034, y: 278, w: 146, h: 78, badge: '8095' },
             { id: 'migrator', x: 1190, y: 278, w: 134, h: 78, badge: 'JOB' }
           ];
@@ -1175,9 +1175,9 @@
         ].concat(coreNodes).concat([
           // Tier 4: Horizontal Engines + FreeSWITCH
           { id: 'ai', x: 36, y: 468, w: 204, h: 90, badge: '8087 · AI' },
-          { id: 'bpm', x: 252, y: 468, w: 196, h: 90, badge: '8088 · BPM' },
-          { id: 'cc', x: 460, y: 468, w: 212, h: 90, badge: '8090 · CC' },
-          { id: 'im', x: 684, y: 468, w: 204, h: 90, badge: '8091 · IM' },
+          { id: 'bpm', x: 252, y: 468, w: 196, h: 90, badge: '8096 · BPM' },
+          { id: 'cc', x: 460, y: 468, w: 212, h: 90, badge: '8089 · CC' },
+          { id: 'im', x: 684, y: 468, w: 204, h: 90, badge: '8088 · IM' },
           { id: 'ticket', x: 900, y: 468, w: 196, h: 90, badge: '8094 · SLA' },
           { id: 'freeswitch', x: 1110, y: 468, w: 214, h: 90, badge: 'MEDIA POOL' },
 

@@ -43,35 +43,7 @@ GopherForge `v2.5.0` 后端按能力域拆分为 **12 个纯净微服务**（7 �
 
 ## v2.5.0 全平台与横向引擎拓扑
 
-```mermaid
-flowchart TB
-  Web["Web 控制台 / 移动端 / 全端 IM SDK / WebPhone"]
-  Traefik["Traefik 网关 (:8000 · auth-chain ForwardAuth · 限流 · ACME TLS)"]
-  Core["核心平台 7 服务 (auth / identity / system / audit / file / monitor / notify 或 allinone-core)"]
-  AI["ai-service (Model Fabric · Agent Kernel v4 · RAG v2 · 工作流画布)"]
-  IM["im-service (协议 v2 · 无状态 HA · 可选 Centrifugo · JetStream/Sink)"]
-  CC["cc-service (VoiceGW · AI Voicebot · Redis 分布式 ACD · 预测式外呼)"]
-  Biz["bpm-service / ticket-service (审批流与工单 SLA)"]
-  SBC["Kamailio 5.8 Edge SBC + rtpengine + 无状态多节点 FreeSWITCH 集群"]
-  Data["PostgreSQL 18 (pgvector · public + 8 Schema · 000001–000104) · Redis 8 · NATS JetStream · MinIO/S3"]
-
-  Web -->|"HTTP / SSE / WS v2"| Traefik
-  Web -.->|"SIP / WSS / WebRTC"| SBC
-  Traefik --> Core
-  Traefik --> AI
-  Traefik --> IM
-  Traefik --> CC
-  Traefik --> Biz
-  SBC <-->|"xml_curl / 多节点 ESL / audio_stream"| CC
-  CC <-->|"Agent SSE / 知识库 / 自动建单 / 全渠道槽位"| AI
-  CC <-->|"全渠道并发门控与点击外呼"| IM
-  CC <-->|"弹屏与转人工建单"| Biz
-  Core --> Data
-  AI --> Data
-  IM --> Data
-  CC --> Data
-  Biz --> Data
-```
+<TopologyDiagram variant="platform" />
 
 ## 服务清单（12 微服务 + 独立 Migrator）
 

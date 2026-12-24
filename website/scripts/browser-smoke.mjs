@@ -52,6 +52,7 @@ const cases = [
   { name: 'en-doc-dark-mobile', path: '/en/guide/getting-started.html', width: 390, height: 844, scheme: 'dark', home: false },
   { name: 'en-doc-light-320', path: '/en/modules/observability.html', width: 320, height: 740, scheme: 'light', home: false },
   { name: 'zh-doc-arch-dark', path: '/guide/architecture.html', width: 1280, height: 900, scheme: 'dark', home: false, checkArchFrame: true },
+  { name: 'zh-doc-cc-dark', path: '/modules/cc.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
   { name: 'en-doc-k8s-light', path: '/en/reference/kubernetes.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
 ]
 

@@ -136,15 +136,21 @@ encrypt = "<gossip-encryption-key>"
 consul acl token create -policy-name "service-discovery" -secret "<token>"
 ```
 
-### gRPC mTLS（可选，内网默认明文）
+### 边缘零信任、7/7 RLS 与内部 gRPC 双向 mTLS（`v2.5.0`）
+
+- **边缘内部路径阻断（`internal-api-deny`）**：Compose、Swarm 与 Kubernetes Helm 边缘网关均部署 `internal-api-deny`（`noop@internal`），外部访问 `/api/v1/internal/*` 与 `/api/v1/{ai,bpm,notify,cc}/internal/*` 直接返回 `403`。
+- **7/7 全域 PostgreSQL RLS `strict`**：全部 7 大业务域（`core` / `ticket` / `bpm` / `notify` / `cc` / `im` / `ai`）默认强制 `FORCE ROW LEVEL SECURITY`（DefaultDeny）并运行在最小权限非超管角色 `gak_rt_*` 下；即使手写裸 SQL 绕过 GORM，缺少 `app.tenant_id` 会话变量也会在数据库引擎层被拒返。
+- **内部 gRPC 零信任（双向 mTLS 零重启热轮转 + Token + 禁反射）**：内部 gRPC（`monitor:9081` / `audit:9082` / `identity:9083` / `notify:9085` / `bpm:9086` / `ai:9087`）默认使用无 Consul 原生 `dns:///` 发现；支持 `GRPC_INTERNAL_TOKEN` 恒定时间元数据鉴权（`GRPC_AUTH_REQUIRED=1`）、生产默认关闭 gRPC Reflection，并通过 `tlsutil`/`grpcx` 按证书文件 `mtime` 自动热重载双向 mTLS 证书（`GetConfigForClient` / `GetClientCertificate`，零停机）。Kubernetes Helm 已内置 `cert-manager` 自动签发/续期模板 `platform/deploy/helm/go-admin-kit/templates/grpc-mtls.yaml`。
 
 | 环境变量 | 用途 |
 |----------|------|
-| `TLS_CA_PATH` | CA 包；客户端 `DialWithEnvTLS` / `ConnPool` 见此则启用 TLS |
-| `TLS_CERT_PATH` / `TLS_KEY_PATH` | 服务端证书；`grpcx.NewServerWithEnvTLS` |
-| `TLS_SERVER_NAME` | 客户端 SNI / 校验证书 CN |
+| `GRPC_INTERNAL_TOKEN` / `GRPC_AUTH_REQUIRED` | 东西向 gRPC 元数据鉴权令牌；设 `GRPC_AUTH_REQUIRED=1` 时缺配拒启 |
+| `GRPC_TLS_REQUIRED` | 设为 `1` 时强制双向 mTLS，拒绝明文回退 |
+| `TLS_CA_PATH` | CA 包；服务端校验客户端证书，客户端 `DialWithEnvTLS` / `ConnPool` 校验服务端证书 |
+| `TLS_CERT_PATH` / `TLS_KEY_PATH` | 服务端/客户端证书与私钥；`tlsutil` 自动监听文件 `mtime` 热重载 |
+| `TLS_SERVER_NAME` | 客户端 SNI / 校验证书 SAN/CN |
 
-开发不设 `TLS_*` 时保持 insecure；生产零信任时同时挂载服务端证书与 CA。
+开发不设 `TLS_*` 时保持便捷明文；生产零信任时同时挂载证书、CA 与 `GRPC_INTERNAL_TOKEN`（推荐 K8s 直接启用 Helm `grpcMtls.enabled=true`）。
 
 ### 上线前自检
 
@@ -210,9 +216,9 @@ APP_ENV=production bash scripts/prod-security-check.sh --strict
 ### gRPC mTLS 证书
 
 1. 开发：`bash scripts/gen-grpc-mtls-dev-certs.sh`
-2. 生产：内部 CA 签发，挂载 `TLS_CERT_PATH` / `TLS_KEY_PATH` / `TLS_CA_PATH`
-3. 客户端与服务端**同时**滚动；`ConnPool` 在失败时 Invalidate 重拨
-4. 强制明文拒绝：`GRPC_TLS_REQUIRED=1`（证书不全则进程退出）
+2. Kubernetes 生产：启用官方 Helm Chart `grpcMtls.enabled=true`（`templates/grpc-mtls.yaml`），由 `cert-manager` 自动签发并续期，Go 服务经 `tlsutil` 按证书文件 `mtime` 零停机热加载，**无需重启 Pod**。
+3. Swarm / 物理机生产：内部 CA 签发并挂载 `TLS_CERT_PATH` / `TLS_KEY_PATH` / `TLS_CA_PATH`；覆盖卷内证书文件后自动热轮转。
+4. 强制明文拒绝：`GRPC_TLS_REQUIRED=1` + `GRPC_AUTH_REQUIRED=1`（证书或 `GRPC_INTERNAL_TOKEN` 不全即拒绝启动）。
 
 ### 检查清单
 
