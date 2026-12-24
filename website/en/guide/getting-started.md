@@ -28,10 +28,10 @@ For local development without application containers, also install Go **1.27.5+*
 
 ## Start the services {#one-command-startup}
 
-This example uses `v2.4.0`. Review the ports and credentials in `microservices/.env` (on Docker Desktop for Mac, also set `DOCKER_SOCK=/var/run/docker.sock.raw`), then run:
+This example uses `v2.5.0`. Review the ports and credentials in `microservices/.env` (on Docker Desktop for Mac, also set `DOCKER_SOCK=/var/run/docker.sock.raw`), then run:
 
 ```bash
-git clone --depth 1 --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 make setup
 cp -n microservices/.env.example microservices/.env

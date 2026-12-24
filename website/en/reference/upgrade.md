@@ -4,17 +4,26 @@ SemVer applies; from **1.0.0** onward the core platform and stable public APIs r
 
 ## General procedure (image-based, v0.2.0+)
 
-Pin the source and images to the same release tag. This example uses [v2.4.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0).
+Pin the source and images to the same release tag. This example uses [v2.5.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0).
 
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 Application rollback is not database rollback. Verify schema compatibility first; otherwise restore matching database and application backups using the rehearsed recovery plan. Source builds: select the target tag, then `make compose-up`.
+
+## Upgrading from 2.4.0 to 2.5.0
+
+**Zero new SQL migrations (schema remains at `000104`)** — 100% backward-compatible with `v2.4.0` databases, the 12-service topology, and dual-mode `allinone-core`:
+
+- **7/7 Full-Stack PostgreSQL RLS `strict` by default**: `scripts/ops/provision-db-roles.py` now defaults all 7 restricted runtime domains (`core`, `ticket`, `bpm`, `notify`, `cc`, `im`, `ai`) to `GAK_DB_SCOPE=strict` (`FORCE ROW LEVEL SECURITY` DefaultDeny). Before upgrading, ensure any custom DAO queries explicitly bind `dbscope.Tenant` or `dbscope.System`/`Worker` (see [Database & Tenancy](/en/guide/database-tenancy)).
+- **Internal gRPC mutual-TLS hot rotation & `GRPC_INTERNAL_TOKEN`**: production clusters should set a strong random `GRPC_INTERNAL_TOKEN` with `GRPC_AUTH_REQUIRED=1`. On Kubernetes, deploy the new official dual-mode Helm Chart (`platform/deploy/helm/go-admin-kit/` + `values-prod.yaml`) to enable `cert-manager` internal CA & workload mTLS rotation (`templates/grpc-mtls.yaml`) with zero-restart certificate reloading in Go `tlsutil`/`grpcx`.
+- **Full-stack multi-replica HA across all 12 services**: `cc-service` adds Redis Pub/Sub cross-replica WebSocket broadcast and anti-replay tickets, while `monitor`/`audit`/`cc`/`ticket`/`bpm` background loops run under `leader.RunSingleton`, unlocking `replicas: 2+` across Swarm and Helm. Traefik gateways across Compose, Swarm, and Helm also enforce `internal-api-deny` on `/api/v1/*/internal/*`.
+- **Post-upgrade verification**: confirm all services converge at `2/2` replicas, `/api/v1/health/ready` and per-domain readiness endpoints return `200`, external probes to `/api/v1/ai/internal/health` return `403`, and logs show zero `SQLSTATE 42501` / RLS errors.
 
 ## Upgrading from 2.3.0 to 2.4.0
 

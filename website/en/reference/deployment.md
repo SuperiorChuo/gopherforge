@@ -5,7 +5,7 @@ description: Production deployment topologies (Compose, Dual-Mode Swarm, Multi-N
 
 # Production Deployment & HA Operations
 
-This handbook covers production deployment and day-2 operations for **12 API microservices** (7 platform core + 5 horizontal engines), the standalone `migrator`, the AI worker embedded inside `ai-service`, the React console, and the optional **dual-mode high-density core (`allinone-core`)**. Start the FreeSWITCH media stack (`freeswitch-cc/`) separately. See the [v2.4.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0) and the repository [complete deployment guide](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md) for commit hashes and Nginx/HTTPS examples.
+This handbook covers production deployment and day-2 operations for **12 API microservices** (7 platform core + 5 horizontal engines), the standalone `migrator`, the AI worker embedded inside `ai-service`, the React console, and the optional **dual-mode high-density core (`allinone-core`)**. Start the FreeSWITCH media stack (`freeswitch-cc/`) separately. See the [v2.5.0 release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0), the repository [complete deployment guide](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md), and the official Kubernetes Helm Chart ([platform/deploy/helm/go-admin-kit/](https://github.com/SuperiorChuo/gopherforge/tree/main/platform/deploy/helm/go-admin-kit) / [K8s guide](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deploy-k8s.md)) for commit hashes, Helm mTLS values, and Nginx/HTTPS examples.
 
 ## Prerequisites
 
@@ -22,13 +22,14 @@ The release workflow builds **15 unique multi-architecture main-application imag
 |---|---|---|---|---|
 | **Single-Host Docker Compose** | `microservices/docker-compose.yml` + `docker-compose.infra.yml` | **14 main-app images** (12 API + `migrate` + `frontend`) + separate infra stack | Staging, evaluation, straightforward single-node deploys | App stack `down/up/rebuild` never touches stateful infra containers; both stacks share `go-admin-kit-net` (`172.28.0.0/16`) |
 | **Dual-Mode Docker Swarm (Recommended)** | `microservices/docker-stack.allinone.yml` + `docker-stack.yml` | Uses the **15 GHCR release images** (incl. `allinone`); `gak-core_allinone-core` (2 replicas) + 7 `gak_*` services | **8–16 GB RAM production hosts** needing zero-downtime rollouts | Consolidates 6 core domains into 2 HA replicas: core containers `10 → 2` (**-80%**), core RSS ~38 MiB (**-65%**) |
+| **Kubernetes Helm (Enterprise Cloud-Native)** | `platform/deploy/helm/go-admin-kit/` + `values-prod.yaml` | Dual-mode `allinone` or `microservices` with `2+` HA replicas, PDB/HPA, NetworkPolicy & `cert-manager` gRPC mTLS | **Production K8s clusters** needing strict tenancy & zero-trust encryption | One-click `GRPC_TLS_REQUIRED=1` + `GRPC_AUTH_REQUIRED=1`, edge `internal-api-deny`, and 7/7 RLS `strict` |
 | **Multi-Node HA Swarm** | `scripts/ops/ha/swarm-ha.py` | Digest-pinned private registry dual-stack bundle (`gak-core.json` + `gak.json`) | ≥ 2 `gak.app=ha` nodes for host-level fault tolerance | Shared RW mounts (NFS/CephFS/GlusterFS), per-node evidence & preflight gates, transactional dual-stack rollback; blocks single-host scripts |
 
 ### Single-Host Docker Compose Quick Start
 
 ```bash
 # Option A: Build from source (creates network -> starts infra -> launches app with compose-fallback)
-git clone --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge
 cp microservices/.env.example microservices/.env && chmod 600 microservices/.env
 # Edit production security settings first
@@ -40,14 +41,14 @@ docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
   docker network create --subnet 172.28.0.0/16 go-admin-kit-net
 docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 ## Dual-mode high-density deployment (Swarm `allinone-core`)
 
-For production Docker Swarm hosts, deploy `microservices/docker-stack.allinone.yml` to consolidate the 6 high-frequency core domains (`auth`, `identity`, `system`, `audit`, `file`, `monitor`) into 2 HA `gak-core_allinone-core` replicas alongside the 7 `gak_*` services from `docker-stack.yml` (`ai-service`×2, `frontend`×2, and 1 replica each for `im`, `cc`, `ticket`, `notify`, `bpm`):
+For production Docker Swarm hosts, deploy `microservices/docker-stack.allinone.yml` to consolidate the 6 high-frequency core domains (`auth`, `identity`, `system`, `audit`, `file`, `monitor`) into 2 HA `gak-core_allinone-core` replicas alongside the 7 full-HA `2`-replica `gak_*` services from `docker-stack.yml` (`ai`, `im`, `cc`, `ticket`, `notify`, `bpm`, and `frontend` — all unlocked for multi-replica HA via Redis Pub/Sub fanout and `leader.RunSingleton`):
 
 - **Zero-Hop In-Process Auth**: Traefik routes core domains directly to `allinone-core:8080`, where a 16-shard in-process L1 auth cache (invalidated across replicas over Redis Pub/Sub `gak:auth:invalidate`) verifies tokens in memory without external `ForwardAuth` HTTP sub-requests.
 - **100% Standalone Service Compatibility**: `allinone-core` advertises network aliases `go-admin-kit-{allinone,auth,identity,system,audit,file,monitor}`, compatibility HTTP listeners `8081`–`8086` (including `:8082/internal/verify`), and internal gRPC listeners `9081`–`9083` over Consul-free `dns:///` (`CONSUL_ADDR=disabled`). A Redis distributed leader lease (`gak:allinone:workers:leader`) keeps singleton workers (NATS audit consumer, outbox, webhooks, EdgeCert, alerts, jobs) running on one replica only.
@@ -56,7 +57,7 @@ For production Docker Swarm hosts, deploy `microservices/docker-stack.allinone.y
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 
 # 1) Deploy 2x HA dual-mode core stack (stack name: gak-core)
 docker compose -f docker-stack.allinone.yml config \

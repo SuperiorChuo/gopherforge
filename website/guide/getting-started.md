@@ -28,10 +28,10 @@ description: 用 Docker Compose 拉起 GopherForge 网关、12 个 API 服务、
 
 ## 启动服务 {#一键启动}
 
-以下以 `v2.4.0` 为例。复制配置模板后，检查 `microservices/.env` 中的端口和密钥（macOS Docker Desktop 需同时设置 `DOCKER_SOCK=/var/run/docker.sock.raw`），再执行启动命令：
+以下以 `v2.5.0` 为例。复制配置模板后，检查 `microservices/.env` 中的端口和密钥（macOS Docker Desktop 需同时设置 `DOCKER_SOCK=/var/run/docker.sock.raw`），再执行启动命令：
 
 ```bash
-git clone --depth 1 --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 make setup
 cp -n microservices/.env.example microservices/.env

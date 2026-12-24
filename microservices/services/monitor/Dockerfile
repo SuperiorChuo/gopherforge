@@ -37,7 +37,7 @@ WORKDIR /app
 
 # tzdata is required: the libpq DSN pins TimeZone=Asia/Shanghai and pgx
 # resolves it via the local zoneinfo database.
-RUN apk add --no-cache tzdata \
+RUN apk upgrade --no-cache && apk add --no-cache tzdata \
     && addgroup -S app && adduser -S app -G app && mkdir -p ./logs && chown -R app:app /app
 
 COPY --from=main-src --chown=app:app /app/main .

@@ -1,6 +1,6 @@
 ---
 aside: false
-description: "GopherForge v2.4.0 architecture overview: 12 API microservices (7 platform core + 5 horizontal engines), optional dual-mode allinone-core, standalone migrator, Traefik auth-chain, Kamailio SBC + rtpengine + stateless FreeSWITCH cluster, AI Agent Kernel v4, and IM million-scale engine."
+description: "GopherForge v2.5.0 architecture overview: 12 HA multi-replica API microservices (7 platform core + 5 horizontal engines), dual-mode allinone-core & Kubernetes Helm Chart, 7/7 PostgreSQL RLS strict, mutual-TLS hot-rotating internal gRPC, Kamailio SBC call center, AI Agent Kernel v4, and IM million-scale engine."
 ---
 
 <script setup lang="ts">
@@ -19,13 +19,13 @@ const architectureFullUrl = computed(
 
 # Architecture
 
-GopherForge `v2.4.0` splits its backend cleanly into **12 domain microservices** (7 core platform services + 5 horizontal infrastructure engines) with an AI worker embedded in `ai-service`, a standalone `migrator` runner for database migrations and rehearsals, and `shared` packages (unified `bootstrap`, `middleware`, 16-shard L1 auth cache, Redis anti-replay WebSocket tickets, single-instance leader leases, and Consul-free `dns:///` gRPC discovery). An optional **dual-mode modular monolith (`cmd/allinone`)** consolidates the 6 high-frequency core domains (`auth`, `identity`, `system`, `audit`, `file`, `monitor`) into 2 HA replicas while preserving strict module boundaries and full compatibility with the remaining 6 independent microservices.
+GopherForge `v2.5.0` splits its backend cleanly into **12 domain microservices** (7 core platform services + 5 horizontal infrastructure engines) with an AI worker embedded in `ai-service`, a standalone `migrator` runner for database migrations and rehearsals, and `shared` packages (unified `bootstrap`, `middleware`, 16-shard L1 auth cache, Redis anti-replay WebSocket tickets, `leader.RunSingleton` leader election, 7/7 `dbscope` PostgreSQL RLS enforcement, zero-downtime mutual-TLS + token internal gRPC, and Consul-free `dns:///` discovery). An optional **dual-mode modular monolith (`cmd/allinone`)** and official **Kubernetes Helm Chart (`platform/deploy/helm/go-admin-kit/`)** consolidate the 6 high-frequency core domains into 2+ HA replicas while unlocking `2+` HA replicas across all 12 microservices.
 
-In `v2.4.0`, all three flagship real-time & AI engines upgraded to production-scale topologies: **FreeSWITCH Call Center** adds Kamailio 5.8 SBC + `rtpengine` + stateless multi-node FreeSWITCH clustering + real-time VoiceGW / AI Voicebot / Redis distributed ACD; **AI Agent Infra** upgrades to Model Fabric + Agent Kernel v4 + RAG v2 + Workflow Canvas; and **IM Messaging** introduces WebSocket Protocol v2 + stateless HA gateways + optional Centrifugo / NATS JetStream + Sink async persistence + a multi-platform SDK Monorepo. External LLM/SMS/telephony providers remain user-configured.
+Across `v2.4.0`–`v2.5.0`, both the platform foundation and all three real-time/AI engines reached full enterprise production topologies: the **platform foundation** delivers dual-mode Helm deployment, edge `/api/v1/*/internal/*` blocking, `cert-manager` internal gRPC mTLS, and **7/7 PostgreSQL RLS `strict` (DefaultDeny)**; **FreeSWITCH Call Center** adds Kamailio 5.8 SBC + `rtpengine` + stateless multi-node FreeSWITCH clustering + real-time VoiceGW / AI Voicebot / Redis distributed ACD; **AI Agent Infra** upgrades to Model Fabric + Agent Kernel v4 + RAG v2 + Workflow Canvas; and **IM Messaging** introduces WebSocket Protocol v2 + stateless HA gateways + optional Centrifugo / NATS JetStream + Sink async persistence + a multi-platform SDK Monorepo. External LLM/SMS/telephony providers remain user-configured.
 
 ## Interactive platform subset
 
-This diagram shows the seven foundation services; the topology diagram and table below define the complete `v2.4.0` 12-service and horizontal-engine scope.
+This diagram shows the seven foundation services; the topology diagram and table below define the complete `v2.5.0` 12-service and horizontal-engine scope.
 
 <div class="architecture-demo">
   <iframe
@@ -41,7 +41,7 @@ This diagram shows the seven foundation services; the topology diagram and table
   </div>
 </div>
 
-## v2.4.0 Platform & Horizontal Engines Topology
+## v2.5.0 Platform & Horizontal Engines Topology
 
 ```mermaid
 flowchart TB

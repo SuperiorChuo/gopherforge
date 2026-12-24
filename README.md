@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.4.0" width="100%" /></picture></a>
+  <a href="https://superiorchuo.github.io/gopherforge/docs/"><picture><source media="(max-width: 655px) and (prefers-color-scheme: dark)" srcset="docs/readme/cover-mobile-dark.webp" /><source media="(max-width: 655px)" srcset="docs/readme/cover-mobile.webp" /><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cover-dark.webp" /><img src="docs/readme/cover.webp" alt="GopherForge · 开源 Go 微服务脚手架与 React 管理台 · v2.5.0" width="100%" /></picture></a>
 </p>
 
 <p align="center">
@@ -125,7 +125,7 @@
 在独立的 Linux 测试环境中准备 Git、Make、Docker Engine 24+ 和 Docker Compose v2。首次启动请使用空数据卷，系统会自动建库并执行迁移。
 
 ```bash
-git clone --depth 1 --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 # 核对 microservices/.env 中的端口与密钥后启动
@@ -154,13 +154,13 @@ docker compose --profile compose-fallback up -d --build
 <details>
 <summary>从 GHCR 拉取预构建镜像</summary>
 
-[发布工作流](.github/workflows/release.yml)包含 15 个镜像，覆盖 `linux/amd64` 和 `linux/arm64`。单机 Compose 使用其中 14 个，另一个是 Swarm 的 `allinone`。使用前请在[发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0)核对镜像与平台。
+[发布工作流](.github/workflows/release.yml)包含 15 个镜像，覆盖 `linux/amd64` 和 `linux/arm64`。单机 Compose 使用其中 14 个，另一个是 Swarm 的 `allinone`。使用前请在[发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0)核对镜像与平台。
 
 ```bash
 make -C microservices compose-infra
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -175,7 +175,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core

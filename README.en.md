@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/release-v2.4.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.4.0" /></a>
+  <a href="https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/release-v2.5.0-2563D8?style=flat&amp;labelColor=474E58" alt="Release v2.5.0" /></a>
   <img src="https://img.shields.io/badge/Go-1.27.5-087F98?style=flat&amp;labelColor=474E58" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/React-19-1878B5?style=flat&amp;labelColor=474E58" alt="React 19" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228053?style=flat&amp;labelColor=474E58" alt="MIT License" /></a>
@@ -35,7 +35,7 @@
 Use an isolated Linux test environment with Git, Make, Docker Engine 24+ and Docker Compose v2. Start with a fresh data volume. Compose sets up PostgreSQL and runs migrations on first launch.
 
 ```bash
-git clone --depth 1 --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git
+git clone --depth 1 --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git
 cd gopherforge
 cp -n microservices/.env.example microservices/.env
 # Check ports and secrets in microservices/.env before starting.
@@ -105,13 +105,13 @@ docker compose --profile compose-fallback up -d --build
 <details>
 <summary>Pull prebuilt images from GHCR</summary>
 
-The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0) for image and platform availability.
+The [release workflow](.github/workflows/release.yml) targets 15 images for `linux/amd64` and `linux/arm64`. Compose uses 14 of them. Swarm can use the separate `allinone` image. Check the [release notes](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0) for image and platform availability.
 
 ```bash
 make -C microservices compose-infra
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -126,7 +126,7 @@ This command deploys just two replicas of `allinone-core`. Set up Swarm, the sha
 ```bash
 cd microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \
   | docker stack deploy --resolve-image never -c - gak-core

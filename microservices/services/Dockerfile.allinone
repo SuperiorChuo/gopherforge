@@ -57,7 +57,7 @@ WORKDIR /app
 
 # uid=100(app), gid=101(app) matches uploads & gateway mounts; supplemental group 10001
 # matches edge-cert host dir so allinone & system-service rollback share permissions cleanly.
-RUN apk add --no-cache tzdata wget \
+RUN apk upgrade --no-cache && apk add --no-cache tzdata wget \
     && addgroup -S app && adduser -S app -G app \
     && addgroup -S -g 10001 edgecert && addgroup app edgecert \
     && mkdir -p ./logs ./uploads \

@@ -495,6 +495,8 @@ export default function AgentWorkflowCanvasPanel({
         id: n.id,
         type: 'workflowDag',
         position: { x: n.x, y: n.y },
+        initialWidth: 180,
+        initialHeight: 68,
         data: {
           label: n.label,
           nodeType: n.type,

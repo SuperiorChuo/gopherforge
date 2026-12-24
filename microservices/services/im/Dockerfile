@@ -26,7 +26,7 @@ FROM ${MAIN_SRC} AS main-src
 
 FROM alpine:3.24
 WORKDIR /app
-RUN apk add --no-cache tzdata wget \
+RUN apk upgrade --no-cache && apk add --no-cache tzdata wget \
     && addgroup -S app && adduser -S app -G app \
     && mkdir -p ./logs ./uploads && chown -R app:app /app
 COPY --from=main-src --chown=app:app /app/main .

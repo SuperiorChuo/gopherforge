@@ -9,7 +9,7 @@ RUN go build -trimpath -o /control-api ./cmd/main.go
 
 FROM alpine:3.24
 WORKDIR /app
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata
 COPY --from=builder /control-api /app/control-api
 # root 运行：动态分机目录卷由 FS 容器（root）初始化，非 root 写不进；
 # 该容器只在内网 compose 网络暴露，生产收紧时改共享 gid + fsGroup

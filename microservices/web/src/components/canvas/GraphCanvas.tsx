@@ -95,7 +95,29 @@ function GraphCanvasInner({
     [edgeTypes],
   )
 
-  const hasNodes = nodes.length > 0
+  // @xyflow/react v13 keeps nodes `visibility: hidden` until measured or width/initialWidth
+  // is present. Propagate numeric layout dimensions from `style` so sibling state updates
+  // that recreate node objects never strand nodes hidden after ResizeObserver fired once.
+  const normalizedNodes = useMemo<Node[]>(
+    () =>
+      nodes.map((n) => {
+        const w =
+          n.initialWidth ??
+          n.width ??
+          (typeof n.style?.width === 'number' ? n.style.width : undefined)
+        const h =
+          n.initialHeight ??
+          n.height ??
+          (typeof n.style?.height === 'number' ? n.style.height : undefined)
+        if (w !== undefined && h !== undefined && (n.initialWidth === undefined || n.initialHeight === undefined)) {
+          return { ...n, initialWidth: w, initialHeight: h }
+        }
+        return n
+      }),
+    [nodes],
+  )
+
+  const hasNodes = normalizedNodes.length > 0
   useEffect(() => {
     if (!hasNodes) return
     const timer = window.setTimeout(() => {
@@ -127,12 +149,12 @@ function GraphCanvasInner({
   }, [fullscreen])
 
   const handleExport = useCallback(async () => {
-    if (!containerRef.current || !nodes.length) return
+    if (!containerRef.current || !normalizedNodes.length) return
     setExporting(true)
     try {
       await exportFlowToPng({
         container: containerRef.current,
-        nodes,
+        nodes: normalizedNodes,
         fileName: exportFileName || 'diagram',
         backgroundColor: mode === 'dark' ? '#0b0d18' : '#f5f8fd',
       })
@@ -142,7 +164,7 @@ function GraphCanvasInner({
     } finally {
       setExporting(false)
     }
-  }, [exportFileName, mode, nodes, t])
+  }, [exportFileName, mode, normalizedNodes, t])
 
   const zoomPercent = Math.round(zoom * 100)
   const rootStyle = fullscreen
@@ -258,7 +280,7 @@ function GraphCanvasInner({
           </div>
         ) : (
           <ReactFlow
-            nodes={nodes}
+            nodes={normalizedNodes}
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={mergedEdgeTypes}

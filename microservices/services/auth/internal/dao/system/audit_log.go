@@ -20,13 +20,6 @@ func NewAuditLogDAO(db *gorm.DB) *AuditLogDAO {
 	return &AuditLogDAO{db: db}
 }
 
-func (d *AuditLogDAO) dbWithContext(ctx context.Context) *gorm.DB {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return d.db.WithContext(ctx)
-}
-
 type AuditLogListQuery struct {
 	Page       int
 	PageSize   int

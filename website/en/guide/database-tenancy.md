@@ -49,8 +49,8 @@ Multi-tenant isolation is enforced in three cooperating layers:
    - `dbscope.Open` executes `SELECT set_config('gak.scope', $1, false)` before every `ExecContext`, `QueryContext`, `BeginTx`, and prepared-statement execution.
    - **Transaction immutability**: once a transaction begins, its scope is locked; attempting to switch tenants inside the transaction fails immediately (`"cannot change tenant inside a transaction"`).
    - **Modes**:
-     - `strict` (`ticket`, `bpm`): unmarked calls bind `gak.scope='deny'` and see zero tenant rows.
-     - `mixed` (`core`, `ai`, `im`, `cc`, `notify`): tenant-bound queries (including raw SQL) are isolated by RLS; legacy unmarked calls run with `'worker'`.
+     - `strict` (**default for all 7/7 runtime domains**: `core`, `ticket`, `bpm`, `notify`, `cc`, `im`, `ai`): unmarked calls bind `gak.scope='deny'`, so PostgreSQL `FORCE ROW LEVEL SECURITY` returns zero rows and rejects unscoped writes.
+     - `mixed` (optional compatibility mode): tenant-bound queries (including raw SQL) are isolated by RLS; legacy unmarked calls run with `'worker'`.
      - `off` (local development default): standard driver with no runtime-role check.
 
 ### Explicit, Auditable Cross-Tenant Opt-Ins
@@ -237,7 +237,7 @@ The provisioner atomically:
 1. Creates and verifies **7 unprivileged, RLS-enforced accounts** (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`): `gak_rt_core`, `gak_rt_ai`, `gak_rt_im`, `gak_rt_cc`, `gak_rt_bpm`, `gak_rt_ticket`, `gak_rt_notify` (each with its own generated 64-hex password persisted to `.env`).
 2. Grants least-privilege `SELECT/INSERT/UPDATE/DELETE` and sequence `USAGE/SELECT` per schema, rejecting writable `public` schema grants.
 3. Enables `ROW LEVEL SECURITY` and installs `gak_scope_v1` (plus scoped `gak_global_read_v1` where required) on all `tenant_id`-scoped tables.
-4. Sets `GAK_SCHEMA_MODE=verify` (so `dbschema.StartupDDL` checks `public.goose_db_version` for the required version and forbids application DDL), `SCOPE=strict` for `ticket`/`bpm`, and `SCOPE=mixed` for the remaining domains.
+4. Sets `GAK_SCHEMA_MODE=verify` (so `dbschema.StartupDDL` checks `public.goose_db_version` for the required version and forbids application DDL) and defaults **all 7/7 runtime domains (`core`/`ticket`/`bpm`/`notify`/`cc`/`im`/`ai`) to `SCOPE=strict`**.
 
 ### Regenerating `reference/database.md` via `tools/dbdoc`
 

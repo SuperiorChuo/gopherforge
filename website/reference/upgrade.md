@@ -8,7 +8,7 @@
 
 ## 通用升级步骤
 
-升级时，源码和镜像使用同一版本标签。本例使用 [v2.4.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0)。
+升级时，源码和镜像使用同一版本标签。本例使用 [v2.5.0](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0)。
 
 **使用镜像部署 / 升级（v0.2.0 起）**
 
@@ -16,7 +16,7 @@
 # 0) 先备份并在隔离副本演练，参见部署指南
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 docker compose --profile compose-fallback ps
@@ -25,6 +25,15 @@ docker compose --profile compose-fallback ps
 应用回退不等于数据库回退。先验证 schema 兼容性；不兼容时按演练方案恢复匹配的数据库备份与应用，不能仅切旧镜像。
 
 从源码构建时，先检出目标版本标签，再运行 `make compose-up`。
+
+## 从 2.4.0 升级到 2.5.0
+
+**零新增数据库迁移（Schema 保持在 `000104`）**，100% 向后兼容 `v2.4.0` 数据结构、12 微服务拓扑与双模 `allinone-core`：
+
+- **7/7 全域 PostgreSQL RLS `strict` 默认启用**：`scripts/ops/provision-db-roles.py` 现将 `core`、`ticket`、`bpm`、`notify`、`cc`、`im`、`ai` **全部 7 个受限运行域**默认配置为 `GAK_DB_SCOPE=strict`（PostgreSQL `FORCE ROW LEVEL SECURITY` DefaultDeny）。升级前若存在自研未标记租户上下文的 DAO 查询，请先按 [数据库、迁移与租户隔离](/guide/database-tenancy) 显式标注 `dbscope.Tenant` 或 `dbscope.System`/`Worker`；升级后无需改表，直接同步 `.env` 并滚动更新即可。
+- **内部 gRPC 双向 mTLS 热轮转与 `GRPC_INTERNAL_TOKEN` 零信任鉴权**：生产环境建议统一在 `.env` 或 Helm Secret 注入随机 32+ 字节 `GRPC_INTERNAL_TOKEN` 并开启 `GRPC_AUTH_REQUIRED=1`；Kubernetes 部署可直接使用新增的官方 Helm Chart（`platform/deploy/helm/go-admin-kit/` + `values-prod.yaml`），一键启用 `cert-manager` 内部 CA 与工作负载双向 mTLS 自动续期（`templates/grpc-mtls.yaml`），证书文件变更时服务端/客户端自动免重启热加载。
+- **全栈 12 服务多副本无单点高可用**：`cc-service` 新增 Redis Pub/Sub 跨副本 WebSocket 广播与票据防重放，`monitor`/`audit`/`cc`/`ticket`/`bpm` 后台任务全部接入 `leader.RunSingleton` 选主，Swarm 与 Helm 默认 `replicas: 2` 平滑零停机滚动；Compose/Swarm/Helm Traefik 网关同步拦截外部请求 `/api/v1/*/internal/*`（返回 `403`）。
+- **升级后验收**：检查全栈服务双副本 `2/2` 就绪、`/api/v1/health/ready` 与各域就绪探针返回 `200`、外部探测 `/api/v1/ai/internal/health` 返回 `403`，以及各服务日志零 `SQLSTATE 42501` / RLS 异常。
 
 ## 从 2.3.0 升级到 2.4.0
 

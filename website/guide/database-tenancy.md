@@ -49,8 +49,8 @@ GopherForge 在单一 PostgreSQL 18（`pgvector/pgvector:0.8.7-pg18`）实例上
    - `dbscope.Open` 在每次 `ExecContext` / `QueryContext` / `BeginTx` / 预编译语句执行前自动下发 `SELECT set_config('gak.scope', $1, false)`。
    - **事务内防篡改**：事务开启后锁定租户作用域，若事务内试图切换其他租户或扩大作用域，驱动直接拒绝（`"cannot change tenant inside a transaction"`）。
    - **运行模式**：
-     - `strict`（`ticket`、`bpm`）：未标记租户或后台身份的查询绑定 `gak.scope='deny'`，RLS 返回 0 行。
-     - `mixed`（`core`、`ai`、`im`、`cc`、`notify`）：带租户上下文的查询（含原生 SQL）强制受 RLS 隔离；无上下文兼容调用按 `'worker'` 执行。
+     - `strict`（**默认全部 7/7 运行域**：`core`、`ticket`、`bpm`、`notify`、`cc`、`im`、`ai`）：未标记租户或后台身份的查询绑定 `gak.scope='deny'`，PostgreSQL `FORCE ROW LEVEL SECURITY` 返回 0 行并拒绝未授权写入。
+     - `mixed`（可选过渡兼容模式）：带租户上下文的查询（含原生 SQL）强制受 RLS 隔离；无上下文兼容调用按 `'worker'` 执行。
      - `off`（本地开发默认）：保持直连驱动，不要求创建受限账号。
 
 ### 显式、可审计的跨租户逃生口
@@ -238,7 +238,7 @@ python3 scripts/ops/provision-db-roles.py --env-file microservices/.env --contai
 1. 创建并核验 **7 个非特权、不可绕过 RLS（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）运行账号**：`gak_rt_core`、`gak_rt_ai`、`gak_rt_im`、`gak_rt_cc`、`gak_rt_bpm`、`gak_rt_ticket`、`gak_rt_notify`（每个账号生成独立 64 位十六进制随机密码写入 `.env`）。
 2. 为每个表按归属 Schema 授予最小化 `SELECT/INSERT/UPDATE/DELETE` 与序列权限，并撤销 `public` 的写入建表权。
 3. 对所有含 `tenant_id` 的业务表启用 `ENABLE ROW LEVEL SECURITY` 并创建策略 `gak_scope_v1`（及只读全局策略 `gak_global_read_v1`）。
-4. 将 `.env` 设为 `GAK_SCHEMA_MODE=verify`（启动时 `dbschema.StartupDDL` 校验 `public.goose_db_version` 已应用所需版本，业务进程不再执行任何 DDL），`ticket` / `bpm` 设为 `SCOPE=strict`，其余设为 `SCOPE=mixed`。
+4. 将 `.env` 设为 `GAK_SCHEMA_MODE=verify`（启动时 `dbschema.StartupDDL` 校验 `public.goose_db_version` 已应用所需版本，业务进程不再执行任何 DDL），并将全部 **7 个运行域（`core`/`ticket`/`bpm`/`notify`/`cc`/`im`/`ai`）默认设为 `SCOPE=strict`**。
 
 ### 用 `tools/dbdoc` 重新生成数据库文档
 

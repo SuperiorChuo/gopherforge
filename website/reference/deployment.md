@@ -5,7 +5,7 @@ description: GopherForge 生产部署拓扑（Compose / Swarm 双模 / 多节点
 
 # 生产部署与高可用运维指南
 
-本手册面向生产环境部署与日常运维，覆盖 **12 个 API 微服务**（7 核心平台 + 5 横向引擎）、独立迁移器 `migrator`、内嵌于 `ai-service` 的 AI Worker、React 管理前端，以及可选的**双模高密度核心（`allinone-core`）**。呼叫中心媒体栈（`freeswitch-cc/`）另行独立部署。对应发布提交与镜像清单见 [v2.4.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0) 与仓库 [完整部署文档](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md)。
+本手册面向生产环境部署与日常运维，覆盖 **12 个 API 微服务**（7 核心平台 + 5 横向引擎）、独立迁移器 `migrator`、内嵌于 `ai-service` 的 AI Worker、React 管理前端，以及可选的**双模高密度核心（`allinone-core`）**。呼叫中心媒体栈（`freeswitch-cc/`）另行独立部署。对应发布提交与镜像清单见 [v2.5.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0) 与仓库 [完整部署文档](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deployment.md)（Kubernetes 生产部署见官方 Helm Chart [platform/deploy/helm/go-admin-kit/](https://github.com/SuperiorChuo/gopherforge/tree/main/platform/deploy/helm/go-admin-kit) 与 [K8s 指南](https://github.com/SuperiorChuo/gopherforge/blob/main/docs/deploy-k8s.md)）。
 
 ## 生产前置条件
 
@@ -22,13 +22,14 @@ description: GopherForge 生产部署拓扑（Compose / Swarm 双模 / 多节点
 |---|---|---|---|---|
 | **单机 Docker Compose** | `microservices/docker-compose.yml` + `docker-compose.infra.yml` | **14 个主应用镜像**（12 API + `migrate` + `frontend`）+ 独立 infra 栈 | 快速交付、测试验收、小型单机环境 | 应用栈任意 `down/up/rebuild` 不触碰有状态 infra 栈，经 `go-admin-kit-net`（`172.28.0.0/16`）互通 |
 | **双模高密度 Swarm（推荐）** | `microservices/docker-stack.allinone.yml` + `docker-stack.yml` | 消费 **15 个 GHCR 镜像**（含 `allinone`）；`gak-core_allinone-core`（2 副本）+ 7 个 `gak_*` 业务/前端服务 | **8–16 GB 内存生产宿主**、零停机滚动发布 | 6 个高频核心域合入 2 副本，核心容器 `10 → 2`（**-80%**）、核心常驻内存降至 ~38 MiB（**-65%**） |
+| **Kubernetes Helm（企业云原生）** | `platform/deploy/helm/go-admin-kit/` + `values-prod.yaml` | 支持 `allinone` 与 `microservices` 双模，全栈 `2+` 副本 + PDB/HPA + NetworkPolicy + `cert-manager` gRPC mTLS | **生产级 K8s 集群**、多租户强隔离与东西向零信任加密 | 一键开启 `GRPC_TLS_REQUIRED=1` + `GRPC_AUTH_REQUIRED=1`、边缘 `internal-api-deny` 与 7/7 RLS `strict` |
 | **多节点高可用 Swarm** | `scripts/ops/ha/swarm-ha.py` | 固定私有仓库 `@sha256:` 摘要的双栈发布包（`gak-core.json` + `gak.json`） | ≥ 2 台 `gak.app=ha` 节点跨机容灾 | 共享存储（NFS/CephFS/GlusterFS）+ 节点取证预检 + 完整双栈版本切换/回退；自动阻断单机脚本误操作 |
 
 ### 单机 Docker Compose 快速部署
 
 ```bash
 # 方式 A：源码构建启动（自动建网 → 起独立 infra → 以 compose-fallback 起应用）
-git clone --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge
 cp microservices/.env.example microservices/.env && chmod 600 microservices/.env
 # 编辑安全配置后启动
@@ -40,14 +41,14 @@ docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
   docker network create --subnet 172.28.0.0/16 go-admin-kit-net
 docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
 
 ## 双模高密度部署（Swarm `allinone-core`）
 
-在生产 Swarm 环境推荐启用 `microservices/docker-stack.allinone.yml`，将 6 个高频核心域（`auth`、`identity`、`system`、`audit`、`file`、`monitor`）合入 2 副本高可用 `gak-core_allinone-core`，并与 `docker-stack.yml` 中的 7 个服务（`ai-service`×2、`frontend`×2，以及 `im`/`cc`/`ticket`/`notify`/`bpm` 各 1 副本）组成双栈：
+在生产 Swarm 环境推荐启用 `microservices/docker-stack.allinone.yml`，将 6 个高频核心域（`auth`、`identity`、`system`、`audit`、`file`、`monitor`）合入 2 副本高可用 `gak-core_allinone-core`，并与 `docker-stack.yml` 中的 7 个全量 `2` 副本高可用服务（`ai`/`im`/`cc`/`ticket`/`notify`/`bpm`/`frontend` 均已通过 Redis Pub/Sub 扇出与 `leader.RunSingleton` 解锁双副本）组成无单点双栈：
 
 - **零跳进程内鉴权**：Traefik 将核心域路由直达 `allinone-core:8080`，通过进程内 16 分片 L1 缓存（经 Redis Pub/Sub `gak:auth:invalidate` 跨副本失效）直接完成验签，消除核心路由的外部 `ForwardAuth` HTTP 子请求。
 - **100% 兼容独立微服务**：`allinone-core` 注册 `go-admin-kit-{allinone,auth,identity,system,audit,file,monitor}` 网络别名，同时暴露兼容 HTTP 端口 `8081`–`8086`（含 `:8082/internal/verify`）与内部 gRPC 端口 `9081`–`9083`（原生 `dns:///` 发现，`CONSUL_ADDR=disabled`），并通过 Redis 分布式锁（`gak:allinone:workers:leader`）保证定时任务、Webhook、EdgeCert 与 NATS 消费者仅在单 Leader 副本运行。
@@ -56,7 +57,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 
 # 1) 部署 2×HA 双模核心栈（独立栈名 gak-core）
 docker compose -f docker-stack.allinone.yml config \

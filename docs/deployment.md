@@ -2,12 +2,12 @@
 
 完整产品包含 **12 个 API 服务**（7 核心平台 + 5 横向引擎）、独立迁移器 `migrator`、内嵌 AI worker 和前端，同时支持可选的**双模高密度部署（`allinone-core`）**：可将 6 个高频核心平台服务（`auth`/`identity`/`system`/`audit`/`file`/`monitor`）合并为双副本高可用进程，其余 6 个独立微服务（`notify`/`ai`/`bpm`/`cc`/`im`/`ticket`）无缝互通。FreeSWITCH 媒体栈另行部署。建议至少 4C8G–8C16G 起步（双模高密度模式可显著降低核心容器与内存开销），具体容量需按业务、模型和监控负载压测；本指南不是容量保证。需要 Docker Engine 24+、Compose v2、域名及 TLS 证书。Kubernetes 见[迁移指南](deploy-k8s.md)，本地开发见[联调说明](../LOCAL_SETUP.md)。
 
-> 本指南使用 `v2.4.0` 标签部署。源码提交和镜像清单见 [v2.4.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.4.0)。
+> 本指南使用 `v2.5.0` 标签部署。源码提交和镜像清单见 [v2.5.0 发行说明](https://github.com/SuperiorChuo/gopherforge/releases/tag/v2.5.0)。
 
 ## 配置与安全
 
 ```bash
-git clone --branch v2.4.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
+git clone --branch v2.5.0 https://github.com/SuperiorChuo/gopherforge.git /opt/gopherforge
 cd /opt/gopherforge/microservices
 cp .env.example .env
 chmod 600 .env
@@ -42,7 +42,7 @@ docker compose --profile compose-fallback ps
 
 ```bash
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 docker compose --profile compose-fallback pull
 docker compose --profile compose-fallback up -d --no-build
 ```
@@ -60,7 +60,7 @@ docker compose --profile compose-fallback up -d --no-build
 ```bash
 cd /opt/gopherforge/microservices
 export IMAGE_PREFIX=ghcr.io/superiorchuo/gopherforge/go-admin-kit
-export IMAGE_TAG=v2.4.0
+export IMAGE_TAG=v2.5.0
 # 1) 部署 2×HA 双模核心栈（独立栈名 gak-core）
 docker compose -f docker-stack.allinone.yml config \
   | sed -e '/^name:/d' -e 's/\(cpus: \)\([0-9][0-9.]*\)$/\1"\2"/' \

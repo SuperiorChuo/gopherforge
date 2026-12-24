@@ -1,7 +1,7 @@
 # GopherForge (go-admin-kit) Enterprise Helm Chart Default Values
 global:
   imagePrefix: ghcr.io/superiorchuo/gopherforge/go-admin-kit
-  imageTag: "v2.4.0"
+  imageTag: "v2.5.0"
   imagePullPolicy: IfNotPresent
   imagePullSecrets: []
   appEnv: production

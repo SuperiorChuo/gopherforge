@@ -1,6 +1,6 @@
 ---
 aside: false
-description: "GopherForge v2.4.0 架构总览：12 个 API 微服务（7 核心平台 + 5 横向引擎）、可选双模 allinone-core、独立 migrator、Traefik auth-chain、Kamailio SBC + rtpengine + 无状态 FreeSWITCH 集群、AI Agent Kernel v4 与 IM 百万级实时底座。"
+description: "GopherForge v2.5.0 架构总览：12 个全栈多副本高可用微服务（7 核心平台 + 5 横向引擎）、双模 allinone-core 与 Kubernetes Helm 部署包、7/7 全域 PostgreSQL RLS strict、内部 gRPC 双向 mTLS 热轮转、Kamailio SBC 呼叫中心、AI Agent Kernel v4 与 IM 百万级实时底座。"
 ---
 
 <script setup lang="ts">
@@ -19,9 +19,9 @@ const architectureFullUrl = computed(
 
 # 架构总览
 
-GopherForge `v2.4.0` 后端按能力域拆分为 **12 个纯净微服务**（7 个核心平台底座 + 5 个横向基础设施引擎），AI Worker 内嵌在 `ai-service` 进程中，数据库迁移与演练由独立的 `migrator` 服务执行，另有 `shared` 公共库（包含统一的 `bootstrap` 启动引导、`middleware` 鉴权中间件、16 分片 L1 鉴权缓存、Redis 防重放 WS 票据、单实例选主与原生 `dns:///` 无 Consul gRPC 发现）。同时提供可选的**双模核心单体入口 `cmd/allinone`**，可将 6 个高频核心平台服务（`auth`/`identity`/`system`/`audit`/`file`/`monitor`）合并为双副本高可用进程运行，同时 100% 保持各领域代码隔离与剩余 6 个独立微服务的兼容互通。
+GopherForge `v2.5.0` 后端按能力域拆分为 **12 个纯净微服务**（7 个核心平台底座 + 5 个横向基础设施引擎），AI Worker 内嵌在 `ai-service` 进程中，数据库迁移与演练由独立的 `migrator` 服务执行，另有 `shared` 公共库（包含统一的 `bootstrap` 启动引导、`middleware` 鉴权中间件、16 分片 L1 鉴权缓存、Redis 防重放 WS 票据、`leader.RunSingleton` 单实例选主、7/7 全域 `dbscope` RLS 驱动、内部 gRPC 双向 mTLS 热轮转 + Token 鉴权与原生 `dns:///` 无 Consul 发现）。同时提供可选的**双模核心单体入口 `cmd/allinone`** 与官方 **Kubernetes Helm Chart（`platform/deploy/helm/go-admin-kit/`）**，支持将 6 个高频核心平台服务合并为双副本高可用进程，并全面解锁全部 12 个微服务的 `2+` 副本无单点运行。
 
-在 `v2.4.0` 中，三大横向引擎完成生产级架构跃升：**FreeSWITCH 呼叫中心**升级至 Kamailio 5.8 SBC + `rtpengine` + 无状态多节点 FreeSWITCH 集群 + 实时 VoiceGW / AI Voicebot / Redis 分布式 ACD；**AI 基座**升级至 Model Fabric + Agent Kernel v4 + RAG v2 + 工作流画布；**IM 实时底座**升级至 WebSocket 协议 v2 + 无状态高可用网关 + 可选 Centrifugo / NATS JetStream + Sink 异步写路径与全端 SDK Monorepo。外部模型/短信/语音供应商需用户按需配置。
+在 `v2.4.0`–`v2.5.0` 中，平台底座与三大横向引擎均达到企业级生产拓扑：**平台底座**落地双模 Helm 部署、边缘 `/api/v1/*/internal/*` 阻断、`cert-manager` 内部 gRPC 双向 mTLS 与 7/7 全域 PostgreSQL RLS `strict` DefaultDeny；**FreeSWITCH 呼叫中心**升级至 Kamailio 5.8 SBC + `rtpengine` + 无状态多节点 FreeSWITCH 集群 + 实时 VoiceGW / AI Voicebot / Redis 分布式 ACD；**AI 基座**升级至 Model Fabric + Agent Kernel v4 + RAG v2 + 工作流画布；**IM 实时底座**升级至 WebSocket 协议 v2 + 无状态高可用网关 + 可选 Centrifugo / NATS JetStream + Sink 异步写路径与全端 SDK Monorepo。外部模型/短信/语音供应商需用户按需配置。
 
 ## 交互式基础平台子图
 
@@ -41,7 +41,7 @@ GopherForge `v2.4.0` 后端按能力域拆分为 **12 个纯净微服务**（7 �
   </div>
 </div>
 
-## v2.4.0 全平台与横向引擎拓扑
+## v2.5.0 全平台与横向引擎拓扑
 
 ```mermaid
 flowchart TB
