@@ -9,23 +9,7 @@ description: "Architecture guide for GopherForge system-service: DB hot settings
 
 ## Architecture & Hot-Reload Flow
 
-```text
-  Console (Settings / Snapshots / Dicts / Notices / SMS / Online Users / Edge Certs / /system/api-docs)
-        │                                                            │
-        ▼                                                            ▼
-  ┌────────────────────────────────────────────────┐   ┌────────────────────────────────┐
-  │ system-service (Swarm 2-replica start-first HA)│   │ audit-service (Ops surface)    │
-  │ · system_settings + system_setting_snapshots   │   │ · /api/v1/webhooks*            │
-  │ · runtimeconfig ref-counted single Redis PubSub│   │ · webhookx SSRF + HMAC verify  │
-  │ · dicts / notices / error_codes / sms_*        │   └────────────────────────────────┘
-  │ · online_users:tenant:<id> sliding-TTL ZSet    │
-  │ · /api/v1/ws/notifications (wsticket)          │
-  │ · /api/v1/edge-certs + /.well-known/acme...    │
-  └──────────────┬───────────────────────┬─────────┘
-                 │                       │
-      Redis Pub/Sub (single conn)   Traefik dynamic config dir
-      Shared by 6 allinone modules  :443 zero-restart TLS reload
-```
+<TopologyDiagram variant="system" />
 
 | Capability | Core Design | Operational Benefit |
 |------------|-------------|---------------------|

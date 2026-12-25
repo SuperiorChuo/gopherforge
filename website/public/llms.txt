@@ -1,0 +1,69 @@
+# GopherForge (`go-admin-kit`) — `v2.5.0`
+
+> Open-source enterprise Go microservices scaffold & horizontal engines platform: 12 HA multi-replica Go services (+ standalone `migrator` & optional dual-mode `allinone-core`), React 19 + Ant Design 6 + Vite 8 console, dual-mode Kubernetes Helm Chart, 7/7 PostgreSQL 18 `FORCE RLS strict`, internal gRPC mutual TLS with zero-restart hot rotation, AI Agent Infra, BPM, FreeSWITCH Call Center, IM Real-Time Messaging, Ticket & SLA, and Notification Hub.
+
+## Quick Links
+
+- Docs (Chinese): https://superiorchuo.github.io/gopherforge/docs/
+- Docs (English): https://superiorchuo.github.io/gopherforge/docs/en/
+- Interactive OpenAPI 3.1 Explorer (Scalar): https://superiorchuo.github.io/gopherforge/docs/api-reference.html
+- Raw OpenAPI 3.1 Spec (697 paths / 864 ops / 1,452 schemas): https://raw.githubusercontent.com/SuperiorChuo/gopherforge/main/microservices/services/monitor/docs/openapi.json
+- Interactive System Architecture (`v2.5.0` Dual-Mode SVG): https://superiorchuo.github.io/gopherforge/docs/architecture/gopherforge-system-architecture.html
+- Live Demo (Mock Data): https://superiorchuo.github.io/gopherforge/
+- GitHub Repository: https://github.com/SuperiorChuo/gopherforge
+- GitHub Wiki: https://github.com/SuperiorChuo/gopherforge/wiki
+
+## Authoritative 12-Service Matrix (`v2.5.0`)
+
+| Service | HTTP | gRPC | PG Schema | Runtime Role (`strict`) | Core Responsibility |
+| --- | ---: | ---: | --- | --- | --- |
+| `monitor-service` | `:8081` | `:9081` | `monitor_svc` | `gak_rt_core` | Host/PG/Redis/Traefik observability, alerts, OpenAPI & Goose migrations source |
+| `auth-service` | `:8082` | — | `public` | `gak_rt_core` | ForwardAuth (`/internal/verify`), JWT rotation, Passkey, TOTP, PAT, SSO, OAuth2/OIDC |
+| `identity-service` | `:8083` | `:9083` | `public` | `gak_rt_core` | Users, HR org/departments, RBAC, DataScope, tenants & packages |
+| `system-service` | `:8084` | — | `public` | `gak_rt_core` | DB hot settings (`runtimeconfig`), snapshots, dicts, notices, SMS, online users, ACME HTTP-01 Edge TLS |
+| `audit-service` | `:8085` | `:9082` | `audit_svc` | `gak_rt_core` | SHA-256 hash-chained audit logs, login/op logs, SSRF-safe Webhooks |
+| `file-service` | `:8086` | — | `public` | `gak_rt_core` | Local/MinIO/S3 storage, 5 MB resumable chunked uploads, WebCrypto SHA-256 dedup, HMAC links |
+| `notify-service` | `:8095` | `:9085` | `notify_svc` | `gak_rt_notify` | Unified inbox, transactional outbox (`FOR UPDATE SKIP LOCKED`), Email/SMS/IM bots/Voice |
+| `ai-service` | `:8087` | `:9087` | `ai_svc` | `gak_rt_ai` | Multi-active Model Fabric, Agent Kernel v4, MCP Go SDK, RAG v2 (pgvector HNSW), AI DAG Studio |
+| `im-service` | `:8088` | — | `im_svc` | `gak_rt_im` | 3-tier S/M/L real-time messaging (`embedded` / `centrifugo` / `hybrid`), JetStream sink, 6-platform SDK |
+| `cc-service` | `:8089` | — | `cc_svc` | `gak_rt_cc` | Call center control plane, Redis distributed ACD, VoiceGW/AI Voicebot (`freeswitch-cc control-api` on `:8090`) |
+| `ticket-service` | `:8094` | — | `ticket_svc` | `gak_rt_ticket` | Ticket lifecycle, conditional auto-routing, 2-min lock-safe SLA escalation, AI triage |
+| `bpm-service` | `:8096` | `:9086` | `bpm_svc` | `gak_rt_bpm` | Native Go approval workflow engine, parallel gateways, AI pre-review, webhooks, A4 print |
+
+## Deployment & Kubernetes Helm (`platform/deploy/helm/go-admin-kit/`)
+
+- **Topology Modes**: `topology.mode=allinone` (default: 2+ HA `allinone-core` combining 6 core services + 6 standalone engines) or `topology.mode=microservices` (12 independent services).
+- **Production Hardening**: `-f platform/deploy/helm/go-admin-kit/values-prod.yaml` enables `security.existingSecret`, `security.runtimeRoles.enabled=true` (all 7/7 domains `scope: strict`), `security.blockExternalInternalAPIs=true`, `GAK_SCHEMA_MODE=verify`, HPA, PDB, and `NetworkPolicy`.
+- **Mutual TLS**: `--set security.grpcMtls.enabled=true` deploys self-bootstrapped `cert-manager` CA + auto-rotating leaf certificates hot-reloaded via `tlsutil` with zero pod restarts.
+
+## Non-Negotiable Architecture & Security Invariants
+
+1. **Fail-Closed Multi-Tenancy**: Bind `dbscope.Tenant(db, tenantID)` on every tenant query (`0` returns `ErrTenantRequired` with 0 SQL round-trips); reserve `dbscope.Worker(db)` / `dbscope.System(db)` exclusively for crons, outbox workers, and pre-auth lookups. All 7/7 domains default to `FORCE RLS strict`.
+2. **Bounded Reads**: Never run unbounded `.Find(&rows)`. Use `pagination.Paginate(req)` for lists, `fullread.All[T]` (256-row cursor) for full config loads, and SQL `GROUP BY` for analytics.
+3. **Multi-Replica Safety**: Guard background crons/scanners with `leader.RunSingleton` (Redis lease) and outbox dispatchers with PostgreSQL `FOR UPDATE SKIP LOCKED`.
+4. **Zero-Trust Edge & East-West**: Traefik `auth-sanitize` strips external `X-Auth-*`; `internal-api-deny` returns HTTP `403` on `/api/v1/*/internal/*`; internal gRPC enforces `GRPC_INTERNAL_TOKEN` + mutual TLS with reflection disabled in production.
+5. **Immutable Forward-Only Migrations**: Source lives in `microservices/services/monitor/migrations/` (`000001`–`000018` SHA-256 frozen at `v2.2.0`); executed by standalone `migrator` before startup.
+
+## Core Documentation Guides
+
+- [Getting Started](https://superiorchuo.github.io/gopherforge/docs/en/guide/getting-started.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/guide/getting-started.html))
+- [Architecture Overview](https://superiorchuo.github.io/gopherforge/docs/en/guide/architecture.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/guide/architecture.html))
+- [Backend Engineering & Shared Packages](https://superiorchuo.github.io/gopherforge/docs/en/guide/backend-dev.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/guide/backend-dev.html))
+- [Database, Migrations & Multi-Tenancy](https://superiorchuo.github.io/gopherforge/docs/en/guide/database-tenancy.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/guide/database-tenancy.html))
+- [Security, Auth & Audit Conventions](https://superiorchuo.github.io/gopherforge/docs/en/guide/security-dev.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/guide/security-dev.html))
+- [Testing, Linting & OpenAPI Contracts](https://superiorchuo.github.io/gopherforge/docs/en/guide/testing-contracts.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/guide/testing-contracts.html))
+- [Frontend Overview](https://superiorchuo.github.io/gopherforge/docs/en/frontend/overview.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/frontend/overview.html))
+- [Kubernetes & Helm](https://superiorchuo.github.io/gopherforge/docs/en/reference/kubernetes.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/reference/kubernetes.html))
+- [Production Deployment](https://superiorchuo.github.io/gopherforge/docs/en/reference/deployment.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/reference/deployment.html))
+- [API Reference](https://superiorchuo.github.io/gopherforge/docs/en/reference/api.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/reference/api.html))
+- [Benchmarks & SLO](https://superiorchuo.github.io/gopherforge/docs/en/reference/benchmarks.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/reference/benchmarks.html))
+- [Upgrade Guide](https://superiorchuo.github.io/gopherforge/docs/en/reference/upgrade.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/reference/upgrade.html))
+
+## Horizontal Engine Manuals
+
+- [AI Agent Infra](https://superiorchuo.github.io/gopherforge/docs/en/modules/ai.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/modules/ai.html))
+- [IM Real-Time Messaging](https://superiorchuo.github.io/gopherforge/docs/en/modules/im.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/modules/im.html))
+- [FreeSWITCH Call Center](https://superiorchuo.github.io/gopherforge/docs/en/modules/cc.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/modules/cc.html))
+- [Workflow (BPM)](https://superiorchuo.github.io/gopherforge/docs/en/modules/bpm.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/modules/bpm.html))
+- [Ticket & SLA Engine](https://superiorchuo.github.io/gopherforge/docs/en/modules/ticket.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/modules/ticket.html))
+- [Notifications](https://superiorchuo.github.io/gopherforge/docs/en/modules/notify.html) ([中文](https://superiorchuo.github.io/gopherforge/docs/modules/notify.html))

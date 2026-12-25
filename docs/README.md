@@ -10,6 +10,7 @@
 | [LOCAL_SETUP.md](../LOCAL_SETUP.md) | 本地双栈启动、单服务与前端 HMR 联调 |
 | [PRODUCT_LINES.md](PRODUCT_LINES.md) | `v2.5.0` 单一微服务主仓范围与 FreeSWITCH 媒体栈边界 |
 | [comparison.md](comparison.md) | 与同类开源 Go 后台 / 微服务脚手架的定位与边界对比 |
+| [go-admin-kit-system-architecture.html](go-admin-kit-system-architecture.html) | `v2.5.0` 离线零外链交互式全栈架构图（支持经典 12 微服务 / 双模 `allinone-core` 切换） |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 贡献规范、全中文提交约定与提交前验证命令 |
 
 ## 二、部署、云原生与高可用
@@ -46,6 +47,7 @@
 | 文档 | 说明 |
 |------|------|
 | [microservices/README.md](../microservices/README.md) | 12 微服务端口、gRPC、Schema、受限角色与 Makefile 命令总览 |
+| [microservices/web/README.md](../microservices/web/README.md) | React 19 + Ant Design 6 + Vite 8 控制台、移动端 `/m` PWA 与 Playwright 组件验收 |
 | [monitor-service README](../microservices/services/monitor/README.md) | 可观测、网关治理、OpenAPI 3.1 真源与迁移基线入口 |
 | [im-service README](../microservices/services/im/README.md) | 百万级三档 IM 实时消息、Protocol v2、Centrifugo 与全端 SDK |
 | [platform/README.md](../platform/README.md) | `platform/` 下 Helm Chart、Prometheus 告警规则与 Grafana 看板资产 |

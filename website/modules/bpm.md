@@ -7,6 +7,8 @@ description: GopherForge v2.5.0 自研 Go 审批流引擎：并行网关、异�
 
 GopherForge 内置一套**自研轻量审批流引擎**（`bpm-service`，端口 `8096` / gRPC `9086`，归属 `bpm_svc` Schema）——不引入 Flowable/BPMN，Go 原生实现「节点树游标 + 任务展开器」，默认启用 **`BPM_DB_SCOPE=strict`** 强制 RLS 租户隔离并通过 `leader.RunSingleton` 解锁 `replicas: 2+` 多副本高可用。
 
+<TopologyDiagram variant="bpm" />
+
 ## 能力全景
 
 | 维度 | 支持 |

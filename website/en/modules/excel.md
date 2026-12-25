@@ -9,26 +9,7 @@ GopherForge ships unified import/export primitives across backend and frontend: 
 
 ## Architecture & Data Flow
 
-```text
-  ┌──────────────────────── Export Pipeline ────────────────────────┐
-  │  Active list filters + Auth + RBAC Permission + DataScope       │
-  │                         │                                       │
-  │   XLSX (shared/pkg/excel StreamWriter · paged streaming fetch)  │
-  │   CSV  (UTF-8 BOM · formula-injection guard · bounded row cap)  │
-  └─────────────────────────┬───────────────────────────────────────┘
-                            ▼
-             Browser Attachment Download (RFC 5987 Content-Disposition)
-
-  ┌──────────────────────── Import Pipeline ────────────────────────┐
-  │  1. GET  /import-template → sample .xlsx with instructions row  │
-  │  2. POST /import (multipart `file` ≤ 5 MB)                      │
-  │     · excel.ReadFirstSheet(r, maxRows) errors on overflow       │
-  │     · Per-row validation: header / dept scope / quota / dupes   │
-  │     · Partial-success response: { total, success, failed, errors}│
-  └─────────────────────────┬───────────────────────────────────────┘
-                            ▼
-           ExcelImportModal renders summary + per-row error table
-```
+<TopologyDiagram variant="excel" />
 
 | Building Block | Path | Role |
 |----------------|------|------|

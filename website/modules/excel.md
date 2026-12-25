@@ -9,26 +9,7 @@ GopherForge 为后台列表导出与模板化批量导入提供统一基础设�
 
 ## 架构与数据流
 
-```text
-  ┌──────────────────────── 导出链路 ────────────────────────┐
-  │  列表当前筛选条件 + Auth + RBAC 权限 + DataScope 数据范围 │
-  │                       │                                  │
-  │   XLSX (shared/pkg/excel StreamWriter · 分页流式拉取)     │
-  │   CSV  (UTF-8 BOM · 公式注入转义 · 有界上限防 OOM)        │
-  └───────────────────────┬──────────────────────────────────┘
-                          ▼
-             浏览器附件下载 (RFC 5987 Content-Disposition)
-
-  ┌──────────────────────── 导入链路 ────────────────────────┐
-  │  1. GET  /import-template → 带示例行与说明行的 .xlsx      │
-  │  2. POST /import (multipart `file` ≤ 5MB)                │
-  │     · excel.ReadFirstSheet(r, maxRows) 超行直接报错       │
-  │     · 逐行校验：表头 / 必填 / 部门范围 / 租户配额 / 重名   │
-  │     · 部分成功语义：返回 { total, success, failed, errors }│
-  └───────────────────────┬──────────────────────────────────┘
-                          ▼
-           ExcelImportModal 渲染汇总与逐行错误定位表
-```
+<TopologyDiagram variant="excel" />
 
 | 组件 | 路径 | 职责 |
 |------|------|------|

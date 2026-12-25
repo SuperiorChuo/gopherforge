@@ -7,6 +7,8 @@ description: GopherForge v2.5.0 native Go approval workflow engine with parallel
 
 A **native Go lightweight approval engine** (`bpm-service`, HTTP `:8096` / gRPC `:9086`, isolated in `bpm_svc` schema) — no Flowable/BPMN runtime needed. Enforces **`BPM_DB_SCOPE=strict`** PostgreSQL RLS isolation by default and runs multi-replica HA (`replicas: 2+`) with `leader.RunSingleton`.
 
+<TopologyDiagram variant="bpm" />
+
 ## Capability Matrix
 
 | Dimension | Support |

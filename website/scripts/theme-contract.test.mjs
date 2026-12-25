@@ -403,6 +403,10 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互�
     'modules/im.html', 'en/modules/im.html',
     'modules/ticket.html', 'en/modules/ticket.html',
     'modules/notify.html', 'en/modules/notify.html',
+    'modules/bpm.html', 'en/modules/bpm.html',
+    'modules/system.html', 'en/modules/system.html',
+    'modules/file.html', 'en/modules/file.html',
+    'modules/excel.html', 'en/modules/excel.html',
   ]) {
     const html = await read(`../.vitepress/dist/${rel}`)
     assert.match(html, /class="gf-diagram-card"/, `${rel} 缺少矢量图容器`)
@@ -410,12 +414,18 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互�
     assert.match(html, /class="gf-diagram-caption"/, `${rel} 缺少矢量图图注`)
   }
 
-  // 验证 robots.txt、定制 404 页与全站所有站内链接/锚点零失效
-  const [robotsTxt, notFoundHtml] = await Promise.all([
+  // 验证 robots.txt、llms.txt、根部架构图零漂移、定制 404 页与全站所有站内链接/锚点零失效
+  const [robotsTxt, llmsTxt, notFoundHtml, rootArchHtml] = await Promise.all([
     read('../.vitepress/dist/robots.txt'),
+    read('../.vitepress/dist/llms.txt'),
     read('../.vitepress/dist/404.html'),
+    read('../../docs/go-admin-kit-system-architecture.html'),
   ])
   assert.match(robotsTxt, /Sitemap:\s*https:\/\/superiorchuo\.github\.io\/gopherforge\/docs\/sitemap\.xml/)
+  for (const token of ['v2.5.0', 'topology.mode=allinone', 'security.grpcMtls.enabled=true', '697 paths', 'openapi.json']) {
+    assert.ok(llmsTxt.includes(token), `llms.txt 缺少 ${token}`)
+  }
+  assert.equal(rootArchHtml, archHtml, 'docs/go-admin-kit-system-architecture.html 与文档站交互架构图漂移')
   assert.match(notFoundHtml, /<title>404 \| GopherForge<\/title>/)
   assert.match(themeEntry, /'not-found':\s*\(\)\s*=>\s*h\(NotFound\)/)
   const assetFiles = await readdir(new URL('../.vitepress/dist/assets/', import.meta.url))

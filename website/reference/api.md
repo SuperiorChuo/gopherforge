@@ -21,6 +21,7 @@ GopherForge 的 12 个微服务全部通过 **Traefik 网关统一入口**对外
 
 - **控制台内置文档**：登录管理后台直接访问 `/system/api-docs`（网关亦提供 `GET /api/v1/docs` 交互页）。
 - **公开 Scalar 交互参考**：[GopherForge OpenAPI 3.1 全平台契约](https://superiorchuo.github.io/gopherforge/docs/api-reference.html)（`website/public/api-reference.html` 直读 `main` 分支契约文件，零拷贝不漂移）。
+- **AI 编码助手索引（`llms.txt`）**：[`https://superiorchuo.github.io/gopherforge/docs/llms.txt`](https://superiorchuo.github.io/gopherforge/docs/llms.txt)（遵循 llmstxt.org 标准，汇总 `v2.5.0` 服务端口矩阵、Helm 键名、安全不变式与文档入口）。
 - **运行时实时契约**：`GET /api/v1/openapi.json`；仓库源码真源位于 [`microservices/services/monitor/docs/openapi.json`](https://github.com/SuperiorChuo/gopherforge/blob/main/microservices/services/monitor/docs/openapi.json)（同步导出 `openapi.yaml`）。
 
 ## 网关鉴权链（`auth-chain`）与请求头约定

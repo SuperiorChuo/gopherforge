@@ -60,6 +60,10 @@ const cases = [
   { name: 'en-doc-notify-light', path: '/en/modules/notify.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'zh-doc-rls-dark', path: '/guide/database-tenancy.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
   { name: 'en-doc-security-light', path: '/en/guide/security-dev.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-bpm-dark', path: '/modules/bpm.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-system-light', path: '/en/modules/system.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-file-dark', path: '/modules/file.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-excel-light', path: '/en/modules/excel.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'zh-404-dark', path: '/non-existent-page-404', width: 1280, height: 900, scheme: 'dark', home: false, expect404: true },
   { name: 'en-404-light', path: '/en/non-existent-page-404', width: 390, height: 844, scheme: 'light', home: false, expect404: true },
 ]

@@ -21,6 +21,7 @@ All 12 GopherForge microservices are exposed exclusively through the **Traefik g
 
 - **Built-In Console UI**: Open `/system/api-docs` inside the admin console (or `GET /api/v1/docs` via the gateway).
 - **Public Scalar Reference**: [GopherForge Interactive OpenAPI 3.1 Reference](https://superiorchuo.github.io/gopherforge/docs/api-reference.html?lang=en) (`website/public/api-reference.html` reads straight from `main`, zero-copy and always in sync).
+- **AI Coding Assistant Index (`llms.txt`)**: [`https://superiorchuo.github.io/gopherforge/docs/llms.txt`](https://superiorchuo.github.io/gopherforge/docs/llms.txt) (machine-readable `llmstxt.org` summary of `v2.5.0` service ports, Helm keys, security invariants, and doc links).
 - **Live Runtime Spec**: `GET /api/v1/openapi.json`; canonical repository source at [`microservices/services/monitor/docs/openapi.json`](https://github.com/SuperiorChuo/gopherforge/blob/main/microservices/services/monitor/docs/openapi.json) (paired with `openapi.yaml`).
 
 ## Gateway Auth Chain (`auth-chain`) & Header Conventions

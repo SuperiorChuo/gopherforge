@@ -9,23 +9,7 @@ description: "GopherForge system-service 架构指南：DB 热配置与共享 Re
 
 ## 架构与配置热生效链路
 
-```text
-  控制台 (系统设置 / 快照 / 字典 / 公告 / 短信 / 在线用户 / 边缘证书 / /system/api-docs)
-        │                                                       │
-        ▼                                                       ▼
-  ┌──────────────────────────────────────────────┐   ┌────────────────────────────────┐
-  │ system-service (Swarm 2 副本 start-first HA)  │   │ audit-service (系统运营联动)    │
-  │ · system_settings + system_setting_snapshots │   │ · /api/v1/webhooks*            │
-  │ · runtimeconfig 引用计数单一 Redis Pub/Sub    │   │ · webhookx SSRF 防护 + HMAC 验签│
-  │ · dicts / notices / error_codes / sms_*      │   └────────────────────────────────┘
-  │ · online_users:tenant:<id> 滑动 TTL ZSet      │
-  │ · /api/v1/ws/notifications (wsticket)        │
-  │ · /api/v1/edge-certs + /.well-known/acme...  │
-  └──────────────┬─────────────────────┬─────────┘
-                 │                     │
-      Redis Pub/Sub (共享单连接)   Traefik 动态配置目录
-      6 个 allinone 模块即时失效   :443 证书零重启热加载
-```
+<TopologyDiagram variant="system" />
 
 | 能力域 | 核心设计 | 运维收益 |
 |--------|----------|----------|

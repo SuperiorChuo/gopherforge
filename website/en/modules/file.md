@@ -9,22 +9,7 @@ description: "Architecture guide for GopherForge file-service: Local/MinIO/S3 ba
 
 ## Architecture & Transfer Pipeline
 
-```text
-  Console / Domain Services (File Manager · Avatars · Attachments)
-        │  1) Standard upload / 2) Presigned direct / 3) 5MB chunked (WebCrypto SHA-256)
-        ▼
-  ┌─────────────────────────────────────────────────────────────────────┐
-  │  file-service (:8086)                                               │
-  │  · Tenant storage quota check (enforceStorageQuota) + MIME/path guard│
-  │  · Instant dedup & resume: SHA-256 lookup → upload_sessions (24h TTL)│
-  │  · Per-chunk DoS cap: io.LimitReader(body, 5MB + 1)                 │
-  │  · HMAC-SHA256 signing: presign-upload tokens & urlsign short links │
-  │  · Orphan sweep: PlatformAdmin + dbscope.Worker cross-tenant cleanup│
-  └───────────────┬──────────────────────┬──────────────────────────────┘
-                  │                      │
-      PostgreSQL (files / upload_sessions)   Storage Adapter (UPLOAD_STORAGE_TYPE)
-      dbscope.Tenant / dbscope.Worker        local  |  minio  |  s3 (OSS/COS/AWS)
-```
+<TopologyDiagram variant="file" />
 
 | Dimension | Implementation | Details |
 |-----------|----------------|---------|

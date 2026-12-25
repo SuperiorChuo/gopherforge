@@ -3,7 +3,20 @@ import { computed } from 'vue'
 import { useData } from 'vitepress'
 
 const props = defineProps<{
-  variant: 'platform' | 'cc' | 'kubernetes' | 'ai' | 'im' | 'security' | 'rls' | 'ticket' | 'notify'
+  variant:
+    | 'platform'
+    | 'cc'
+    | 'kubernetes'
+    | 'ai'
+    | 'im'
+    | 'security'
+    | 'rls'
+    | 'ticket'
+    | 'notify'
+    | 'bpm'
+    | 'system'
+    | 'file'
+    | 'excel'
 }>()
 
 const { lang } = useData()
@@ -27,6 +40,14 @@ const figureLabel = computed(() => {
       return en.value ? 'GopherForge Ticket & SLA Escalation Engine Architecture' : 'GopherForge 工单与 SLA 锁安全升级引擎架构图'
     case 'notify':
       return en.value ? 'GopherForge Notification Hub Transactional Outbox Delivery Pipeline' : 'GopherForge 通知中心事务外发箱多渠道投递链路'
+    case 'bpm':
+      return en.value ? 'GopherForge Native Go BPM Approval Workflow Engine Architecture' : 'GopherForge 自研 Go BPM 审批流引擎架构图'
+    case 'system':
+      return en.value ? 'GopherForge System Config Hot-Reload, Edge ACME TLS & Webhook Ops Topology' : 'GopherForge 系统配置热生效、ACME 边缘证书与 Webhook 运营架构图'
+    case 'file':
+      return en.value ? 'GopherForge File Service 5MB Resumable Chunked Upload & Storage Pipeline' : 'GopherForge 文件服务 5MB 断点续传、秒传去重与多存储架构图'
+    case 'excel':
+      return en.value ? 'GopherForge Bounded Streaming Excel/CSV Export & Partial-Success Import Pipeline' : 'GopherForge 有界流式 Excel/CSV 导出与部分成功导入架构图'
     default:
       return en.value ? 'GopherForge v2.5.0 Platform & Horizontal Engines Topology' : 'GopherForge v2.5.0 全平台与横向引擎拓扑图'
   }
@@ -608,7 +629,7 @@ const figureLabel = computed(() => {
     </svg>
 
     <!-- 9. Notification Hub Transactional Outbox Pipeline -->
-    <svg v-else viewBox="0 0 960 400" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+    <svg v-else-if="variant === 'notify'" viewBox="0 0 960 400" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
       <defs>
         <marker id="nf-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
@@ -674,6 +695,278 @@ const figureLabel = computed(() => {
       <path d="M 597 252 L 597 272" class="gf-edge" marker-end="url(#nf-arr)" />
       <path d="M 833 252 L 833 272" class="gf-edge" marker-end="url(#nf-arr)" />
       <path d="M 480 330 L 480 350" class="gf-edge" marker-end="url(#nf-arr)" />
+    </svg>
+
+    <!-- 10. BPM Native Go Approval Engine -->
+    <svg v-else-if="variant === 'bpm'" viewBox="0 0 960 392" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="bpm-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="bpm-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <rect x="24" y="14" width="444" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="40" y="36" class="gf-t-title">{{ en ? 'No-Code Flow Forms (Traefik auth-chain)' : '流程表单（零代码 · Traefik auth-chain）' }}</text>
+      <text x="40" y="54" class="gf-t-mono">Dynamic Subtables · visibleWhen · Server Schema Check</text>
+
+      <rect x="492" y="14" width="444" height="54" rx="10" class="gf-box gf-box-amber" />
+      <text x="508" y="36" class="gf-t-title">{{ en ? 'Business Forms (Internal Integration)' : '业务表单（内网系统深度集成）' }}</text>
+      <text x="508" y="54" class="gf-t-mono">POST /internal/instances (X-Internal-Token · Edge 403)</text>
+
+      <rect x="24" y="96" width="912" height="192" rx="14" class="gf-zone" />
+      <text x="40" y="118" class="gf-t-title">bpm-service (:8096 HTTP · :9086 gRPC · 2+ HA · leader.RunSingleton · BPM_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="132" width="282" height="94" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="154" class="gf-t-title">{{ en ? 'Node-Tree Cursor Engine' : '节点树游标引擎' }}</text>
+      <text x="52" y="174" class="gf-t-sub">{{ en ? '· Start / Approval / CC / Condition' : '· 发起 / 审批 / 抄送 / 条件分支' }}</text>
+      <text x="52" y="192" class="gf-t-sub">{{ en ? '· Parallel Gateway (Fork / Join)' : '· 并行网关（会合分叉）' }}</text>
+      <text x="52" y="212" class="gf-t-mono">Async Webhook · AI Pre-Review Node</text>
+
+      <rect x="338" y="132" width="284" height="94" rx="10" class="gf-box gf-box-brand" />
+      <text x="350" y="154" class="gf-t-title">{{ en ? 'Tasks, Actions & Field ACL' : '任务展开与三态字段权限' }}</text>
+      <text x="350" y="174" class="gf-t-sub">{{ en ? '· AND / OR / SEQ · Batch · Add-Sign' : '· 会签 / 或签 / 依次 · 批量 · 加签委派' }}</text>
+      <text x="350" y="192" class="gf-t-sub">{{ en ? '· Return Prev/Start · A4 Print Sheet' : '· 退回上一节点 / 发起人 · A4 打印单' }}</text>
+      <text x="350" y="212" class="gf-t-mono">Server-Enforced hidden / readonly / editable</text>
+
+      <rect x="638" y="132" width="282" height="94" rx="10" class="gf-box gf-box-amber" />
+      <text x="650" y="154" class="gf-t-title">{{ en ? 'Delegation & Timeout HA' : '外出代理与超时升级' }}</text>
+      <text x="650" y="174" class="gf-t-sub">{{ en ? '· bpm_delegation_rule Time Windows' : '· 个人级外出代理规则与留痕' }}</text>
+      <text x="650" y="192" class="gf-t-sub">{{ en ? '· Remind / Auto-Pass / Escalate' : '· 提醒 / 自动通过 / 拒绝 / 超时升级' }}</text>
+      <text x="650" y="212" class="gf-t-mono">leader.RunSingleton (5m Scanner)</text>
+
+      <rect x="40" y="240" width="880" height="34" rx="9" class="gf-bus" />
+      <text x="480" y="261" text-anchor="middle" class="gf-t-bus">
+        Versioned Definitions (In-Flight Freeze) · Partial Unique (tenant_id, biz_type, biz_id) · Bottleneck Top10 Stats
+      </text>
+
+      <rect x="24" y="316" width="292" height="60" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="340" class="gf-t-title">PostgreSQL (bpm_svc) + Redis</text>
+      <text x="38" y="360" class="gf-t-mono">gak_rt_bpm FORCE RLS · Leader Lease</text>
+
+      <rect x="334" y="316" width="292" height="60" rx="11" class="gf-box" />
+      <text x="348" y="340" class="gf-t-title">notify-service &amp; ai-service</text>
+      <text x="348" y="360" class="gf-t-mono">{{ en ? 'Todo/CC/Escalate · AI Pre-Review' : '待办/抄送/升级提醒 · AI 预审节点' }}</text>
+
+      <rect x="644" y="316" width="292" height="60" rx="11" class="gf-box" />
+      <text x="658" y="340" class="gf-t-title">BPM_CALLBACK_&lt;BIZTYPE&gt;</text>
+      <text x="658" y="360" class="gf-t-mono">{{ en ? 'Idempotent Terminal Webhook (3× Retry)' : '终态幂等回写业务系统（三次重试）' }}</text>
+
+      <path d="M 246 68 L 246 94" class="gf-edge gf-edge-brand" marker-end="url(#bpm-arr-brand)" />
+      <path d="M 714 68 L 714 94" class="gf-edge" marker-end="url(#bpm-arr)" />
+      <path d="M 170 288 L 170 314" class="gf-edge" marker-end="url(#bpm-arr)" />
+      <path d="M 480 288 L 480 314" class="gf-edge gf-edge-brand" marker-end="url(#bpm-arr-brand)" />
+      <path d="M 790 288 L 790 314" class="gf-edge gf-edge-brand" marker-end="url(#bpm-arr-brand)" />
+    </svg>
+
+    <!-- 11. System Config Hot-Reload, Edge ACME TLS & Webhook Ops -->
+    <svg v-else-if="variant === 'system'" viewBox="0 0 960 392" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="sys-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="sys-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="sys-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-amber" />
+        </marker>
+      </defs>
+
+      <rect x="24" y="14" width="912" height="52" rx="10" class="gf-box gf-box-brand" />
+      <text x="480" y="36" text-anchor="middle" class="gf-t-title">{{ en ? 'Console Ops Plane: Settings · Snapshots · Dicts · Notices · SMS · Online Users · Edge Certs · /system/api-docs' : '控制台系统运营面：系统设置 · 配置快照 · 字典 · 公告 · 短信 · 在线用户 · 边缘证书 · /system/api-docs' }}</text>
+      <text x="480" y="54" text-anchor="middle" class="gf-t-mono">Traefik auth-chain · PlatformAdminMiddleware · 697 Paths Built-In OpenAPI 3.1 Explorer</text>
+
+      <!-- Left: system-service -->
+      <rect x="24" y="94" width="612" height="184" rx="14" class="gf-zone" />
+      <text x="40" y="116" class="gf-t-title">system-service (:8084 · Swarm 2-Replica start-first HA · CORE_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="128" width="284" height="64" rx="9" class="gf-box gf-box-brand" />
+      <text x="52" y="149" class="gf-t-title">{{ en ? 'DB Hot Settings & Snapshots' : 'DB 热配置与无损快照回滚' }}</text>
+      <text x="52" y="167" class="gf-t-sub">runtimeconfig 30s TTL + Ref-Counted Bus</text>
+      <text x="52" y="183" class="gf-t-mono">maskSnapshotPayload · Lossless Rollback</text>
+
+      <rect x="338" y="128" width="282" height="64" rx="9" class="gf-box" />
+      <text x="350" y="149" class="gf-t-title">{{ en ? 'Dicts · Notices · Errors · SMS' : '字典 · 公告 · 错误码 · 短信' }}</text>
+      <text x="350" y="167" class="gf-t-sub">{{ en ? '30s Hot Error Copy · Aliyun/Tencent' : '30s 错误文案热生效 · 阿里云/腾讯云短信' }}</text>
+      <text x="350" y="183" class="gf-t-mono">POST /internal/v1/sms/send (503 Fail-Closed)</text>
+
+      <rect x="40" y="202" width="284" height="62" rx="9" class="gf-box" />
+      <text x="52" y="223" class="gf-t-title">{{ en ? 'Online Users & WS Push' : '租户在线用户与通知 WS' }}</text>
+      <text x="52" y="241" class="gf-t-sub">online_users:tenant:&lt;id&gt; Sliding ZSet</text>
+      <text x="52" y="256" class="gf-t-mono">/api/v1/ws/notifications (wsticket)</text>
+
+      <rect x="338" y="202" width="282" height="62" rx="9" class="gf-box gf-box-amber" />
+      <text x="350" y="223" class="gf-t-title">ACME HTTP-01 (/api/v1/edge-certs)</text>
+      <text x="350" y="241" class="gf-t-sub">AES-256-GCM Keys · Step-Up Export</text>
+      <text x="350" y="256" class="gf-t-mono">Multi-Replica edge_acme_challenges</text>
+
+      <!-- Right: audit-service ops surface -->
+      <rect x="654" y="94" width="282" height="184" rx="14" class="gf-zone" />
+      <text x="670" y="116" class="gf-t-title">audit-service (:8085 · Ops)</text>
+
+      <rect x="670" y="128" width="250" height="64" rx="9" class="gf-box gf-box-brand" />
+      <text x="682" y="149" class="gf-t-title">{{ en ? 'SSRF-Safe Webhooks' : 'Webhook SSRF 防护传输' }}</text>
+      <text x="682" y="167" class="gf-t-sub">/api/v1/webhooks* · webhookx</text>
+      <text x="682" y="183" class="gf-t-mono">Private CIDR &amp; DNS Rebind Guard</text>
+
+      <rect x="670" y="202" width="250" height="62" rx="9" class="gf-box" />
+      <text x="682" y="223" class="gf-t-title">{{ en ? 'HMAC Verifier & Redeliver' : 'HMAC 验签器与重投' }}</text>
+      <text x="682" y="241" class="gf-t-sub">POST /webhooks/verify-signature</text>
+      <text x="682" y="256" class="gf-t-mono">Secret Rotation · Delivery Logs</text>
+
+      <!-- Bottom targets -->
+      <rect x="24" y="310" width="292" height="66" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="335" class="gf-t-title">PostgreSQL (public · gak_rt_core)</text>
+      <text x="38" y="356" class="gf-t-mono">system_settings · edge_tls_certificates</text>
+
+      <rect x="334" y="310" width="292" height="66" rx="11" class="gf-box gf-box-emerald" />
+      <text x="348" y="335" class="gf-t-title">{{ en ? 'Redis 8 Single Shared Pub/Sub' : 'Redis 8 单连接共享失效总线' }}</text>
+      <text x="348" y="356" class="gf-t-mono">{{ en ? '6 allinone Modules · Millisecond Sync' : '6 个 allinone 模块共用 · 毫秒广播' }}</text>
+
+      <rect x="644" y="310" width="292" height="66" rx="11" class="gf-box gf-box-amber" />
+      <text x="658" y="335" class="gf-t-title">{{ en ? 'Traefik File Provider (:443 TLS)' : 'Traefik 动态配置目录 (:443 TLS)' }}</text>
+      <text x="658" y="356" class="gf-t-mono">{{ en ? 'Atomic Write · Zero-Restart Reload' : '原子写入 · 边缘证书零重启热重载' }}</text>
+
+      <path d="M 330 66 L 330 92" class="gf-edge gf-edge-brand" marker-end="url(#sys-arr-brand)" />
+      <path d="M 795 66 L 795 92" class="gf-edge gf-edge-brand" marker-end="url(#sys-arr-brand)" />
+      <path d="M 170 278 L 170 308" class="gf-edge" marker-end="url(#sys-arr)" />
+      <path d="M 480 278 L 480 308" class="gf-edge gf-edge-brand" marker-end="url(#sys-arr-brand)" />
+      <path d="M 590 278 L 590 294 L 790 294 L 790 308" class="gf-edge gf-edge-amber" marker-end="url(#sys-arr-amber)" />
+    </svg>
+
+    <!-- 12. File Service 5MB Resumable Chunked Upload & Storage -->
+    <svg v-else-if="variant === 'file'" viewBox="0 0 960 392" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="fl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="fl-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <rect x="24" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="38" y="36" class="gf-t-title">{{ en ? '1. Standard Multipart Upload' : '1. 普通单/多文件上传' }}</text>
+      <text x="38" y="54" class="gf-t-mono">POST /api/v1/files/upload{,/multiple}</text>
+
+      <rect x="334" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="348" y="36" class="gf-t-title">{{ en ? '2. Presigned Direct Upload' : '2. 对象存储直传预签名' }}</text>
+      <text x="348" y="54" class="gf-t-mono">presign-upload → Store → presign-confirm</text>
+
+      <rect x="644" y="14" width="292" height="54" rx="10" class="gf-box gf-box-amber" />
+      <text x="658" y="36" class="gf-t-title">{{ en ? '3. 5MB Resumable Chunked' : '3. 5MB 分片断点续传与秒传' }}</text>
+      <text x="658" y="54" class="gf-t-mono">WebCrypto SHA-256 → init / part / complete</text>
+
+      <rect x="24" y="96" width="912" height="188" rx="14" class="gf-zone" />
+      <text x="40" y="118" class="gf-t-title">file-service (:8086 · 2+ Stateless HA · CORE_DB_SCOPE=strict · English-Only Go)</text>
+
+      <rect x="40" y="132" width="282" height="92" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="154" class="gf-t-title">{{ en ? 'Quota & Content Guard' : '租户配额与安全防线' }}</text>
+      <text x="52" y="174" class="gf-t-sub">enforceStorageQuota (Tenant Pkg)</text>
+      <text x="52" y="192" class="gf-t-sub">{{ en ? 'MIME/Ext Allowlist · Path Sanitizer' : 'MIME/扩展名白名单 · 防目录穿越' }}</text>
+      <text x="52" y="210" class="gf-t-mono">Safe Inline Image Preview vs Download</text>
+
+      <rect x="338" y="132" width="284" height="92" rx="10" class="gf-box gf-box-amber" />
+      <text x="350" y="154" class="gf-t-title">{{ en ? 'Instant Dedup & DoS Cap' : '秒传查重与单分片 DoS 封顶' }}</text>
+      <text x="350" y="174" class="gf-t-sub">SHA-256 Hit → alreadyExists=true</text>
+      <text x="350" y="192" class="gf-t-sub">upload_sessions 24h Part Bitmap</text>
+      <text x="350" y="210" class="gf-t-mono">io.LimitReader(body, 5MB + 1) Guard</text>
+
+      <rect x="638" y="132" width="282" height="92" rx="10" class="gf-box" />
+      <text x="650" y="154" class="gf-t-title">{{ en ? 'HMAC Links & Orphan Sweep' : 'HMAC 短链与跨租户孤儿清理' }}</text>
+      <text x="650" y="174" class="gf-t-sub">urlsign /uploads &amp; presign-download</text>
+      <text x="650" y="192" class="gf-t-sub">{{ en ? 'Capability-Token Public Avatars' : '不可猜测能力令牌公开头像 URL' }}</text>
+      <text x="650" y="210" class="gf-t-mono">PlatformAdmin + dbscope.Worker Sweep</text>
+
+      <rect x="40" y="238" width="880" height="34" rx="9" class="gf-bus" />
+      <text x="480" y="259" text-anchor="middle" class="gf-t-bus">
+        dbscope.Tenant (All Uploads, Dedup &amp; Lists) · dbscope.Worker (Platform-Admin-Gated Orphan Cleanup Only)
+      </text>
+
+      <rect x="24" y="314" width="444" height="62" rx="11" class="gf-box gf-box-emerald" />
+      <text x="40" y="338" class="gf-t-title">PostgreSQL (public · gak_rt_core FORCE RLS)</text>
+      <text x="40" y="358" class="gf-t-mono">files (SHA-256 dedup) · upload_sessions (24h TTL)</text>
+
+      <rect x="492" y="314" width="444" height="62" rx="11" class="gf-box" />
+      <text x="508" y="338" class="gf-t-title">Storage Adapter (UPLOAD_STORAGE_TYPE)</text>
+      <text x="508" y="358" class="gf-t-mono">local (Zero Deps) | minio (Self-Hosted) | s3 (AWS/OSS/COS)</text>
+
+      <path d="M 170 68 L 170 94" class="gf-edge gf-edge-brand" marker-end="url(#fl-arr-brand)" />
+      <path d="M 480 68 L 480 94" class="gf-edge gf-edge-brand" marker-end="url(#fl-arr-brand)" />
+      <path d="M 790 68 L 790 94" class="gf-edge" marker-end="url(#fl-arr)" />
+      <path d="M 246 284 L 246 312" class="gf-edge" marker-end="url(#fl-arr)" />
+      <path d="M 714 284 L 714 312" class="gf-edge gf-edge-brand" marker-end="url(#fl-arr-brand)" />
+    </svg>
+
+    <!-- 13. Excel / CSV Bounded Streaming Export & Partial-Success Import -->
+    <svg v-else viewBox="0 0 960 388" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="xl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="xl-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <!-- Export Pipeline -->
+      <rect x="24" y="14" width="912" height="166" rx="14" class="gf-zone" />
+      <text x="40" y="36" class="gf-t-title">{{ en ? 'Export Pipeline · Bounded Streaming (O(1) Heap) & Formula-Injection Defense' : '导出链路 · 有界分页流式写出（O(1) 内存）与公式注入防护' }}</text>
+
+      <rect x="40" y="50" width="272" height="114" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="72" class="gf-t-title">{{ en ? '1. Auth, RBAC & DataScope' : '1. 筛选条件与权限范围' }}</text>
+      <text x="52" y="92" class="gf-t-sub">{{ en ? '· Active list filters preserved' : '· 继承列表筛选条件与租户上下文' }}</text>
+      <text x="52" y="110" class="gf-t-sub">{{ en ? '· Users · Ticket · IM · CC Bills' : '· 用户 / 工单 / IM / 话单 / 审计日志' }}</text>
+      <text x="52" y="130" class="gf-t-mono">RBAC + DataScope + Tenant RLS</text>
+      <text x="52" y="148" class="gf-t-mono">Zero Silent Cross-Dept Leakage</text>
+
+      <rect x="344" y="50" width="272" height="114" rx="10" class="gf-box gf-box-brand" />
+      <text x="356" y="72" class="gf-t-title">{{ en ? '2. StreamWriter & CSV Guard' : '2. 流式写出与安全转义' }}</text>
+      <text x="356" y="92" class="gf-t-sub">XLSX: shared/pkg/excel StreamWriter</text>
+      <text x="356" y="110" class="gf-t-sub">{{ en ? '· 10,000-row cap + explicit notice' : '· 10,000 行上限与末行明示截断' }}</text>
+      <text x="356" y="130" class="gf-t-mono">CSV: UTF-8 BOM + csvSafe / exportCsv</text>
+      <text x="356" y="148" class="gf-t-mono">Escapes Leading = + - @ \t \r</text>
+
+      <rect x="648" y="50" width="272" height="114" rx="10" class="gf-box gf-box-emerald" />
+      <text x="660" y="72" class="gf-t-title">{{ en ? '3. Browser Attachment Stream' : '3. 浏览器安全附件下载' }}</text>
+      <text x="660" y="92" class="gf-t-sub">RFC 5987 Content-Disposition</text>
+      <text x="660" y="110" class="gf-t-sub">{{ en ? '· Clean CJK filenames in Excel' : '· 中文文件名与 Excel 无乱码渲染' }}</text>
+      <text x="660" y="130" class="gf-t-mono">Single-Page Resident RAM Only</text>
+      <text x="660" y="148" class="gf-t-mono">Audit Compliance JSON + CSV</text>
+
+      <path d="M 312 107 L 342 107" class="gf-edge gf-edge-brand" marker-end="url(#xl-arr-brand)" />
+      <path d="M 616 107 L 646 107" class="gf-edge gf-edge-brand" marker-end="url(#xl-arr-brand)" />
+
+      <!-- Import Pipeline -->
+      <rect x="24" y="206" width="912" height="166" rx="14" class="gf-zone" />
+      <text x="40" y="228" class="gf-t-title">{{ en ? 'Import Pipeline · Template Validation & Partial-Success Semantics' : '导入链路 · 标准模板校验与部分成功逐行定位语义' }}</text>
+
+      <rect x="40" y="242" width="272" height="114" rx="10" class="gf-box" />
+      <text x="52" y="264" class="gf-t-title">{{ en ? '1. Template & Upload UI' : '1. 模板下载与弹窗上传' }}</text>
+      <text x="52" y="284" class="gf-t-sub">GET /api/v1/users/import-template</text>
+      <text x="52" y="302" class="gf-t-sub">{{ en ? '· Sample row + instructions row' : '· 内置示例行与字段填写说明行' }}</text>
+      <text x="52" y="322" class="gf-t-mono">ExcelImportModal Drag &amp; Drop</text>
+      <text x="52" y="340" class="gf-t-mono">Multipart file ≤ 5 MB</text>
+
+      <rect x="344" y="242" width="272" height="114" rx="10" class="gf-box gf-box-amber" />
+      <text x="356" y="264" class="gf-t-title">{{ en ? '2. Bounded Read & Invariants' : '2. 有界读取与逐行不变式校验' }}</text>
+      <text x="356" y="284" class="gf-t-sub">excel.ReadFirstSheet(r, maxRows)</text>
+      <text x="356" y="302" class="gf-t-sub">{{ en ? '· Rejects > maxRows + 1 upfront' : '· 超行直接拒绝，杜绝静默截断' }}</text>
+      <text x="356" y="322" class="gf-t-mono">Header · Dept DataScope · Quota</text>
+      <text x="356" y="340" class="gf-t-mono">Unique Username · Password Rules</text>
+
+      <rect x="648" y="242" width="272" height="114" rx="10" class="gf-box gf-box-brand" />
+      <text x="660" y="264" class="gf-t-title">{{ en ? '3. Partial-Success Report' : '3. 部分成功汇总与行级报错' }}</text>
+      <text x="660" y="284" class="gf-t-sub">{ total, success, failed, errors }</text>
+      <text x="660" y="302" class="gf-t-sub">{{ en ? '· Valid rows commit independently' : '· 合法行正常落库，错误行互不阻断' }}</text>
+      <text x="660" y="322" class="gf-t-mono">Sorted by Exact Excel Row Number</text>
+      <text x="660" y="340" class="gf-t-mono">Rendered in ExcelImportModal Table</text>
+
+      <path d="M 312 299 L 342 299" class="gf-edge" marker-end="url(#xl-arr)" />
+      <path d="M 616 299 L 646 299" class="gf-edge gf-edge-brand" marker-end="url(#xl-arr-brand)" />
     </svg>
 
     <figcaption class="gf-diagram-caption">

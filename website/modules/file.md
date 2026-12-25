@@ -9,22 +9,7 @@ description: "GopherForge file-service 架构指南：本地/MinIO/S3 三存储�
 
 ## 架构与上传下载链路
 
-```text
-  控制台 / 业务模块 (文件管理 · 头像 · 工单附件)
-        │  1) 普通上传 / 2) 对象直传 (presign) / 3) 5MB 分片续传 (WebCrypto SHA-256)
-        ▼
-  ┌─────────────────────────────────────────────────────────────────────┐
-  │  file-service (:8086)                                               │
-  │  · 租户存储配额校验 (enforceStorageQuota) + 类型/大小/路径穿越防护    │
-  │  · 秒传与续传：SHA-256 查重 → 复用 upload_sessions 分片位图 (24h TTL)│
-  │  · 单分片 DoS 防护：io.LimitReader(body, 5MB + 1)                    │
-  │  · HMAC-SHA256 签名：presign-upload 凭据 & urlsign /uploads 短链     │
-  │  · 孤儿清理：PlatformAdmin + dbscope.Worker 跨租户安全清扫           │
-  └───────────────┬──────────────────────┬──────────────────────────────┘
-                  │                      │
-      PostgreSQL (files / upload_sessions)   Storage Adapter (UPLOAD_STORAGE_TYPE)
-      dbscope.Tenant / dbscope.Worker        local  |  minio  |  s3 (OSS/COS/AWS)
-```
+<TopologyDiagram variant="file" />
 
 | 维度 | 实现机制 | 说明 |
 |------|----------|------|
