@@ -5,7 +5,9 @@ description: GopherForge v2.5.0 审计日志体系：操作日志、NATS JetStre
 
 # 审计日志
 
-`audit-service` 集中记录三类日志：**操作日志**（默认记录写操作请求，`OPLOG_RECORD_READ_METHODS=false` 可按需开启读请求记录）、**登录日志**（认证事件）与**业务审计日志**（关键对象的结构化变更前后快照与 SHA-256 防篡改哈希链）。后台留存清理与安全异常检测通过 `leader.RunSingleton` 支持多副本无重复运行，数据库默认在 `CORE_DB_SCOPE=strict` 下受 PostgreSQL `FORCE RLS` 保护。
+`audit-service`（HTTP `:8085` / 内部 gRPC mTLS `:9082`，归属 `audit_svc` 与 `public` Schema，`replicas: 2+` 无状态高可用）集中记录三类日志：**操作日志**（默认记录写操作请求，`OPLOG_RECORD_READ_METHODS=false` 可按需开启读请求记录）、**登录日志**（认证事件）与**业务审计日志**（关键对象的结构化变更前后快照与 SHA-256 防篡改哈希链），同时托管带 SSRF 防护的出站 Webhook 治理。后台留存清理与安全异常检测通过 `leader.RunSingleton` 支持多副本无重复运行，数据库默认在 `CORE_DB_SCOPE=strict` 下受 PostgreSQL `FORCE RLS` 保护。
+
+<TopologyDiagram variant="audit" />
 
 ## 三类日志
 
@@ -52,8 +54,9 @@ description: GopherForge v2.5.0 审计日志体系：操作日志、NATS JetStre
 | DELETE | `/api/v1/operation-logs/clear` | `system:log:operation:clear` | 清理 N 天前记录（`days` 参数） |
 | GET | `/api/v1/login-logs`（含 `/stats`、`/trend`；个人 `/my`、`/last`） | `system:log:login` | 登录日志列表、统计与趋势 |
 | DELETE | `/api/v1/login-logs/clear` | `system:log:login` | 清理 N 天前记录 |
-| GET | `/api/v1/logs/audit` | `system:log:audit` | 业务审计日志（含结构化 Diff 与 facets） |
+| GET | `/api/v1/logs/audit` · `/export` | `system:log:audit` | 业务审计日志（含结构化 Diff 与 facets）及合规 CSV/JSON 导出（附 `X-Audit-Export-SHA256`） |
 | POST / GET | `/api/v1/logs/audit/seal-chain` · `/verify-chain` | `system:log:audit` | 租户级 SHA-256 哈希链封存与完整性校验 |
+| GET / POST | `/api/v1/webhooks*` · `/webhook-deliveries*` | `system:webhook:*` | SSRF 防护出站 Webhook、HMAC-SHA256 验签器与失败重投（见[系统配置](/modules/system)） |
 
 ## 保留与清理
 

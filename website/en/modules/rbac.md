@@ -5,7 +5,9 @@ description: "GopherForge RBAC system (v2.5.0): user-role-permission hierarchy, 
 
 # RBAC
 
-Full **user–role–permission** RBAC provided by the `identity` + `system` services across three granularities (API, button, and data), enhanced in `v2.5.0` with an HR multi-department org chart and headcount planner, interactive permission diagnostics graph, and platform-reserved permission isolation.
+Full **user–role–permission** RBAC provided by **`identity-service`** (HTTP `:8083` / internal gRPC mTLS `:9083`) and **`system-service`** (HTTP `:8084`) under `replicas: 2+` HA and `CORE_DB_SCOPE=strict` PostgreSQL `FORCE RLS` across three granularities (API, button, and data), enhanced in `v2.5.0` with an HR multi-department org chart and headcount planner, interactive permission diagnostics graph, and platform-reserved permission isolation.
+
+<TopologyDiagram variant="rbac" />
 
 ## Building blocks
 

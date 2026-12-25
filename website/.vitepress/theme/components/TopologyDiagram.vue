@@ -17,6 +17,12 @@ const props = defineProps<{
     | 'system'
     | 'file'
     | 'excel'
+    | 'auth'
+    | 'rbac'
+    | 'tenant'
+    | 'audit'
+    | 'observability'
+    | 'codegen'
 }>()
 
 const { lang } = useData()
@@ -48,6 +54,18 @@ const figureLabel = computed(() => {
       return en.value ? 'GopherForge File Service 5MB Resumable Chunked Upload & Storage Pipeline' : 'GopherForge 文件服务 5MB 断点续传、秒传去重与多存储架构图'
     case 'excel':
       return en.value ? 'GopherForge Bounded Streaming Excel/CSV Export & Partial-Success Import Pipeline' : 'GopherForge 有界流式 Excel/CSV 导出与部分成功导入架构图'
+    case 'auth':
+      return en.value ? 'GopherForge Auth v2 Identity, OAuth2/OIDC, Step-Up & ForwardAuth Chain' : 'GopherForge Auth v2 多因子认证、OAuth2/OIDC、Step-Up 与统一验签链路'
+    case 'rbac':
+      return en.value ? 'GopherForge identity-service RBAC, 6-Tier DataScope, HR Org Chart & Permission Trace Architecture' : 'GopherForge identity-service RBAC、6 档数据范围、HR 组织架构与权限诊断架构图'
+    case 'tenant':
+      return en.value ? 'GopherForge Multi-Tenant Lifecycle, Package Quota Ceiling & 7/7 FORCE RLS Architecture' : 'GopherForge 多租户生命周期、套餐权限上限与 7/7 FORCE RLS 隔离架构图'
+    case 'audit':
+      return en.value ? 'GopherForge audit-service Async Outbox, SHA-256 Hash Chain, Webhooks & Compliance Export Architecture' : 'GopherForge audit-service 异步外发箱、SHA-256 防篡改哈希链、Webhook 与合规导出架构图'
+    case 'observability':
+      return en.value ? 'GopherForge Observability Stack, Traefik Gateway Governance, Prometheus/Grafana & OTel Topology' : 'GopherForge 监控可观测栈、Traefik 网关治理、Prometheus/Grafana 与 OTel 拓扑图'
+    case 'codegen':
+      return en.value ? 'GopherForge Code Generator Schema Introspection, Guarded Delivery & Full-Stack Output Pipeline' : 'GopherForge 代码生成器表结构反射、安全交付与全栈产物流水线'
     default:
       return en.value ? 'GopherForge v2.5.0 Platform & Horizontal Engines Topology' : 'GopherForge v2.5.0 全平台与横向引擎拓扑图'
   }
@@ -902,7 +920,7 @@ const figureLabel = computed(() => {
     </svg>
 
     <!-- 13. Excel / CSV Bounded Streaming Export & Partial-Success Import -->
-    <svg v-else viewBox="0 0 960 388" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+    <svg v-else-if="variant === 'excel'" viewBox="0 0 960 388" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
       <defs>
         <marker id="xl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
@@ -967,6 +985,484 @@ const figureLabel = computed(() => {
 
       <path d="M 312 299 L 342 299" class="gf-edge" marker-end="url(#xl-arr)" />
       <path d="M 616 299 L 646 299" class="gf-edge gf-edge-brand" marker-end="url(#xl-arr-brand)" />
+    </svg>
+
+    <!-- 14. Auth v2 Identity, OAuth2/OIDC, Step-Up & ForwardAuth Chain -->
+    <svg v-else-if="variant === 'auth'" viewBox="0 0 960 404" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="au-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="au-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="au-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-amber" />
+        </marker>
+        <marker id="au-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Row 1: Identity Clients & Auth Methods -->
+      <rect x="24" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="38" y="36" class="gf-t-title">{{ en ? 'Interactive Login & MFA' : '交互登录与多因子认证' }}</text>
+      <text x="38" y="54" class="gf-t-mono">Password · OTP · Passkey · TOTP</text>
+
+      <rect x="334" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="348" y="36" class="gf-t-title">{{ en ? 'Enterprise SSO & OAuth2 Server' : '企业 SSO 与 OAuth2/OIDC 服务端' }}</text>
+      <text x="348" y="54" class="gf-t-mono">OIDC / PKCE · Device Flow · JWKS</text>
+
+      <rect x="644" y="14" width="292" height="54" rx="10" class="gf-box gf-box-amber" />
+      <text x="658" y="36" class="gf-t-title">{{ en ? 'Programmatic Tokens & Cookies' : '自动化凭据与控制台会话' }}</text>
+      <text x="658" y="54" class="gf-t-mono">PAT (gf_pat_*) · HttpOnly Cookie</text>
+
+      <!-- Row 2: Gateway Auth-Chain & Dual-Mode L1 Cache -->
+      <rect x="24" y="94" width="592" height="58" rx="11" class="gf-box gf-box-brand" />
+      <rect x="25" y="104" width="3" height="38" rx="1.5" class="gf-bar-brand" />
+      <text x="42" y="116" class="gf-t-title">{{ en ? 'Traefik v3 auth-chain (auth-sanitize → auth-verify ForwardAuth)' : 'Traefik v3 auth-chain（auth-sanitize 清头 → auth-verify 鉴权）' }}</text>
+      <text x="42" y="137" class="gf-t-mono">Injects X-Auth-{User-ID,Tenant-ID,Platform-Admin,Permissions,Token-Type}</text>
+
+      <rect x="632" y="94" width="304" height="58" rx="11" class="gf-box gf-box-emerald" />
+      <text x="646" y="116" class="gf-t-title">{{ en ? 'allinone-core Zero-Hop L1 Cache' : 'allinone-core 零跳 16 分片 L1 缓存' }}</text>
+      <text x="646" y="137" class="gf-t-mono">In-Process Verify · Redis Pub/Sub Sync</text>
+
+      <!-- Row 3: auth-service Zone -->
+      <rect x="24" y="178" width="912" height="134" rx="14" class="gf-zone" />
+      <text x="40" y="199" class="gf-t-title">auth-service (:8082 · 2+ HA · CORE_DB_SCOPE=strict · internal-api-deny 403)</text>
+
+      <rect x="40" y="211" width="282" height="88" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="232" class="gf-t-title">{{ en ? 'JWT Rotation & Family Guard' : '双 JWT 轮转与令牌族防护' }}</text>
+      <text x="52" y="251" class="gf-t-sub">{{ en ? 'Argon2id Auto-Upgrade (8–128B)' : 'Argon2id 自动升级（8–128 字节）' }}</text>
+      <text x="52" y="269" class="gf-t-sub">{{ en ? 'JWT_PREVIOUS_SECRETS Rotation' : 'JWT_PREVIOUS_SECRETS 零停机轮转' }}</text>
+      <text x="52" y="287" class="gf-t-mono">fid Replay → Full-Family Revoke</text>
+
+      <rect x="338" y="211" width="284" height="88" rx="10" class="gf-box gf-box-amber" />
+      <text x="350" y="232" class="gf-t-title">{{ en ? 'Step-Up & MFA Replay Shield' : 'Step-Up 二次确认与防重放' }}</text>
+      <text x="350" y="251" class="gf-t-sub">{{ en ? 'X-Step-Up-Token (120s Single-Use)' : 'X-Step-Up-Token（120s 一次性核销）' }}</text>
+      <text x="350" y="269" class="gf-t-sub">{{ en ? 'Passkey SignCount Clone Detect' : 'Passkey SignCount 克隆计数检测' }}</text>
+      <text x="350" y="287" class="gf-t-mono">TOTP AES-256-GCM · 90s SETNX Guard</text>
+
+      <rect x="638" y="211" width="282" height="88" rx="10" class="gf-box" />
+      <text x="650" y="232" class="gf-t-title">{{ en ? 'PAT Scope & OIDC RS256' : 'PAT 作用域隔离与 OIDC 签发' }}</text>
+      <text x="650" y="251" class="gf-t-sub">{{ en ? 'RejectPAT on Security Routes' : '双层拦截 PAT 触达高危账户接口' }}</text>
+      <text x="650" y="269" class="gf-t-sub">{{ en ? 'Multi-kid JWKS · PKCE + state' : '多 kid RS256 轮转 · PKCE + state' }}</text>
+      <text x="650" y="287" class="gf-t-mono">authsecret AES-256-GCM At Rest</text>
+
+      <!-- Row 4: Backing Stores -->
+      <rect x="24" y="336" width="292" height="54" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="358" class="gf-t-title">PostgreSQL (public · gak_rt_core)</text>
+      <text x="38" y="377" class="gf-t-mono">users · console_sessions · oauth2</text>
+
+      <rect x="334" y="336" width="292" height="54" rx="11" class="gf-box gf-box-emerald" />
+      <text x="348" y="358" class="gf-t-title">Redis 8 (Atomic Auth State)</text>
+      <text x="348" y="377" class="gf-t-mono">fid Family · Step-Up GETDEL · OTP</text>
+
+      <rect x="644" y="336" width="292" height="54" rx="11" class="gf-box" />
+      <text x="658" y="358" class="gf-t-title">NATS JetStream → audit-service</text>
+      <text x="658" y="377" class="gf-t-mono">{{ en ? 'Durable Login & Security Events' : '登录/安全事件事务回执持久化' }}</text>
+
+      <!-- Edges -->
+      <path d="M 170 68 L 170 92" class="gf-edge gf-edge-brand" marker-end="url(#au-arr-brand)" />
+      <path d="M 480 68 L 480 92" class="gf-edge gf-edge-brand" marker-end="url(#au-arr-brand)" />
+      <path d="M 790 68 L 790 92" class="gf-edge gf-edge-amber" marker-end="url(#au-arr-amber)" />
+      <path d="M 320 152 L 320 176" class="gf-edge gf-edge-brand" marker-end="url(#au-arr-brand)" />
+      <path d="M 784 152 L 784 176" class="gf-edge gf-edge-emerald" marker-end="url(#au-arr-emerald)" />
+      <path d="M 170 312 L 170 334" class="gf-edge gf-edge-emerald" marker-end="url(#au-arr-emerald)" />
+      <path d="M 480 312 L 480 334" class="gf-edge gf-edge-emerald" marker-end="url(#au-arr-emerald)" />
+      <path d="M 790 312 L 790 334" class="gf-edge" marker-end="url(#au-arr)" />
+    </svg>
+
+    <!-- 15. RBAC, 6-Tier DataScope, HR Org Chart & Permission Trace -->
+    <svg v-else-if="variant === 'rbac'" viewBox="0 0 960 404" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="rb-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="rb-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="rb-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Row 1: Console & Visual Diagnostics -->
+      <rect x="24" y="14" width="444" height="52" rx="10" class="gf-box gf-box-brand" />
+      <text x="40" y="36" class="gf-t-title">{{ en ? 'Console RBAC & Button Guard (usePermission)' : '控制台菜单、按钮权限（usePermission）与批量导入' }}</text>
+      <text x="40" y="54" class="gf-t-mono">Menu Tree · Users / Roles / Depts · /users/import</text>
+
+      <rect x="492" y="14" width="444" height="52" rx="10" class="gf-box gf-box-brand" />
+      <text x="508" y="36" class="gf-t-title">{{ en ? 'Visual Org Chart & Permission Trace Canvas' : '可视化 HR 组织架构图与权限追踪诊断画布' }}</text>
+      <text x="508" y="54" class="gf-t-mono">/departments/org-chart · /system/permission-diagnostics</text>
+
+      <!-- Row 2: identity-service Zone -->
+      <rect x="24" y="92" width="912" height="202" rx="14" class="gf-zone" />
+      <text x="40" y="114" class="gf-t-title">identity-service (:8083 HTTP · :9083 gRPC mTLS · 2+ HA · CORE_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="128" width="282" height="102" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="149" class="gf-t-title">{{ en ? 'User–Role–Permission Model' : '用户—角色—权限三级模型' }}</text>
+      <text x="52" y="168" class="gf-t-sub">{{ en ? 'Code: {domain}:{resource}:{action}' : '权限码：{domain}:{resource}:{action}' }}</text>
+      <text x="52" y="186" class="gf-t-sub">{{ en ? 'super_admin / * Fast-Path Bypass' : 'super_admin 与 * 通配符快速直通' }}</text>
+      <text x="52" y="204" class="gf-t-sub">{{ en ? 'Active Cache Bust on Role Update' : '改角色权限主动清缓存即时生效' }}</text>
+      <text x="52" y="221" class="gf-t-mono">Redis Set (1h TTL) + DB Fallback</text>
+
+      <rect x="338" y="128" width="284" height="102" rx="10" class="gf-box gf-box-amber" />
+      <text x="350" y="149" class="gf-t-title">{{ en ? '6-Tier DataScope GORM Plugin' : '6 档数据范围 GORM 自动过滤' }}</text>
+      <text x="350" y="168" class="gf-t-sub">all · department · department_tree</text>
+      <text x="350" y="186" class="gf-t-sub">self (default) · custom · none</text>
+      <text x="350" y="204" class="gf-t-sub">{{ en ? 'Scoped: Users / Files / Logs' : '已接入用户、文件、操作与登录日志' }}</text>
+      <text x="350" y="221" class="gf-t-mono">role_data_scope_departments · Cache</text>
+
+      <rect x="638" y="128" width="282" height="102" rx="10" class="gf-box" />
+      <text x="650" y="149" class="gf-t-title">{{ en ? 'HR Multi-Dept & Headcount' : 'HR 多部门任职与编制树' }}</text>
+      <text x="650" y="168" class="gf-t-sub">{{ en ? 'Primary / Secondary Depts' : '主/兼职部门 (user_departments)' }}</text>
+      <text x="650" y="186" class="gf-t-sub">{{ en ? 'Dept Headcount & Leader ID' : '编制 (dept_headcounts) 与部门主管' }}</text>
+      <text x="650" y="204" class="gf-t-sub">{{ en ? 'BPM Leader Rule & Posts M2M' : '支撑 BPM 部门主管审批与多岗位' }}</text>
+      <text x="650" y="221" class="gf-t-mono">GraphCanvas Interactive Org Tree</text>
+
+      <!-- Effective Permission Formula Bus -->
+      <rect x="40" y="244" width="880" height="36" rx="9" class="gf-bus" />
+      <text x="480" y="266" text-anchor="middle" class="gf-t-bus">
+        {{ en
+          ? 'Effective Perms = (Role Grants ∩ Tenant Package) \\ 11 platformOnlyPermissionPrefixes → PermissionTraceGraph'
+          : '最终生效权限 =（角色授权 ∩ 租户套餐上限）\\ 11 类平台保留前缀 → PermissionTraceGraph 可视化溯源' }}
+      </text>
+
+      <!-- Row 3: Persistence, Cache & Internal gRPC -->
+      <rect x="24" y="322" width="292" height="64" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="346" class="gf-t-title">PostgreSQL (public · gak_rt_core)</text>
+      <text x="38" y="366" class="gf-t-mono">users · roles · permissions · depts</text>
+
+      <rect x="334" y="322" width="292" height="64" rx="11" class="gf-box gf-box-emerald" />
+      <text x="348" y="346" class="gf-t-title">{{ en ? 'Redis 8 Permission & Tree Cache' : 'Redis 8 权限集合与部门树缓存' }}</text>
+      <text x="348" y="366" class="gf-t-mono">user:permissions:&lt;id&gt; · Dept Tree</text>
+
+      <rect x="644" y="322" width="292" height="64" rx="11" class="gf-box" />
+      <text x="658" y="346" class="gf-t-title">{{ en ? 'gRPC :9083 → Core & Engines' : '内部 gRPC :9083 → 鉴权与业务引擎' }}</text>
+      <text x="658" y="366" class="gf-t-mono">auth · system · bpm · audit (mTLS)</text>
+
+      <!-- Edges -->
+      <path d="M 246 66 L 246 90" class="gf-edge gf-edge-brand" marker-end="url(#rb-arr-brand)" />
+      <path d="M 714 66 L 714 90" class="gf-edge gf-edge-brand" marker-end="url(#rb-arr-brand)" />
+      <path d="M 170 294 L 170 320" class="gf-edge gf-edge-emerald" marker-end="url(#rb-arr-emerald)" />
+      <path d="M 480 294 L 480 320" class="gf-edge gf-edge-emerald" marker-end="url(#rb-arr-emerald)" />
+      <path d="M 790 294 L 790 320" class="gf-edge" marker-end="url(#rb-arr)" />
+    </svg>
+
+    <!-- 16. Multi-Tenant Lifecycle, Package Quota Ceiling & 7/7 FORCE RLS -->
+    <svg v-else-if="variant === 'tenant'" viewBox="0 0 960 406" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="tn-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="tn-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="tn-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-amber" />
+        </marker>
+        <marker id="tn-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Row 1: Tenant Context Resolution -->
+      <rect x="24" y="14" width="588" height="56" rx="11" class="gf-box gf-box-brand" />
+      <rect x="25" y="24" width="3" height="36" rx="1.5" class="gf-bar-brand" />
+      <text x="42" y="36" class="gf-t-title">{{ en ? 'Tenant Context Resolution: tenant_code → Subdomain → default' : '租户上下文解析：显式 tenant_code → 子域名提取 → default 租户' }}</text>
+      <text x="42" y="55" class="gf-t-mono">Traefik auth-sanitize (Strip Spoofed Headers) → JWT Claims → X-Auth-Tenant-ID</text>
+
+      <rect x="628" y="14" width="308" height="56" rx="11" class="gf-box gf-box-amber" />
+      <text x="642" y="36" class="gf-t-title">{{ en ? 'Platform Admin Tenant Acting' : '平台管理员跨租户代管' }}</text>
+      <text x="642" y="55" class="gf-t-mono">X-Act-Tenant-ID · /system/tenant*</text>
+
+      <!-- Row 2: 3 SaaS Governance Pillars -->
+      <rect x="24" y="96" width="292" height="132" rx="11" class="gf-box gf-box-brand" />
+      <text x="38" y="120" class="gf-t-title">{{ en ? '1. Tenant Lifecycle & Quotas' : '1. 租户生命周期与配额上限' }}</text>
+      <text x="38" y="142" class="gf-t-sub">{{ en ? 'Create / Enable / Disable Tenant' : '租户创建 / 启停（禁用即拒登）' }}</text>
+      <text x="38" y="162" class="gf-t-sub">{{ en ? 'User Count & Storage Ceilings' : '用户人数上限与文件存储配额' }}</text>
+      <text x="38" y="182" class="gf-t-sub">{{ en ? 'AI Token / IM / CC Concurrency' : '联动 AI 额度 / IM / 呼叫并发门控' }}</text>
+      <text x="38" y="210" class="gf-t-mono">GET/POST/PUT /api/v1/tenants</text>
+
+      <rect x="334" y="96" width="292" height="132" rx="11" class="gf-box gf-box-amber" />
+      <text x="348" y="120" class="gf-t-title">{{ en ? '2. Tenant Package Ceiling' : '2. 租户套餐权限上限' }}</text>
+      <text x="348" y="142" class="gf-t-sub">{{ en ? 'Role Assign: grants ⊆ package' : '分配校验：角色权限 ⊆ 套餐集合' }}</text>
+      <text x="348" y="162" class="gf-t-sub">{{ en ? 'Out-of-Bounds Codes Listed' : '越界权限码逐项明示拒绝' }}</text>
+      <text x="348" y="182" class="gf-t-sub">{{ en ? 'Shrink Does Not Break Existing' : '缩容不回收存量，仅拦截新增' }}</text>
+      <text x="348" y="210" class="gf-t-mono">Delete Blocked While Bound</text>
+
+      <rect x="644" y="96" width="292" height="132" rx="11" class="gf-box gf-box-amber" />
+      <text x="658" y="120" class="gf-t-title">{{ en ? '3. Platform-Only Hard Wall' : '3. 11 类平台保留权限硬隔离' }}</text>
+      <text x="658" y="142" class="gf-t-sub">system:{tenant,setting,codegen}:*</text>
+      <text x="658" y="162" class="gf-t-sub">system:{edge-cert,gateway,job}:*</text>
+      <text x="658" y="182" class="gf-t-sub">monitor:gateway:* · ai:model:*</text>
+      <text x="658" y="210" class="gf-t-mono">{{ en ? 'Blocked Even Without Package' : '无套餐普通租户亦强制拒发' }}</text>
+
+      <!-- Row 3: 3-Layer Isolation & 7/7 FORCE RLS Zone -->
+      <rect x="24" y="254" width="912" height="138" rx="14" class="gf-zone" />
+      <text x="40" y="276" class="gf-t-title">{{ en ? '3-Layer Fail-Closed Tenant Isolation · 7/7 Domains Default *_DB_SCOPE=strict' : '三层 Fail-Closed 租户数据隔离 · 全部 7/7 运行域默认 *_DB_SCOPE=strict' }}</text>
+
+      <rect x="40" y="288" width="282" height="52" rx="9" class="gf-box gf-box-brand" />
+      <text x="52" y="309" class="gf-t-title">L1: dbscope.Tenant(db, tid)</text>
+      <text x="52" y="328" class="gf-t-mono">tid==0 / Mismatch → 0 SQL Reject</text>
+
+      <rect x="338" y="288" width="284" height="52" rx="9" class="gf-box" />
+      <text x="350" y="309" class="gf-t-title">{{ en ? 'L2: GORM Tenant Plugin' : 'L2: shared/pkg/tenant 插件' }}</text>
+      <text x="350" y="328" class="gf-t-mono">Auto tenant_id=? (Schema-Driven)</text>
+
+      <rect x="638" y="288" width="282" height="52" rx="9" class="gf-box gf-box-emerald" />
+      <text x="650" y="309" class="gf-t-title">{{ en ? 'L3: PG FORCE RLS (7/7 strict)' : 'L3: PG FORCE RLS（7/7 strict）' }}</text>
+      <text x="650" y="328" class="gf-t-mono">set_config(gak.scope) · Unmarked=deny</text>
+
+      <rect x="40" y="352" width="880" height="28" rx="8" class="gf-bus" />
+      <text x="480" y="370" text-anchor="middle" class="gf-t-bus">
+        7 NOBYPASSRLS Roles (gak_rt_{core,ai,im,cc,bpm,ticket,notify}) → 9 Schemas · Opt-In: dbscope.Worker / System
+      </text>
+
+      <!-- Edges -->
+      <path d="M 170 70 L 170 94" class="gf-edge gf-edge-brand" marker-end="url(#tn-arr-brand)" />
+      <path d="M 480 70 L 480 94" class="gf-edge gf-edge-brand" marker-end="url(#tn-arr-brand)" />
+      <path d="M 790 70 L 790 94" class="gf-edge gf-edge-amber" marker-end="url(#tn-arr-amber)" />
+      <path d="M 170 228 L 170 252" class="gf-edge gf-edge-emerald" marker-end="url(#tn-arr-emerald)" />
+      <path d="M 480 228 L 480 252" class="gf-edge gf-edge-emerald" marker-end="url(#tn-arr-emerald)" />
+      <path d="M 790 228 L 790 252" class="gf-edge gf-edge-emerald" marker-end="url(#tn-arr-emerald)" />
+      <path d="M 322 314 L 336 314" class="gf-edge" marker-end="url(#tn-arr)" />
+      <path d="M 622 314 L 636 314" class="gf-edge gf-edge-emerald" marker-end="url(#tn-arr-emerald)" />
+    </svg>
+
+    <!-- 17. Audit Service Outbox, SHA-256 Hash Chain, Webhooks & Compliance Export -->
+    <svg v-else-if="variant === 'audit'" viewBox="0 0 960 406" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="ad-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="ad-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="ad-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Row 1: Ingestion Producers -->
+      <rect x="24" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="38" y="36" class="gf-t-title">{{ en ? 'HTTP OperationLog Middleware' : 'HTTP 操作日志异步中间件' }}</text>
+      <text x="38" y="54" class="gf-t-mono">1000 Buffer · Masked · 2s Timeout</text>
+
+      <rect x="334" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="348" y="36" class="gf-t-title">{{ en ? 'Auth Login & Security Events' : '登录事件与安全异常上报' }}</text>
+      <text x="348" y="54" class="gf-t-mono">NATS JetStream (7d MaxAge Stream)</text>
+
+      <rect x="644" y="14" width="292" height="54" rx="10" class="gf-box gf-box-emerald" />
+      <text x="658" y="36" class="gf-t-title">{{ en ? 'Transactional audittrail Outbox' : '同事务核心表审计 Outbox' }}</text>
+      <text x="658" y="54" class="gf-t-mono">public.outbox_events (Fail-Closed TX)</text>
+
+      <!-- Row 2: audit-service Zone -->
+      <rect x="24" y="94" width="912" height="198" rx="14" class="gf-zone" />
+      <text x="40" y="116" class="gf-t-title">audit-service (:8085 HTTP · :9082 gRPC mTLS · 2+ HA · CORE_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="130" width="282" height="100" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="151" class="gf-t-title">{{ en ? 'Idempotent Ingest & 3 Logs' : '幂等消费与三类日志落库' }}</text>
+      <text x="52" y="170" class="gf-t-sub">{{ en ? 'audit_event_receipts Dedupe TX' : '事务回执 ON CONFLICT 零重复' }}</text>
+      <text x="52" y="188" class="gf-t-sub">{{ en ? 'operation_logs · login_logs' : '操作日志 · 登录日志 (ip2region)' }}</text>
+      <text x="52" y="206" class="gf-t-sub">{{ en ? 'audit_logs (Before/After Diff)' : '业务审计（脱敏前后 JSON Diff）' }}</text>
+      <text x="52" y="222" class="gf-t-mono">Security Anomaly Detector</text>
+
+      <rect x="338" y="130" width="284" height="100" rx="10" class="gf-box gf-box-emerald" />
+      <text x="350" y="151" class="gf-t-title">{{ en ? 'SHA-256 Tamper-Evident Chain' : '租户级 SHA-256 防篡改哈希链' }}</text>
+      <text x="350" y="170" class="gf-t-sub">{{ en ? 'POST /seal-chain (Advisory Lock)' : 'seal-chain 事务锁按租户串行封存' }}</text>
+      <text x="350" y="188" class="gf-t-sub">{{ en ? 'prev_hash → entry_hash (id ASC)' : 'prev_hash → entry_hash 链式摘要' }}</text>
+      <text x="350" y="206" class="gf-t-sub">{{ en ? 'GET /verify-chain → broken_ids' : 'verify-chain 逐行核验篡改定位' }}</text>
+      <text x="350" y="222" class="gf-t-mono">audit_logs Exempt From Auto-Prune</text>
+
+      <rect x="638" y="130" width="282" height="100" rx="10" class="gf-box gf-box-amber" />
+      <text x="650" y="151" class="gf-t-title">{{ en ? 'SSRF-Safe Outbound Webhooks' : 'SSRF 防护 Webhook 与验签' }}</text>
+      <text x="650" y="170" class="gf-t-sub">{{ en ? 'webhookx Private CIDR / DNS Guard' : 'webhookx 拦截私网与 DNS 重绑定' }}</text>
+      <text x="650" y="188" class="gf-t-sub">{{ en ? 'HMAC-SHA256 v1 Sign & Verify' : 'HMAC-SHA256 签名与在线验签器' }}</text>
+      <text x="650" y="206" class="gf-t-sub">{{ en ? 'Secret Rotation & Redeliver' : '密钥轮换、投递日志与失败重投' }}</text>
+      <text x="650" y="222" class="gf-t-mono">/api/v1/webhooks* · /deliveries</text>
+
+      <rect x="40" y="244" width="880" height="34" rx="9" class="gf-bus" />
+      <text x="480" y="265" text-anchor="middle" class="gf-t-bus">
+        {{ en
+          ? 'leader.RunSingleton HA: Retention Pruning (AUDIT_LOG_RETENTION_DAYS) + Security Detector + jobbeat Heartbeat'
+          : 'leader.RunSingleton 多副本选主：操作/登录日志留存清理（默认关闭）+ 安全异常检测 + jobbeat 心跳' }}
+      </text>
+
+      <!-- Row 3: Storage, Compliance Export & Downstream -->
+      <rect x="24" y="320" width="292" height="68" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="346" class="gf-t-title">PostgreSQL (audit_svc · public)</text>
+      <text x="38" y="368" class="gf-t-mono">gak_rt_core FORCE RLS · Receipts</text>
+
+      <rect x="334" y="320" width="292" height="68" rx="11" class="gf-box gf-box-brand" />
+      <text x="348" y="346" class="gf-t-title">{{ en ? 'Compliance CSV / JSON Export' : '合规 CSV / JSON 导出与审计台' }}</text>
+      <text x="348" y="368" class="gf-t-mono">X-Audit-Export-SHA256 · DataScope</text>
+
+      <rect x="644" y="320" width="292" height="68" rx="11" class="gf-box" />
+      <text x="658" y="346" class="gf-t-title">{{ en ? 'notify-service & External Hooks' : 'notify-service 告警与外部 Webhook' }}</text>
+      <text x="658" y="368" class="gf-t-mono">Risk Alerts · HTTPS Verified Targets</text>
+
+      <!-- Edges -->
+      <path d="M 170 68 L 170 92" class="gf-edge gf-edge-brand" marker-end="url(#ad-arr-brand)" />
+      <path d="M 480 68 L 480 92" class="gf-edge gf-edge-brand" marker-end="url(#ad-arr-brand)" />
+      <path d="M 790 68 L 790 92" class="gf-edge gf-edge-emerald" marker-end="url(#ad-arr-emerald)" />
+      <path d="M 170 292 L 170 318" class="gf-edge gf-edge-emerald" marker-end="url(#ad-arr-emerald)" />
+      <path d="M 480 292 L 480 318" class="gf-edge gf-edge-brand" marker-end="url(#ad-arr-brand)" />
+      <path d="M 790 292 L 790 318" class="gf-edge" marker-end="url(#ad-arr)" />
+    </svg>
+
+    <!-- 18. Observability Stack, Gateway Governance & OTel Topology -->
+    <svg v-else-if="variant === 'observability'" viewBox="0 0 960 406" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="ob-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="ob-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="ob-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-amber" />
+        </marker>
+        <marker id="ob-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Row 1: Telemetry & Edge Sources -->
+      <rect x="24" y="14" width="444" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="40" y="36" class="gf-t-title">{{ en ? '12 Go Services & allinone-core Telemetry' : '12 微服务与 allinone-core 遥测埋点' }}</text>
+      <text x="40" y="54" class="gf-t-mono">/health/{live,ready} · shared/pkg/metrics · jobbeat · OTel</text>
+
+      <rect x="492" y="14" width="444" height="54" rx="10" class="gf-box gf-box-amber" />
+      <text x="508" y="36" class="gf-t-title">{{ en ? 'Traefik v3 Gateway + Host / PG / Redis' : 'Traefik v3 边缘网关 + 主机 / PG / Redis 指标源' }}</text>
+      <text x="508" y="54" class="gf-t-mono">Traefik API &amp; File Provider · node_exporter · DB Probes</text>
+
+      <!-- Row 2 Left: monitor-service Zone -->
+      <rect x="24" y="94" width="566" height="194" rx="14" class="gf-zone" />
+      <text x="40" y="116" class="gf-t-title">monitor-service (:8081/:9081 · 2+ HA · leader.RunSingleton)</text>
+
+      <rect x="40" y="130" width="260" height="74" rx="9" class="gf-box gf-box-brand" />
+      <text x="52" y="151" class="gf-t-title">{{ en ? 'Health, Jobs & DB/Redis' : '服务健康、任务心跳与设施' }}</text>
+      <text x="52" y="170" class="gf-t-sub">{{ en ? '/monitor/services (10s Poll)' : '/monitor/services 并发探活' }}</text>
+      <text x="52" y="189" class="gf-t-mono">ops_job_heartbeats (&gt;2× Stale)</text>
+
+      <rect x="314" y="130" width="260" height="74" rx="9" class="gf-box gf-box-amber" />
+      <text x="326" y="151" class="gf-t-title">{{ en ? 'Gateway Governance' : 'Traefik 网关治理与回放' }}</text>
+      <text x="326" y="170" class="gf-t-sub">{{ en ? '/monitor/gateway · Diagnostics' : '/monitor/gateway 路由诊断与策略' }}</text>
+      <text x="326" y="189" class="gf-t-mono">gateway_revisions Rollback (409)</text>
+
+      <rect x="40" y="214" width="534" height="60" rx="9" class="gf-box" />
+      <text x="52" y="236" class="gf-t-title">{{ en ? 'Built-In Alert Engine (monitor_svc · SMTP · Ack · Silences)' : '内置告警规则引擎（monitor_svc · SMTP 邮件 · 认领 · 静默窗）' }}</text>
+      <text x="52" y="257" class="gf-t-mono">ok → pending → firing · 6 Host/PG/Redis Metrics · CORE_DB_SCOPE=strict</text>
+
+      <!-- Row 2 Right: Cloud-Native Telemetry Stack -->
+      <rect x="616" y="94" width="320" height="194" rx="14" class="gf-zone" />
+      <text x="632" y="116" class="gf-t-title">{{ en ? 'Cloud-Native Telemetry Stack' : '云原生指标与链路追踪栈' }}</text>
+
+      <rect x="632" y="130" width="288" height="66" rx="9" class="gf-box gf-box-emerald" />
+      <text x="644" y="152" class="gf-t-title">{{ en ? 'Prometheus + ServiceMonitor' : 'Prometheus + Helm ServiceMonitor' }}</text>
+      <text x="644" y="174" class="gf-t-mono">15s Scrape · rules/ · allinone-fscc</text>
+
+      <rect x="632" y="208" width="288" height="66" rx="9" class="gf-box gf-box-brand" />
+      <text x="644" y="230" class="gf-t-title">{{ en ? 'OpenTelemetry OTLP Tracing' : 'OpenTelemetry OTLP 分布式链路' }}</text>
+      <text x="644" y="252" class="gf-t-mono">OTLP (:4317) · request_id Trace</text>
+
+      <!-- Row 3: Storage, Alert Delivery & Visualization -->
+      <rect x="24" y="318" width="292" height="70" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="344" class="gf-t-title">PostgreSQL (monitor_svc) + Redis</text>
+      <text x="38" y="366" class="gf-t-mono">gak_rt_core FORCE RLS · Leader</text>
+
+      <rect x="334" y="318" width="292" height="70" rx="11" class="gf-box gf-box-amber" />
+      <text x="348" y="344" class="gf-t-title">Alertmanager → notify-service</text>
+      <text x="348" y="366" class="gf-t-mono">/internal/alerts (403 Edge) · SMTP</text>
+
+      <rect x="644" y="318" width="292" height="70" rx="11" class="gf-box gf-box-brand" />
+      <text x="658" y="344" class="gf-t-title">{{ en ? 'Grafana Dashboards & Jaeger' : 'Grafana 预置看板与 Jaeger 追踪' }}</text>
+      <text x="658" y="366" class="gf-t-mono">Core · fscc.json · im-realtime.json</text>
+
+      <!-- Edges -->
+      <path d="M 246 68 L 246 92" class="gf-edge gf-edge-brand" marker-end="url(#ob-arr-brand)" />
+      <path d="M 540 68 L 540 92" class="gf-edge gf-edge-amber" marker-end="url(#ob-arr-amber)" />
+      <path d="M 776 68 L 776 92" class="gf-edge gf-edge-emerald" marker-end="url(#ob-arr-emerald)" />
+      <path d="M 616 164 L 592 164" class="gf-edge gf-edge-emerald" marker-end="url(#ob-arr-emerald)" />
+      <path d="M 170 288 L 170 316" class="gf-edge gf-edge-emerald" marker-end="url(#ob-arr-emerald)" />
+      <path d="M 480 288 L 480 316" class="gf-edge gf-edge-amber" marker-end="url(#ob-arr-amber)" />
+      <path d="M 700 288 L 700 302 L 560 302 L 560 316" class="gf-edge gf-edge-amber" marker-end="url(#ob-arr-amber)" />
+      <path d="M 790 288 L 790 316" class="gf-edge gf-edge-brand" marker-end="url(#ob-arr-brand)" />
+    </svg>
+
+    <!-- 19. Code Generator Schema Introspection & Full-Stack Output Pipeline -->
+    <svg v-else viewBox="0 0 960 404" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="cg-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="cg-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="cg-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Row 1: Introspection -> Wizard -->
+      <rect x="24" y="14" width="432" height="58" rx="10" class="gf-box gf-box-emerald" />
+      <text x="40" y="37" class="gf-t-title">{{ en ? '1. PostgreSQL Schema Introspection' : '1. PostgreSQL 表结构反射（SchemaInspector）' }}</text>
+      <text x="40" y="56" class="gf-t-mono">dbscope.System(db) · PK/Columns/FKs · Skip Audit Cols</text>
+
+      <rect x="500" y="14" width="436" height="58" rx="10" class="gf-box gf-box-brand" />
+      <text x="516" y="37" class="gf-t-title">{{ en ? '2. 3-Step Wizard & Relations (/system/codegen)' : '2. 三步向导与关系配置（/system/codegen）' }}</text>
+      <text x="516" y="56" class="gf-t-mono">Single/Tree/Sub · M2O/M2M/Dict · TargetService</text>
+
+      <!-- Row 2: Codegen Engine & Delivery Gate -->
+      <rect x="24" y="98" width="912" height="126" rx="14" class="gf-zone" />
+      <text x="40" y="120" class="gf-t-title">system-service (:8084 · 2+ HA · CORE_DB_SCOPE=strict) · Codegen Engine &amp; Delivery Gate</text>
+
+      <rect x="40" y="132" width="282" height="76" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="153" class="gf-t-title">{{ en ? 'Template Planner & Diffs' : '计划构建与四处接线差异' }}</text>
+      <text x="52" y="172" class="gf-t-sub">{{ en ? 'BuildPlan + Baked Repo Snapshot' : '内置仓库快照 · 预览零挂载可用' }}</text>
+      <text x="52" y="191" class="gf-t-mono">Routes · Frontend · Sidebar · Menu</text>
+
+      <rect x="338" y="132" width="284" height="76" rx="10" class="gf-box" />
+      <text x="350" y="153" class="gf-t-title">{{ en ? 'Safe Preview & ZIP Export' : '在线预览与 ZIP 离线交付' }}</text>
+      <text x="350" y="172" class="gf-t-sub">{{ en ? 'Per-File Content & Patch Diff' : '逐文件查看代码与接线变更差异' }}</text>
+      <text x="350" y="191" class="gf-t-mono">POST /preview · /download (.zip)</text>
+
+      <rect x="638" y="132" width="282" height="76" rx="10" class="gf-box gf-box-amber" />
+      <text x="650" y="153" class="gf-t-title">{{ en ? 'Guarded Repo Write (Off Default)' : '仓库安全落盘（默认全关）' }}</text>
+      <text x="650" y="172" class="gf-t-sub">{{ en ? '4 Gates: Env + Root + Admin + Perm' : '四重门禁：双开关 + 平台管理员 + 权限' }}</text>
+      <text x="650" y="191" class="gf-t-mono">Symlink Jail · Stage + Backup + Lock</text>
+
+      <!-- Row 3: 10-11 Full-Stack Artifacts -->
+      <rect x="24" y="252" width="292" height="136" rx="11" class="gf-box gf-box-brand" />
+      <text x="38" y="276" class="gf-t-title">{{ en ? 'Go Layered Backend (5 Files)' : 'Go 分层后端产物（5 文件）' }}</text>
+      <text x="38" y="298" class="gf-t-sub">Model · DAO · Service · API</text>
+      <text x="38" y="318" class="gf-t-sub">{{ en ? 'Unit Test Scaffold (*_test.go)' : 'Go 单元测试骨架（*_test.go）' }}</text>
+      <text x="38" y="338" class="gf-t-sub">{{ en ? 'tenant_id + dbscope + DataScope' : 'tenant_id + dbscope + 可选数据范围' }}</text>
+      <text x="38" y="366" class="gf-t-mono">Bounded .Limit() · Fullread Safe</text>
+
+      <rect x="334" y="252" width="292" height="136" rx="11" class="gf-box gf-box-brand" />
+      <text x="348" y="276" class="gf-t-title">{{ en ? 'React 19 + AntD 6 UI (4 Files)' : 'React 19 + AntD 6 前端（4 文件）' }}</text>
+      <text x="348" y="298" class="gf-t-sub">{{ en ? 'Axios API + CRUD index.tsx' : 'Axios 封装 + 列表/弹窗 index.tsx' }}</text>
+      <text x="348" y="318" class="gf-t-sub">{{ en ? 'useTranslation() + i18n JSON' : 'useTranslation() + i18n 词条片段' }}</text>
+      <text x="348" y="338" class="gf-t-sub">{{ en ? 'Playwright E2E Flow Spec' : 'Playwright E2E 冒烟测试用例' }}</text>
+      <text x="348" y="366" class="gf-t-mono">Input / Select / Switch / Subtable</text>
+
+      <rect x="644" y="252" width="292" height="136" rx="11" class="gf-box gf-box-emerald" />
+      <text x="658" y="276" class="gf-t-title">{{ en ? 'SQL Seed & Routing (1–2 Files)' : '权限迁移与网关片段（1–2 文件）' }}</text>
+      <text x="658" y="298" class="gf-t-sub">{{ en ? 'Goose Permission & Menu SQL' : 'Goose 权限点 + 菜单种子迁移 SQL' }}</text>
+      <text x="658" y="318" class="gf-t-sub">{{ en ? 'Grants to super_admin Role' : '自动挂载至 super_admin 角色' }}</text>
+      <text x="658" y="338" class="gf-t-sub">{{ en ? 'Optional .traefik.yml Snippet' : '跨服务自动生成 .traefik.yml 路由' }}</text>
+      <text x="658" y="366" class="gf-t-mono">000000_codegen_&lt;module&gt;.sql</text>
+
+      <!-- Edges -->
+      <path d="M 456 43 L 498 43" class="gf-edge gf-edge-emerald" marker-end="url(#cg-arr-emerald)" />
+      <path d="M 240 72 L 240 96" class="gf-edge gf-edge-emerald" marker-end="url(#cg-arr-emerald)" />
+      <path d="M 718 72 L 718 96" class="gf-edge gf-edge-brand" marker-end="url(#cg-arr-brand)" />
+      <path d="M 170 224 L 170 250" class="gf-edge gf-edge-brand" marker-end="url(#cg-arr-brand)" />
+      <path d="M 480 224 L 480 250" class="gf-edge gf-edge-brand" marker-end="url(#cg-arr-brand)" />
+      <path d="M 790 224 L 790 250" class="gf-edge gf-edge-emerald" marker-end="url(#cg-arr-emerald)" />
     </svg>
 
     <figcaption class="gf-diagram-caption">

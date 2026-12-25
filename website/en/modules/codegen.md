@@ -5,7 +5,9 @@ description: "GopherForge Code Generator (v2.5.0): generate 10–11 full-stack C
 
 # Code Generator
 
-Pick a table, configure fields, and generate full-stack CRUD code compliant with `v2.5.0` repository conventions (Go layers, unit tests, AntD v6 + `useTranslation()` React page, Playwright E2E spec, i18n snippet, and migration SQL). Console entry: "System → Code Generator" (`/system/codegen`).
+Hosted by **`system-service`** (HTTP `:8084`, `replicas: 2+` HA, `CORE_DB_SCOPE=strict`, introspecting PostgreSQL via `dbscope.System(db)`): pick a table, configure fields, and generate full-stack CRUD code compliant with `v2.5.0` repository conventions (Go layers, unit tests, AntD v6 + `useTranslation()` React page, Playwright E2E spec, i18n snippet, and migration SQL). Console entry: "System → Code Generator" (`/system/codegen`).
+
+<TopologyDiagram variant="codegen" />
 
 ## Three modes
 
@@ -40,7 +42,9 @@ Pick a table, configure fields, and generate full-stack CRUD code compliant with
 | **Write into repository** | Writes generated files to disk and patches wiring files — **disabled by default**, see safety warning below |
 
 ::: warning Repository write is high-risk and off by default
-Enabling it requires all four: `CODEGEN_WRITE_ENABLED=true`, `CODEGEN_REPO_ROOT` pointing at a real repo root, a platform-admin caller, and the `system:codegen:write` permission. Paths are canonicalised (symlinks resolved) and anything escaping the root is rejected (`..`, absolute paths, volume names, backslashes, NUL); writes go through staging + backup + locking. **Enable in development only** — in production keep it off and use the ZIP download so changes go through normal code review.
+Enabling it requires all four: `CODEGEN_WRITE_ENABLED=true`, `CODEGEN_REPO_ROOT` pointing at a real repo root, a platform-admin caller, and the `system:codegen:write` permission. Paths are canonicalised (symlinks resolved) and anything escaping the root is rejected (`..`, absolute paths, volume names, backslashes, NUL); writes go through staging + backup + locking.
+
+**Enable in development only** — in production keep it off and use the ZIP download so changes go through normal code review.
 :::
 
 A repository snapshot is baked into the image (only the source files the generator reads/patches), so preview and download work out of the box without mounting the host repo.

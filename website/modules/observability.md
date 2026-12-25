@@ -5,7 +5,9 @@ description: GopherForge v2.5.0 监控与可观测栈：主机/PG/Redis 监控�
 
 # 监控与可观测
 
-`monitor-service` + `platform/deploy`（含 Kubernetes Helm `ServiceMonitor`）提供从健康检查到告警闭环、链路追踪的完整可观测栈。所有后台告警评估、指标采样与定时任务均已接入 **`leader.RunSingleton`**，支持多副本（`replicas: 2+`）无重复调度。
+`monitor-service`（HTTP `:8081` / 内部 gRPC mTLS `:9081`，归属 `monitor_svc` Schema，`CORE_DB_SCOPE=strict`）+ `platform/deploy`（含 Kubernetes Helm `ServiceMonitor` 15s 抓取）提供从健康检查到告警闭环、链路追踪的完整可观测栈。所有后台告警评估、指标采样与定时任务均已接入 **`leader.RunSingleton`**，支持多副本（`replicas: 2+`）无重复调度。
+
+<TopologyDiagram variant="observability" />
 
 双模 Swarm 可选用 `prometheus.allinone-fscc.yml`。该配置按任务采集业务指标，副本持续不足 3 分钟或 ESL 指标连续缺失时告警。仅在部署了 FreeSWITCH control-api 时启用。
 
@@ -36,7 +38,7 @@ Prometheus 抓取各服务 metrics（`shared/pkg/metrics` 零依赖指标包：H
 
 1. **Prometheus 告警规则**（`platform/deploy/prometheus/rules/`）：服务 down、磁盘不足、内存过高、5xx 陡增——滚动更新场景用 `for` 持续窗口吸收抖动。
 2. **Alertmanager**：分组、去抖、恢复通知、宕机时抑制衍生的错误率告警；内部 token 启动时从环境注入模板，不进 git。
-3. **投递到站内信**：Alertmanager webhook 打到 notify 接收端（`/internal/alerts`），按 fingerprint 去重后落站内信——值班人在控制台铃铛里直接看到。未启用 notify 时投递失败仅记日志，不影响其余组件。
+3. **投递到站内信**：Alertmanager webhook 经内网打到 notify 接收端（`/internal/alerts`，边缘 Traefik `internal-api-deny` 返回 `403` 阻断公网直达），按 fingerprint 去重后落站内信——值班人在控制台铃铛里直接看到。未启用 notify 时投递失败仅记日志，不影响其余组件。
 
 ## 网关治理与网关告警（`/monitor/gateway`）
 

@@ -1,7 +1,7 @@
 # FreeSWITCH 部署与调试指南
 
-面向 **一人维护**、当前 **FS-M1 骨架**。  
-媒体在 `freeswitch-cc/`，中台在 `microservices/`；**控制关系**是中台 → control-api → ESL → FreeSWITCH。
+面向 **GopherForge `v2.5.0`** 呼叫中心媒体栈（覆盖单机 Docker Compose 调试、双机生产 WSS，以及可选 Kamailio SBC + `rtpengine` 多节点无状态集群）。  
+媒体在 `freeswitch-cc/`，中台在 `microservices/`；**控制关系**是中台 `cc-service`（`:8089`）→ `control-api`（`:8090`）→ ESL → FreeSWITCH。
 
 ---
 
@@ -19,7 +19,7 @@
 └── 软电话 B 注册 1001
 ```
 
-与 Admin Kit **可以同机并行**（端口已错开：Kit 用 5432/8000，FS 用 5434/5060/8090）。
+与 GopherForge 中台 **可以同机并行**（端口已错开：中台网关默认 `8000` / Swarm 常用 `18100`、PG `5432`、`cc-service` `8089`；FS 栈用 `5434`/`5060`/`8090`）。
 
 ### 1.2 生产（推荐拆机）
 
@@ -85,7 +85,7 @@ curl -s -H "X-CC-Token: dev-cc-token-change-me" \
 
 | 现象 | 处理 |
 |------|------|
-| 镜像 pull/build 失败 | 检查网络；`safarov/freeswitch` 可换源或私有镜像 |
+| 镜像 pull/build 失败 | 检查网络；`freeswitch/Dockerfile`（FreeSWITCH 1.11.1 / SignalWire apt 源）构建需通过 BuildKit secret 提供 `fs_apt_auth` 或改为内部私有镜像 |
 | 5060 端口占用 | 改 compose 映射或停掉本机别的 SIP |
 | macOS 上 RTP/单向通话 | 常见 NAT 问题；先本机双软电话同网测试；生产用 host 网或正确外网 IP |
 | control-api ready 里 esl_ok=false | FS 未就绪，等 20～60s；`docker logs fscc-freeswitch` |
@@ -136,8 +136,8 @@ fs_cli
 
 1. 起 compose，确认 `8090/health` OK。  
 2. 装 **Linphone** 或 **Zoiper**。  
-3. 账号 1：用户 `1000` 密码 `mNDhmMVpzZ6p`，服务器 `127.0.0.1`（或局域网 IP），传输 UDP。  
-4. 账号 2：`1001` / `pdE4QKmAdQAJ` 同服务器。  
+3. 账号 1：用户 `1000`，密码取 `.env` 中设置的 `CC_EXT_1000_PASSWORD`（留空时容器启动会随机生成不可猜测口令，建议本地调试在 `.env` 显式配置，或通过控制台经 `mod_xml_curl` 创建动态分机），服务器 `127.0.0.1`（或局域网 IP），传输 UDP。  
+4. 账号 2：用户 `1001`，密码取 `.env` 中设置的 `CC_EXT_1001_PASSWORD`，同服务器。  
 5. `fs_cli` → `show registrations` 应看到 1000、1001。  
 6. 1000 拨 `1001`，应振铃/接通。  
 7. 1000 拨 `5000`，走演示队列（依次找 1000–1003）。  
@@ -197,18 +197,19 @@ docker exec -it fscc-freeswitch sh -c "tcpdump -i any port 5060 -nn"
 
 文档：`docs/dialplan.md`。
 
-### 3.7 和中台联调（以后）
+### 3.7 和中台联调
 
 ```text
-中台 cc-adapter ──HTTP──► control-api:8090
-control-api ──Webhook──► 中台 /api/v1/cc/webhook
+中台 cc-service (:8089) ──HTTP──► control-api (:8090)
+control-api ──HMAC Webhook──► 中台网关 /api/v1/cc/webhook
 ```
 
-现在可先：
+联调测试事件：
 
 ```bash
-# .env
-CC_WEBHOOK_URL=http://host.docker.internal:8080/你的接收地址
+# .env（通过 Traefik 网关，Compose 默认 8000 / Swarm 常用 18100；也可直连内网 cc-service:8089）
+CC_WEBHOOK_URL=http://host.docker.internal:8000/api/v1/cc/webhook
+# CC_WEBHOOK_SECRET 需与 cc-service 侧配置完全一致
 curl -H "X-CC-Token: $TOKEN" -X POST http://127.0.0.1:8090/v1/webhooks/test
 ```
 
@@ -223,11 +224,11 @@ curl -H "X-CC-Token: $TOKEN" -X POST http://127.0.0.1:8090/v1/webhooks/test
 同一台机：
 
 ```bash
-# 中台
-cd microservices && docker compose up -d
+# 中台（自动准备网络、infra 与 --profile compose-fallback 应用栈）
+make compose-up
 
 # 媒体
-cd ../freeswitch-cc && docker compose up -d
+cd freeswitch-cc && docker compose up -d
 ```
 
 防火墙只暴露：中台 443、SIP/RTP（按需）。**不要**暴露 8021、5434、8090 到公网。
@@ -244,9 +245,9 @@ docker compose up -d --build
 
 **机器 A（中台）**
 
-- 配置 `CC_FS_API_BASE=http://机器B内网IP:8090`
-- `CC_FS_TOKEN=与 B 相同`
-- 以后 `cc-adapter` 收 Webhook：B 上 `CC_WEBHOOK_URL=http://机器A内网/api/v1/cc/webhook`
+- 配置 `CC_FS_API_BASE=http://<机器B内网IP>:8090`
+- `CC_FS_TOKEN` 与机器 B 的 `CC_API_TOKEN` 一致，`CC_WEBHOOK_SECRET` 两端一致
+- 机器 B 上配置 `CC_WEBHOOK_URL=http://<机器A网关内网地址>/api/v1/cc/webhook`（由中台 `cc-service` 验签入库）
 
 ### 4.3 WebPhone 生产 WSS
 
@@ -298,7 +299,7 @@ cd microservices
 npm run smoke:cc-wss -- wss://pbx.example.com:7443
 ```
 
-   一键就绪自检（在 FreeSWITCH 宿主机上跑，只读，输出分项 PASS/WARN/FAIL 与结论）：
+   一键就绪自检（在 FreeSWITCH 宿主机仓库根目录运行，只读，输出分项 PASS/WARN/FAIL 与结论；若源码不在默认路径可通过 `REPO_ROOT` 指定）：
 
 ```bash
 bash freeswitch-cc/scripts/check-wss-prod.sh wss://pbx.example.com:7443
@@ -363,7 +364,7 @@ control-api 挂？→ logs control-api / DB 5434
 | 中台「能收事件」 | `POST /v1/webhooks/test` + 看中台日志 |
 | 中台「写话单」 | `POST /v1/events/ingest` + `GET /v1/cdr` |
 
-目前 **FS-M1** 已具备控制面骨架；**真实每通电话自动推 Webhook** 属于 FS-M2（订 ESL 事件再转发）。
+`v2.5.0` 已完整落地 FS-M1 至 FS-M5：包含常驻 ESL 事件订阅与 HMAC Webhook 实时推话单、`mod_xml_curl` 动态目录、可选 `mod_audio_stream` 实时 AI 语音流，以及基于 Kamailio 5.8 SBC + `rtpengine` 的多节点无状态 FreeSWITCH 集群（编排见 `docker-compose.cluster.yml` / `docker-stack.cluster.yml`，演练脚本见 `scripts/cluster-drill.sh`）。
 
 ---
 

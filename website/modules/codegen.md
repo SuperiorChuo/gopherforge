@@ -5,7 +5,9 @@ description: "GopherForge 代码生成器（v2.5.0）：单表/树表/主子表�
 
 # 代码生成器
 
-选表、配字段、一键生成符合仓内最新规范的 CRUD 全栈代码（Go 分层 + 单测 + AntD v6 国际化页面 + Playwright E2E + 迁移 SQL）——新标准页面分钟级落地。入口：控制台「系统管理 → 代码生成器」（`/system/codegen`）。
+由 **`system-service`**（HTTP `:8084`，`replicas: 2+` 高可用、`CORE_DB_SCOPE=strict`，经 `dbscope.System(db)` 反射 PostgreSQL 表结构）托管：选表、配字段、一键生成符合仓内最新规范的 CRUD 全栈代码（Go 分层 + 单测 + AntD v6 国际化页面 + Playwright E2E + 迁移 SQL）——新标准页面分钟级落地。入口：控制台「系统管理 → 代码生成器」（`/system/codegen`）。
+
+<TopologyDiagram variant="codegen" />
 
 ## 三种生成模式
 

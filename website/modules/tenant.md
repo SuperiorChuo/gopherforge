@@ -5,7 +5,9 @@ description: GopherForge v2.5.0 三层多租户隔离架构（DAO + GORM 插件 
 
 # 多租户与套餐
 
-GopherForge 内置企业级 SaaS 化底座：**共享库 + 9 Schema 分域 + `tenant_id` 三层纵深隔离（含 7/7 全域 PostgreSQL `FORCE ROW LEVEL SECURITY`）**，登录时带租户码进入对应租户空间，套餐（权限包）约束每个租户能用的功能上限。
+GopherForge 内置企业级 SaaS 化底座（租户与套餐生命周期由 `identity-service` `:8083` / gRPC `:9083` 承载，支持 `replicas: 2+` 高可用）：**共享库 + 9 Schema 分域 + `tenant_id` 三层纵深隔离（含 7/7 全域 PostgreSQL `FORCE ROW LEVEL SECURITY`）**，登录时带租户码进入对应租户空间，套餐（权限包）与平台保留前缀共同约束每个租户能用的功能上限。
+
+<TopologyDiagram variant="tenant" />
 
 ## 三层纵深隔离模型
 
@@ -24,12 +26,13 @@ GopherForge 内置企业级 SaaS 化底座：**共享库 + 9 Schema 分域 + `te
 2. 租户 ID 写入 JWT Claims 随 token 流转。
 3. 请求经 Traefik `auth-chain` 校验后，网关把 `X-Auth-Tenant-ID`（以及 `X-Auth-User-ID` / `X-Auth-Platform-Admin` / `X-Auth-Permissions` / `X-Auth-Token-Type`）注入转发头，各服务的鉴权中间件读头写入请求上下文——DAO、GORM 插件与 PG RLS 驱动全部基于同一上下文执行。
 
-> 业务服务端口只绑 loopback（`SERVICES_BIND_IP=127.0.0.1`），且 Traefik 入口 `auth-sanitize` 无条件剥离外部伪造的 `X-Auth-*` 头，杜绝客户端伪造租户身份。
+> 业务服务端口只绑 loopback（`SERVICES_BIND_IP=127.0.0.1`），Traefik 入口 `auth-sanitize` 无条件剥离外部伪造的 `X-Auth-*` 头且 `internal-api-deny` 以 `403` 拦断 `/api/v1/*/internal/*`，杜绝客户端伪造租户身份。
 
 ## 套餐 = 权限包
 
 - 套餐定义一组权限码上限；租户绑定套餐后，其管理员给角色分配权限时**越界即拦截**（`POST /roles/:id/permissions` 校验分配集合 ⊆ 套餐集合，超出的权限码在错误信息里逐个列出）。
-- 豁免情形：平台管理员操作、租户未绑定套餐。
+- **11 类平台保留权限前缀硬隔离**：`platformOnlyPermissionPrefixes`（`system:tenant:`、`system:setting:`、`system:edge-cert:`、`system:codegen:`、`system:gateway:`、`monitor:gateway:`、`ai:model:` 等）在租户初始化与角色授权时对普通租户强制拒发，即使未绑定套餐亦生效（见 [RBAC 权限体系](/modules/rbac)）。
+- 豁免情形：平台管理员操作；未绑定套餐的普通租户仍受上述 11 类平台前缀约束。
 - **套餐改小的语义**：不回收租户内已分配的越界权限，只拦截后续新分配——避免一次套餐调整引发存量角色大面积静默失效。
 
 ## 操作走查：开一个新租户

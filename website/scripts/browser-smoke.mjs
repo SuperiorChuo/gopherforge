@@ -64,6 +64,12 @@ const cases = [
   { name: 'en-doc-system-light', path: '/en/modules/system.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'zh-doc-file-dark', path: '/modules/file.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
   { name: 'en-doc-excel-light', path: '/en/modules/excel.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-auth-dark', path: '/modules/auth.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-rbac-light', path: '/en/modules/rbac.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-tenant-dark', path: '/modules/tenant.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-audit-light', path: '/en/modules/audit.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-observability-dark', path: '/modules/observability.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-codegen-light', path: '/en/modules/codegen.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'zh-404-dark', path: '/non-existent-page-404', width: 1280, height: 900, scheme: 'dark', home: false, expect404: true },
   { name: 'en-404-light', path: '/en/non-existent-page-404', width: 390, height: 844, scheme: 'light', home: false, expect404: true },
 ]

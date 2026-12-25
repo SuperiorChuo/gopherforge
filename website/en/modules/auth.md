@@ -5,7 +5,9 @@ description: "GopherForge Auth v2 authentication & security suite: Password/OTP/
 
 # Auth & Security
 
-The **auth service** owns the end-to-end authentication chain — from passwordless/MFA sign-in, enterprise SSO, and OIDC identity issuance to unified gateway verification.
+The **`auth-service`** (HTTP `:8082`, stateless `replicas: 2+` HA, `CORE_DB_SCOPE=strict` PostgreSQL `FORCE RLS`, and optional zero-hop `allinone-core` mode) owns the end-to-end authentication chain — from passwordless/MFA sign-in, enterprise SSO, and OIDC identity issuance to unified gateway verification.
+
+<TopologyDiagram variant="auth" />
 
 Session recovery loads identity and permissions independently of menus. After two retries for temporary errors, you can retry manually or sign in again. Required and voluntary password changes both require 8–128 UTF-8 bytes including ASCII uppercase, lowercase and a digit.
 
@@ -25,7 +27,7 @@ Session recovery loads identity and permissions independently of menus. After tw
 
 ## ForwardAuth: authenticate once
 
-Protected routes attach Traefik's `auth-chain` (`auth-sanitize` strips forged headers first, then `auth-verify` ForwardAuth). The auth service verifies credentials and injects 6 trusted identity headers:
+Protected routes attach Traefik's `auth-chain` (`auth-sanitize` strips forged headers first, then `auth-verify` ForwardAuth), while `internal-api-deny` returns edge `403` for external `/api/v1/*/internal/*` requests. The auth service verifies credentials and injects 6 trusted identity headers:
 
 | Header | Meaning |
 |--------|---------|

@@ -5,7 +5,9 @@ description: GopherForge Auth v2 认证与安全体系：密码/OTP/Passkey/企�
 
 # 认证与安全
 
-认证由 **auth 服务**承担，覆盖从多因子/无密码登录、企业单点登录（SSO）、OIDC 授权服务到网关统一验签的完整安全链路。
+认证由 **`auth-service`**（默认端口 `8082`，支持 `replicas: 2+` 无状态高可用、`CORE_DB_SCOPE=strict` 强制 RLS 及双模 `allinone-core` 零跳运行）承担，覆盖从多因子/无密码登录、企业单点登录（SSO）、OIDC 授权服务到网关统一验签的完整安全链路。
+
+<TopologyDiagram variant="auth" />
 
 恢复会话时先加载身份和权限，菜单随后更新。临时错误会自动重试两次，仍失败可手动重试或重新登录。首次改密和个人中心均要求 8–128 个 UTF-8 字节，并包含英文大写字母、小写字母和数字。
 
@@ -25,7 +27,7 @@ description: GopherForge Auth v2 认证与安全体系：密码/OTP/Passkey/企�
 
 ## ForwardAuth：鉴权只做一次
 
-受保护路由在 Traefik 层挂 `auth-chain`（`auth-sanitize` 先剥离外部伪造身份头，再经 `auth-verify` ForwardAuth 由 auth 服务统一验签）把身份注入请求头：
+受保护路由在 Traefik 层挂 `auth-chain`（`auth-sanitize` 先剥离外部伪造身份头，再经 `auth-verify` ForwardAuth 由 auth 服务统一验签），同时由 `internal-api-deny` 在边缘直接返回 `403` 阻断公网访问 `/api/v1/*/internal/*`，验签通过后把身份注入请求头：
 
 | 头 | 含义 |
 |----|------|

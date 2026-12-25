@@ -5,7 +5,9 @@ description: "GopherForge RBAC 权限体系（v2.5.0）：用户-角色-权限�
 
 # RBAC 权限体系
 
-identity + system 两个服务合力提供完整的 RBAC：**用户—角色—权限** 三级 + **菜单 / 按钮 / 数据** 三个控制粒度，并在 `v2.5.0` 补齐了 HR 多部门任职与编制组织架构图、权限追踪诊断画布以及租户平台权限隔离护栏。
+**`identity-service`**（HTTP `:8083` / 内部 gRPC mTLS `:9083`）与 **`system-service`**（HTTP `:8084`）在 `replicas: 2+` 高可用与 `CORE_DB_SCOPE=strict` 强制 RLS 下合力提供完整 RBAC：**用户—角色—权限** 三级 + **菜单 / 按钮 / 数据** 三个控制粒度，并在 `v2.5.0` 补齐了 HR 多部门任职与编制组织架构图、权限追踪诊断画布以及租户平台权限隔离护栏。
+
+<TopologyDiagram variant="rbac" />
 
 ## 组成
 

@@ -5,7 +5,9 @@ description: "GopherForge v2.5.0 observability stack: host/PG/Redis monitoring, 
 
 # Monitoring & Observability
 
-`monitor-service` and `platform/deploy` (including the Kubernetes Helm `ServiceMonitor`) provide a full observability stack — from health checks and distributed job heartbeats to alerting loops, Traefik gateway governance, and optional distributed tracing. Background alert evaluation, metric sampling, and scheduled jobs all run under **`leader.RunSingleton`**, safely unlocking multi-replica (`replicas: 2+`) deployments.
+`monitor-service` (HTTP `:8081` / internal gRPC mTLS `:9081`, `monitor_svc` schema, `CORE_DB_SCOPE=strict`) and `platform/deploy` (including Kubernetes Helm `ServiceMonitor` 15s scrape) provide a full observability stack — from health checks and distributed job heartbeats to alerting loops, Traefik gateway governance, and optional distributed tracing. Background alert evaluation, metric sampling, and scheduled jobs all run under **`leader.RunSingleton`**, safely unlocking multi-replica (`replicas: 2+`) deployments.
+
+<TopologyDiagram variant="observability" />
 
 For a combined-core Swarm with FreeSWITCH control-api, select `prometheus.allinone-fscc.yml`. It scrapes individual tasks and alerts on replica shortages lasting three minutes or sustained loss of the ESL metric.
 
@@ -34,13 +36,15 @@ Prometheus scrapes per-service metrics (zero-dependency `shared/pkg/metrics`: HT
 
 1. **Prometheus alert rules** (`platform/deploy/prometheus/rules/`): service down, low disk, high memory, and 5xx surge, with `for` windows absorbing rolling-update noise.
 2. **Alertmanager**: grouping, deduplication, resolved notifications, and inhibition.
-3. **In-console delivery**: webhook to `notify` (`/internal/alerts`) creates deduplicated in-console notifications. If `notify` is not running, delivery failure is logged without disrupting other components.
+3. **In-console delivery**: webhook to `notify` (`/internal/alerts`, blocked externally with `403` by Traefik `internal-api-deny`) creates deduplicated in-console notifications. If `notify` is not running, delivery failure is logged without disrupting other components.
 
 ## Gateway Governance & Alert Replay (`/monitor/gateway`)
 
-Platform-admin console (requiring both PlatformAdmin and `system:gateway:*` / `system:alert:*`) aggregating Traefik route/backend state, 5-minute Prometheus QPS/5xx/P99 trends, static route diagnostics, per-route IP allow/deny lists, rate limits, maintenance mode (503), and revisioned policy publish/rollback (`gateway_revisions`, optimistic locking 409) via Traefik file-provider hot reload with runtime confirmation.
+Platform-admin console (requiring both PlatformAdmin and `system:gateway:*` / `system:alert:*`) delivering runtime observability and per-route policy governance for Traefik:
 
-Dedicated gateway alert rules support `gateway.service.unavailable`, `gateway.service.error_percent`, `gateway.service.p99_ms`, and `gateway.policy.failed` with minimum-sample thresholds, `no_data` handling, notification retries, and 30-minute incident timeline replay.
+- **Route overview & diagnostics**: aggregates live Traefik routing rules, middleware chains, backend status, and 5-minute Prometheus QPS / 5xx / P99 trends, with static `Host` / `Path` / `PathPrefix` / `Method` hit and ambiguity diagnostics.
+- **Dynamic policy publish & rollback**: applies per-IP rate limits, IPv4/IPv6 allow/deny lists, and maintenance mode (503) to non-protected routes via atomic Traefik file-provider writes with runtime reload confirmation; every revision is stored immutably in `gateway_revisions` with optimistic-lock (`409`) rollback.
+- **Gateway alerts & incident replay**: evaluates `gateway.service.unavailable`, `gateway.service.error_percent`, `gateway.service.p99_ms`, and `gateway.policy.failed` with minimum-sample thresholds and `no_data` guards, delivery retries, and 30-minute incident timeline replay.
 
 ## Built-in Alert Rule Engine (In-Process, SMTP Email)
 
@@ -67,6 +71,8 @@ Rules specify name, metric key, operator (`gt`/`gte`/`lt`/`lte`), threshold, dur
 - Periodic evaluation runs under `leader.RunSingleton`, with manual trigger at `POST /api/v1/monitor/alert-rules/:id/evaluate` (`system:alert:evaluate`).
 
 ### SMTP Notifications
+
+SMTP email delivery (including recovery notifications; all keys have placeholders in `microservices/.env.example`):
 
 | Variable | Description |
 |----------|-------------|

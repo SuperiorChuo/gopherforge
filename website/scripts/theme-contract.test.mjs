@@ -407,6 +407,12 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互�
     'modules/system.html', 'en/modules/system.html',
     'modules/file.html', 'en/modules/file.html',
     'modules/excel.html', 'en/modules/excel.html',
+    'modules/auth.html', 'en/modules/auth.html',
+    'modules/rbac.html', 'en/modules/rbac.html',
+    'modules/tenant.html', 'en/modules/tenant.html',
+    'modules/audit.html', 'en/modules/audit.html',
+    'modules/observability.html', 'en/modules/observability.html',
+    'modules/codegen.html', 'en/modules/codegen.html',
   ]) {
     const html = await read(`../.vitepress/dist/${rel}`)
     assert.match(html, /class="gf-diagram-card"/, `${rel} 缺少矢量图容器`)

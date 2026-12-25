@@ -5,7 +5,9 @@ description: "GopherForge v2.5.0 audit logging suite: operation logs, transactio
 
 # Audit Logs
 
-`audit-service` centralizes three log streams: **operation logs** (mutating API requests by default; `OPLOG_RECORD_READ_METHODS=false` can be toggled on for read calls), **login logs** (auth events), and **business audit logs** (structured before/after snapshots sealed by a per-tenant SHA-256 hash chain). Retention pruning and anomaly detection run under `leader.RunSingleton` for multi-replica HA, and database reads/writes enforce `CORE_DB_SCOPE=strict` PostgreSQL `FORCE RLS`.
+`audit-service` (HTTP `:8085` / internal gRPC mTLS `:9082`, `audit_svc` & `public` schemas, stateless `replicas: 2+` HA) centralizes three log streams: **operation logs** (mutating API requests by default; `OPLOG_RECORD_READ_METHODS=false` can be toggled on for read calls), **login logs** (auth events), and **business audit logs** (structured before/after snapshots sealed by a per-tenant SHA-256 hash chain), alongside SSRF-safe outbound Webhook governance. Retention pruning and anomaly detection run under `leader.RunSingleton` for multi-replica HA, and database reads/writes enforce `CORE_DB_SCOPE=strict` PostgreSQL `FORCE RLS`.
+
+<TopologyDiagram variant="audit" />
 
 ## Three Log Streams
 
@@ -52,8 +54,9 @@ Login logs resolve geolocation via offline `ip2region` first (`scripts/download-
 | DELETE | `/api/v1/operation-logs/clear` | `system:log:operation:clear` | Purge records older than `days` |
 | GET | `/api/v1/login-logs` (+`/stats`, `/trend`; personal `/my`, `/last`) | `system:log:login` | Login logs, stats & trends |
 | DELETE | `/api/v1/login-logs/clear` | `system:log:login` | Purge records older than `days` |
-| GET | `/api/v1/logs/audit` | `system:log:audit` | Business audit logs (structured diff & facets) |
+| GET | `/api/v1/logs/audit` · `/export` | `system:log:audit` | Business audit logs (structured diff & facets) & compliance CSV/JSON export (`X-Audit-Export-SHA256`) |
 | POST / GET | `/api/v1/logs/audit/seal-chain` · `/verify-chain` | `system:log:audit` | Seal and verify per-tenant SHA-256 hash chain |
+| GET / POST | `/api/v1/webhooks*` · `/webhook-deliveries*` | `system:webhook:*` | SSRF-safe outbound Webhooks, HMAC-SHA256 verifier & redelivery (see [System Config](/en/modules/system)) |
 
 ## Retention & Cleanup
 
