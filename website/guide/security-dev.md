@@ -11,13 +11,9 @@ GopherForge 的安全架构坚持 **Fail-Closed（默认拒绝）**、**网关�
 
 ### 网关入口链路与头清洗
 
-Traefik 网关在 `web`（`:80`）与 `websecure`（`:443`）入口上默认全局挂载 `auth-sanitize@docker`：无条件清空任何外部请求自带的 `X-Auth-*` 头。受保护的业务路由再挂载组合链 **`auth-chain`**（Compose 为 `auth-chain`，Swarm 为 `auth-chain@docker`）：
+Traefik 网关在 `web`（`:80`）与 `websecure`（`:443`）入口上默认全局挂载 `auth-sanitize@docker`：无条件清空任何外部请求自带的 `X-Auth-*` 头。受保护的业务路由再挂载组合链 **`auth-chain`**（Compose 为 `auth-chain`，Swarm 为 `auth-chain@docker`），同时对 `/api/v1/*/internal/*` 统一叠加边缘 `internal-api-deny`（403）硬阻断：
 
-```text
-auth-chain = auth-sanitize (剥离伪造 X-Auth-*)
-           → auth-verify (ForwardAuth -> http://go-admin-kit-auth:8082/internal/verify)
-           → 注入受信任身份头转发下游业务服务
-```
+<TopologyDiagram variant="security" />
 
 ::: danger 禁止直接把业务服务端口暴露到公网
 因为下游业务服务信任网关注入的 `X-Auth-*` 头，`microservices/docker-compose.yml` 默认将所有业务服务端口绑定到 **`SERVICES_BIND_IP=127.0.0.1`**。切勿在公网或不可信内网将 `SERVICES_BIND_IP` 改为 `0.0.0.0`；公开直通路由（如 `im-open`、`cc-open`）必须保留 `auth-sanitize` 中间件。

@@ -9,30 +9,7 @@ description: "Architecture guide for GopherForge notify-service: unified in-app 
 
 ## Architecture & Delivery Pipeline
 
-```text
-  audit / bpm / ticket / im / cc / Alertmanager
-        │  POST /api/v1/notify/internal/{send,alerts}
-        │  (X-Internal-Token == NOTIFY_INTERNAL_TOKEN)
-        ▼
-  ┌──────────────────────────────────────────────────────────┐
-  │  notify-service (:8095)                                  │
-  │  1. Template rendering ({{var}} + link_tpl) & category   │
-  │  2. User preference & DND quiet-hours filtering          │
-  │  3. Single TX commit: notify_messages + notify_outbox_jobs│
-  │  4. Realtime push → system-service WS → NotificationBell │
-  └──────────────────────────┬───────────────────────────────┘
-                             │  Outbox worker pool (dbscope.Worker)
-                             │  FOR UPDATE SKIP LOCKED + lease renewal
-                             ▼
-     ┌──────────┬──────────┬───────────────────────┬──────────┐
-     │  Email   │   SMS    │  IM Bots / Webhooks   │  Voice   │
-     │  (SMTP)  │ (system) │ feishu/wecom/dingtalk │(cc-svc)  │
-     │          │          │ slack/webhook (SSRF)  │          │
-     └──────────┴──────────┴───────────────────────┴──────────┘
-                             │
-                             ▼
-                  notify_delivery_logs (per-attempt audit)
-```
+<TopologyDiagram variant="notify" />
 
 | Stage | Guarantee | Details |
 |-------|-----------|---------|

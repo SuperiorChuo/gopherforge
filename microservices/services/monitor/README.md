@@ -14,7 +14,12 @@
 
 ## 本地运行
 
+首次启动需先准备共享外部网络与独立 infra 数据栈（PostgreSQL 18 / Redis 8 / NATS），再启动 `monitor-service`：
+
 ```bash
-make -C microservices compose-infra
-cd microservices/services/monitor && go run ./cmd/main.go
+cd microservices
+docker network inspect go-admin-kit-net >/dev/null 2>&1 || \
+  docker network create --subnet 172.28.0.0/16 go-admin-kit-net
+docker compose -p go-admin-kit-infra -f docker-compose.infra.yml up -d
+cd services/monitor && go run ./cmd/main.go
 ```

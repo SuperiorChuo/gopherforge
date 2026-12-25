@@ -11,24 +11,7 @@ description: "Architecture guide for GopherForge ticket-service: lifecycle, SLA 
 
 Tickets can be created from the desktop console, mobile workbench, IM agent desk, or call center screen-pop using soft cross-domain references (no cross-service foreign keys), while durable notification jobs reliably dispatch assignments and SLA breach alerts:
 
-```text
-  Console / /m/tickets / ⌘K / IM Desk / CC Screen-Pop
-                        │
-                        ▼
-        Traefik auth-chain (ticket:read / ticket:write)
-                        │
-                        ▼
-      ┌─────────────────────────────────────────────┐
-      │  ticket-service (:8094)                     │
-      │  · Auto-routing rules → SLA FRT/DueAt calc  │
-      │  · Status machine + append-only events      │
-      │  · 2-min worker: single-prefetch escalation │
-      │  · AI copilot: triage / summarize / draft   │
-      └──────────┬───────────────────────┬──────────┘
-                 │                       │
-      ai-service (AI_INTERNAL_TOKEN)   notify-service (NOTIFY_INTERNAL_TOKEN)
-      Triage / Summary / Draft Reply    ticket_notification_jobs idempotent retry
-```
+<TopologyDiagram variant="ticket" />
 
 | Layer | Mechanism | Details |
 |-------|-----------|---------|

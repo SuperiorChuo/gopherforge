@@ -37,6 +37,8 @@ Open connections through `dbscope.Open(dsn)` (or `database.InitDatabase(cfg)`), 
 
 ## 2. Strict Fail-Closed Tenant Isolation (`shared/pkg/dbscope`)
 
+<TopologyDiagram variant="rls" />
+
 Multi-tenant isolation is enforced in three cooperating layers:
 
 1. **Explicit Request Scoping: `dbscope.Tenant(db, tenantID)`**

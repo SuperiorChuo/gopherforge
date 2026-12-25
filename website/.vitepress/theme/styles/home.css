@@ -155,8 +155,27 @@
 .command-list { margin-top: 24px; border-block: 1px solid var(--vp-c-divider); font-size: 14px; padding: 16px 0; }
 .command-list summary { cursor: pointer; font-weight: 600; }
 .command-list p, .home-showcase-heading p, .showcase-frame figcaption { color: var(--vp-c-text-2); font-size: 14px; margin: 12px 0; }
-.terminal-command { display: flex; flex-wrap: wrap; gap: 14px; margin-block: 6px; }
-.terminal-command code { color: var(--vp-c-brand-1); min-width: 160px; }
+.terminal-command { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-block: 8px; }
+.terminal-command code { color: var(--vp-c-brand-1); min-width: 160px; font-variant-numeric: tabular-nums; }
+.terminal-command .cmd-copy {
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+  cursor: pointer;
+  transition: border-color .16s cubic-bezier(0.22, 1, 0.36, 1), color .16s cubic-bezier(0.22, 1, 0.36, 1), background-color .16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.terminal-command .cmd-copy:hover { border-color: var(--vp-c-brand-1); color: var(--vp-c-brand-1); }
+.terminal-command .cmd-copy[data-copied="true"] {
+  border-color: color-mix(in srgb, #10b981, transparent 45%);
+  background: color-mix(in srgb, #10b981, transparent 88%);
+  color: #059669;
+}
+.dark .terminal-command .cmd-copy[data-copied="true"] { color: #34d399; }
 .more-guides, .showcase-tabs, .showcase-frame figcaption { display: flex; flex-wrap: wrap; gap: 8px; }
 .more-guides { color: var(--vp-c-brand-1); margin-top: 16px; gap: 8px 20px; }
 .more-guides a:hover, .home-row a:hover, .showcase-frame figcaption a:hover { text-decoration: underline; }

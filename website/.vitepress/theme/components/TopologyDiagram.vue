@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useData } from 'vitepress'
 
 const props = defineProps<{
-  variant: 'platform' | 'cc' | 'kubernetes' | 'ai' | 'im'
+  variant: 'platform' | 'cc' | 'kubernetes' | 'ai' | 'im' | 'security' | 'rls' | 'ticket' | 'notify'
 }>()
 
 const { lang } = useData()
@@ -19,6 +19,14 @@ const figureLabel = computed(() => {
       return en.value ? 'GopherForge AI Agent Infra (Model Fabric, Kernel v4, RAG v2) Architecture' : 'GopherForge AI Agent 基座（Model Fabric / Kernel v4 / RAG v2）架构图'
     case 'im':
       return en.value ? 'GopherForge IM Million-Scale 3-Tier Real-Time Architecture' : 'GopherForge IM 百万级三档实时通信架构图'
+    case 'security':
+      return en.value ? 'GopherForge Zero-Trust Gateway, Auth v2 & Internal gRPC mTLS Chain' : 'GopherForge 零信任网关鉴权、Auth v2 与内部 gRPC 双向 mTLS 链路'
+    case 'rls':
+      return en.value ? 'GopherForge 3-Layer Fail-Closed Multi-Tenant Isolation & 7/7 PostgreSQL FORCE RLS' : 'GopherForge 三层 Fail-Closed 多租户隔离与 7/7 PostgreSQL FORCE RLS 架构'
+    case 'ticket':
+      return en.value ? 'GopherForge Ticket & SLA Escalation Engine Architecture' : 'GopherForge 工单与 SLA 锁安全升级引擎架构图'
+    case 'notify':
+      return en.value ? 'GopherForge Notification Hub Transactional Outbox Delivery Pipeline' : 'GopherForge 通知中心事务外发箱多渠道投递链路'
     default:
       return en.value ? 'GopherForge v2.5.0 Platform & Horizontal Engines Topology' : 'GopherForge v2.5.0 全平台与横向引擎拓扑图'
   }
@@ -336,7 +344,7 @@ const figureLabel = computed(() => {
     </svg>
 
     <!-- 5. IM Million-Scale 3-Tier Real-Time Topology -->
-    <svg v-else viewBox="0 0 960 404" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+    <svg v-else-if="variant === 'im'" viewBox="0 0 960 404" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
       <defs>
         <marker id="im-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
@@ -397,18 +405,314 @@ const figureLabel = computed(() => {
       <path d="M 482 286 L 482 316" class="gf-edge" marker-end="url(#im-arr)" />
       <path d="M 790 286 L 790 316" class="gf-edge gf-edge-brand" marker-start="url(#im-arr-brand)" marker-end="url(#im-arr-brand)" />
     </svg>
+
+    <!-- 6. Security, ForwardAuth & East-West mTLS Chain -->
+    <svg v-else-if="variant === 'security'" viewBox="0 0 960 390" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="sec-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="sec-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="sec-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-amber" />
+        </marker>
+      </defs>
+
+      <!-- Callers -->
+      <rect x="24" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="38" y="36" class="gf-t-title">{{ en ? 'Web Console / Mobile PWA' : 'Web 管理台 / 移动端 PWA' }}</text>
+      <text x="38" y="54" class="gf-t-mono">HttpOnly Cookie · Bearer JWT · Passkey</text>
+
+      <rect x="334" y="14" width="292" height="54" rx="10" class="gf-box gf-box-brand" />
+      <text x="348" y="36" class="gf-t-title">{{ en ? 'Programmatic API & OAuth2' : 'API 自动化与 OAuth2 接入' }}</text>
+      <text x="348" y="54" class="gf-t-mono">Scoped PAT (gf_pat_*) · OIDC / SSO PKCE</text>
+
+      <rect x="644" y="14" width="292" height="54" rx="10" class="gf-box gf-box-amber" />
+      <text x="658" y="36" class="gf-t-title">{{ en ? 'Untrusted / Forged Traffic' : '不可信公网与伪造头探测' }}</text>
+      <text x="658" y="54" class="gf-t-mono">Forged X-Auth-* · /api/v1/*/internal/*</text>
+
+      <!-- Gateway Layer -->
+      <rect x="24" y="96" width="602" height="68" rx="11" class="gf-box gf-box-brand" />
+      <rect x="25" y="106" width="3" height="48" rx="1.5" class="gf-bar-brand" />
+      <text x="42" y="120" class="gf-t-title">{{ en ? 'Traefik v3 auth-chain (auth-sanitize → auth-verify ForwardAuth)' : 'Traefik v3 auth-chain（auth-sanitize 清头 → auth-verify 鉴权）' }}</text>
+      <text x="42" y="139" class="gf-t-sub">{{ en ? 'Verifies via auth-service (:8082/internal/verify) or in-process allinone-core L1 cache' : '经 auth-service (:8082/internal/verify) 或双模 allinone-core 16 分片 L1 缓存验签' }}</text>
+      <text x="42" y="156" class="gf-t-mono">Injects X-Auth-User-ID · Tenant-ID · Platform-Admin · Permissions · Token-Type</text>
+
+      <rect x="644" y="96" width="292" height="68" rx="11" class="gf-box gf-box-amber" />
+      <text x="658" y="122" class="gf-t-title">{{ en ? 'internal-api-deny (Edge 403)' : 'internal-api-deny（边缘 403 硬阻断）' }}</text>
+      <text x="658" y="141" class="gf-t-sub">{{ en ? 'Blocks external /api/v1/*/internal/*' : '拦截一切公网直达内部管理端点' }}</text>
+      <text x="658" y="157" class="gf-t-mono">SERVICES_BIND_IP=127.0.0.1 Default</text>
+
+      <!-- 3 Enforcement Pillars -->
+      <rect x="24" y="194" width="292" height="96" rx="11" class="gf-box" />
+      <text x="38" y="218" class="gf-t-title">{{ en ? 'Auth v2 Session Defense' : 'Auth v2 会话与二次核验' }}</text>
+      <text x="38" y="238" class="gf-t-sub">{{ en ? '· Refresh Family (fid) Replay Revoke' : '· Refresh 令牌族（fid）重放全族吊销' }}</text>
+      <text x="38" y="256" class="gf-t-sub">{{ en ? '· Step-Up X-Step-Up-Token (120s GETDEL)' : '· 敏感操作 Step-Up（120s 原子核销）' }}</text>
+      <text x="38" y="276" class="gf-t-mono">TOTP AES-256-GCM · 90s SETNX Guard</text>
+
+      <rect x="334" y="194" width="292" height="96" rx="11" class="gf-box" />
+      <text x="348" y="218" class="gf-t-title">{{ en ? 'Downstream Privilege Boundary' : '下游服务最小权限边界' }}</text>
+      <text x="348" y="238" class="gf-t-sub">{{ en ? '· gatewayauth / PlatformAdminMiddleware' : '· gatewayauth / 平台管理员中间件' }}</text>
+      <text x="348" y="256" class="gf-t-sub">{{ en ? '· RejectPATMiddleware on Account Routes' : '· RejectPATMiddleware 阻断高危账户操作' }}</text>
+      <text x="348" y="276" class="gf-t-mono">11 platformOnlyPermissionPrefixes</text>
+
+      <rect x="644" y="194" width="292" height="96" rx="11" class="gf-box" />
+      <text x="658" y="218" class="gf-t-title">{{ en ? 'Outbound, Media & Audit Chain' : '出站、附件与防篡改审计链' }}</text>
+      <text x="658" y="238" class="gf-t-sub">{{ en ? '· webhookx SSRF + DNS Rebind Guard' : '· webhookx 防 SSRF 与 DNS Rebinding' }}</text>
+      <text x="658" y="256" class="gf-t-sub">{{ en ? '· Safe Attachment Sandbox Headers' : '· 安全附件沙箱与 XSS 阻断响应头' }}</text>
+      <text x="658" y="276" class="gf-t-mono">SHA-256 Hash-Chained Audit Ledger</text>
+
+      <!-- East-West mTLS Bus -->
+      <rect x="24" y="318" width="912" height="56" rx="11" class="gf-box gf-box-emerald" />
+      <text x="480" y="342" text-anchor="middle" class="gf-t-title">{{ en ? 'East-West Internal gRPC Zero-Trust (:9081–:9087) & PostgreSQL 7/7 FORCE RLS' : '东西向内部 gRPC 零信任（:9081–:9087）与 PostgreSQL 7/7 FORCE RLS' }}</text>
+      <text x="480" y="362" text-anchor="middle" class="gf-t-mono">GRPC_INTERNAL_TOKEN (Constant-Time) · Mutual TLS Hot Rotation (cert-manager / tlsutil) · Reflection Off</text>
+
+      <path d="M 170 68 L 170 94" class="gf-edge gf-edge-brand" marker-end="url(#sec-arr-brand)" />
+      <path d="M 480 68 L 480 94" class="gf-edge gf-edge-brand" marker-end="url(#sec-arr-brand)" />
+      <path d="M 790 68 L 790 94" class="gf-edge gf-edge-amber gf-dashed" marker-end="url(#sec-arr-amber)" />
+      <path d="M 170 164 L 170 192" class="gf-edge gf-edge-brand" marker-end="url(#sec-arr-brand)" />
+      <path d="M 480 164 L 480 192" class="gf-edge gf-edge-brand" marker-end="url(#sec-arr-brand)" />
+      <path d="M 590 164 L 590 178 L 790 178 L 790 192" class="gf-edge" marker-end="url(#sec-arr)" />
+      <path d="M 170 290 L 170 316" class="gf-edge" marker-end="url(#sec-arr)" />
+      <path d="M 480 290 L 480 316" class="gf-edge" marker-end="url(#sec-arr)" />
+      <path d="M 790 290 L 790 316" class="gf-edge" marker-end="url(#sec-arr)" />
+    </svg>
+
+    <!-- 7. 3-Layer Fail-Closed Multi-Tenant Isolation & 7/7 RLS -->
+    <svg v-else-if="variant === 'rls'" viewBox="0 0 960 398" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="rls-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="rls-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+        <marker id="rls-arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-emerald" />
+        </marker>
+      </defs>
+
+      <!-- Layer 1 -->
+      <rect x="24" y="14" width="600" height="64" rx="11" class="gf-box gf-box-brand" />
+      <rect x="25" y="24" width="3" height="44" rx="1.5" class="gf-bar-brand" />
+      <text x="42" y="38" class="gf-t-title">{{ en ? 'Layer 1 · Explicit Request Scoping: dbscope.Tenant(db, tenantID)' : '第一层 · 请求入口显式绑定：dbscope.Tenant(db, tenantID)' }}</text>
+      <text x="42" y="57" class="gf-t-mono">tenantID == 0 → ErrTenantRequired (0 SQL) · Mismatch → ErrTenantConflict (0 SQL)</text>
+
+      <rect x="642" y="14" width="294" height="64" rx="11" class="gf-box gf-box-amber" />
+      <text x="656" y="38" class="gf-t-title">{{ en ? 'Auditable Opt-In: Worker / System' : '可审计逃生口：Worker / System' }}</text>
+      <text x="656" y="57" class="gf-t-mono">Cron / Outbox / Pre-Auth → gak.scope='worker'</text>
+
+      <!-- Layer 2 -->
+      <rect x="24" y="102" width="912" height="58" rx="11" class="gf-box" />
+      <text x="40" y="126" class="gf-t-title">{{ en ? 'Layer 2 · GORM Tenant Plugin (shared/pkg/tenant) + fullread.All[T] Bounded Cursor (256 rows/batch)' : '第二层 · GORM 租户插件（shared/pkg/tenant）+ fullread.All[T] 有界游标读取（256 行/批）' }}</text>
+      <text x="40" y="146" class="gf-t-mono">Auto-appends &lt;table&gt;.tenant_id = ? · Preserves ErrMissingWhereClause · ConnPool MaxOpen=10 / PrepareStmtMaxSize=256</text>
+
+      <!-- Layer 3 -->
+      <rect x="24" y="184" width="912" height="66" rx="11" class="gf-box gf-box-emerald" />
+      <text x="40" y="208" class="gf-t-title">{{ en ? 'Layer 3 · Driver-Level PostgreSQL RLS (dbscope.Open · 7/7 Domains Default strict)' : '第三层 · 驱动级 PostgreSQL RLS（dbscope.Open · 全部 7/7 域默认 strict）' }}</text>
+      <text x="40" y="226" class="gf-t-sub">{{ en ? 'Executes set_config(\'gak.scope\', $1, false) before Query/Exec/BeginTx · Locks tenant inside TX (anti-tamper)' : '每次 Query/Exec/BeginTx 前下发 set_config(\'gak.scope\', $1, false) · 事务内锁定租户防篡改' }}</text>
+      <text x="40" y="242" class="gf-t-mono">Unmarked Call → gak.scope='deny' → FORCE ROW LEVEL SECURITY returns 0 rows &amp; blocks writes</text>
+
+      <!-- 7 Runtime Roles + 9 Schemas Zone -->
+      <rect x="24" y="274" width="912" height="108" rx="13" class="gf-zone" />
+      <text x="40" y="295" class="gf-t-mono">PostgreSQL 18 + pgvector · 7 Least-Privilege Runtime Roles (NOBYPASSRLS) → 9 Isolated Schemas</text>
+
+      <rect x="40" y="305" width="210" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="145" y="324" text-anchor="middle" class="gf-t-mono">gak_rt_core → public/audit/monitor</text>
+
+      <rect x="262" y="305" width="210" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="367" y="324" text-anchor="middle" class="gf-t-mono">gak_rt_ai → ai_svc</text>
+
+      <rect x="484" y="305" width="210" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="589" y="324" text-anchor="middle" class="gf-t-mono">gak_rt_im → im_svc</text>
+
+      <rect x="706" y="305" width="214" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="813" y="324" text-anchor="middle" class="gf-t-mono">gak_rt_cc → cc_svc</text>
+
+      <rect x="40" y="343" width="210" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="145" y="362" text-anchor="middle" class="gf-t-mono">gak_rt_bpm → bpm_svc</text>
+
+      <rect x="262" y="343" width="210" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="367" y="362" text-anchor="middle" class="gf-t-mono">gak_rt_ticket → ticket_svc</text>
+
+      <rect x="484" y="343" width="210" height="30" rx="7" class="gf-box gf-box-emerald" />
+      <text x="589" y="362" text-anchor="middle" class="gf-t-mono">gak_rt_notify → notify_svc</text>
+
+      <rect x="706" y="343" width="214" height="30" rx="7" class="gf-box" />
+      <text x="813" y="362" text-anchor="middle" class="gf-t-mono">migrator → Goose 000001–000104</text>
+
+      <path d="M 324 78 L 324 100" class="gf-edge gf-edge-brand" marker-end="url(#rls-arr-brand)" />
+      <path d="M 789 78 L 789 100" class="gf-edge" marker-end="url(#rls-arr)" />
+      <path d="M 480 160 L 480 182" class="gf-edge gf-edge-emerald" marker-end="url(#rls-arr-emerald)" />
+      <path d="M 480 250 L 480 272" class="gf-edge gf-edge-emerald" marker-end="url(#rls-arr-emerald)" />
+    </svg>
+
+    <!-- 8. Ticket & SLA Escalation Engine Topology -->
+    <svg v-else-if="variant === 'ticket'" viewBox="0 0 960 390" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="tk-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="tk-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <rect x="24" y="14" width="912" height="52" rx="10" class="gf-box gf-box-brand" />
+      <text x="480" y="36" text-anchor="middle" class="gf-t-title">{{ en ? 'Omnichannel Ticket Intake: Console · Mobile /m/tickets · ⌘K · IM Desk · CC Screen-Pop' : '全渠道建单与协同入口：控制台 · 移动端 /m/tickets · ⌘K · IM 工作台 · CC 来电弹屏' }}</text>
+      <text x="480" y="54" text-anchor="middle" class="gf-t-mono">Soft Cross-Domain References (conversation_public_id / contact_phone · Zero Cross-Schema FKs)</text>
+
+      <rect x="140" y="88" width="680" height="36" rx="9" class="gf-bus" />
+      <text x="480" y="110" text-anchor="middle" class="gf-t-bus">Traefik auth-chain (ticket:read / ticket:write) · internal-api-deny (403)</text>
+
+      <rect x="24" y="148" width="912" height="134" rx="14" class="gf-zone" />
+      <text x="40" y="170" class="gf-t-title">ticket-service (:8094 · Stateless 2+ HA · leader.RunSingleton · TICKET_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="184" width="282" height="84" rx="10" class="gf-box gf-box-brand" />
+      <text x="52" y="206" class="gf-t-title">{{ en ? 'Auto-Routing & Lifecycle' : '自动分单与四态流转' }}</text>
+      <text x="52" y="226" class="gf-t-sub">open → in_progress → resolved → closed</text>
+      <text x="52" y="244" class="gf-t-sub">{{ en ? 'Batch · Parent/Child · Merge · CSAT' : '批量操作 · 父子工单 · 合并 · CSAT 评价' }}</text>
+      <text x="52" y="260" class="gf-t-mono">ticket_routing_rules (sort ASC)</text>
+
+      <rect x="338" y="184" width="284" height="84" rx="10" class="gf-box gf-box-amber" />
+      <text x="350" y="206" class="gf-t-title">{{ en ? 'SLA Engine & 2-Min Escalation' : 'SLA 引擎与 2 分钟锁安全升级' }}</text>
+      <text x="350" y="226" class="gf-t-sub">{{ en ? 'Per-Priority FRT · Business Hours' : '分优先级 FRT · 工作日历（09:00–18:00）' }}</text>
+      <text x="350" y="244" class="gf-t-sub">{{ en ? 'Single Prefetch + Lock-Safe Recheck' : '单次策略预取 + 事务锁安全重检' }}</text>
+      <text x="350" y="260" class="gf-t-mono">leader.RunSingleton (No Double Escalate)</text>
+
+      <rect x="638" y="184" width="282" height="84" rx="10" class="gf-box" />
+      <text x="650" y="206" class="gf-t-title">{{ en ? 'Macros, Timeline & Analytics' : '模板宏、事件流与 SQL 分析' }}</text>
+      <text x="650" y="226" class="gf-t-sub">{{ en ? 'Team/Personal Macros & Templates' : '团队/个人一键宏与创建模板' }}</text>
+      <text x="650" y="244" class="gf-t-sub">{{ en ? 'Append-Only ticket_events + fullread' : '追加式时间线 + fullread.All 有界读' }}</text>
+      <text x="650" y="260" class="gf-t-mono">SQL GROUP BY · Partial Active-Due Index</text>
+
+      <rect x="24" y="312" width="292" height="62" rx="11" class="gf-box gf-box-emerald" />
+      <text x="38" y="336" class="gf-t-title">PostgreSQL (ticket_svc) + Redis</text>
+      <text x="38" y="356" class="gf-t-mono">gak_rt_ticket FORCE RLS · Leader Lease</text>
+
+      <rect x="334" y="312" width="292" height="62" rx="11" class="gf-box" />
+      <text x="348" y="336" class="gf-t-title">ai-service (AI_INTERNAL_TOKEN)</text>
+      <text x="348" y="356" class="gf-t-mono">{{ en ? 'Triage · Timeline Summary · Draft Reply' : '智能分流 · 时间线摘要 · 草拟回复' }}</text>
+
+      <rect x="644" y="312" width="292" height="62" rx="11" class="gf-box" />
+      <text x="658" y="336" class="gf-t-title">notify-service (NOTIFY_INTERNAL_TOKEN)</text>
+      <text x="658" y="356" class="gf-t-mono">ticket_notification_jobs (dedupe_key)</text>
+
+      <path d="M 480 66 L 480 86" class="gf-edge gf-edge-brand" marker-end="url(#tk-arr-brand)" />
+      <path d="M 480 124 L 480 146" class="gf-edge gf-edge-brand" marker-end="url(#tk-arr-brand)" />
+      <path d="M 170 282 L 170 310" class="gf-edge" marker-end="url(#tk-arr)" />
+      <path d="M 480 282 L 480 310" class="gf-edge gf-edge-brand" marker-end="url(#tk-arr-brand)" />
+      <path d="M 790 282 L 790 310" class="gf-edge gf-edge-brand" marker-end="url(#tk-arr-brand)" />
+    </svg>
+
+    <!-- 9. Notification Hub Transactional Outbox Pipeline -->
+    <svg v-else viewBox="0 0 960 400" class="gf-diagram-svg" role="img" :aria-label="figureLabel">
+      <defs>
+        <marker id="nf-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-fill" />
+        </marker>
+        <marker id="nf-arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8 z" class="gf-arrow-brand" />
+        </marker>
+      </defs>
+
+      <rect x="24" y="14" width="912" height="52" rx="10" class="gf-box" />
+      <text x="480" y="36" text-anchor="middle" class="gf-t-title">{{ en ? 'Upstream Producers: audit · bpm · ticket · im · cc · Prometheus Alertmanager' : '上游事件源：audit · bpm · ticket · im · cc · Prometheus Alertmanager' }}</text>
+      <text x="480" y="54" text-anchor="middle" class="gf-t-mono">POST /api/v1/notify/internal/{send,alerts} (X-Internal-Token · Edge 403) · Internal gRPC :9085 (mTLS)</text>
+
+      <rect x="24" y="92" width="912" height="104" rx="14" class="gf-zone" />
+      <text x="40" y="114" class="gf-t-title">notify-service (:8095 HTTP · :9085 gRPC · 2+ HA · NOTIFY_DB_SCOPE=strict)</text>
+
+      <rect x="40" y="126" width="276" height="56" rx="9" class="gf-box gf-box-brand" />
+      <text x="52" y="148" class="gf-t-title">{{ en ? '1. Template & DND Filter' : '1. 模板渲染与免打扰过滤' }}</text>
+      <text x="52" y="168" class="gf-t-mono">{{ en ? '&#123;&#123;var&#125;&#125; + link_tpl · 24h Dedupe · DND' : '&#123;&#123;var&#125;&#125; + 深链 · 24h 幂等补漏 · DND' }}</text>
+
+      <rect x="342" y="126" width="276" height="56" rx="9" class="gf-box gf-box-brand" />
+      <text x="354" y="148" class="gf-t-title">{{ en ? '2. Single-TX Atomic Commit' : '2. 单事务原子提交' }}</text>
+      <text x="354" y="168" class="gf-t-mono">notify_messages + notify_outbox_jobs</text>
+
+      <rect x="644" y="126" width="276" height="56" rx="9" class="gf-box gf-box-brand" />
+      <text x="656" y="148" class="gf-t-title">{{ en ? '3. Real-Time Inbox Push' : '3. 站内信实时推送' }}</text>
+      <text x="656" y="168" class="gf-t-mono">system-service WS → NotificationBell</text>
+
+      <rect x="24" y="218" width="912" height="34" rx="9" class="gf-bus" />
+      <text x="480" y="239" text-anchor="middle" class="gf-t-bus">
+        {{ en
+          ? 'Outbox Worker Pool (dbscope.Worker · FOR UPDATE SKIP LOCKED + Lease · Exponential Retry · Dead-Letter Replay)'
+          : '事务外发箱 Worker 池（dbscope.Worker · FOR UPDATE SKIP LOCKED + 悲观续租 · 指数退避 · 死信重放）' }}
+      </text>
+
+      <rect x="24" y="274" width="212" height="56" rx="10" class="gf-box" />
+      <text x="130" y="297" text-anchor="middle" class="gf-t-title">Email (SMTP)</text>
+      <text x="130" y="316" text-anchor="middle" class="gf-t-mono">{{ en ? 'DB Hot Config / Env' : 'DB 热配置 / Env 兜底' }}</text>
+
+      <rect x="252" y="274" width="212" height="56" rx="10" class="gf-box" />
+      <text x="358" y="297" text-anchor="middle" class="gf-t-title">SMS (system-service)</text>
+      <text x="358" y="316" text-anchor="middle" class="gf-t-mono">{{ en ? 'Tenant SMS · Prod No Stub' : '租户短信 · 生产禁 Stub' }}</text>
+
+      <rect x="480" y="274" width="234" height="56" rx="10" class="gf-box gf-box-amber" />
+      <text x="597" y="297" text-anchor="middle" class="gf-t-title">{{ en ? 'IM Bots & Webhooks' : 'IM 机器人与 Webhook' }}</text>
+      <text x="597" y="316" text-anchor="middle" class="gf-t-mono">Feishu/WeCom/Ding/Slack · SSRF</text>
+
+      <rect x="730" y="274" width="206" height="56" rx="10" class="gf-box" />
+      <text x="833" y="297" text-anchor="middle" class="gf-t-title">{{ en ? 'Voice (cc-service)' : '语音外呼 (cc-service)' }}</text>
+      <text x="833" y="316" text-anchor="middle" class="gf-t-mono">/internal/voice-notify</text>
+
+      <rect x="24" y="352" width="912" height="34" rx="9" class="gf-box gf-box-emerald" />
+      <text x="480" y="373" text-anchor="middle" class="gf-t-mono">
+        PostgreSQL (notify_svc · gak_rt_notify FORCE RLS) → notify_delivery_logs · SQL GROUP BY Analytics
+      </text>
+
+      <path d="M 480 66 L 480 90" class="gf-edge gf-edge-brand" marker-end="url(#nf-arr-brand)" />
+      <path d="M 316 154 L 340 154" class="gf-edge gf-edge-brand" marker-end="url(#nf-arr-brand)" />
+      <path d="M 618 154 L 642 154" class="gf-edge gf-edge-brand" marker-end="url(#nf-arr-brand)" />
+      <path d="M 480 196 L 480 216" class="gf-edge gf-edge-brand" marker-end="url(#nf-arr-brand)" />
+      <path d="M 130 252 L 130 272" class="gf-edge" marker-end="url(#nf-arr)" />
+      <path d="M 358 252 L 358 272" class="gf-edge" marker-end="url(#nf-arr)" />
+      <path d="M 597 252 L 597 272" class="gf-edge" marker-end="url(#nf-arr)" />
+      <path d="M 833 252 L 833 272" class="gf-edge" marker-end="url(#nf-arr)" />
+      <path d="M 480 330 L 480 350" class="gf-edge" marker-end="url(#nf-arr)" />
+    </svg>
+
+    <figcaption class="gf-diagram-caption">
+      <span>{{ figureLabel }}</span>
+      <span class="gf-diagram-badge">v2.5.0</span>
+    </figcaption>
   </figure>
 </template>
 
 <style scoped>
 .gf-diagram-card {
   margin: 20px 0 24px;
-  padding: 14px;
+  padding: 14px 14px 10px;
   border-radius: 14px;
   border: 1px solid var(--vp-c-divider);
   background: var(--vp-c-bg-soft);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
+}
+.gf-diagram-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vp-c-text-3);
+}
+.gf-diagram-badge {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  font: 650 11px/1.6 var(--vp-font-family-mono);
+  font-variant-numeric: tabular-nums;
 }
 .gf-diagram-svg {
   display: block;

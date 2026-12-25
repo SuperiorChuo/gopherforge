@@ -37,6 +37,8 @@ GopherForge 在单一 PostgreSQL 18（`pgvector/pgvector:0.8.7-pg18`）实例上
 
 ## 2. Fail-Closed 严格租户隔离（`shared/pkg/dbscope`）
 
+<TopologyDiagram variant="rls" />
+
 多租户隔离由三层机制协同保障：
 
 1. **请求上下文显式绑定：`dbscope.Tenant(db, tenantID)`**

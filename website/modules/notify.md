@@ -9,30 +9,7 @@ description: "GopherForge notify-service 架构指南：统一站内信收件箱
 
 ## 架构与投递链路
 
-```text
-  audit / bpm / ticket / im / cc / Alertmanager
-        │  POST /api/v1/notify/internal/{send,alerts}
-        │  (X-Internal-Token == NOTIFY_INTERNAL_TOKEN)
-        ▼
-  ┌──────────────────────────────────────────────────────────┐
-  │  notify-service (:8095)                                  │
-  │  1. 模板渲染 ({{var}} + link_tpl) & 分类归一化            │
-  │  2. 用户偏好 / 免打扰（DND）过滤                          │
-  │  3. 单事务原子提交：notify_messages + notify_outbox_jobs  │
-  │  4. Redis/WS 实时推送 → system-service WS → NotificationBell│
-  └──────────────────────────┬───────────────────────────────┘
-                             │  Outbox Worker 池 (dbscope.Worker)
-                             │  FOR UPDATE SKIP LOCKED + 悲观续租
-                             ▼
-     ┌──────────┬──────────┬───────────────────────┬──────────┐
-     │  Email   │   SMS    │  IM 机器人 / Webhook   │  Voice   │
-     │  (SMTP)  │ (system) │ feishu/wecom/dingtalk │(cc-svc)  │
-     │          │          │ slack/webhook(SSRF安全)│          │
-     └──────────┴──────────┴───────────────────────┴──────────┘
-                             │
-                             ▼
-                  notify_delivery_logs（逐次留痕）
-```
+<TopologyDiagram variant="notify" />
 
 | 环节 | 核心保证 | 说明 |
 |------|----------|------|

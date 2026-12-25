@@ -11,13 +11,9 @@ GopherForge enforces four security invariants across every service: **fail-close
 
 ### Gateway Sanitization & ForwardAuth Flow
 
-Both the `web` (`:80`) and `websecure` (`:443`) Traefik entrypoints run `auth-sanitize@docker` unconditionally, stripping any client-supplied `X-Auth-*` headers. Protected routes additionally attach **`auth-chain`** (`auth-chain` in Compose, `auth-chain@docker` in Swarm):
+Both the `web` (`:80`) and `websecure` (`:443`) Traefik entrypoints run `auth-sanitize@docker` unconditionally, stripping any client-supplied `X-Auth-*` headers. Protected routes additionally attach **`auth-chain`** (`auth-chain` in Compose, `auth-chain@docker` in Swarm), while `internal-api-deny` hard-blocks external `/api/v1/*/internal/*` probes with HTTP 403:
 
-```text
-auth-chain = auth-sanitize (strips forged external X-Auth-* headers)
-           → auth-verify (ForwardAuth -> http://go-admin-kit-auth:8082/internal/verify)
-           → forwards request with trusted identity headers to backend service
-```
+<TopologyDiagram variant="security" />
 
 ::: danger Never expose backend service ports directly to untrusted networks
 Because backend services trust gateway-injected `X-Auth-*` headers, `microservices/docker-compose.yml` binds all backend ports to **`SERVICES_BIND_IP=127.0.0.1`** by default. Never set `SERVICES_BIND_IP=0.0.0.0` on public hosts, and always keep `auth-sanitize` on open bypass routers (such as `im-open` and `cc-open`).

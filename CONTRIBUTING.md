@@ -4,13 +4,13 @@
 
 ## 开发环境
 
-- Go 1.27.4+
-- Node.js 20.19+ 或 22.12+，推荐 Node.js 24
+- Go 1.27.5+
+- Node.js 22.12+，推荐 Node.js 24 LTS
 - npm
-- Docker Desktop
-- uv 0.11+
+- Docker Engine 24+ / Docker Compose v2
+- uv 0.11+（可选，用于运行隔离 Python 脚本）
 
-本仓库采用 **单一微服务主仓** 形态（`microservices/` 为唯一真源）：`services/` 包含各独立 Go 微服务进程（含独立 `migrator` 迁移服务）、`api/` 契约与 `shared/` 公共库。架构边界与目录规范由 `microservices/services/shared/arch_guard_test.go`、`scripts/check-code-layout.sh`、`scripts/check-migrations.py` 与 `scripts/check-repo-guards.py` 自动校验。
+本仓库采用 **单一微服务主仓** 形态（`microservices/` 为唯一真源）：`services/` 包含 12 个独立 Go 微服务进程（并支持双模 `allinone-core` 与独立 `migrator` 迁移器）、`api/` 契约与 `shared/` 公共库；完整仓库文档导航见 [`docs/README.md`](docs/README.md)。架构边界与目录规范由 `microservices/services/shared/arch_guard_test.go`、`scripts/check-code-layout.sh`、`scripts/check-migrations.py` 与 `scripts/check-repo-guards.py` 自动校验。
 
 Python 辅助工具统一使用项目内隔离环境，不要向全局 Python 安装依赖：
 
@@ -135,8 +135,9 @@ Tabs ink bar becomes a glowing gradient strip...
 ## 代码约定
 
 - 后端接口、权限码、菜单种子和 OpenAPI 契约需要同步更新。
-- 前端：`microservices/web`（React + Ant Design）。
-- 迁移真源：`microservices/services/monitor/migrations/`（monitor 容器启动时执行 goose 迁移）。
+- 前端：`microservices/web`（React 19 + Ant Design 6 + Vite 8）。
+- 迁移真源：`microservices/services/monitor/migrations/`（由独立 `migrator` 一次性容器/K8s Hook Job 在应用启动前串行执行 forward-only Goose 迁移；`000001`–`000018` 为 `v2.2.0` SHA-256 冻结基线）。
+- 文档站：`website/`（VitePress 1.6 中英双语；改动后运行 `cd website && npm test`）。
 - 架构与路由边界由 `services/shared/arch_guard_test.go` 与 `scripts/check-repo-guards.py` 强制。
 - 不提交本地运行数据、日志、上传文件、数据库卷、`.env`、构建产物和密钥。
 - 文档正文默认使用中文；命令、路径、API、配置项和包名可保持原文。

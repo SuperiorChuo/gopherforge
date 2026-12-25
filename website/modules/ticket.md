@@ -11,24 +11,7 @@ description: "GopherForge ticket-service 架构指南：工单全生命周期、
 
 工单既支持控制台/移动端手工发起，也与 IM 客服、呼叫中心共享上下文软关联（不设跨库外键），并通过持久化任务表向通知中心可靠投递指派与超时提醒：
 
-```text
-  控制台 / /m/tickets / ⌘K / IM 工作台 / CC 弹屏
-                        │
-                        ▼
-        Traefik auth-chain (ticket:read / ticket:write)
-                        │
-                        ▼
-      ┌─────────────────────────────────────────────┐
-      │  ticket-service (:8094)                     │
-      │  · 路由规则自动分单 → SLA 策略计算 FRT/DueAt  │
-      │  · 状态机 + 追加式事件流 (ticket_events)      │
-      │  · 2 分钟后台调度：单次策略预取 + 锁安全升级   │
-      │  · AI 辅助：triage / summarize / draft-reply │
-      └──────────┬───────────────────────┬──────────┘
-                 │                       │
-      ai-service (AI_INTERNAL_TOKEN)   notify-service (NOTIFY_INTERNAL_TOKEN)
-      智能分流 / 摘要 / 草拟回复        ticket_notification_jobs 幂等重试投递
-```
+<TopologyDiagram variant="ticket" />
 
 | 层级 | 核心机制 | 说明 |
 |------|----------|------|

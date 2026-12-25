@@ -187,6 +187,7 @@ test('中英文首页静态输出三篇指南、两组服务和示例命令', as
       await access(new URL('../.vitepress/dist/' + relative, import.meta.url))
     }
     assert.deepEqual(page.querySelectorAll('.terminal-command code').map(text), commands)
+    assert.equal(page.querySelectorAll('.terminal-command button.cmd-copy').length, commands.length, lang + '命令一键复制按钮')
   }
 })
 
@@ -194,10 +195,12 @@ test('中英文指南构建后保留正文、目录与对应语言的首页链�
   for (const { prefix } of homepages) {
     const output = '../.vitepress/dist/' + prefix.slice(base.length) + 'guide/getting-started.html'
     const page = parse(await read(output))
-    assert.equal(href(page.querySelector('.doc-path a')), prefix)
+    assert.equal(href(page.querySelector('.doc-path a.doc-path-home')), prefix)
     assert.equal(page.querySelectorAll('.VPDoc .vp-doc h1').length, 1)
     assert.ok(page.querySelector('.VPDoc.has-aside .content-container'))
     assert.ok(page.querySelector('.VPSidebar a[href="' + prefix + 'guide/architecture.html"]'))
+    const archPage = parse(await read('../.vitepress/dist/' + prefix.slice(base.length) + 'guide/architecture.html'))
+    assert.equal(href(archPage.querySelector('.doc-path a.doc-path-section')), prefix + 'guide/getting-started.html')
   }
 })
 
@@ -392,14 +395,19 @@ test('v2.5.0 Kubernetes/Helm 手册、7/7 RLS strict、Scalar API 页与交互�
 
   for (const rel of [
     'guide/architecture.html', 'en/guide/architecture.html',
+    'guide/security-dev.html', 'en/guide/security-dev.html',
+    'guide/database-tenancy.html', 'en/guide/database-tenancy.html',
     'modules/cc.html', 'en/modules/cc.html',
     'reference/kubernetes.html', 'en/reference/kubernetes.html',
     'modules/ai.html', 'en/modules/ai.html',
     'modules/im.html', 'en/modules/im.html',
+    'modules/ticket.html', 'en/modules/ticket.html',
+    'modules/notify.html', 'en/modules/notify.html',
   ]) {
     const html = await read(`../.vitepress/dist/${rel}`)
     assert.match(html, /class="gf-diagram-card"/, `${rel} 缺少矢量图容器`)
     assert.match(html, /class="gf-diagram-svg"/, `${rel} 缺少矢量图 SVG`)
+    assert.match(html, /class="gf-diagram-caption"/, `${rel} 缺少矢量图图注`)
   }
 
   // 验证 robots.txt、定制 404 页与全站所有站内链接/锚点零失效

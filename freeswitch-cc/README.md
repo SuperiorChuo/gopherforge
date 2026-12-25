@@ -1,15 +1,13 @@
 # ☎️ Go FreeSWITCH CC
 
-基于 **FreeSWITCH** 的呼叫中心媒体子系统（**本 monorepo 第三产品线**，一人维护；进程/镜像仍独立部署）。
+基于 **FreeSWITCH** 的呼叫中心媒体子系统（**GopherForge `v2.5.0` 独立媒体栈**，与 `microservices/` 主应用栈解耦、进程与镜像独立部署升级）。
 
-归属 **Go Admin Kit** monorepo 目录 `freeswitch-cc/`（非第二个 Git 远程；与 `microservices/`、`monolith/` 并列）。
-
-| 本目录 | 中台（microservices / web） |
+| 本目录（`freeswitch-cc/`） | 中台控制面（`microservices/`） |
 |--------|-----------------------------|
-| SIP/RTP、拨号计划、录音、CDR、ESL | 坐席台 UI、RBAC、话单展示、质检 |
-| 媒体进程独立部署、可单独升级 | 微服务经 control-api **控制** FS |
+| Kamailio 5.8 SBC、rtpengine、SIP/RTP、拨号计划、录音、CDR、ESL | `cc-service`（`:8089`）、坐席台 UI、RBAC、Redis 分布式 ACD、AI Voicebot、质检 |
+| 媒体进程独立部署、可单独升级 | 微服务经 `control-api`（`:8090`）控制 FS 并接收 HMAC 事件回调 |
 
-中台接入说明：[`docs/integration-go-admin-kit.md`](docs/integration-go-admin-kit.md)
+中台接入说明：[`docs/integration-go-admin-kit.md`](docs/integration-go-admin-kit.md) · 在线文档：[FreeSWITCH 呼叫中心](https://superiorchuo.github.io/gopherforge/docs/modules/cc.html)
 
 ---
 
@@ -257,15 +255,15 @@ Prometheus 指标，`GET /metrics` 暴露（**在鉴权组外**——Prometheus 
 
 ---
 
-## 🗺️ 里程碑
+## 🗺️ 能力演进（`v2.5.0` 现状）
 
 | 编号 | 内容 | 状态 |
 |------|------|:----:|
-| FS-M1 | Compose + 内线 + 录音目录 + control-api + 对接文档 | ✅ 骨架 |
-| FS-M2 | 真实 CHANNEL 事件 → Webhook → Kit 话单（常驻 ESL 订阅，A-leg 去重，断线重连） | ✅ |
-| FS-M3 | callcenter 坐席签入与队列状态 | ⬜ |
-| FS-M4 | 来电弹屏字段 + 录音 URL | ⬜ |
-| FS-M5 | 生产 HA / 中继文档 | ⬜ |
+| FS-M1 | Compose + 内线 + 录音目录 + `control-api` + 对接文档 | ✅ 已落地 |
+| FS-M2 | 真实 CHANNEL 事件 → HMAC Webhook → `cc-service` 话单（常驻 ESL 订阅、A-leg 去重、断线重连） | ✅ 已落地 |
+| FS-M3 | `mod_xml_curl` 动态目录/配置 + Redis 分布式 ACD 坐席签入与队列状态 | ✅ 已落地 |
+| FS-M4 | 来电弹屏字段 + 双声道录音 Range 206 回放 + `mod_audio_stream` 实时 AI 语音流 | ✅ 已落地 |
+| FS-M5 | Kamailio 5.8 Edge SBC + `rtpengine` 媒体锚定 + 无状态 FreeSWITCH 集群生产 HA | ✅ 已落地 |
 
 ---
 

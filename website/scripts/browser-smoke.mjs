@@ -56,6 +56,10 @@ const cases = [
   { name: 'zh-doc-ai-dark', path: '/modules/ai.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
   { name: 'en-doc-im-light', path: '/en/modules/im.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'en-doc-k8s-light', path: '/en/reference/kubernetes.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-ticket-dark', path: '/modules/ticket.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-notify-light', path: '/en/modules/notify.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
+  { name: 'zh-doc-rls-dark', path: '/guide/database-tenancy.html', width: 1280, height: 900, scheme: 'dark', home: false, checkTable: true },
+  { name: 'en-doc-security-light', path: '/en/guide/security-dev.html', width: 1280, height: 900, scheme: 'light', home: false, checkTable: true },
   { name: 'zh-404-dark', path: '/non-existent-page-404', width: 1280, height: 900, scheme: 'dark', home: false, expect404: true },
   { name: 'en-404-light', path: '/en/non-existent-page-404', width: 390, height: 844, scheme: 'light', home: false, expect404: true },
 ]
@@ -111,6 +115,8 @@ const checkHome = async (page, entry) => {
 
   await page.locator('.command-list summary').click()
   assert.equal(await page.locator('.terminal-command code:visible').count(), 3, name + ': commands expanded')
+  assert.equal(await page.locator('.terminal-command button.cmd-copy:visible').count(), 3, name + ': copy buttons visible')
+  await page.locator('.terminal-command button.cmd-copy').first().click()
   const screenshot = page.locator('.showcase-frame img')
   await screenshot.scrollIntoViewIfNeeded()
   await screenshot.evaluate(image => image.decode())
@@ -207,7 +213,7 @@ try {
       assert.ok(metrics.heroArt && metrics.heroLoaded, entry.name + ': hero artwork loaded and visible')
     } else {
       const prefix = entry.path.startsWith('/en/') ? '/gopherforge/docs/en/' : '/gopherforge/docs/'
-      assert.equal(await page.locator('.doc-path a').getAttribute('href'), prefix, entry.name + ': breadcrumb home')
+      assert.equal(await page.locator('.doc-path a.doc-path-home').getAttribute('href'), prefix, entry.name + ': breadcrumb home')
       assert.ok(metrics.articleWidth > 0 && metrics.articleWidth <= metrics.clientWidth, entry.name + ': article width')
       if (entry.width === 1440) {
         assert.equal(metrics.articleMaxWidth, '840px', entry.name + ': article width cap')

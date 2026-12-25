@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
 import { SITE_META } from '../../site-meta'
 import ForgeIcon from './ForgeIcon.vue'
@@ -8,6 +8,37 @@ const { lang } = useData()
 const en = computed(() => lang.value.startsWith('en'))
 const link = (path: string) => withBase(`${en.value ? '/en' : ''}/${path}.html`)
 const engines = ref(false)
+const copiedCmd = ref('')
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+
+async function copyCommand(cmd: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(cmd)
+    } else {
+      const input = document.createElement('textarea')
+      input.value = cmd
+      input.setAttribute('readonly', '')
+      input.style.position = 'fixed'
+      input.style.opacity = '0'
+      document.body.appendChild(input)
+      input.select()
+      document.execCommand('copy')
+      document.body.removeChild(input)
+    }
+    copiedCmd.value = cmd
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      if (copiedCmd.value === cmd) copiedCmd.value = ''
+    }, 1800)
+  } catch {
+    copiedCmd.value = ''
+  }
+}
+
+onBeforeUnmount(() => {
+  if (copiedTimer) clearTimeout(copiedTimer)
+})
 const cards = [
   ['getting-started', '本地启动', '用 Compose 启动管理台。', 'Run locally', 'Start the console with Docker Compose.'],
   ['architecture', '架构总览', '从网关追踪到 Go 服务。', 'Architecture', 'Trace a request from the gateway to Go.'],
@@ -70,6 +101,15 @@ const services = [
       <div v-for="(cmd, i) in SITE_META.homepageCommands" :key="cmd" class="terminal-command">
         <code>{{ cmd }}</code>
         <span>{{ (en ? ['Start services', 'Check the API', 'Run tests'] : ['启动服务', '验证 API', '运行测试'])[i] }}</span>
+        <button
+          type="button"
+          class="cmd-copy"
+          :data-copied="copiedCmd === cmd ? 'true' : undefined"
+          :aria-label="(en ? 'Copy command: ' : '复制命令：') + cmd"
+          @click="copyCommand(cmd)"
+        >
+          {{ copiedCmd === cmd ? (en ? 'Copied' : '已复制') : (en ? 'Copy' : '复制') }}
+        </button>
       </div>
       <div class="more-guides">
         <a :href="link('frontend/overview')">{{ en ? 'Frontend' : '前端开发' }}</a>
