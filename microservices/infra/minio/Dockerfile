@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Build the storage dependency from MinIO's published binaries for the target platform.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 ARG TARGETARCH
 ARG MINIO_RELEASE=RELEASE.2025-09-07T16-13-09Z
 ARG MC_RELEASE=RELEASE.2025-08-13T08-35-41Z
